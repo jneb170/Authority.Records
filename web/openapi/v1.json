@@ -40,6 +40,114 @@
         ],
         "type": "object"
       },
+      "AddCourtOrderMatterBody": {
+        "properties": {
+          "arrestOrConductOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestingAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateTrackingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "AddCourtOrderScopeLineBody": {
+        "properties": {
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retainClosed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "disposition"
+        ],
+        "type": "object"
+      },
       "AgencyConfigurationDocument": {
         "properties": {
           "exportedAtUtc": {
@@ -3367,6 +3475,46 @@
         ],
         "type": "object"
       },
+      "ChangeCourtOrderScopeLineBody": {
+        "properties": {
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retainClosed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "disposition"
+        ],
+        "type": "object"
+      },
       "ChangeInvolvementRoleRequest": {
         "properties": {
           "involvedOn": {
@@ -4827,6 +4975,1024 @@
           "agencyName",
           "state"
         ],
+        "type": "object"
+      },
+      "ConfirmCourtOrderCloseBody": {
+        "properties": {
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ConfirmCourtOrderScopeBody": {
+        "properties": {
+          "scopeVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "scopeVersion"
+        ],
+        "type": "object"
+      },
+      "CourtOrderCandidateBody": {
+        "properties": {
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId"
+        ],
+        "type": "object"
+      },
+      "CourtOrderCandidateDto": {
+        "properties": {
+          "allowedDispositions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "concernsOthers": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "decision": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "juvenile": {
+            "type": "boolean"
+          },
+          "on": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personNameIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "scopeLineId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "setAsideId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "setAsideNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "setAsideReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suggestedDisposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "on",
+          "reasons",
+          "personNameIds",
+          "suggestedDisposition",
+          "allowedDispositions",
+          "juvenile",
+          "concernsOthers",
+          "decision",
+          "scopeLineId",
+          "disposition",
+          "setAsideId",
+          "setAsideReason",
+          "setAsideNote"
+        ],
+        "type": "object"
+      },
+      "CourtOrderCandidatePersonDto": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nameId",
+          "recordNumber",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "dateOfBirth"
+        ],
+        "type": "object"
+      },
+      "CourtOrderCandidatesDto": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderCandidateDto"
+            },
+            "type": "array"
+          },
+          "hiddenCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hiddenUndecidedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "juvenileNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "orderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderCandidatePersonDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reachesPersonNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scopeVersion": {
+            "type": "string"
+          },
+          "sharedReportNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "undecidedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orderId",
+          "scopeVersion",
+          "version",
+          "reachesPersonNote",
+          "juvenileNote",
+          "sharedReportNote",
+          "persons",
+          "candidates",
+          "undecidedCount",
+          "hiddenCount",
+          "hiddenUndecidedCount"
+        ],
+        "type": "object"
+      },
+      "CourtOrderDto": {
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canBeConfirmedByCaller": {
+            "type": "boolean"
+          },
+          "causeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closeCanBeConfirmedByCaller": {
+            "type": "boolean"
+          },
+          "closed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "closedNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "daysLeft": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "dueBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueSetByHand": {
+            "type": "boolean"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "finalOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hearingOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holdNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holdReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kindCode": {
+            "type": "string"
+          },
+          "kindLabel": {
+            "type": "string"
+          },
+          "logged": {
+            "$ref": "#/components/schemas/CourtOrderStepDto"
+          },
+          "matters": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderMatterDto"
+            },
+            "type": "array"
+          },
+          "noticeDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "proposed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "proposedNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proposedOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnOnly": {
+            "type": "boolean"
+          },
+          "returnOnlyHelp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scopeLines": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderScopeLineDto"
+            },
+            "type": "array"
+          },
+          "scopeVersion": {
+            "type": "string"
+          },
+          "scoped": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "setAsides": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderSetAsideDto"
+            },
+            "type": "array"
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "statutoryDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectDateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kindCode",
+          "kindLabel",
+          "effect",
+          "authority",
+          "court",
+          "causeNumber",
+          "county",
+          "signedOn",
+          "finalOn",
+          "subjectName",
+          "subjectDateOfBirth",
+          "returnOnly",
+          "returnOnlyHelp",
+          "hearingOn",
+          "receivedOn",
+          "receivedFrom",
+          "receivedBy",
+          "statutoryDueOn",
+          "dueOn",
+          "dueBasis",
+          "dueSetByHand",
+          "dueNote",
+          "daysLeft",
+          "noticeDueOn",
+          "status",
+          "statusLabel",
+          "holdReason",
+          "holdNote",
+          "logged",
+          "scoped",
+          "confirmed",
+          "closed",
+          "closedNote",
+          "proposedOutcome",
+          "proposedNote",
+          "proposed",
+          "closeCanBeConfirmedByCaller",
+          "matters",
+          "scopeLines",
+          "setAsides",
+          "scopeVersion",
+          "canBeConfirmedByCaller",
+          "version"
+        ],
+        "type": "object"
+      },
+      "CourtOrderKindDto": {
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "dateIsStatutory": {
+            "type": "boolean"
+          },
+          "dateRule": {
+            "type": "string"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "needsAuthority": {
+            "type": "boolean"
+          },
+          "returnOnlyHelp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "effect",
+          "authority",
+          "needsAuthority",
+          "dateRule",
+          "dateIsStatutory",
+          "returnOnlyHelp"
+        ],
+        "type": "object"
+      },
+      "CourtOrderListItemDto": {
+        "properties": {
+          "daysLeft": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "dueBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueIsStatutory": {
+            "type": "boolean"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effect": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kindCode": {
+            "type": "string"
+          },
+          "kindLabel": {
+            "type": "string"
+          },
+          "noticeDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "onHold": {
+            "type": "boolean"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scopeLineCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kindCode",
+          "kindLabel",
+          "effect",
+          "status",
+          "statusLabel",
+          "receivedOn",
+          "dueOn",
+          "dueBasis",
+          "dueIsStatutory",
+          "daysLeft",
+          "noticeDueOn",
+          "onHold",
+          "scopeLineCount",
+          "version"
+        ],
+        "type": "object"
+      },
+      "CourtOrderMatterBody": {
+        "properties": {
+          "arrestOrConductOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestingAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateTrackingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "CourtOrderMatterDto": {
+        "properties": {
+          "arrestOrConductOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestingAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateTrackingNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "arrestOrConductOn",
+          "offenseOn",
+          "caseNumber",
+          "arrestingAgency",
+          "stateTrackingNumber"
+        ],
+        "type": "object"
+      },
+      "CourtOrderScopeLineDto": {
+        "properties": {
+          "addedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "addedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "allowedDispositions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "readable": {
+            "type": "boolean"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retainClosed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "readable",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "disposition",
+          "personNameId",
+          "note",
+          "retainClosed",
+          "allowedDispositions",
+          "addedAtUtc",
+          "addedByName"
+        ],
+        "type": "object"
+      },
+      "CourtOrderSetAsideDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "readable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "setAsideAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "setAsideByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "readable",
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "reason",
+          "note",
+          "setAsideAtUtc",
+          "setAsideByName"
+        ],
+        "type": "object"
+      },
+      "CourtOrderStepDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "atUtc",
+          "byUserId",
+          "byName"
+        ],
+        "type": "object"
+      },
+      "CourtOrderVersionBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "CreateArrestRequest": {
@@ -7271,6 +8437,33 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "HoldCourtOrderBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
         "type": "object"
       },
       "IFormFile": {
@@ -10033,6 +11226,111 @@
         ],
         "type": "object"
       },
+      "LogCourtOrderBody": {
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "causeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finalOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hearingOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matters": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderMatterBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "receivedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnOnly": {
+            "default": false,
+            "type": "boolean"
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectDateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kindCode",
+          "subjectName"
+        ],
+        "type": "object"
+      },
       "LogReleaseRequestBody": {
         "properties": {
           "description": {
@@ -10108,6 +11406,41 @@
           "requesterKind",
           "receivedVia",
           "description"
+        ],
+        "type": "object"
+      },
+      "LoggedCourtOrder": {
+        "properties": {
+          "dueBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "dueOn",
+          "dueBasis"
         ],
         "type": "object"
       },
@@ -14489,6 +15822,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfCourtOrderListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfIncidentDto": {
         "properties": {
           "firstItemNumber": {
@@ -16109,6 +17483,33 @@
           "makeCode",
           "makeLabel",
           "model"
+        ],
+        "type": "object"
+      },
+      "ProposeCourtOrderCloseBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
         ],
         "type": "object"
       },
@@ -18536,6 +19937,42 @@
           "isCitationEligible",
           "isActive",
           "linkedAtUtc"
+        ],
+        "type": "object"
+      },
+      "RecordCourtOrderReceiptBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "receivedOn",
+          "receivedFrom",
+          "receivedBy"
         ],
         "type": "object"
       },
@@ -22659,6 +24096,43 @@
         ],
         "type": "object"
       },
+      "SetAsideCourtOrderCandidatesBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderCandidateBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "records",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SetCargoTheftRequest": {
         "properties": {
           "cargoTheft": {
@@ -22670,6 +24144,34 @@
         },
         "required": [
           "cargoTheft"
+        ],
+        "type": "object"
+      },
+      "SetCourtOrderDueDateBody": {
+        "properties": {
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "dueOn"
         ],
         "type": "object"
       },
@@ -24318,6 +25820,83 @@
         },
         "required": [
           "issueDate"
+        ],
+        "type": "object"
+      },
+      "UpdateCourtOrderBody": {
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "causeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "court": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finalOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hearingOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnOnly": {
+            "default": false,
+            "type": "boolean"
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectDateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "subjectName"
         ],
         "type": "object"
       },
@@ -32084,6 +33663,983 @@
         "summary": "Change one setting",
         "tags": [
           "Configuration"
+        ]
+      }
+    },
+    "/api/v1/court-orders": {
+      "get": {
+        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). kind is one of the codes GET /court-orders/kinds lists. Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders; the kind filter is left out of the row.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCourtOrderListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The court order queue: one page of the agency's orders, the soonest date first",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "post": {
+        "description": "Needs court-order.write and court-order.read. kindCode is one GET /court-orders/kinds lists (another is a 422 court-order.kind). subjectName is the person as the order states it; the driver licence and social security numbers on the order are not stored (search the name index with them). receivedOn, receivedFrom (Court, StateRepository, Prosecutor, Other) and receivedBy (SecureEmail, ElectronicTransmission, Fax, CertifiedMail, HandDelivery, Other) are given together; left out, the entry is a petition notice (Noticed) with no date until the order arrives (POST /court-orders/{id}/receipt). court is required unless the state repository sent the order's information on. returnOnly marks an order to destroy records entered under a provision that does not allow obliteration. The date is worked out from the receipt and stored with its basis. A refused entry takes no number.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogCourtOrderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedCourtOrder"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Log a court order, or a petition notice that came before one; 201 with its id, number and date",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/kinds": {
+      "get": {
+        "description": "Needs court-order.read. A Texas agency is offered the Texas statutes' kinds and the generic ones; any other agency only the generic ones, which cite no statute (the clerk types the authority the order cites: needsAuthority).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CourtOrderKindDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The kinds of court order the agency's state offers, with the law each rests on and how its date is counted",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}": {
+      "get": {
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person) has readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. Audited as a view of the order.",
+        "operationId": "api.v1.court-orders.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One court order: as received, its matters, its scope, what was set aside, and where it stands",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "put": {
+        "description": "Needs court-order.write. Replaces every field it carries: a field left out is cleared. The kind never changes. A correction to what the order says (the person, the court and cause, the county, the day signed, the law cited, return-only) takes a declared or confirmed scope back to Received; the day it became final and a hearing date do not. expectedVersion is the version you read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCourtOrderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an order's details as received; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/candidates": {
+      "get": {
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Each has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. juvenile marks a record whose line needs the adviser's instruction under juvenileNote, and concernsOthers a report whose removal whole needs it under sharedReportNote. Audited as a view of the order; the records are not named in the trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderCandidatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records the search proposes for the order, each with why it matched and how it is decided",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/close": {
+      "post": {
+        "description": "Needs court-order.write. outcome is one of NoRecords, CannotIdentify, Withdrawn. NoRecords and CannotIdentify need a received order with no line in its scope and every candidate set aside (court-order.candidates-undecided); Withdrawn needs a note and nothing carried out, and a petition notice that never became an order is withdrawn at once.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeCourtOrderCloseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Propose closing the order without an effect; a second person confirms it; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/close/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CourtOrderVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take back a proposed close; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/close/confirm": {
+      "post": {
+        "description": "Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and version the order's version (both required): a proposal made again since is refused. Refused for the proposer unless the agency allows it, when the order holds a record you cannot open, and while a candidate entered since the proposal is undecided.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmCourtOrderCloseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm the proposed close as read: the second person; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/confirm": {
+      "post": {
+        "description": "Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, for the person who declared it complete unless the agency allows the same user to confirm (court-order.second-person), when the scope holds a record you cannot open, in it or set aside (court-order.scope.unreadable), and while a candidate entered since is undecided.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmCourtOrderScopeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm the scope as read: the second person; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/due-date": {
+      "post": {
+        "description": "Needs court-order.write. An agency target moves to any date from the day of receipt, with a note saying why; a date the law sets can only be brought forward (422 court-order.date).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCourtOrderDueDateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set the date the order is worked to by hand; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/hold": {
+      "post": {
+        "description": "Needs court-order.write. reason is one of AppealPending, LitigationHold, AdviserReview, Other; Other needs a note.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldCourtOrderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put the order on hold: it cannot be confirmed or carried out, and its date keeps counting; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/matters": {
+      "post": {
+        "description": "Needs court-order.write. A matter is what is charged or alleged, its arrest or conduct date and offense date, the case or cause number, the arresting agency as written and the state tracking number. It opens a declared or confirmed scope again. Read the order for its new version.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCourtOrderMatterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a matter the order lists; 201 with its id",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/matters/{matterId}": {
+      "delete": {
+        "description": "Needs court-order.write. expectedVersion (query) is the version you read. A matter that is not on the order is a 422 court-order.matter.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take a matter off the order; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/receipt": {
+      "post": {
+        "description": "Needs court-order.write. After a petition notice, or after the court was told the order could not be matched (CannotIdentify), this records the order's arrival and the order is Received; otherwise it corrects the receipt. The dates are worked out again from it; a date set by hand is kept only while it still fits.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCourtOrderReceiptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record when and how the order arrived, or correct it; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/release-hold": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CourtOrderVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Release the order's hold; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope": {
+      "post": {
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else): 422 court-order.note says which. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddCourtOrderScopeLineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Put a record in the order's scope with what is to happen to it; 201 with the line's id",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope/complete": {
+      "post": {
+        "description": "Needs court-order.write. The order is Received, has at least one line and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CourtOrderVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Declare the scope complete; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CourtOrderVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Open a scope that was declared complete or confirmed; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope/{lineId}": {
+      "delete": {
+        "description": "Needs court-order.write and the line's record readable by you, unless the record no longer exists at all. expectedVersion (query) is the version you read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take a record out of the scope; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "put": {
+        "description": "Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). Replaces the line's disposition, person, note and retainClosed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCourtOrderScopeLineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change what is to happen to a record in the scope; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/set-aside": {
+      "post": {
+        "description": "Needs court-order.write. records are up to 200 candidates (recordType Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAsideCourtOrderCandidatesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record that the order does not cover these candidates, with one reason; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/set-aside/{setAsideId}": {
+      "delete": {
+        "description": "Needs court-order.write and the record readable by you, unless it no longer exists. expectedVersion (query) is the version you read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "setAsideId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedVersion",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take a set-aside back, so its record is undecided again; 200 with the order",
+        "tags": [
+          "Court orders"
         ]
       }
     },
@@ -44497,6 +47053,9 @@
     },
     {
       "name": "Reports"
+    },
+    {
+      "name": "Court orders"
     }
   ]
 }
