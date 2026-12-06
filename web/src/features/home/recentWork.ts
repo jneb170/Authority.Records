@@ -2,17 +2,29 @@
 // report's review where it waits on someone. The server sends four record types (GET /api/v1/me/recent-work).
 import type { MyWorkItem } from './api';
 
-const areas: Record<string, { path: string; label: string }> = {
+const areas: Record<string, { path?: string; label: string }> = {
   Incident: { path: 'incidents', label: 'Incident' },
   Arrest: { path: 'arrests', label: 'Arrest' },
   Citation: { path: 'citations', label: 'Citation' },
   Name: { path: 'names', label: 'Name' },
+  // The record types only "My open locks" lists. A narrative and a vehicle have no React screen of their own yet.
+  Location: { path: 'locations', label: 'Location' },
+  Narrative: { label: 'Narrative' },
+  PropertyItem: { path: 'property', label: 'Property' },
+  Vehicle: { label: 'Vehicle' },
+  ProtectionOrder: { path: 'protection-orders', label: 'Protection order' },
+  Warrant: { path: 'warrants', label: 'Warrant' },
 };
 
 /** The record's screen, by its id; home for a type this page does not know, rather than a broken link. */
 export function recordHref(item: Pick<MyWorkItem, 'recordType' | 'recordId'>): string {
   const area = areas[item.recordType];
-  return area ? `/app/${area.path}/${item.recordId}` : '/app/';
+  return area?.path ? `/app/${area.path}/${item.recordId}` : '/app/';
+}
+
+/** True for a record type that has its own screen to link to. */
+export function hasRecordScreen(recordType: string): boolean {
+  return Boolean(areas[recordType]?.path);
 }
 
 export function recordTypeLabel(recordType: string): string {

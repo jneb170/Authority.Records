@@ -106,9 +106,7 @@ export function HomeScreen() {
         />
       )}
       {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
-      {can(Permissions.recordsRead) && readsRecords && (
-        <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
-      )}
+      {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
       {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
     </>
   );
