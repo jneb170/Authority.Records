@@ -255,8 +255,9 @@ internal static class CourtOrderCandidateSearch
             .Where(n => n.IsDeleted && n.NameType == NameTypes.Person && n.MergedIntoNameId == null);
         var words = probes.SelectMany(p => MatchWords(p.LastOrBusinessName).Concat(MatchWords(p.FirstName))).Distinct().ToList();
         var deleted = new List<(Guid Id, string Last, string? First, DateTime? Birth)>();
+        // The words have no apostrophes or periods ("o'brien" is "obrien"), so neither has the stored name compared with them.
         foreach (var word in words)
-            deleted.AddRange((await deletedNames.Where(n => n.LastOrBusinessName.ToLower().Contains(word))
+            deleted.AddRange((await deletedNames.Where(n => n.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", "").Contains(word))
                     .Select(n => new { n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth }).ToListAsync(cancellationToken))
                 .Select(n => (n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth)));
         if (probes.FirstOrDefault()?.DateOfBirth is { } birth)

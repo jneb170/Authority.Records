@@ -36,10 +36,10 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
 
     private Task<LoggedCourtOrder> LogAsync(
         string kind = CourtOrderKinds.TexasExpunction, string subject = SubjectName, DateOnly? birth = null, DateOnly? matterDay = null,
-        string? authority = null) =>
+        string? authority = null, bool noBirth = false) =>
         Send(new LogCourtOrderCommand(
             kind, "County Court at Law No. 9", "CR-2025-00417-EXP", "Example", null, null, subject,
-            birth ?? DateOnly.FromDateTime(SubjectBirth), authority,
+            noBirth ? null : birth ?? DateOnly.FromDateTime(SubjectBirth), authority,
             ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
             Matters: [new CourtOrderMatterInput("Theft of property", matterDay ?? new DateOnly(2025, 3, 9), null, null, null, null)]));
 
@@ -781,5 +781,74 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
             Send(new RemoveCourtOrderSetAsideCommand(logged.Id, null, hidden.Id)));
         Assert.Equal("Record not found.", takeBack.Message);
         ActWith(Clerk);
+    }
+
+    [Fact]
+    public async Task A_deleted_name_written_with_an_apostrophe_is_still_found()
+    {
+        var person = await CreateNameAsync("O'Brien", "Sean", new DateTime(1980, 2, 2));
+        var incident = await CreateIncidentAsync();
+        await InvolveAsync(incident, person, "Suspect");
+        await Send(new Modules.Records.Application.Names.Commands.SoftDeleteName.SoftDeleteNameCommand(person));
+        await DeliverOutboxAsync();
+
+        var logged = await LogAsync(subject: "Sean O'Brien", noBirth: true);
+        Assert.Contains((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == incident);
+    }
+
+    [Fact]
+    public async Task A_caller_who_cannot_read_name_records_cannot_set_a_candidate_aside_or_put_a_record_on_the_order()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var stranger = await ArrestOfAsync(await CreateNameAsync("Ottoline", "Brack", new DateTime(1971, 1, 1)), DaysAgo(60));
+        var logged = await LogAsync();
+
+        // Whether the record is a candidate, the person's or a stranger's, the answer is the same: not found.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        foreach (var id in new[] { arrest, stranger })
+        {
+            var setAside = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAsideCourtOrderCandidatesCommand(
+                logged.Id, null, [new(CourtOrders.ArrestRecord, id)], CourtOrders.DifferentPerson)));
+            Assert.Equal("Record not found.", setAside.Message);
+            var line = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, id, CourtOrders.Remove)));
+            Assert.Equal("Record not found.", line.Message);
+        }
+        ActWith(Clerk);
+    }
+
+    [Fact]
+    public async Task The_confirmation_flags_agree_with_the_server()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        await ArrestOfAsync(person, DaysAgo(30), incident);
+        var logged = await LogAsync();
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null,
+            (await CandidatesAsync(logged.Id)).Candidates.Where(c => c.RecordId != incident)
+                .Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList(), CourtOrders.NotCoveredByOrder, "Not this one."));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Remove));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        // A victim added to the report after the line was put on it: the scope is not confirmed, and the order says so.
+        await InvolveAsync(incident, await CreateNameAsync("Pemberton", "Vale", new DateTime(1985, 6, 6)), "Victim");
+        ActAs(Supervisor, AgencyA);
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.Equal(0, order.UndecidedCandidates);
+        Assert.False(order.CanBeConfirmedByCaller);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
+        Assert.Equal("court-order.note", refused.Code);
+
+        // A withdrawal does not rest on the candidates: a record entered since does not hold it, nor the flag.
+        ActAs(UserA, AgencyA);
+        await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.Withdrawn, "Logged twice."));
+        await ArrestOfAsync(person, DaysAgo(2));
+        ActAs(Supervisor, AgencyA);
+        order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.True(order.CloseCanBeConfirmedByCaller);
+        await Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.Withdrawn, Guid.Parse(order.Version)));
+        ActAs(UserA, AgencyA);
     }
 }

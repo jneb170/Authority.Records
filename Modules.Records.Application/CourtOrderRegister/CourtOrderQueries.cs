@@ -113,7 +113,8 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// </param>
 /// <param name="CanBeConfirmedByCaller">
 /// False when the agency requires another user and the caller declared the scope complete, when the scope holds a
-/// record the caller cannot open, in it or set aside, or while a candidate is undecided; the server refuses each. It does not say whether the caller holds
+/// record the caller cannot open, in it or set aside, while a candidate is undecided, or while a line lacks the adviser's
+/// instruction it now needs; the server refuses each. It does not say whether the caller holds
 /// <c>court-order.confirm</c>: a screen reads that from the session, as for every other action.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
@@ -354,11 +355,15 @@ public sealed class GetCourtOrderHandler(
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
-        // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates.
-        int? undecided = order.Status == CourtOrders.Scoped
-                         || (order.Status == CourtOrders.Received && order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify)
+        // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates. A line that
+        // now needs the adviser's instruction holds the scope's confirmation too.
+        var closeRestsOnCandidates = order.Status == CourtOrders.Received && order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify;
+        int? undecided = order.Status == CourtOrders.Scoped || closeRestsOnCandidates
             ? await CourtOrderCandidateSearch.UndecidedAsync(db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken)
             : null;
+        var linesNeedingNote = order.Status == CourtOrders.Scoped
+            ? await CourtOrderRules.LinesNeedingNoteAsync(db, access, tenant, zones, agencyId, order, cancellationToken)
+            : 0;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -371,7 +376,7 @@ public sealed class GetCourtOrderHandler(
             Step(order.ClosedAtUtc, order.ClosedByUserId), order.ClosedNote,
             order.ProposedOutcome, order.ProposedNote, Step(order.ProposedAtUtc, order.ProposedByUserId),
             order.ProposedOutcome is not null && !(settings.RequiresAnotherUser && order.ProposedByUserId == callerId)
-                && allReadable && undecided is null or 0,
+                && allReadable && (!closeRestsOnCandidates || undecided is null or 0),
             order.Matters.OrderBy(m => m.ArrestOrConductOn).ThenBy(m => m.Description).Select(m => new CourtOrderMatterDto(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
             order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => readable.Contains(l.Id)
@@ -391,7 +396,7 @@ public sealed class GetCourtOrderHandler(
             undecided,
             order.ScopeVersion.ToString(),
             order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
-                && allReadable && undecided is null or 0,
+                && allReadable && undecided is null or 0 && linesNeedingNote == 0,
             order.ContentVersion.ToString());
     }
 }
@@ -448,7 +453,8 @@ public sealed class GetCourtOrderCandidatesHandler(
         var removing = order.Effect == CourtOrders.Remove;
         var concernsOthers = removing
             ? await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, found.PersonAndMergedNameIds, refs, cancellationToken)
-            : new HashSet<Guid>();
+            : await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, found.PersonAndMergedNameIds,
+                refs.Where(r => r.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord).ToList(), cancellationToken);
 
         // A deleted record is shown by its number to whoever may put it on an order (D8); its date only to those who may
         // see the type's deleted records in the ordinary way (D30).
@@ -484,7 +490,7 @@ public sealed class GetCourtOrderCandidatesHandler(
                 withheld ? null : c.On,
                 withheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
-                Suggested(order, c.RecordType, others == true),
+                Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)),
                 CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly),
                 juvenile.Contains(c.RecordId),
                 others,
@@ -506,15 +512,16 @@ public sealed class GetCourtOrderCandidatesHandler(
         [CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord];
 
     /// <summary>
-    /// Where the order's effect starts a record (D14): the person's arrest or citation is removed, and nothing is suggested
-    /// for someone else's; an incident or case is removed whole when it concerns nobody else, otherwise the person is taken
+    /// Where the order's effect starts a record (D14): nothing is suggested for someone else's arrest or citation, under any
+    /// effect; the person's is removed; an incident or case is removed whole when it concerns nobody else, otherwise the person is taken
     /// out of it (removed whole, on the adviser's instruction, under a return-only order). Every other effect has one
     /// disposition per record.
     /// </summary>
     private static string? Suggested(CourtOrder order, string recordType, bool concernsOthers) => order.Effect switch
     {
-        CourtOrders.Remove when recordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord =>
-            concernsOthers ? null : CourtOrders.Remove,
+        // Someone else's arrest or citation (a date of birth or a matter's day found it) is suggested for nothing.
+        _ when concernsOthers && recordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord => null,
+        CourtOrders.Remove when recordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord => CourtOrders.Remove,
         CourtOrders.Remove => concernsOthers && !order.ReturnOnly ? CourtOrders.Obliterate : CourtOrders.Remove,
         CourtOrders.ReIdentify => CourtOrders.ReIdentify,
         CourtOrders.Restrict => CourtOrders.Restrict,

@@ -539,8 +539,21 @@ internal static class CourtOrderRules
     /// </summary>
     public static void RequireNoHiddenLineOn(RecordAccess access, CourtOrder order, string recordType, Guid recordId)
     {
+        RequireNameRead(access);
         if (!access.CanReadNames
             && order.ScopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId && l.PersonNameId is not null))
+            throw new InvalidOperationException("Record not found.");
+    }
+
+    /// <summary>
+    /// Putting a record on an order, changing its line, or setting a candidate aside is a judgement about who the person on
+    /// it is, made against the name index the candidates come from: a caller who cannot read name records gets "not found"
+    /// for every record, so neither a success nor a refusal (a set-aside answering only a candidate, a line refused for
+    /// want of the adviser's note on a juvenile's or someone else's record) tells them what the index or the record holds.
+    /// </summary>
+    public static void RequireNameRead(RecordAccess access)
+    {
+        if (!access.CanReadNames)
             throw new InvalidOperationException("Record not found.");
     }
 
@@ -942,6 +955,8 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
         order.EnsureVersion(request.ExpectedVersion);
         var access = db.Access;
         await CourtOrderRules.RequireLineRecordReadableAsync(db, access, order, request.LineId, cancellationToken);
+        if (order.ScopeLines.Any(l => l.Id == request.LineId))
+            CourtOrderRules.RequireNameRead(access);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var noteNeeded = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { } line
             ? await CourtOrderRules.NoteNeededBecauseAsync(
