@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { MaintenanceBanner } from './MaintenanceBanner';
-import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
+import { maintenanceNoticeQuery, noticeId, type MaintenanceNotice } from './maintenanceNotice';
 
 function mount(notice: MaintenanceNotice | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -52,5 +52,11 @@ describe('MaintenanceBanner', () => {
     // A new time is a new notice.
     mount({ ...notice, atUtc: new Date(Date.now() + 7_200_000).toISOString() });
     expect(screen.getByTestId('maintenance-banner')).toBeInTheDocument();
+  });
+
+  it('writes the dismissal id the classic pages read (MaintenanceBannerTests asserts the same literal)', () => {
+    expect(noticeId({ message: 'Restart for an update.', atUtc: '2026-12-07T09:07:00Z' })).toBe(
+      '2026-12-07T09:07:00Z|Restart for an update.',
+    );
   });
 });

@@ -57,10 +57,10 @@ describe('WhatsNewPanel', () => {
     expect(screen.getByTestId('whats-new')).toBeInTheDocument();
   });
 
-  it('opens again when a newer version ships', () => {
-    seenOld();
+  it('does not open for an older release than the one already seen (a rollback)', () => {
+    window.localStorage.setItem('authority.releaseNotes.seen.u1', '2026-12-20');
     mount('u1');
-    expect(screen.getByTestId('whats-new')).toBeInTheDocument();
+    expect(screen.queryByTestId('whats-new')).toBeNull();
   });
 
   it('stays closed with no release notes', () => {

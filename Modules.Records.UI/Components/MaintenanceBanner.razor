@@ -10,7 +10,7 @@
 @inject NavigationManager Nav
 @inject TimeProvider Time
 
-@if (_notice is not null && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
+@if (_notice is not null && _dismissalRead && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
 {
     <div class="alert alert-warning maintenance-banner d-flex align-items-start gap-2" role="status">
         <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>Maintenance.</strong>
@@ -26,15 +26,27 @@
 
     private MaintenanceNoticeDto? _notice;
     private bool _dismissed;
+    // Whether sessionStorage has been read: it cannot be while the page is prerendered, so the banner waits for it
+    // instead of flashing for a user who already dismissed it.
+    private bool _dismissalRead;
+    private bool _rendered;
 
     /// <summary>What identifies a notice: its time in whole seconds (UTC) and its message, as the React app writes it.</summary>
     public static string NoticeId(MaintenanceNoticeDto notice) =>
-        $"{notice.AtUtc.ToUniversalTime():yyyy-MM-ddTHH:mm:ss}Z|{notice.Message}";
+        $"{notice.AtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}Z|{notice.Message}";
 
     protected override async Task OnInitializedAsync()
     {
         Nav.LocationChanged += OnLocationChanged;
         await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _rendered = true;
+        await ReadDismissalAsync();
+        StateHasChanged();
     }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
@@ -55,7 +67,14 @@
             // A banner must never stop a page: no notice, no banner.
             _notice = null;
         }
+        await ReadDismissalAsync();
+    }
+
+    private async Task ReadDismissalAsync()
+    {
         _dismissed = false;
+        if (!_rendered) return; // still prerendering: OnAfterRenderAsync reads it
+        _dismissalRead = true;
         if (_notice is null) return;
         try
         {
@@ -63,7 +82,7 @@
         }
         catch (Exception)
         {
-            // Storage blocked, or the circuit is not connected yet: show the notice.
+            // Storage blocked, or the circuit is not connected: show the notice.
         }
     }
 
