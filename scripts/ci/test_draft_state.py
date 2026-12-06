@@ -29,12 +29,15 @@ def step_script(workflow: str) -> str:
     return textwrap.dedent(run["script"])
 
 
+ARGS: list[str] = []
+
+
 def run_step(script: str, payload_draft: str, gh_body: str):
     """Runs the script with a fake `gh` and returns (draft output, combined log)."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = pathlib.Path(tmp)
         gh = tmp_path / "gh"
-        gh.write_text("#!/bin/bash\n" + gh_body)
+        gh.write_text('#!/bin/bash\necho "$@" >> "$(dirname "$0")/args"\n' + gh_body)
         gh.chmod(0o755)
         out = tmp_path / "output"
         out.write_text("")
@@ -47,9 +50,10 @@ def run_step(script: str, payload_draft: str, gh_body: str):
             "RETRY_DELAY": "0",
             "GH_TOKEN": "x",
         }
-        done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)
+        done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stdout + done.stderr
         values = dict(line.split("=", 1) for line in out.read_text().splitlines())
+        ARGS.append((tmp_path / "args").read_text())
         return values["draft"], done.stdout + done.stderr
 
 
@@ -65,6 +69,12 @@ class DraftStateTests(unittest.TestCase):
             draft, log = run_step(script, "true", "echo false\n")
             self.assertEqual("false", draft)
             self.assertIn("going by the PR", log)
+
+    def test_it_reads_this_pr_draft_field(self):
+        for script in self.each_workflow():
+            ARGS.clear()
+            run_step(script, "true", "echo false\n")
+            self.assertEqual(["api repos/owner/repo/pulls/531 --jq .draft\n"], ARGS)
 
     def test_draft_pr_stays_a_draft(self):
         for script in self.each_workflow():
@@ -109,6 +119,19 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("!github.event.pull_request.draft", text)
                 self.assertIn("steps.draft.outputs.draft != 'true'", text)
                 self.assertIn("pull-requests: read", text)
+                # The step is PR-only, named `draft`, and runs before the checkout that depends on it.
+                step = text.index("      - name: Is the PR a draft now?")
+                self.assertLess(step, text.index("      - uses: actions/checkout@v7"))
+                self.assertIn("        id: draft\n        if: github.event_name == 'pull_request'\n", text[step:])
+
+    def test_nightly_callers_grant_what_the_called_changes_jobs_ask_for(self):
+        # A called workflow's jobs cannot exceed the permissions of the calling job, or the run is refused at startup.
+        nightly = (ROOT / ".github/workflows/nightly.yml").read_text()
+        for workflow in WORKFLOWS:
+            with self.subTest(workflow=workflow):
+                m = re.search(r"^    uses: \./\.github/workflows/%s\n(?:    (?!permissions:).*\n|      .*\n)*?    permissions:\n(?P<p>(?:      .*\n)+)" % re.escape(workflow), nightly, re.M)
+                self.assertIsNotNone(m, f"nightly.yml has no calling job for {workflow}")
+                self.assertIn("pull-requests: read", m["p"])
 
 
 if __name__ == "__main__":

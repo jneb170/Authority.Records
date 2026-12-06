@@ -90,7 +90,7 @@ jobs:
             live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .draft)" || live=""
             if [ "$live" = "true" ] || [ "$live" = "false" ]; then break; fi
             live=""
-            sleep "$((attempt * ${RETRY_DELAY:-2}))"
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * ${RETRY_DELAY:-2}))"; fi
           done
           if [ -z "$live" ]; then
             echo "::warning::Could not read PR #$PR_NUMBER; treating it as ready so the full set runs."
