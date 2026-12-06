@@ -640,6 +640,29 @@ public sealed class SettingsCatalogTests
     }
 
     [Fact]
+    public async Task The_agency_settings_handlers_refuse_an_audit_setting_even_past_their_validators()
+    {
+        // Roadmap 1.4 PR 5c (D20): a path that sends a handler the command without its validator still cannot write one.
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AuditPurgeSuspended, "true"));
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
+            .Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AuditPurgeSuspended, "false"), CancellationToken.None));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant)
+            .Handle(new ResetAgencySettingCommand(ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant)
+                .Handle(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(
+                    ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
+
+        var row = Assert.Single(db.AgencyConfigurations.Where(c => c.AgencyId == agencyId));
+        Assert.Equal(("true", false), (row.Value, row.IsDeleted));
+    }
+
+    [Fact]
     public async Task Moving_to_a_state_whose_floor_a_stored_value_is_under_is_refused()
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
