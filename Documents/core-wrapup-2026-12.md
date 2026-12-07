@@ -204,6 +204,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - refused Change commands name their record in the audit row (#500);
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
+  - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
@@ -252,6 +253,10 @@ The owner answered "All as recommended" on 7 December (about 07:05 CST).
 
 - **A. 1.12 (questions 1 to 9, `Documents/specs/1.12-location-index.md`):** all as recommended; re-sized from M to L; the roadmap's sentence about beat or district read scope now says it is built on request only.
 - **B. #572's optional question (1.3, `Documents/specs/1.3-permissions-remaining.md`):** a unit-only supervisor whom a colleague assigns a task sees the incident through that grant and may then name themselves while it lasts; kept as built, no further refusal.
+
+## Owner decisions (7 December, about 15:30 UTC)
+
+The owner answered "All as recommended" on 7 December (about 09:30 CST) on #579's (1.27 PR 3's) two questions, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 15:30 UTC)"): saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) stay unrefused after a pseudonym withdrawal until the queued follow-up gives them the incident's version; release copies withhold dates of birth for every protected person, kept.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
