@@ -6,6 +6,8 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.CancelCaseTask;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -14,6 +16,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -33,17 +36,18 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
     private static readonly Guid Listed = Guid.NewGuid();
 
     private static readonly Guid Detective = Guid.NewGuid();
+    private static readonly Guid TaskWorker = Guid.NewGuid();
 
     protected override void ConfigureServices(IServiceCollection services) =>
         services.AddSingleton<ICaseAssigneeDirectory>(new Detectives());
 
-    /// <summary>The detective may hold cases in agency A; nobody else does.</summary>
+    /// <summary>The detective and the task worker may hold cases in agency A; nobody else does.</summary>
     private sealed class Detectives : ICaseAssigneeDirectory
     {
         public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
         public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(userId == Detective);
+            Task.FromResult(userId == Detective || userId == TaskWorker);
     }
 
     private void As(Guid user, string role)
@@ -286,6 +290,30 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
         var granted = await RowsAsync(incidentId, "RecordAccessGranted");
         Assert.Single(granted.Where(r => r.Payload!.Contains("\"Contributor\"") && r.Payload.Contains(contributor.ToString())));
         Assert.Single(granted.Where(r => r.Payload!.Contains("\"Investigator\"") && r.Payload.Contains(Detective.ToString())));
+    }
+
+    [Fact]
+    public async Task A_case_tasks_assignee_gets_a_grant_row_of_their_own_and_cancelling_the_task_ends_it()
+    {
+        UserRoles[TaskWorker] = RoleNames.Officer;
+        UserAgencies[TaskWorker] = AgencyA;
+        var incidentId = await IncidentAsync();
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var taskId = await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Interview the neighbour.", TaskWorker,
+            DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7)));
+
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+
+        var granted = Assert.Single((await RowsAsync(incidentId, "RecordAccessGranted")).Where(r => r.Payload!.Contains("\"TaskAssignee\"")));
+        Assert.Contains(TaskWorker.ToString(), granted.Payload);
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new CancelCaseTaskCommand(taskId, "No longer needed."));
+        var ended = Assert.Single((await RowsAsync(incidentId, "RecordAccessGrantEnded")).Where(r => r.Payload!.Contains("\"TaskAssignee\"")));
+        Assert.Contains(TaskWorker.ToString(), ended.Payload);
     }
 
     [Fact]

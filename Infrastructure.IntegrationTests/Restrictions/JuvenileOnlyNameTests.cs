@@ -9,6 +9,8 @@ using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -39,6 +41,8 @@ using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
@@ -580,6 +584,29 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActAsReader(Reader.Outsider);
         Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
         Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: people.Juvenile))).Items);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_vehicles_driver_or_owner_place_on_an_unrestricted_report_keeps_the_name_visible(bool driver)
+    {
+        var people = await ReportAsync();
+
+        // The author, who sees the juvenile, records them as a vehicle's driver or registered owner on an unrestricted report.
+        ActAsReader(Reader.Author);
+        var other = await CreateIncidentAsync();
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Unknown, ModelYear = 2003, MakeCode = "HOND", Model = "Accord", StyleCode = "4D",
+            PrimaryColorCode = "SIL", VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+        var facts = driver ? new ReportVehicleFactsInput { DriverNameId = people.Juvenile } : new ReportVehicleFactsInput { OwnerNameId = people.Juvenile };
+        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, other, vehicle,
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle"), null, facts));
+
+        ActAsReader(Reader.Outsider);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
     }
 
     [Fact]
