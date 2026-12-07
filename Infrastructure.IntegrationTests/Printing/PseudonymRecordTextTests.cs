@@ -202,19 +202,27 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_case_summary_cut_short_inside_a_name_drops_the_cut_word_for_a_user_without_the_permission()
+    public async Task A_case_summary_cut_short_inside_a_victims_details_is_screened_from_the_whole_description()
     {
-        // The case keeps the first 500 characters: the victim's surname is cut through at the end.
-        var description = new string('x', 482) + " Alma Pseudovictim";
+        // The case keeps the first 500 characters: the cut falls inside the victim's date of birth, whose part alone would
+        // no longer be found, and the phone after it is cut off.
+        const string tail = " Alma Pseudovictim, born June 1, 1980, phone 512 555 0147.";
+        var description = new string('x', 498 - tail.IndexOf("1980", StringComparison.Ordinal)) + tail;
         var report = await ReportAsync(description);
         await Send(new OpenCaseCommand(report.IncidentId));
         await Send(new RebuildReadModelsCommand());
         ActWith(NonHolder);
 
-        var summary = (await Send(new GetCasesQuery(CaseQueue.All))).Single(c => c.IncidentId == report.IncidentId).IncidentSummary;
+        var listed = (await Send(new GetCasesQuery(CaseQueue.All))).Single(c => c.IncidentId == report.IncidentId).IncidentSummary;
+        var detail = (await Send(new GetCaseByIncidentQuery(report.RecordNumber)))!.Summary.IncidentSummary;
 
-        Assert.DoesNotContain("Pseud", summary);
-        Assert.EndsWith("[A.B.]…", summary);
+        foreach (var summary in new[] { listed, detail })
+        {
+            Assert.DoesNotContain("Pseud", summary);
+            Assert.DoesNotContain("June", summary);
+            Assert.DoesNotContain("512", summary);
+            Assert.Contains("[A.B.], born " + PseudonymText.Withheld, summary);
+        }
     }
 
     [Fact]
@@ -336,6 +344,9 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
     public async Task The_release_workbench_masks_the_victim_in_free_text_for_a_preparer_without_the_permission()
     {
         var report = await ReportAsync();
+        // A household member with the victim's phone: their row's copy of it is the victim's too.
+        var kin = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId,
+            await CreateNameAsync("Kinsdottir", "Bea", Adult, phone: "512-555-0147"), await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
             ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [report.IncidentId]));
         var copyId = await Send(new CreateReleaseCopyCommand(request.Id, report.IncidentId, ReleaseCopies.Report));
@@ -353,6 +364,9 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var masked = description.Value.IndexOf(PseudonymText.MaskCharacter);
         Assert.Equal(Described.IndexOf("Alma", StringComparison.Ordinal), masked);
         Assert.Contains(description.MandatorySpans, s => s.Start == masked && s.Replacement == "A.B.");
+        var kinContact = copy.Sections.SelectMany(s => s.Elements).Single(e => e.Key == $"person.{kin}.contact");
+        Assert.DoesNotContain("0147", kinContact.Value);
+        Assert.Contains(PseudonymText.MaskCharacter, kinContact.Value!);
         Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
 
         ActWith(Holder);

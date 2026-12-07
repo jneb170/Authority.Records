@@ -57,6 +57,8 @@ public sealed class GetMyCaseTasksHandler(
         // details of a victim with a pseudonym on the case's incident replaced for a caller who may not see them, as the
         // case screen shows them.
         var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, cases.Values.Select(c => (Guid?)c.IncidentId), cancellationToken);
+        var summary = await ScreenPseudonyms.SummariesAsync(
+            db, screens, cases.Values.Select(c => (c.IncidentId, (string?)c.IncidentSummary)), CaseReadModel.MaxSummaryLength, cancellationToken);
 
         return dtos
             .Where(t => cases.ContainsKey(t.CaseId))
@@ -68,7 +70,7 @@ public sealed class GetMyCaseTasksHandler(
                     t with { Instructions = screen.Text(t.Instructions) ?? t.Instructions, CancelReason = screen.Text(t.CancelReason) },
                     c.IncidentRecordNumber,
                     c.IncidentNum,
-                    screen.Excerpt(c.IncidentSummary, CaseReadModel.MaxSummaryLength),
+                    summary(c.IncidentId, c.IncidentSummary),
                     c.Status,
                     c.PrimaryInvestigatorUserId is { } id ? investigators.GetValueOrDefault(id) : null);
             })

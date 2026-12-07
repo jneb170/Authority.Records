@@ -190,6 +190,35 @@ internal sealed class ScreenPseudonyms
         incident is null ? null : (await IncidentsAsync(db, user, [incident], cancellationToken, forEdit))[0];
 
     /// <summary>
+    /// Incident summaries as a screen shows them (roadmap 1.27). A case keeps its incident's description cut at
+    /// <paramref name="maxLength"/>, and the cut can fall inside a victim's name, phone or date of birth, whose part is no
+    /// longer found. So for a caller who may not see a victim's details, a summary cut short is screened from the incident's
+    /// whole description, read to decide, and cut after; anything else as <see cref="ScreenSubstitution.Text"/> shows it.
+    /// </summary>
+    public static async Task<Func<Guid, string?, string?>> SummariesAsync(
+        IApplicationDbContext db, ScreenPseudonyms screens, IEnumerable<(Guid IncidentId, string? Summary)> rows, int maxLength,
+        CancellationToken cancellationToken)
+    {
+        var cut = screens.IsEmpty
+            ? []
+            : rows.Where(r => r.Summary is { } summary && summary.Length >= maxLength
+                    && screens.For(r.IncidentId) is { IsNothing: false, SeesTrueName: false })
+                .Select(r => r.IncidentId).Distinct().ToList();
+        var whole = cut.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+                .Where(i => cut.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, i => i.Description, cancellationToken);
+        return (incidentId, summary) =>
+        {
+            var screen = screens.For(incidentId);
+            if (whole.TryGetValue(incidentId, out var description) && screen.Text(description) is { } shown)
+                return shown.Length > maxLength ? shown[..maxLength] : shown;
+            return screen.Excerpt(summary, maxLength);
+        };
+    }
+
+    /// <summary>
     /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
     /// arrest is linked to, whatever the caller can see (the prints read them the same way). A citation's own screens keep
     /// the true name (the owner's ruling of 6 December 2026), so a citation gives none.
@@ -369,8 +398,9 @@ internal sealed class ScreenSubstitution
 
     /// <summary>
     /// As <see cref="Text"/>, for text cut short at <paramref name="maxLength"/> when it was stored (a case's incident
-    /// summary): for a caller who may not see the true name, a word cut through at the end is dropped first, since part
-    /// of a name is not found.
+    /// summary) whose whole text cannot be read (<see cref="ScreenPseudonyms.SummariesAsync"/> screens the whole text
+    /// first): for a caller who may not see the true name, a word cut through at the end is dropped first, since part of
+    /// a name is not found.
     /// </summary>
     public string? Excerpt(string? text, int maxLength)
     {

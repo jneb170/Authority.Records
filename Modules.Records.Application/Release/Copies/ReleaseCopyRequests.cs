@@ -416,16 +416,18 @@ public sealed class GetReleaseCopyHandler(
         var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
         var elements = build.For(copy.Kind);
 
-        // Victim pseudonyms (roadmap 1.27): free text is shown to a preparer who may not see a victim's name with the
-        // victim's details masked character for character, so every span stays an offset into the record's text; the
-        // copy itself is built and fingerprinted from the record, whoever prepares it. A narrative is masked under every
-        // record it is on, as its own screen is.
+        // Victim pseudonyms (roadmap 1.27): every value is shown to a preparer who may not see a victim's details with
+        // them masked character for character, so every span in free text stays an offset into the record's text, and
+        // another person's copy of the victim's address or phone is masked as their row on the report is withheld. The
+        // incident's own location is kept, as on every screen (the owner's ruling of 7 December 2026). The copy itself is
+        // built and fingerprinted from the record, whoever prepares it. A narrative is masked under every record it is on,
+        // as its own screen is.
         var narrativeIds = elements.Where(e => e.IsFreeText && NarrativeOf(e.Key) is not null).Select(e => NarrativeOf(e.Key)!.Value).ToList();
         var incidentsOf = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, narrativeIds, cancellationToken);
         var screens = await ScreenPseudonyms.LoadAsync(db, currentUser,
             incidentsOf.Values.SelectMany(x => x).Append(build.IncidentId), cancellationToken);
         string? Shown(ReleaseElement e) =>
-            !e.IsFreeText || screens.IsEmpty
+            screens.IsEmpty || e.Key == "incident.location"
                 ? e.Value
                 : screens.For(NarrativeOf(e.Key) is { } narrative
                     ? incidentsOf.GetValueOrDefault(narrative, []).Append(build.IncidentId)

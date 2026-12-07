@@ -45,12 +45,11 @@ internal static class CaseListMapper
         if (rows.Count == 0)
             return rows;
         var screens = await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, user, rows.Select(r => (Guid?)r.IncidentId), cancellationToken);
-        return screens.IsEmpty
-            ? rows
-            : rows.Select(r => r with
-            {
-                IncidentSummary = screens.For(r.IncidentId).Excerpt(r.IncidentSummary, CaseReadModel.MaxSummaryLength) ?? r.IncidentSummary,
-            }).ToList();
+        if (screens.IsEmpty)
+            return rows;
+        var summary = await Release.Pseudonyms.ScreenPseudonyms.SummariesAsync(
+            db, screens, rows.Select(r => (r.IncidentId, (string?)r.IncidentSummary)), CaseReadModel.MaxSummaryLength, cancellationToken);
+        return rows.Select(r => r with { IncidentSummary = summary(r.IncidentId, r.IncidentSummary) ?? r.IncidentSummary }).ToList();
     }
 
     /// <summary>
