@@ -1,11 +1,12 @@
 name: Deploy script test
 
 # Runs deploy/aws/test-deploy.sh: deploy/aws/deploy.sh against a throwaway compose project on
-# the runner, with stand-in app images that keep their records in SQLite or in PostgreSQL
-# (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8). It covers deploys, a failed
-# deploy and its rollback, a failed pull, an unreachable database, resets and their undo, the
-# move from SQLite to PostgreSQL and back, a re-run of that move, and a rollback interrupted
-# half way, using the command strings the deploy and reset workflows send.
+# the runner, with stand-in app images that keep their records in PostgreSQL (roadmap 1.6D,
+# Documents/specs/1.6D-postgresql.md, section 8). It covers the first deploy of the script over
+# a host the previous one set up, deploys, a failed snapshot, a failed deploy and its rollback,
+# a failed pull, an unreachable database, the refusal of an image from before the cutover
+# (SQLite), resets and their undo, and a rollback interrupted half way, using the command
+# strings the deploy and reset workflows send.
 #
 # Not a required check: it pulls PostgreSQL, Caddy, BusyBox and a registry image, and a
 # registry can refuse a pull from GitHub's shared addresses. If it fails on a pull, run it

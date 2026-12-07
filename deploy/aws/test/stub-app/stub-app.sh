@@ -13,12 +13,6 @@ say() { echo "stub-app $rev: $*"; }
 pg() { psql -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
 case "$kind" in
-  sqlite)
-    mkdir -p /data/db
-    if [ ! -s /data/db/app.db ]; then echo "seeded by $rev" > /data/db/app.db; created=1; fi
-    [ -s /data/db/auth.db ] || echo "accounts from $rev" > /data/db/auth.db
-    if [ "$fail" = fail ]; then echo "broken by $rev" >> /data/db/app.db; fi
-    ;;
   postgres)
     # Everything from the two connection strings, as Npgsql would take it, so a wrong host, role,
     # password or database name in the postgres.env deploy.sh writes fails here too.
@@ -54,7 +48,8 @@ case "$kind" in
     pg -d "$app_db" -c "CREATE TABLE IF NOT EXISTS \"schema_$rev\" (id int)"
     if [ "$fail" = fail ]; then pg -d "$app_db" -c "INSERT INTO note VALUES ('broken by $rev')"; fi
     ;;
-  *) say "unknown provider '$DefaultDatabaseProvider'"; exit 1 ;;
+  # Sqlite: an image from before the 1.6D cutover, which deploy.sh must never start.
+  *) say "provider '$DefaultDatabaseProvider' is not one deploy.sh starts"; exit 1 ;;
 esac
 
 if [ "$fail" = fail ] || { [ "$fail" = fresh ] && [ "$created" = 1 ]; }; then

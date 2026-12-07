@@ -1,9 +1,9 @@
 # Production stack on the AWS Lightsail instance (/opt/authority-records).
 #
 #   app    Blazor Server UI host (image built by .github/workflows/deploy.yml)
-#   db     PostgreSQL 16 (roadmap 1.6D, Documents/specs/1.6D-postgresql.md). Whether the app
-#          uses it or its SQLite files is fixed in the app image (DefaultDatabaseProvider);
-#          deploy/aws/deploy.sh reads it from there.
+#   db     PostgreSQL 16 (roadmap 1.6D, Documents/specs/1.6D-postgresql.md): the records and the
+#          accounts. The app image says it uses it (DefaultDatabaseProvider), and
+#          deploy/aws/deploy.sh starts no image that does not.
 #   caddy  Reverse proxy: automatic Let's Encrypt TLS, HTTP→HTTPS, WebSockets
 #
 # The deploy workflow copies this file and the Caddyfile to the server and writes
@@ -17,9 +17,9 @@ services:
   app:
     image: ${APP_IMAGE:?APP_IMAGE must be set in .env}
     restart: unless-stopped
-    # No depends_on: db. A rollback may start an image that keeps its records in SQLite, and
-    # that must work even when the database container is broken. An image that uses
-    # PostgreSQL waits for it at startup itself, and deploy.sh starts db first.
+    # No depends_on: db. The app waits for the database at startup itself (up to a minute), and
+    # deploy.sh starts db first and on its own, so a db service a deploy broke is never recreated
+    # along with the app (deploy.sh puts the earlier compose file back instead).
     environment:
       # Trust X-Forwarded-For/-Proto from Caddy so the app sees the original
       # scheme (HTTPS redirect, secure cookies) and client IP.
@@ -31,7 +31,8 @@ services:
       - path: postgres.env
         required: false
     volumes:
-      - app-db:/data/db
+      # No /data/db since 1.6D PR 8: the app-db volume (below) holds the SQLite files from before
+      # the cutover, which nothing reads any more.
       - app-keys:/data/keys
       # Mugshots. Previously mounted at /app/wwwroot/uploads (served as public static
       # files); the same volume is now mounted outside the web root, so existing files
@@ -118,6 +119,9 @@ networks:
     internal: true
 
 volumes:
+  # The SQLite files from before the 1.6D cutover (app.db, auth.db, the predeploy and prereset
+  # copies). Mounted nowhere since 1.6D PR 8; kept, not removed, until the owner deletes it (the
+  # runbook's "Back up"): auth.db holds the accounts as they were on the cutover day.
   app-db:
   app-keys:
   app-uploads:

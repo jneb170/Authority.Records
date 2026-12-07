@@ -20,19 +20,17 @@
 #                        data. The reset workflow calls this when its visitor check fails
 #                        (for example, the app came up but the seeder did not fill the database).
 #
-# Two kinds of storage (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8). An image
-# keeps its records either in SQLite files (app.db, auth.db on the app-db volume) or in two
-# PostgreSQL databases (authority_app, authority_auth) in the db container. Which one is read
-# from the image's own DefaultDatabaseProvider, never guessed. Across the move from one to the
-# other the image being replaced and the image replacing it differ, so every command here
-# handles both:
-#   snapshot   SQLite files are copied; each PostgreSQL database that exists is copied to
-#              <name>_predeploy, and one that does not is recorded as absent. Both, whatever
-#              the image being replaced uses.
-#   rollback   Restores the storage of the image it returns to: for a SQLite image the files,
-#              and the PostgreSQL databases as recorded (an absent one is dropped, so the next
-#              attempt starts clean); for a PostgreSQL image the databases.
-#   reset      The storage of the running image: app.db, or the database authority_app.
+# The storage (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8): the app keeps its
+# records and accounts in two PostgreSQL databases (authority_app, authority_auth) in the db
+# container. The image says so itself (DefaultDatabaseProvider), and this script reads it from
+# there, never guesses. Since 1.6D PR 8 it handles nothing else: an image that keeps its records
+# in SQLite files (from before the 1.6D cutover) is refused by every command before anything is
+# stopped, because those files hold the demo's accounts as they were on the cutover day.
+#   snapshot   Each database that exists is copied to <name>_predeploy, and one that does not
+#              is recorded as absent.
+#   rollback   Restores the databases as recorded (an absent one is dropped, so the next
+#              attempt starts clean).
+#   reset      Sets the database authority_app aside; authority_auth is not touched.
 # A database is replaced by renaming it aside, renaming the copy in, then dropping the old one,
 # never by dropping first, so an interrupted run leaves one of the two under the real name.
 # A database counts as absent only when a query that succeeded says so: if PostgreSQL cannot be
@@ -61,13 +59,11 @@
 #   current-image       image the last successful deploy or rollback left running
 #   predeploy-for       the image the last snapshot was taken for, written when the snapshot
 #                       has finished, so a rollback never restores a snapshot from an older
-#                       deploy. The SQLite copies are in /data/db/predeploy on the app-db
-#                       volume, the PostgreSQL ones are <name>_predeploy databases, and
+#                       deploy. The copies are <name>_predeploy databases, and
 #                       predeploy-postgres records which databases were present.
-#   prereset-complete   the image and storage kind a reset set data aside for, written when the
-#                       set-aside finished. The data is in /data/db/prereset (SQLite),
-#                       authority_app_prereset (PostgreSQL) and /data/uploads/prereset, kept
-#                       until the next reset or an undo-reset.
+#   prereset-complete   the image and storage kind (postgres) a reset set data aside for, written
+#                       when the set-aside finished. The data is in authority_app_prereset and
+#                       /data/uploads/prereset, kept until the next reset or an undo-reset.
 #   reset-undo-failed   an undo that could not put the data back; resets refuse to run while
 #                       it exists, so they never delete the only copy.
 set -euo pipefail
@@ -119,8 +115,7 @@ running_image() {
 }
 
 # sqlite, postgres or unknown: the storage an image uses, from its DefaultDatabaseProvider.
-# The image decides (the Dockerfile sets it), so a rollback that starts an older image with
-# the current compose file still uses that image's storage.
+# The image decides (the Dockerfile sets it). Only postgres is started (require_postgres).
 image_kind() { env_kind image "$1"; }
 
 # The same for the running app container, whose environment also holds what app.env or an
@@ -147,6 +142,20 @@ env_kind() {
   esac
 }
 
+# 0 when <kind> (of <image>, started by <what>) is postgres. Otherwise explains on the log why the
+# image is not started: one from before the 1.6D cutover keeps its records in SQLite files, which
+# hold the demo's accounts as they were on the cutover day, and this script no longer restores or
+# resets them (1.6D PR 8); one whose storage cannot be read is not guessed at.
+require_postgres() {
+  local kind="$1" image="$2" what="$3"
+  case "$kind" in
+    postgres) return 0 ;;
+    sqlite) echo "::error::$image keeps its records in SQLite files, from before the 1.6D cutover; $what does not start it. This script runs PostgreSQL images only since 1.6D PR 8, and the SQLite files on the host hold the accounts as they were on the cutover day. Use an image built after the cutover; see the runbook's \"Roll back\"." ;;
+    *) echo "::error::Cannot tell from $image (DefaultDatabaseProvider) where it keeps its records; $what does not start it." ;;
+  esac
+  return 1
+}
+
 # Runs a shell snippet in a one-off app container with the app's volumes mounted. Uses
 # the image currently named in .env; the app service must be stopped.
 in_app_volumes() {
@@ -154,7 +163,8 @@ in_app_volumes() {
 }
 
 # Starts the app and Caddy by name, never the whole project, so a db container that cannot be
-# created does not stop a SQLite app from coming back.
+# created (a broken compose change) is not recreated with them: the app waits for the database
+# itself, and every command here starts db on its own first (prepare_db).
 start_app() {
   docker compose up -d --no-deps app caddy
 }
@@ -460,34 +470,8 @@ snapshot_databases() {
   local for_image="$1"
   rm -f predeploy-for predeploy-postgres
   log "Snapshotting the databases before the deploy."
-  # SQLite files, if there are any: none is not an error (a host that already runs PostgreSQL).
-  in_app_volumes "set -e
-    rm -rf /data/db/predeploy
-    mkdir -p /data/db/predeploy
-    for f in /data/db/*.db /data/db/*.db-wal /data/db/*.db-shm; do
-      if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/predeploy/; fi
-    done
-    n=\$(ls /data/db/predeploy | wc -l)
-    printf '%s\\n' '$for_image' > /data/db/predeploy/for-image
-    echo \"Copied \$n SQLite file(s) to /data/db/predeploy.\"" || return 1
   snapshot_postgres || return 1
   printf '%s\n' "$for_image" > predeploy-for
-}
-
-# Only a snapshot on this volume that names <failed image>: a compose change that moved the
-# app's /data/db mount would otherwise restore an older deploy's files over the live ones.
-restore_sqlite() {
-  local failed_image="$1"
-  in_app_volumes "set -e
-    if [ ! -d /data/db/predeploy ]; then echo 'No SQLite snapshot; the files are left as they are.'; exit 0; fi
-    if [ \"\$(cat /data/db/predeploy/for-image 2>/dev/null)\" != '$failed_image' ]; then
-      echo 'The SQLite snapshot on this volume was taken for another deploy; the files are left as they are.'; exit 0
-    fi
-    rm -f /data/db/*.db /data/db/*.db-wal /data/db/*.db-shm
-    for f in /data/db/predeploy/*.db*; do
-      if [ -e \"\$f\" ]; then cp -p \"\$f\" /data/db/; fi
-    done
-    echo 'SQLite files restored.'"
 }
 
 restore_postgres() {
@@ -519,71 +503,15 @@ restore_postgres() {
   done < predeploy-postgres
 }
 
-# Databases a failed deploy created and a rollback to a SQLite image could not drop, one name a line
-# after the cluster they are on. Until they are dropped, a PostgreSQL image would start on them and
-# keep the failed attempt's accounts, older than auth.db, instead of importing auth.db again
-# (LegacyAuthImport copies only into empty databases). The next deploy of a PostgreSQL image drops
-# them before it starts (drop_stale_postgres).
-STALE_POSTGRES=postgres-stale
-
-note_stale_postgres() {
-  local dbs db
-  [ -f predeploy-postgres ] || return 0
-  dbs="$(awk '$1 != "cluster" && $2 == "absent" { print $1 }' predeploy-postgres)"
-  [ -n "$dbs" ] || return 0
-  { sed -n '/^cluster /p' predeploy-postgres
-    for db in $dbs; do printf '%s\n' "$db"; done
-  } > "$STALE_POSTGRES.tmp" && mv "$STALE_POSTGRES.tmp" "$STALE_POSTGRES"
-}
-
-# Drops the databases $STALE_POSTGRES names, on the cluster it names only, then removes it.
-drop_stale_postgres() {
-  local recorded current db
-  [ -f "$STALE_POSTGRES" ] || return 0
-  recorded="$(sed -n 's/^cluster //p' "$STALE_POSTGRES")"
-  current="$(pg_cluster_id)" || { log "Could not read the PostgreSQL cluster's identifier."; return 1; }
-  if [ "$recorded" != "$current" ]; then
-    log "$STALE_POSTGRES was written on another cluster; the databases of this one are left as they are."
-    rm -f "$STALE_POSTGRES"
-    return 0
-  fi
-  while read -r db; do
-    case "$db" in '' | 'cluster '*) continue ;; esac
-    case " $PG_DATABASES " in
-      *" $db "*) ;;
-      *) log "$STALE_POSTGRES names a database this script does not manage; nothing dropped."; return 1 ;;
-    esac
-    pg_drop "$db" || return 1
-    pg_drop "${db}_replaced" || return 1
-    log "Dropped the database $db, which a deploy rolled back to SQLite had created."
-  done < "$STALE_POSTGRES"
-  rm -f "$STALE_POSTGRES"
-}
-
-# Restores the snapshot taken for <failed image>, for an image of <kind> to start on.
+# Restores the snapshot taken for <failed image>.
 restore_snapshot_for() {
-  local failed_image="$1" kind="$2" status=0
+  local failed_image="$1"
   if [ "$(cat predeploy-for 2>/dev/null)" != "$failed_image" ]; then
     log "No finished snapshot was taken for $failed_image; leaving the databases as they are."
     return 0
   fi
   log "Restoring the databases from the snapshot taken before $failed_image."
-  case "$kind" in
-    sqlite)
-      restore_sqlite "$failed_image" || status=1
-      # The SQLite image does not need these, so a failure does not fail the rollback. The databases the
-      # failed deploy created are noted, and the next deploy of a PostgreSQL image drops them first.
-      if ! restore_postgres; then
-        note_stale_postgres
-        echo "::error::The PostgreSQL databases could not be returned to their state before the deploy. The SQLite app does not use them. The next deploy of a PostgreSQL image drops the ones the failed deploy created ($STALE_POSTGRES) before it starts, so that the account import runs again; a database that existed before is left as the failed deploy left it."
-      fi ;;
-    postgres)
-      restore_postgres || status=1 ;;
-    *)
-      restore_sqlite "$failed_image" || status=1
-      restore_postgres || status=1 ;;
-  esac
-  return "$status"
+  restore_postgres
 }
 
 # ── Caddy ───────────────────────────────────────────────────────────────────────────────────
@@ -713,43 +641,42 @@ prune_images() {
 # ── Commands ────────────────────────────────────────────────────────────────────────────────
 
 do_rollback() {
-  local failed_image target kind
+  local failed_image target
   failed_image="$(env_image)"
   target="$(cat previous-image 2>/dev/null || true)"
   if [ -n "$target" ] && [ "$target" = "$failed_image" ] && [ -z "$(running_image)" ]; then
     # .env already names the target but no app runs: a rollback stopped after it restored the
     # data and changed .env (the host went down). Finish it.
-    kind="$(image_kind "$target")"
+    require_postgres "$(image_kind "$target")" "$target" "the rollback" || return 1
     log "A rollback to $target stopped before the app started; starting it."
-    finish_rollback "$target" "$kind"
+    finish_rollback "$target"
     return
   fi
   if [ -z "$target" ] || [ "$target" = "$failed_image" ]; then
     log "No earlier image to roll back to; leaving $failed_image in place."
     return 1
   fi
-  kind="$(image_kind "$target")"
+  # Before anything is stopped: an image this script cannot start leaves the failed one as it is.
+  require_postgres "$(image_kind "$target")" "$target" "the rollback" || return 1
 
-  log "Rolling back from $failed_image to $target (storage: $kind)."
+  log "Rolling back from $failed_image to $target."
   docker compose stop app || true
   # The compose file first, so db (recreated by the restore below) runs as before the deploy.
   restore_compose_file || true
-  # The one-off container that copies the SQLite files runs the target image, which is known
-  # to start, not the failed one named in .env (the shell's APP_IMAGE wins over .env).
-  if ! APP_IMAGE="$target" restore_snapshot_for "$failed_image" "$kind"; then
+  if ! restore_snapshot_for "$failed_image"; then
     echo "::warning::The databases could not all be restored from the snapshot; starting $target anyway."
   fi
   # Only now: a rollback stopped before this point (the host went down) can be run again,
   # because .env still names the failed image and previous-image the target. Each restore
   # step can be repeated.
   set_env_image "$target"
-  finish_rollback "$target" "$kind"
+  finish_rollback "$target"
 }
 
 finish_rollback() {
-  local target="$1" kind="$2"
+  local target="$1"
   # start_app never starts db, and the restore above starts it only when it had a snapshot.
-  if [ "$kind" != sqlite ] && ! prepare_db; then
+  if ! prepare_db; then
     echo "::warning::The database container is not ready; starting $target anyway."
   fi
   start_app || true
@@ -805,9 +732,14 @@ do_deploy() {
     exit 1
   fi
   log "$new_image keeps its records in: $(image_kind "$new_image")."
+  if ! require_postgres "$(image_kind "$new_image")" "$new_image" "the deploy"; then
+    abandon_deploy "$prev"
+    log "The deploy stops here; nothing was changed${prev:+ and $prev keeps running}."
+    exit 1
+  fi
 
   # The database comes up before the app is stopped: if it cannot, the running app is left
-  # alone. Needed whatever the new image uses, because the snapshot asks it what exists.
+  # alone.
   if ! prepare_db; then
     log "The database is not ready, so the deploy stops here."
     # This deploy's compose file may have recreated db; put the earlier one back and bring db
@@ -817,16 +749,6 @@ do_deploy() {
     [ -z "$prev" ] || start_app || true
     report_memory
     exit 1
-  fi
-
-  # Databases a cutover created and its rollback to SQLite could not drop (restore_snapshot_for): dropped
-  # before a PostgreSQL image starts, never while one runs on them.
-  if [ -f "$STALE_POSTGRES" ] && [ "$(image_kind "$new_image")" = postgres ]; then
-    if [ "$(running_kind)" = postgres ] || ! drop_stale_postgres; then
-      echo "::error::$STALE_POSTGRES names PostgreSQL databases a rolled-back deploy created, and they could not be dropped (or a PostgreSQL image is running on them). Starting a PostgreSQL image on them would keep that deploy's accounts instead of importing auth.db, so the deploy stops here; nothing was changed${prev:+ and $prev keeps running}. See the runbook's \"Roll back\"."
-      abandon_deploy "$prev"
-      exit 1
-    fi
   fi
 
   if [ -n "$prev" ]; then
@@ -857,21 +779,6 @@ do_deploy() {
   if wait_until_up "/health" "$revision"; then
     printf '%s\n' "$new_image" > current-image
     compose_file_came_up
-    # The cutover's account import is recorded only in this container's log, which the next deploy replaces.
-    if [ -n "$prev" ] && [ "$(image_kind "$prev")" = sqlite ] && [ "$(image_kind "$new_image")" = postgres ]; then
-      local import_lines
-      import_lines="$(docker compose logs --no-log-prefix app 2>/dev/null \
-        | grep -E 'Importing the accounts|Copied [0-9]+ row|accounts import is committed|SQLite accounts|SQLite file' || true)"
-      log "The account import at this cutover, from the app's log:"
-      printf '%s\n' "${import_lines:-(no lines about the import)}"
-      # The deploy is healthy either way, so nothing else would say that the accounts were not brought over: the
-      # app starts without them, the seeder makes its own, and the visitor check signs in as a new visitor. Not a
-      # failure by itself, because a return to PostgreSQL after a SQLite image finds its accounts already there.
-      case "$import_lines" in
-        *"accounts import is committed"*) ;;
-        *) echo "::warning::This deploy went from a SQLite image to a PostgreSQL one, and the app's log has no \"The accounts import is committed\" line. If the PostgreSQL databases were new (the cutover), the accounts in auth.db were NOT copied and the seeder's stand in for them: roll back now (bash deploy.sh rollback; the runbook's \"Roll back\"), which returns to the SQLite image and its accounts. If the databases already held accounts, nothing is wrong." ;;
-      esac
-    fi
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
     reload_caddy
     docker compose ps
@@ -886,34 +793,23 @@ do_deploy() {
   exit 1
 }
 
-# Sets the data of the running image aside: app.db or the database authority_app, and the
-# uploaded mugshots. The accounts (auth.db, authority_auth) are not touched.
+# Sets the data of the running image aside: the database authority_app and the uploaded
+# mugshots. The accounts (authority_auth) are not touched.
 # The earlier set-aside is cleared first, then a marker is written on the volume, and only then is
 # anything moved: an undo of a set-aside that stopped part way moves back only what has the
 # marker beside it, never the previous night's copies.
 set_aside() {
-  local kind="$1" sqlite_clear="" sqlite_move="" have
-  if [ "$kind" = sqlite ]; then
-    sqlite_clear="rm -rf /data/db/prereset
-    mkdir -p /data/db/prereset"
-    sqlite_move="for f in /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm; do
-      if [ -e \"\$f\" ]; then mv \"\$f\" /data/db/prereset/; fi
-    done"
-  fi
+  local have
   in_app_volumes "set -e
-    $sqlite_clear
     rm -rf /data/uploads/prereset
     mkdir -p /data/uploads/prereset
     : > /data/uploads/prereset/.started
-    $sqlite_move
     if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
     mkdir -p /data/uploads/mugshots" || return 1
-  if [ "$kind" = postgres ]; then
-    pg_drop "${PG_APP_DB}_prereset" || return 1
-    have="$(pg_exists "$PG_APP_DB")" || return 1
-    if [ "$have" = yes ]; then
-      pg_rename "$PG_APP_DB" "${PG_APP_DB}_prereset" || return 1
-    fi
+  pg_drop "${PG_APP_DB}_prereset" || return 1
+  have="$(pg_exists "$PG_APP_DB")" || return 1
+  if [ "$have" = yes ]; then
+    pg_rename "$PG_APP_DB" "${PG_APP_DB}_prereset" || return 1
   fi
 }
 
@@ -922,22 +818,13 @@ set_aside() {
 # set-aside copy is moved back, and what is in place is replaced only when the set-aside
 # finished (it is then the reseeded data, not an original that never moved).
 undo_reset() {
-  local kind="$1" complete="$2" status=0 sqlite_part="" have_app have_aside
+  local complete="$1" status=0 have_app have_aside
   log "Putting the data from before the reset back."
   docker compose stop app || true
-  if [ "$kind" = sqlite ]; then
-    sqlite_part="if [ $complete = 1 ]; then
-      rm -f /data/db/app.db /data/db/app.db-wal /data/db/app.db-shm
-    fi
-    for f in app.db app.db-wal app.db-shm; do
-      if [ -e /data/db/prereset/\$f ]; then mv -f /data/db/prereset/\$f /data/db/\$f; fi
-    done"
-  fi
   if ! in_app_volumes "set -e
     if [ ! -e /data/uploads/prereset/.started ]; then
       echo 'No set-aside of this reset on the volume; the files are left as they are.'; exit 0
     fi
-    $sqlite_part
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
@@ -945,21 +832,19 @@ undo_reset() {
     rm -f /data/uploads/prereset/.started"; then
     status=1
   fi
-  if [ "$kind" = postgres ]; then
-    if [ "$complete" = 1 ]; then
-      pg_replace "$PG_APP_DB" "${PG_APP_DB}_prereset" || status=1
-    elif have_app="$(pg_exists "$PG_APP_DB")" && have_aside="$(pg_exists "${PG_APP_DB}_prereset")"; then
-      if [ "$have_app" = no ] && [ "$have_aside" = yes ]; then
-        pg_rename "${PG_APP_DB}_prereset" "$PG_APP_DB" || status=1
-      fi
-    else
-      status=1
+  if [ "$complete" = 1 ]; then
+    pg_replace "$PG_APP_DB" "${PG_APP_DB}_prereset" || status=1
+  elif have_app="$(pg_exists "$PG_APP_DB")" && have_aside="$(pg_exists "${PG_APP_DB}_prereset")"; then
+    if [ "$have_app" = no ] && [ "$have_aside" = yes ]; then
+      pg_rename "${PG_APP_DB}_prereset" "$PG_APP_DB" || status=1
     fi
+  else
+    status=1
   fi
   if [ "$status" = 0 ]; then
     rm -f prereset-complete
   else
-    log "Putting the data back failed; the set-aside data is still in /data/db/prereset, /data/uploads/prereset or the database ${PG_APP_DB}_prereset."
+    log "Putting the data back failed; the set-aside data is still in /data/uploads/prereset or the database ${PG_APP_DB}_prereset."
     date -u +%FT%TZ > reset-undo-failed || true
   fi
   start_app || status=1
@@ -985,13 +870,18 @@ do_undo_reset() {
     log "The last reset was taken for $marker_image, not the app's ${image:-(none)}; not undoing it."
     exit 1
   fi
-  case "$marker_kind" in sqlite | postgres) ;; *) log "Unreadable prereset-complete."; exit 1 ;; esac
+  case "$marker_kind" in
+    postgres) ;;
+    # Written by a reset of a SQLite image before 1.6D PR 8; its files are in /data/db/prereset.
+    sqlite) log "The last reset was of a SQLite image's files, which this script no longer handles; not undoing it."; exit 1 ;;
+    *) log "Unreadable prereset-complete."; exit 1 ;;
+  esac
   [ "$(env_image)" = "$image" ] || set_env_image "$image"
-  if [ "$marker_kind" = postgres ] && ! prepare_db; then
+  if ! prepare_db; then
     log "The database is not ready; nothing was changed."
     exit 1
   fi
-  undo_reset "$marker_kind" 1 || exit 1
+  undo_reset 1 || exit 1
   log "Undid the reset."
 }
 
@@ -1020,10 +910,7 @@ do_reset() {
   image="$(running_image)"
   [ -n "$image" ] || { log "No app container; nothing has been deployed here."; exit 1; }
   kind="$(running_kind)"
-  if [ "$kind" = unknown ]; then
-    log "Cannot tell whether $image uses SQLite or PostgreSQL; not resetting."
-    exit 1
-  fi
+  require_postgres "$kind" "$image" "the reset" || { log "Not resetting."; exit 1; }
   # The reset discards every record, which is only right for the public demo.
   if demo_turned_off; then
     exit 1
@@ -1036,7 +923,7 @@ do_reset() {
     log "An earlier undo could not put the data back (reset-undo-failed); not resetting, which would delete the set-aside copy. Recover it by hand, then remove reset-undo-failed."
     exit 1
   fi
-  if [ "$kind" = postgres ] && ! prepare_db; then
+  if ! prepare_db; then
     log "The database is not ready; not resetting."
     exit 1
   fi
@@ -1045,14 +932,14 @@ do_reset() {
   [ "$(env_image)" = "$image" ] || { log "Setting .env back to $image, the image that runs."; set_env_image "$image"; }
   docker compose stop app
   rm -f prereset-complete
-  if ! set_aside "$kind"; then
+  if ! set_aside; then
     log "Could not set the data aside."
-    undo_reset "$kind" 0 || true
+    undo_reset 0 || true
     exit 1
   fi
   if ! printf '%s\n%s\n' "$image" "$kind" > prereset-complete; then
     log "Could not record the finished set-aside."
-    undo_reset "$kind" 1 || true
+    undo_reset 1 || true
     exit 1
   fi
 
@@ -1064,7 +951,7 @@ do_reset() {
 
   log "The app did not come back healthy after the reset. Recent logs:"
   docker compose logs --tail 100 app || true
-  undo_reset "$kind" 1 || true
+  undo_reset 1 || true
   exit 1
 }
 
