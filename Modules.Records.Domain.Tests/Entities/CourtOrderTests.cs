@@ -750,6 +750,45 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void A_scope_with_no_line_outlives_its_record_handled_by_hand_only_while_that_set_aside_stands()
+    {
+        var warrant = Ref(CourtOrders.WarrantRecord, number: 7);
+        CourtOrder Declared()
+        {
+            var order = Log();
+            order.SetAside([warrant], CourtOrders.HandledByHand, "The records supervisor asks the court to recall it.", Clerk, Now);
+            order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+            return order;
+        }
+        void Undeclarable(CourtOrder order)
+        {
+            Assert.Equal(CourtOrders.Received, order.Status);
+            Assert.Equal("court-order.scope", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
+        }
+
+        // Replaced by another reason, while declared or confirmed.
+        var replaced = Declared();
+        replaced.Confirm(replaced.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        replaced.SetAside([warrant], CourtOrders.NotCoveredByOrder, "The order lists another matter only.", Clerk, Now);
+        Undeclarable(replaced);
+
+        // Taken back.
+        var takenBack = Declared();
+        takenBack.RemoveSetAside(Assert.Single(takenBack.SetAsides).Id);
+        Undeclarable(takenBack);
+
+        // Cleared by a matter added, or by the subject corrected.
+        var matterAdded = Declared();
+        matterAdded.AddMatter(new CourtOrderMatterDetails("Criminal mischief", new DateOnly(2025, 5, 1), null, null, null, null), Today);
+        Assert.Empty(matterAdded.SetAsides);
+        Undeclarable(matterAdded);
+        var corrected = Declared();
+        corrected.Update(Details() with { SubjectName = "Gale Smithers" }, null, Today);
+        Assert.Empty(corrected.SetAsides);
+        Undeclarable(corrected);
+    }
+
+    [Fact]
     public void A_line_the_application_says_needs_the_advisers_instruction_is_refused_without_one_and_a_note_does_not_stand_for_it()
     {
         var order = Log();
