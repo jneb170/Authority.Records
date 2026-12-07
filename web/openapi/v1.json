@@ -9411,6 +9411,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "descriptionWithPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionWithheld": {
+            "type": "boolean"
+          },
           "details": {
             "$ref": "#/components/schemas/IncidentDetails"
           },
@@ -15102,6 +15111,12 @@
           "content": {
             "type": "string"
           },
+          "contentWithPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -15154,6 +15169,12 @@
           },
           "title": {
             "type": "string"
+          },
+          "titleWithPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "updatedAtUtc": {
             "format": "date-time",
@@ -24609,6 +24630,15 @@
               "string"
             ]
           },
+          "driverPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driverWithheld": {
+            "type": "boolean"
+          },
           "features": {
             "type": [
               "null",
@@ -24672,6 +24702,15 @@
               "null",
               "string"
             ]
+          },
+          "ownerPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
           },
           "plateExpiryYear": {
             "format": "int32",
@@ -24763,6 +24802,9 @@
               "null",
               "string"
             ]
+          },
+          "textWithheld": {
+            "type": "boolean"
           },
           "vehicleId": {
             "format": "uuid",

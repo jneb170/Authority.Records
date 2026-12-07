@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
@@ -11,11 +12,13 @@ public sealed class GetIncidentByRecordNumberHandler : IRequestHandler<GetIncide
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetIncidentByRecordNumberHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetIncidentByRecordNumberHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IncidentDto?> Handle(GetIncidentByRecordNumberQuery request, CancellationToken cancellationToken)
@@ -25,6 +28,11 @@ public sealed class GetIncidentByRecordNumberHandler : IRequestHandler<GetIncide
             .WhereVisibleTo(_dbContext.Access)
             .FirstOrDefaultAsync(i => i.RecordNumber == request.RecordNumber, cancellationToken);
 
-        return rm?.ToDto(_dbContext.Access);
+        var incident = rm?.ToDto(_dbContext.Access);
+        // Victim pseudonyms (roadmap 1.27): the description and reasons as the caller may see them, and for one who sees the
+        // true name, the description as corrected.
+        return request.AsRecorded
+            ? incident
+            : await ScreenPseudonyms.IncidentAsync(_dbContext, _currentUser, incident, cancellationToken, forEdit: true);
     }
 }

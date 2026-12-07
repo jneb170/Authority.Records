@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -14,31 +15,35 @@ public sealed class GetIncidentsPageHandler : IRequestHandler<GetIncidentsPageQu
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetIncidentsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetIncidentsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public Task<IncidentsPage> Handle(GetIncidentsPageQuery request, CancellationToken cancellationToken) =>
-        IncidentListReader.ReadAsync(_dbContext, _tenantProvider, deleted: false, request.Filter,
-            request.SortField, request.SortDescending, request.PageNumber, request.PageSize, cancellationToken);
+        IncidentListReader.ReadAsync(_dbContext, _tenantProvider, _currentUser, deleted: false, request.Filter,
+            request.SortField, request.SortDescending, request.PageNumber, request.PageSize, cancellationToken, request.AsRecorded);
 }
 
 public sealed class GetDeletedIncidentsPageHandler : IRequestHandler<GetDeletedIncidentsPageQuery, IncidentsPage>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetDeletedIncidentsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetDeletedIncidentsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public Task<IncidentsPage> Handle(GetDeletedIncidentsPageQuery request, CancellationToken cancellationToken) =>
-        IncidentListReader.ReadAsync(_dbContext, _tenantProvider, deleted: true, request.Filter,
+        IncidentListReader.ReadAsync(_dbContext, _tenantProvider, _currentUser, deleted: true, request.Filter,
             request.SortField, request.SortDescending, request.PageNumber, request.PageSize, cancellationToken);
 }
 
@@ -48,13 +53,15 @@ internal static class IncidentListReader
     public static async Task<IncidentsPage> ReadAsync(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
+        ICurrentUserContext currentUser,
         bool deleted,
         IncidentListFilter? filter,
         string sortField,
         bool sortDescending,
         int pageNumber,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool asRecorded = false)
     {
         // Soft-deleted incidents stay in the read model with IsDeleted = true.
         var jurisdictionId = tenantProvider.GetJurisdictionId();
@@ -106,17 +113,31 @@ internal static class IncidentListReader
         if (sortField == IncidentListSortFields.Arrests && !access.CanReadArrests)
             sortField = string.Empty;
 
-        var (items, totalCount, page) = await Sort(query, sortField, sortDescending)
+        // Victim pseudonyms (roadmap 1.27): a description the caller is shown with a victim's details replaced does not
+        // order the list either, or its place would hint at what it hides.
+        var hidingText = sortField == IncidentListSortFields.Description
+            ? await ScreenPseudonyms.IncidentsHidingTextAsync(dbContext, currentUser, cancellationToken)
+            : null;
+
+        var (items, totalCount, page) = await Sort(query, sortField, sortDescending, hidingText)
             .ReadPageAsync(pageNumber, pageSize, cancellationToken);
 
-        var dtos = items.Select(rm => rm.ToDto(access)).ToList();
+        IReadOnlyList<IncidentDto> dtos = items.Select(rm => rm.ToDto(access)).ToList();
+        if (!asRecorded)
+            dtos = await ScreenPseudonyms.IncidentsAsync(dbContext, currentUser, dtos, cancellationToken);
         return new IncidentsPage(new PagedResult<IncidentDto>(dtos, totalCount, page, pageSize), hiddenArchived);
     }
 
-    private static IOrderedQueryable<IncidentReadModel> Sort(IQueryable<IncidentReadModel> query, string field, bool descending)
+    /// <param name="hidingText">The incidents whose description may not order the list (<see cref="ScreenPseudonyms.IncidentsHidingTextAsync"/>): they sort as if it were empty.</param>
+    private static IOrderedQueryable<IncidentReadModel> Sort(
+        IQueryable<IncidentReadModel> query, string field, bool descending, IQueryable<Guid>? hidingText = null)
     {
         IOrderedQueryable<IncidentReadModel> ordered = (field, descending) switch
         {
+            (IncidentListSortFields.Description,  false) when hidingText is not null =>
+                query.OrderBy(i => hidingText.Contains(i.Id) ? string.Empty : i.Description),
+            (IncidentListSortFields.Description,  true) when hidingText is not null =>
+                query.OrderByDescending(i => hidingText.Contains(i.Id) ? string.Empty : i.Description),
             (IncidentListSortFields.RecordNumber, false) => query.OrderBy(i => i.RecordNumber),
             (IncidentListSortFields.RecordNumber, true)  => query.OrderByDescending(i => i.RecordNumber),
             (IncidentListSortFields.IncidentNum,  false) => query.OrderBy(i => i.IncidentNum),

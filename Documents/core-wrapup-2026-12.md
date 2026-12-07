@@ -183,7 +183,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   area table counts an incident.
 - **370 and stored lists:** no data step. An agency with a stored `PublicSensitiveOffensesExtra` keeps it; the release
   documentation tells it to add 370 itself.
-- **Small lines in public statistics:** a follow-up (below), before reports PR 10.
+- **Small lines in public statistics:** a follow-up (below), before reports PR 10. Done (#561).
 
 ## Queued from the 6 December decisions
 
@@ -204,8 +204,8 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - refused Change commands name their record in the audit row (#500);
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
-  - 1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
-    as a reader would check it, and the reader model covers one who replays the suppression's choices.
+  - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
+    as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
@@ -226,6 +226,13 @@ The owner answered "All as recommended" on 7 December (about 20:30 CST on 6 Dece
 - **1.14 (questions 1 to 8):** all as recommended; re-sized from M to L. Question 1: protected pseudonym victims are left out of a non-holder's box, Names search and list; the name's own page keeps the true name (1.27 ruling).
 - **#512 review thread (4813186278):** lock releases when sight is lost (narratives, reassigned cases, ended tasks and assignments, lost `restricted.*` permissions, lapsed locks) stay undone: a known limit (availability only), to revisit with 1.20. Noted in the 1.3 spec's known limits.
 - **Declined, accepted as declined:** #557's declined nits and #553's finding 23. Dependabot #540 merged.
+
+## Owner decisions (7 December, about 03:40 UTC)
+
+The owner answered "All as recommended" on 7 December (about 21:40 CST on 6 December).
+
+- **A. 1.8 (questions 1 to 14, `Documents/specs/1.8-attachments.md`):** all as recommended; re-sized from M to L. The partly declined finding 18 (no separate pre-check request before reading an upload's body) is accepted.
+- **B. 1.21 (`Documents/specs/1.21-reports.md`):** a follow-up is approved before reports PR 10, Opus `xhigh`: when the next-smallest complement fails the replaying-reader check, try a larger complement (one that stays at or above the minimum), and withhold the whole line only if that also fails; the check covers the second choice too. Queued after #561's small-lines follow-up. Built by #571, which found that a larger complement can only print where the first choice fails for more than one value of each "fewer than" figure (#561's example [176, 254, 1, 5] stays withheld whole); its PR notes carry an owner question.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 

@@ -36,6 +36,23 @@ internal static class CaseListMapper
     }
 
     /// <summary>
+    /// The rows as a screen shows them (roadmap 1.27): each incident summary with the details of a victim with a pseudonym
+    /// on its incident replaced, unless the caller may see them (audited).
+    /// </summary>
+    public static async Task<IReadOnlyList<CaseListItemDto>> ScreenedAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<CaseListItemDto> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+            return rows;
+        var screens = await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, user, rows.Select(r => (Guid?)r.IncidentId), cancellationToken);
+        if (screens.IsEmpty)
+            return rows;
+        var summary = await Release.Pseudonyms.ScreenPseudonyms.SummariesAsync(
+            db, screens, rows.Select(r => (r.IncidentId, (string?)r.IncidentSummary)), CaseReadModel.MaxSummaryLength, cancellationToken);
+        return rows.Select(r => r with { IncidentSummary = summary(r.IncidentId, r.IncidentSummary) ?? r.IncidentSummary }).ToList();
+    }
+
+    /// <summary>
     /// A case row as this reader may see it. A reader who cannot read arrests is not told an arrest is waiting to be
     /// filed, nor how long a defendant has been in custody since an arrest (roadmap 1.3), as the case's filing list
     /// does not tell them either.

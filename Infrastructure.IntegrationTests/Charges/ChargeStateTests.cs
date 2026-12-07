@@ -145,7 +145,7 @@ public sealed class ChargeStateTests : IDisposable
     {
         await using var db = NewDb();
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
-        var handler = new SaveIncidentPageHandler(db, Tenant(), new UserModificationContext(_userId));
+        var handler = new SaveIncidentPageHandler(db, Tenant(), new UserModificationContext(_userId), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext());
         await handler.Handle(new SaveIncidentPageCommand(incidentId,
             new IncidentDetails { Description = incident.Description, IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum },
             ChargeIdsToAdd: add), CancellationToken.None);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Public;
@@ -83,102 +84,320 @@ public sealed class PublicOutputRulesTests
         Assert.Equal([Small, None, None, Complement], PublicSuppressionRules.Apply([3, 120, 0, 40], 5));
         // Two small figures need no complement while their sum leaves more than one possibility (2 and 4, 3 and 3, 4 and 2)...
         Assert.Equal([Small, Small, None], PublicSuppressionRules.Apply([2, 4, 80], 5));
-        // ...but [1, 1] with the total gives both back (only 1 and 1 make 2), so another figure is withheld.
-        Assert.Equal([Small, Small, Complement], PublicSuppressionRules.Apply([1, 1, 100], 5));
+        // ...but [1, 1] with the total gives both back (only 1 and 1 make 2), so another figure is withheld. A reader who
+        // knows the rules knows the two make 2 or 8 (the sums that need it), so each is 1 or 4.
+        Assert.Equal([Small, Small, Complement, None], PublicSuppressionRules.Apply([1, 1, 100, 0], 5));
     }
 
     [Fact]
-    public void A_complement_that_leaves_one_possibility_is_not_enough() =>
-        // Withholding the 5 leaves 1 and 5 as the only way to make 6 (a withheld figure is 0 or at least 5): the 100 is
-        // withheld instead.
-        Assert.Equal([Small, None, Complement], PublicSuppressionRules.Apply([1, 5, 100], 5));
+    public void The_check_finds_the_lines_that_print_the_same_even_where_some_splits_are_withheld_whole()
+    {
+        // Hispanic 1, not Hispanic 95, unknown 2, not recorded 2: the three small figures make 5, and the lines that print
+        // the same way split it 1, 2, 2 in any order (1, 1, 3 is one of the lines always withheld whole). Each is 1 or 2.
+        Assert.Equal([Small, None, Small, Small], PublicSuppressionRules.Apply([1, 95, 2, 2], 5));
+    }
+
+    [Fact]
+    public void A_few_lines_of_each_total_are_withheld_whole_so_a_line_withheld_whole_never_stands_alone()
+    {
+        // A figure an earlier issue withheld, now 0, beside two of 5: withholding the first 5 leaves the reader one line
+        // (the withheld figure 0 and the 5), so the line is withheld whole.
+        var withheldBefore = new HashSet<int> { 0 };
+        Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Line([0, 5, 5], 5, withheldBefore, null).Cells);
+        // Were it the only line of ten withheld whole, a reader with the total would know it. Lines whose figures are 1 but
+        // for one of 1 to 3 and one that takes the rest are always withheld whole, so the reader cannot tell it from them.
+        int[][] cover = [[1, 1, 8], [8, 1, 1], [2, 1, 7], [1, 7, 2], [3, 6, 1]];
+        Assert.All(cover, line => Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Line(line, 5, withheldBefore, null).Cells));
+        Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Line([1, 1, 100], 5, null, null).Cells);
+        // So among the lines of ten that print the same, the figure an earlier issue withheld takes several values.
+        var same = Lines(3, 10).Where(l => l.Sum() == 10 && PublicSuppressionRules.Line(l, 5, withheldBefore, null).WithholdTotal).ToList();
+        Assert.Contains([0, 5, 5], same);
+        Assert.True(same.Select(l => l[0]).Distinct().Count() >= 2);
+    }
+
+    /// <summary>
+    /// The reader's check (spec 1.21, D43): a reader who knows the rules replays them, and learns what their choices say.
+    /// </summary>
+    [Fact]
+    public void A_complement_a_reader_who_replays_the_rules_could_see_through_withholds_the_line()
+    {
+        // [2, 5, 99]: withholding the 5 is enough, since the "fewer than" figure and the 5 make 7 (1 and 6, or 2 and 5).
+        Assert.Equal([Small, Complement, None], PublicSuppressionRules.Apply([2, 5, 99], 5));
+        // [1, 5, 100]: withholding the 5 is not (only 1 and 5 make 6). Printing the 5 and withholding the 100 instead, as the
+        // rules once did, told a reader who knows them that the 5 was not enough, which happens only when the "fewer than"
+        // figure is 1. No complement is safe from that reader, so the line is withheld whole, none marked "fewer than".
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([1, 5, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // The old choice, replayed: of every line that prints the 5 and adds up to 106, only [1, 5, 100] withholds the last.
+        Assert.Equal([1], Enumerable.Range(1, 4).Where(x => OldNextSmallestEnough([x, 5, 106 - 5 - x], 5) == 2).ToList());
+    }
+
+    /// <summary>
+    /// The larger complement (the owner's decision of 7 December 2026, D43): where the next-smallest complement fails the
+    /// reader's check, the smallest figure that stays at or above the minimum whatever the "fewer than" figures add up to is
+    /// withheld in its place, and the check runs again against a reader who knows that the first choice failed.
+    /// </summary>
+    [Fact]
+    public void Where_the_next_smallest_complement_fails_whatever_the_fewer_than_figure_a_larger_one_is_withheld()
+    {
+        // Male 100, female 5, unknown 5, not recorded 4. Withholding the female 5 told a reader it was at most the unknown 5
+        // printed after it (else that one would be the next-smallest), so 5, and the "fewer than" figure 4; the line was
+        // withheld whole. A figure of at least 8 (5, and 3 for what one "fewer than 5" may add) is withheld instead: the 100.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([100, 5, 5, 4], 5, null, null);
+        Assert.Equal([Complement, None, None, Small], cells);
+        Assert.False(withholdTotal);
+        // The first choice fails whatever the "fewer than" figure is, so every line that prints both 5s and adds up to 114
+        // takes the larger complement: the reader knows the first choice failed, and the "fewer than" figure is still 1 to 4.
+        Assert.All(Enumerable.Range(1, 4), x => Assert.Equal(cells, PublicSuppressionRules.Line([104 - x, 5, 5, x], 5, null, null).Cells));
+        // So does a line of seven races: 8, 5, 5, 4, 0, 0, 0 withholds the 8.
+        Assert.Equal([Complement, None, None, Small, None, None, None], PublicSuppressionRules.Line([8, 5, 5, 4, 0, 0, 0], 5, null, null).Cells);
+        // A first choice that fails at both ends of the "fewer than" figures' range: 1, 1 and 4, 4 beside a withheld 5 each
+        // make one sum only. Withholding the 17 or the 11 instead, each line prints like the other and like no other line
+        // adding up to 24 with a 5: each "fewer than" figure is 1 or 4, the same as the other.
+        cells = PublicSuppressionRules.Line([1, 1, 17, 5], 5, null, null).Cells;
+        Assert.Equal([Small, Small, Complement, None], cells);
+        var same = Lines(3, 19).Where(l => l.Sum() == 19).Select(l => new[] { l[0], l[1], l[2], 5 })
+            .Where(l => PublicSuppressionRules.Line(l, 5, null, null).Cells.SequenceEqual(cells)).ToList();
+        Assert.Equal([[1, 1, 17, 5], [4, 4, 11, 5]], same);
+    }
+
+    /// <summary>
+    /// The example of #561's notes: [176, 254, 1, 5]. Both choices fail the reader's check, so the line is withheld whole: the
+    /// next-smallest complement (the 5) fails only because the "fewer than" figure is 1, so a larger complement there would
+    /// tell a reader who knows the rules that it is 1, as the rules before #561 told it for [1, 5, 100].
+    /// </summary>
+    [Fact]
+    public void A_line_whose_larger_complement_would_say_why_the_next_smallest_failed_is_withheld_whole()
+    {
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([176, 254, 1, 5], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // Every other line that prints the 254 and the 5 and adds up to 436 keeps its next-smallest complement, the 5: "fewer
+        // than 5" and a withheld 5 to 7 make 7 to 9 more than one way. Withholding the 176 instead and printing the 5 would
+        // be this line alone.
+        Assert.All(Enumerable.Range(2, 3), x => Assert.Equal([None, None, Small, Complement], PublicSuppressionRules.Line([177 - x, 254, x, 5], 5, null, null).Cells));
+        // The larger complement, checked and refused: every figure is withheld, none as "fewer than".
+        (cells, withholdTotal) = PublicSuppressionRules.Line([1, 5, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // No larger complement to try: the next-smallest, 50, is already at least 8, and withholding it tells a reader it is
+        // at most the 50 printed after it, so 50, and the 4 is 4.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([4, 50, 50, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+    }
 
     [Fact]
     public void A_line_under_the_minimum_in_all_shows_nothing()
     {
-        var (cells, withholdTotal) = PublicSuppressionRules.Line([2, 1, 0], 5, null, null, totalKnownBefore: false);
-        Assert.Equal([Small, Small, Complement], cells);
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([2, 1, 0], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement], cells);
         Assert.True(withholdTotal);
     }
 
+    /// <summary>
+    /// The queued follow-up of 6 December (spec 1.21, "Q2's questions, answered", item 4): a line whose total is under the
+    /// minimum is checked as a reader would check it.
+    /// </summary>
     [Fact]
-    public void A_figure_an_earlier_issue_printed_unchanged_protects_nothing_so_the_total_or_every_figure_is_withheld()
+    public void Four_victims_of_four_races_are_not_given_back_as_one_each()
     {
-        // The first issue printed M 6, F 5, U 0; now U is 1. Both 6 and 5 are known, so withholding either gives nothing:
-        // the total is withheld.
-        var (cells, withholdTotal) = PublicSuppressionRules.Line([6, 5, 1], 5, null, knownBefore: new HashSet<int> { 0, 1 }, totalKnownBefore: false);
-        Assert.Equal([None, None, Small], cells);
+        // White, Black, American Indian, Asian, Pacific Islander, unknown, not recorded: one victim of each of four races.
+        // Four "fewer than 5" figures and a "fewer than 5" total gave each back as 1 (four figures of at least 1 make at most
+        // 4 only as 1, 1, 1 and 1). The line is withheld whole, none marked "fewer than".
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([1, 1, 1, 1, 0, 0, 0], 5, null, null);
+        Assert.Equal(Enumerable.Repeat(Complement, 7), cells);
         Assert.True(withholdTotal);
-        // Had M changed, it would be withheld instead.
-        (cells, withholdTotal) = PublicSuppressionRules.Line([7, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: false);
-        Assert.Equal([Complement, None, Small], cells);
+        // Every line of seven figures from 1 to 4 in all prints the same, so the reader can tell no figure, nor the total.
+        Assert.All(Lines(7, 4).Where(l => l.Sum() >= 1), l => Assert.Equal(cells, PublicSuppressionRules.Line(l, 5, null, null).Cells));
+    }
+
+    [Fact]
+    public void A_line_under_the_minimum_whose_total_another_table_prints_gives_nothing_back()
+    {
+        // Three apprehensions in the year, which the arrests table prints: two of one race, one of another. Marked "fewer than"
+        // beside a withheld figure, the withheld one could only be 0 against 3; marked or not, the line now shows nothing.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([2, 1, 0, 0], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // Every line of four figures adding up to 3 prints the same, so a reader who has the 3 can tell no figure: each is
+        // anything from 0 to 3.
+        var same = Lines(4, 3).Where(l => l.Sum() == 3).ToList();
+        Assert.All(same, l => Assert.Equal(cells, PublicSuppressionRules.Line(l, 5, null, null).Cells));
+        Assert.All(Enumerable.Range(0, 4), i => Assert.Equal([0, 1, 2, 3], same.Select(l => l[i]).Distinct().Order()));
+    }
+
+    /// <summary>
+    /// Every line of a few figures, each way it can print, against a reader who knows the rules, every figure printed and the
+    /// total (as another table may print it), and replays the rules on every line that prints the same way: no withheld figure
+    /// takes one value only. Also against a reader without the total, who sees "fewer than" or "withheld" in its place, after
+    /// an earlier issue that withheld the first figure, and after one that printed two figures (a reader who does not know
+    /// whether they changed).
+    /// </summary>
+    [Theory]
+    [InlineData(2, 5, 40)]
+    [InlineData(3, 5, 30)]
+    [InlineData(4, 5, 20)]
+    [InlineData(5, 5, 14)]
+    [InlineData(3, 7, 30)]
+    [InlineData(3, 10, 36)]
+    public void A_reader_who_replays_the_rules_works_out_no_withheld_figure(int figures, int minimum, int limit)
+    {
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: false, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true,
+            l => PublicSuppressionRules.Line(l, minimum, new HashSet<int> { 0 }, null)));
+        // After an earlier issue that printed the first figure as the minimum and the last as 0.
+        var printedBefore = new PublicLineHistory(new HashSet<int>(), (i, value) => (i == 0 && value == minimum) || (i == figures - 1 && value == 0));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore), printedBefore));
+    }
+
+    /// <summary>
+    /// The same reader, over lines with totals large enough for a larger complement (the owner's decision of 7 December
+    /// 2026): the lines include some that print one, and no withheld figure takes one value only.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 5, 30)]
+    [InlineData(4, 7, 32)]
+    [InlineData(5, 5, 20)]
+    public void A_reader_who_replays_the_rules_works_out_nothing_from_a_larger_complement(int figures, int minimum, int limit)
+    {
+        Assert.Contains(Lines(figures, limit), l => TookLarger(l, PublicSuppressionRules.Line(l, minimum, null, null).Cells));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: false, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true,
+            l => PublicSuppressionRules.Line(l, minimum, new HashSet<int> { 0 }, null)));
+        var printedBefore = new PublicLineHistory(new HashSet<int>(), (i, value) => (i == 1 && value == minimum) || (i == figures - 1 && value == 0));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore), printedBefore));
+    }
+
+    /// <summary>
+    /// Whether a line with no earlier issue printed with a larger complement: a figure above zero prints that is smaller
+    /// than the one withheld, which the next-smallest complement never leaves.
+    /// </summary>
+    private static bool TookLarger(int[] line, IReadOnlyList<PublicSuppression> cells) =>
+        Enumerable.Range(0, line.Length).Any(i => cells[i] == Complement
+            && Enumerable.Range(0, line.Length).Any(j => cells[j] == None && line[j] > 0 && line[j] < line[i]));
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(20)]
+    public void A_correction_with_many_figures_an_earlier_issue_withheld_still_shows_its_fewer_than_figures(int minimum)
+    {
+        // Seven races, four of them withheld by an earlier issue: the reader's check must find the lines that print the
+        // same within ReaderCheckLimit, not run out of it and withhold the line whole.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([300, 2, 250, 40, 0, 7, 1], minimum, new HashSet<int> { 0, 2, 3, 4 }, null);
+        Assert.Equal(Small, cells[1]);
+        Assert.Equal(Small, cells[6]);
         Assert.False(withholdTotal);
-        // With the total known too (unchanged from the earlier issue), every figure is withheld.
-        (cells, withholdTotal) = PublicSuppressionRules.Line([5, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: true);
-        Assert.Equal([Complement, Complement, Small], cells);
+    }
+
+    [Fact]
+    public void A_figure_an_earlier_issue_printed_unchanged_protects_nothing_so_the_line_is_withheld_where_nothing_else_can_be()
+    {
+        // The first issue printed M 6, F 5, U 0; now U is 1. Both 6 and 5 are known, so withholding either gives nothing, and
+        // the total less them gives U back: the line is withheld whole.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([6, 5, 1], 5, null, knownBefore: new HashSet<int> { 0, 1 });
+        Assert.Equal([Complement, Complement, Complement], cells);
         Assert.True(withholdTotal);
+        // Had M changed, it would be withheld beside U instead: U and M make 8 (U 1 to 3, M 7 to 5).
+        (cells, withholdTotal) = PublicSuppressionRules.Line([7, 5, 1, 0], 5, null, knownBefore: new HashSet<int> { 1 });
+        Assert.Equal([Complement, None, Small, None], cells);
+        Assert.False(withholdTotal);
     }
 
     /// <summary>
     /// The known limit the owner accepted on 4 December (spec 1.21, "Owner's rulings (4 December 2026)", ruling 3): a
     /// correction that can be worked out because every other figure is unchanged. Withholding every figure and the total is
-    /// the most the rules do, and it is not enough against a reader who assumes the rest unchanged.
+    /// the most the rules do, and it is not enough against a reader who assumes the rest unchanged and has the total from
+    /// another table.
     /// </summary>
     [Fact]
     public void A_correction_worked_out_because_every_other_figure_is_unchanged_is_the_accepted_limit()
     {
-        // Issued: M 6, F 5, U 0, total 11. Corrected: one male victim's sex was in fact not known, so M 5, F 5, U 1, total 11.
-        // F and the total are what the first issue printed, so they protect nothing.
-        var (cells, withholdTotal) = PublicSuppressionRules.Line([5, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: true);
+        // Issued: M 10, F 5, U 0, total 15. Corrected: a sixteenth person, of unknown sex, so M 10, F 5, U 1, total 16.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([10, 5, 1], 5, null, knownBefore: new HashSet<int> { 0, 1 });
 
         // The most the rules do: every figure and the total withheld.
-        Assert.Equal([Complement, Complement, Small], cells);
+        Assert.Equal([Complement, Complement, Complement], cells);
         Assert.True(withholdTotal);
-        // The limit: assuming F (5) and the total (11) unchanged, M and U make 6, U is "fewer than 5" and a withheld M is 0 or at
-        // least 5, so U can only be 1. The spec records this as accepted rather than withholding issues of the table altogether.
-        // The reader's inference, from what the code printed: U is marked Small (so 1 to 4) and every figure is withheld, so the
-        // reader assumes F and the total are as first issued and M is whatever makes them add up, and a withheld M is 0 or 5+.
-        Assert.Equal(Small, cells[2]);
-        var possible = Enumerable.Range(1, 4).Where(u => (11 - 5 - u) is 0 or >= 5).ToList();
-        Assert.Equal([1], possible);
+        // The limit: the first issue printed M and F, and with the 16 from another table a reader who assumes them unchanged
+        // gives U as 16 − 10 − 5.
+        var (first, _) = PublicSuppressionRules.Line([10, 5, 0], 5, null, null);
+        Assert.Equal([None, None, None], first);
+    }
+
+    /// <summary>
+    /// A correction to two "fewer than" figures beside figures the earlier issue printed unchanged: a reader who takes both
+    /// as still under the minimum gets their sum from the total, and 2 can only be 1 and 1.
+    /// </summary>
+    [Fact]
+    public void A_correction_to_two_small_figures_beside_unchanged_ones_is_withheld_whole()
+    {
+        // Issued: 1, 2, 100, 0 (two "fewer than 5", total 103). Corrected: 1, 1, 100, 0, total 102.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line(
+            [1, 1, 100, 0], 5, suppressedBefore: new HashSet<int> { 0, 1 }, knownBefore: new HashSet<int> { 2, 3 });
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
     }
 
     /// <summary>
     /// The owner's ruling of 6 December (ruling 3): a total another table prints (the year's arrests table) is known, so the
-    /// line protects its figures without withholding it; and where even every figure withheld leaves a "fewer than" figure
-    /// with one possible value against it, no figure is marked "fewer than".
+    /// line protects its figures without withholding it; and where that leaves a figure with one possible value, no figure is
+    /// marked "fewer than". The rules now take every line's total as known, so this holds for every table; and a line of two
+    /// figures, such as juveniles and adults, with a figure under the minimum is withheld whole.
     /// </summary>
     [Fact]
     public void A_total_another_table_prints_protects_nothing_and_a_figure_it_would_give_back_is_not_marked_fewer_than()
     {
         // Six apprehensions, one a juvenile's: with the total known, a withheld five and "fewer than 5" can only be 5 and 1.
-        var (cells, _) = PublicSuppressionRules.Line([1, 5], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([1, 5], 5, null, null);
         Assert.Equal([Complement, Complement], cells);
-        // Without the other table, withholding the total protects the one, as before.
-        (cells, var withholdTotal) = PublicSuppressionRules.Line([1, 5], 5, null, null, totalKnownBefore: false);
-        Assert.Equal([Small, Complement], cells);
         Assert.True(withholdTotal);
-        // Where a complement is enough against the known total, "fewer than" stays.
-        (cells, _) = PublicSuppressionRules.Line([1, 9], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
-        Assert.Equal([Small, Complement], cells);
+        // Eight, four of them juveniles': "fewer than 5" twice can only be 4 and 4, and were it the only line of eight withheld
+        // whole, withholding it would say the same. With the lines always withheld whole (1 and 7, 2 and 6, 3 and 5, and the
+        // other way round), every line of two with a figure under 5 is.
+        Assert.All(new[] { new[] { 4, 4 }, [1, 7], [3, 5], [7, 1] }, line =>
+            Assert.Equal([Complement, Complement], PublicSuppressionRules.Line(line, 5, null, null).Cells));
+        // At a higher minimum too: "fewer than 10" beside a withheld 200 would tell a reader the 4 is 4 to 9, since the lines
+        // with 1 to 3 are withheld whole.
+        Assert.Equal([Complement, Complement], PublicSuppressionRules.Line([4, 200], 10, null, null).Cells);
         // A line under the minimum with its total known: three juveniles and no adult would be three.
-        (cells, _) = PublicSuppressionRules.Line([3, 0], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
+        (cells, _) = PublicSuppressionRules.Line([3, 0], 5, null, null);
         Assert.Equal([Complement, Complement], cells);
+        // A line of more figures keeps "fewer than" where a complement is enough against the known total.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([1, 9, 0], 5, null, null);
+        Assert.Equal([Small, Complement, None], cells);
+        Assert.False(withholdTotal);
     }
 
     [Fact]
     public void A_total_withheld_with_another_table_withholds_a_figure_so_the_figures_do_not_add_up_to_it()
     {
-        // Nothing withheld: the smallest figure above zero is.
-        Assert.Equal([Complement, None, None], PublicSuppressionRules.HideTotal([6, 0, 9], [None, None, None], null));
+        // Nothing withheld: the first figure is.
+        Assert.Equal([Complement, None, None], PublicSuppressionRules.HideTotal([None, None, None], null));
         // A figure already withheld, and not known from an earlier issue, hides the total already.
-        Assert.Equal([Small, Complement, None], PublicSuppressionRules.HideTotal([3, 120, 0], [Small, Complement, None], null));
+        Assert.Equal([Small, Complement, None], PublicSuppressionRules.HideTotal([Small, Complement, None], null));
         // A withheld figure an earlier issue printed unchanged hides nothing: another is withheld.
-        Assert.Equal([Complement, Complement, None], PublicSuppressionRules.HideTotal([6, 7, 0], [Complement, None, None], new HashSet<int> { 0 }));
+        Assert.Equal([Complement, Complement, None], PublicSuppressionRules.HideTotal([Complement, None, None], new HashSet<int> { 0 }));
         // Only zeros: one is withheld (a withheld figure is 0 or at least the minimum to a reader).
-        Assert.Equal([Complement, None], PublicSuppressionRules.HideTotal([0, 0], [None, None], null));
+        Assert.Equal([Complement, None], PublicSuppressionRules.HideTotal([None, None], null));
         // Every figure known: their sum is, and nothing here can hide it.
-        Assert.Equal([None, None], PublicSuppressionRules.HideTotal([6, 5], [None, None], new HashSet<int> { 0, 1 }));
+        Assert.Equal([None, None], PublicSuppressionRules.HideTotal([None, None], new HashSet<int> { 0, 1 }));
+    }
+
+    [Fact]
+    public void The_figure_that_hides_a_total_is_chosen_by_its_place_so_a_replaying_reader_learns_nothing_from_the_choice()
+    {
+        // 0, 5, 5 with the total withheld for another table's sake. Withholding the smallest figure above zero (the first 5)
+        // told a reader who knows the rules that it was above zero (else the other 5 would be withheld) and at most 5 (else
+        // the 5 printed would be): 5, and the total 10. The first figure is withheld, whatever it is.
+        var cells = PublicSuppressionRules.HideTotal([None, None, None], null);
+        Assert.Equal([Complement, None, None], cells);
+        // Any figure that is 0 or at least 5 there prints the same, so the total is 10, or 15 or more.
+        Assert.All(new[] { 0, 5, 6, 40 }, first => Assert.Equal(cells, PublicSuppressionRules.HideTotal(
+            PublicSuppressionRules.Line([first, 5, 5], 5, null, null).Cells, null)));
     }
 
     [Fact]
@@ -195,9 +414,12 @@ public sealed class PublicOutputRulesTests
     }
 
     [Fact]
-    public void A_lone_figure_above_zero_withholds_the_zeros_so_it_is_never_the_lines_total()
+    public void A_lone_figure_above_zero_is_never_shown_as_the_lines_total()
     {
-        Assert.Equal([Small, Complement, Complement], PublicSuppressionRules.Apply([3, 0, 0], 5));
+        // 3, 0, 0: the line is under the minimum, so it is withheld whole.
+        Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Apply([3, 0, 0], 5));
+        // 3, 0, 0, 40: the 40 is withheld beside it.
+        Assert.Equal([Small, None, None, Complement], PublicSuppressionRules.Apply([3, 0, 0, 40], 5));
     }
 
     [Fact]
@@ -207,6 +429,82 @@ public sealed class PublicOutputRulesTests
         // issue's total change would give the earlier 3 back, so it stays withheld, and its line still withholds another.
         Assert.Equal([Complement, None, Complement], PublicSuppressionRules.Apply([6, 120, 40], 5, new HashSet<int> { 0 }));
         Assert.Equal([Complement, Small, None], PublicSuppressionRules.Apply([6, 2, 40], 5, new HashSet<int> { 0 }));
+    }
+
+    /// <summary>Every line of <paramref name="figures"/> figures adding up to at most <paramref name="limit"/>.</summary>
+    private static IEnumerable<int[]> Lines(int figures, int limit)
+    {
+        if (figures == 0)
+        {
+            yield return [];
+            yield break;
+        }
+        for (var first = 0; first <= limit; first++)
+            foreach (var rest in Lines(figures - 1, limit - first))
+                yield return [first, .. rest];
+    }
+
+    /// <summary>
+    /// The withheld figures a reader who replays the rules works out: lines are grouped by what prints (each figure printed
+    /// or how it is marked, and the total, or how it is marked when the reader does not have it), and a withheld figure, or
+    /// a withheld total the reader does not have, that takes one value in every line of its group is worked out.
+    /// </summary>
+    private static List<string> WorkedOut(
+        int figures, int minimum, int limit, bool totalKnown, Func<int[], (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal)> rules,
+        PublicLineHistory? earlier = null)
+    {
+        var failures = new List<string>();
+        var printed = Lines(figures, limit).Select(l => (Line: l, Shown: rules(l))).ToList();
+        foreach (var group in printed.GroupBy(p =>
+        {
+            var marks = string.Join(",", p.Shown.Cells.Select((c, i) => c == None ? p.Line[i].ToString(CultureInfo.InvariantCulture) : c.ToString()));
+            var sum = p.Line.Sum();
+            var total = totalKnown || !p.Shown.WithholdTotal ? sum.ToString(CultureInfo.InvariantCulture)
+                : sum >= 1 && sum < minimum ? "fewer than" : "withheld";
+            return $"{marks} | {total}";
+        }))
+        {
+            var cells = group.First().Shown.Cells;
+            if (totalKnown && group.First().Line.Sum() == 0)
+                continue; // a total of 0 gives every figure as 0, whatever prints
+            if (earlier is null)
+            {
+                for (var i = 0; i < figures; i++)
+                    if (cells[i] != None && group.Select(p => p.Line[i]).Distinct().Count() < 2)
+                        failures.Add($"{group.Key}: figure {i} is {group.First().Line[i]}");
+            }
+            else
+            {
+                // The reader assumes the figures an earlier issue printed are unchanged, as they are in this line, and so
+                // considers only the lines of the group that keep them. A lone figure left, or a sum of 0 left, is the
+                // accepted limit of a correction (D40).
+                var lines = group.Select(p => p.Line).ToList();
+                foreach (var line in lines)
+                {
+                    var known = Enumerable.Range(0, figures).Where(i => earlier.Printed(i, line[i])).ToList();
+                    var unknown = Enumerable.Range(0, figures).Where(i => cells[i] != None && !known.Contains(i)).ToList();
+                    if (unknown.Count < 2 || unknown.Sum(i => line[i]) == 0)
+                        continue;
+                    var considered = lines.Where(l => known.All(j => l[j] == line[j])).ToList();
+                    foreach (var i in unknown.Where(i => considered.Select(l => l[i]).Distinct().Count() < 2))
+                        failures.Add($"{group.Key}: figure {i} is {line[i]} in [{string.Join(",", line)}]");
+                }
+            }
+            if (!totalKnown && group.First().Shown.WithholdTotal && group.Select(p => p.Line.Sum()).Distinct().Count() < 2)
+                failures.Add($"{group.Key}: the total is {group.First().Line.Sum()}");
+        }
+        return failures;
+    }
+
+    /// <summary>
+    /// The figure the rules before the reader's check withheld beside a lone "fewer than" figure with the total known: the
+    /// smallest above zero that is enough by itself (<c>Protected</c>, against a reader who does not replay the rules).
+    /// </summary>
+    private static int OldNextSmallestEnough(int[] line, int minimum)
+    {
+        var small = Array.FindIndex(line, v => v >= 1 && v < minimum);
+        return Enumerable.Range(0, line.Length).Where(i => i != small && line[i] > 0).OrderBy(i => line[i]).ThenBy(i => i)
+            .First(i => Enumerable.Range(1, minimum - 1).Count(x => (line[small] + line[i] - x) is var r && (r == 0 || r >= minimum)) >= 2);
     }
 
     [Fact]

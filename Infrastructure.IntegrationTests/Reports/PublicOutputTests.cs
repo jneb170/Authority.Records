@@ -1084,8 +1084,80 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(12, corrected.Table.Total!.Cells.Single().Value);
     }
 
+    /// <summary>
+    /// The small-lines follow-up (spec 1.21, D43, "A reader who knows the rules"): four victims of four races printed four
+    /// "fewer than 5" figures and a "fewer than 5" total, which give each back as 1.
+    /// </summary>
     [Fact]
-    public async Task A_correction_that_makes_a_figure_small_withholds_the_total_when_the_figures_the_earlier_issue_printed_would_give_it()
+    public async Task Four_victims_of_four_races_print_no_figure_of_the_race_table()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        string[] races = ["W", "B", "I", "A"];
+        for (var i = 0; i < races.Length; i++)
+            await VictimAsync($"26-94000{i}", occurred, "M", race: races[i]);
+
+        var byRace = await PrepareStatisticsAsync(PublicTables.VictimsByRace, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        // Every figure withheld, none "fewer than", so the reader cannot tell which races, nor how many of each.
+        Assert.All(byRace.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
+        var total = byRace.Table.Total!.Cells.Single();
+        Assert.Equal((null, PublicSuppression.Small, "fewer than 5"), (total.Value, total.Suppression, total.Shown));
+    }
+
+    /// <summary>
+    /// A victims line withheld whole although its total is not under the minimum: one male and five female victims. Withholding
+    /// the 5 beside "fewer than 5" leaves the reader only 1 and 5, so the sex table withholds every figure and its total, and
+    /// the race table, which prints the same total, withholds it too (ruling 3) and a figure beside it.
+    /// </summary>
+    [Fact]
+    public async Task A_victims_line_withheld_whole_withholds_the_years_victim_total_in_the_other_tables()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        await VictimAsync("26-950000", occurred, "M");
+        for (var i = 0; i < 5; i++)
+            await VictimAsync($"26-95100{i}", occurred, "F");
+
+        var bySex = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.All(bySex.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
+        Assert.Equal((null, PublicSuppression.Complementary), (bySex.Table.Total!.Cells.Single().Value, bySex.Table.Total.Cells.Single().Suppression));
+
+        var byRace = await PrepareStatisticsAsync(PublicTables.VictimsByRace, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.Equal((null, PublicSuppression.Complementary), (byRace.Table.Total!.Cells.Single().Value, byRace.Table.Total.Cells.Single().Suppression));
+        // All six are White: printed, that figure would be the total. The first figure is withheld.
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(byRace.Table, "W").Value, Cell(byRace.Table, "W").Suppression));
+    }
+
+    /// <summary>
+    /// The larger complement (spec 1.21, D43, the owner's decision of 7 December 2026): eight White, five Black, five American
+    /// Indian and four Asian victims. Withholding the Black 5 beside "fewer than 5" told a reader it was at most the American
+    /// Indian 5 printed after it, so 5, and the Asian figure 4: the race line was withheld whole, and by ruling 3 so was the
+    /// year's victim total in all four victim tables. The 8 is withheld in its place, and every victim table prints the total.
+    /// </summary>
+    [Fact]
+    public async Task A_larger_complement_keeps_the_years_victim_total_in_all_four_victim_tables()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        var number = 0;
+        foreach (var (race, count) in new[] { ("W", 8), ("B", 5), ("I", 5), ("A", 4) })
+            for (var i = 0; i < count; i++)
+                await VictimAsync($"26-97{number++:D4}", occurred, "M", race: race);
+
+        foreach (var table in PublicTables.VictimTables)
+        {
+            var prepared = await PrepareStatisticsAsync(table, PublicOutputs.Year, new DateOnly(year, 1, 1));
+            Assert.Equal((22, PublicSuppression.None), (prepared.Table.Total!.Cells.Single().Value, prepared.Table.Total.Cells.Single().Suppression));
+            if (table != PublicTables.VictimsByRace)
+                continue;
+            Assert.Equal((null, PublicSuppression.Complementary), (Cell(prepared.Table, "W").Value, Cell(prepared.Table, "W").Suppression));
+            Assert.Equal((5, 5), (Cell(prepared.Table, "B").Value, Cell(prepared.Table, "I").Value));
+            Assert.Equal((null, PublicSuppression.Small), (Cell(prepared.Table, "A").Value, Cell(prepared.Table, "A").Suppression));
+        }
+    }
+
+    [Fact]
+    public async Task A_correction_that_makes_a_figure_small_withholds_the_line_when_the_figures_the_earlier_issue_printed_would_give_it()
     {
         var year = PublicOutputRulesToday().Year - 1;
         var occurred = new DateTime(year, 6, 15, 14, 0, 0);
@@ -1101,14 +1173,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
         ActInRole(RoleNames.Command);
         await Send(new IssuePublicOutputCommand(first.Id, Guid.Parse(first.Version)));
 
-        // A victim of unknown sex is added. Printed, the total less the 6 and 5 the first issue printed would give the 1 back,
-        // and nothing else changed to withhold in its place: the total is withheld.
+        // A victim of unknown sex is added. The total less the 6 and 5 the first issue printed would give the 1 back, and
+        // nothing else changed to withhold in its place: the line is withheld whole (every figure as withheld, none as
+        // "fewer than"), and so is the total.
         ActAs(UserA, AgencyA);
         ActWith(null);
         await VictimAsync("26-932001", occurred, "U");
         var corrected = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
-        Assert.Equal(PublicSuppression.Small, Cell(corrected.Table, "U").Suppression);
-        Assert.Equal((6, 5), (Cell(corrected.Table, "M").Value, Cell(corrected.Table, "F").Value));
+        Assert.All(corrected.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
         var total = corrected.Table.Total!.Cells.Single();
         Assert.NotEqual(PublicSuppression.None, total.Suppression);
         Assert.Null(total.Value);
@@ -1534,10 +1606,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         return id;
     }
 
-    private async Task<(Guid Incident, Guid Victim)> VictimAsync(string number, DateTime occurred, string sex, string age = "30")
+    private async Task<(Guid Incident, Guid Victim)> VictimAsync(string number, DateTime occurred, string sex, string age = "30", string race = "W")
     {
         var incident = await IncidentAsync(number, null, occurred, ("13B", Plain(weapon: "40")));
-        var victim = await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = "W" }));
+        var victim = await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = race }));
         await OpenAsync(incident);
         return (incident, victim);
     }

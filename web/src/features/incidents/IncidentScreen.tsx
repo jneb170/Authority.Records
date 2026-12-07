@@ -17,6 +17,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PrintReportButton } from '../../components/DownloadButtons';
+import { PseudonymCorrection, textWithheldHint } from '../../components/PseudonymNote';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -729,8 +730,22 @@ function IncidentEditor({
                 label={labels.description}
                 multiline
                 rows={4}
-                isReadOnly={!editing}
+                // Roadmap 1.27: shown with a victim's details replaced, it is kept as recorded; only a user who may see
+                // the victim's name can change it, so it is not offered here.
+                isReadOnly={!editing || incident.descriptionWithheld}
+                description={incident.descriptionWithheld ? textWithheldHint : undefined}
                 maxLength={incidentLimits.description}
+              />
+              <PseudonymCorrection
+                corrected={incident.descriptionWithPseudonym}
+                editing={editing}
+                changed={watch('description') !== (incident.details.description ?? '')}
+                onApply={() =>
+                  form.setValue('description', incident.descriptionWithPseudonym ?? '', {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
               />
             </section>
           </Form>

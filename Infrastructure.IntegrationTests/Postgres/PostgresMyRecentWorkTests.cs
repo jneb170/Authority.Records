@@ -60,7 +60,7 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         }
 
         await using var read = Database.CreateAppContext();
-        var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))
+        var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext())
             .Handle(new GetMyRecentWorkQuery(), CancellationToken.None);
 
         var draft = Assert.Single(work.Drafts);
@@ -124,7 +124,7 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         }
 
         await using var read = Database.CreateAppContext();
-        var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))
+        var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext())
             .Handle(new GetMyRecentWorkQuery(), CancellationToken.None);
 
         var recent = Assert.Single(work.Recent);

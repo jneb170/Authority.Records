@@ -649,7 +649,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
         await using var db = NewDb();
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
         var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
-        var handler = new SaveIncidentPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
+        var handler = new SaveIncidentPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext());
         await handler.Handle(new SaveIncidentPageCommand(incidentId,
             new IncidentDetails { Description = incident.Description, IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum },
             ChargeIdsToAdd: add), CancellationToken.None);

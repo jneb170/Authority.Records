@@ -361,6 +361,29 @@ internal sealed class PrintPseudonyms
         return result;
     }
 
+    /// <summary>
+    /// The whole descriptions an output needs for incident summaries cut short when they were stored (a case keeps the first
+    /// <paramref name="maxLength"/> characters), by incident (roadmap 1.27): a cut can fall inside a victim's name, phone or
+    /// date of birth, whose part is no longer found, so an incident with a pseudonym in force has its summary substituted
+    /// from the whole description and cut after (<see cref="PseudonymSubstitution.Summary"/>). Read as the caller reads the
+    /// incident, since the substituted text is shown.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, string>> WholeDescriptionsAsync(
+        IApplicationDbContext db, IEnumerable<(Guid IncidentId, string? Summary)> rows, int maxLength, CancellationToken cancellationToken)
+    {
+        var cut = rows.Where(r => r.Summary is { } summary && summary.Length >= maxLength).Select(r => r.IncidentId).Distinct().ToList();
+        if (cut.Count == 0)
+            return new Dictionary<Guid, string>();
+        var protecting = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && x.WithdrawnAtUtc == null && cut.Contains(x.OwnerId))
+            .Select(x => x.OwnerId).Distinct().ToListAsync(cancellationToken);
+        return protecting.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(i => protecting.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, i => i.Description, cancellationToken);
+    }
+
     /// <summary>What to substitute on an output about <paramref name="incidentIds"/>: every victim with a pseudonym on any of them.</summary>
     public PseudonymSubstitution For(IEnumerable<Guid?> incidentIds)
     {
@@ -577,4 +600,37 @@ internal sealed class PseudonymSubstitution
     /// <summary>The text with the victims' names, phones, street lines and dates of birth replaced; null stays null.</summary>
     public string? Text(string? text) =>
         text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
+
+    /// <summary>
+    /// An incident summary cut short at <paramref name="maxLength"/> when it was stored, as an output prints it: substituted
+    /// from <paramref name="whole"/> description and cut after, where it was read (<see cref="PrintPseudonyms.WholeDescriptionsAsync"/>);
+    /// otherwise, when there is a victim here and the summary was cut, with its cut word dropped first, since part of a name
+    /// is not found.
+    /// </summary>
+    public string? Summary(string? summary, string? whole, int maxLength)
+    {
+        if (whole is not null && Text(whole) is { } text)
+            return text.Length > maxLength ? text[..maxLength] : text;
+        if (summary is null || IsNothing || summary.Length < maxLength)
+            return Text(summary);
+        var cut = summary.LastIndexOfAny([' ', '\n', '\r', '\t']);
+        return Text((cut > 0 ? summary[..cut] : string.Empty) + "\u2026");
+    }
+
+    /// <summary>
+    /// As <see cref="Text"/>, but a word of a victim's name that someone else on the record carries too (<see
+    /// cref="ProtectedTerm.IsShared"/>) stays as written: the correction a holder saves into the record (roadmap 1.27), which
+    /// must not delete another person's name.
+    /// </summary>
+    public string? Corrected(string? text) =>
+        text is null || _terms.Count == 0
+            ? text
+            : PseudonymText.Substitute(text, _terms.Where(t => !t.IsShared).ToList(), (IReadOnlyCollection<string>)_kept);
+
+    /// <summary>
+    /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so
+    /// offsets into it are offsets into the text; null stays null.
+    /// </summary>
+    public string? Masked(string? text) =>
+        text is null || _terms.Count == 0 ? text : PseudonymText.Mask(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
 }

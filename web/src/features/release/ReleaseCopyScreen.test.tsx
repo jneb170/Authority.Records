@@ -10,7 +10,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { ReleaseCopy } from './api';
-import { testCopy } from './testRelease';
+import { description as recordDescription, testCopy } from './testRelease';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
@@ -87,6 +87,33 @@ it('locks what the law protects, shows the pseudonym, and marks what the copy wi
   expect(within(description).getByText("[Withheld: Gov't Code 552.101]")).toBeInTheDocument();
   expect(within(description).getByText(/Replaced on the copy by T.S./)).toBeInTheDocument();
   expect((await axe(container)).violations).toEqual([]);
+});
+
+it('says what the masked characters stand for when a victim’s details are masked for this preparer (roadmap 1.27)', async () => {
+  const u = userEvent.setup();
+  permissions = permissions.filter((p) => p !== 'records.pseudonym');
+  const masked = '\u2588'.repeat('Teresa Sandoval'.length) + recordDescription.slice('Teresa Sandoval'.length);
+  copy = testCopy({
+    sections: testCopy().sections.map((s) => ({
+      ...s,
+      elements: s.elements.map((e) => (e.key === 'incident.description' ? { ...e, value: masked } : e)),
+    })),
+  });
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const row_ = row('Description');
+  expect(within(row_).queryByText(/Teresa/)).toBeNull();
+  await u.click(await within(row_).findByRole('button', { name: 'Review and decide' }));
+  expect(within(row_).getByText(/a victim’s details you may not see/)).toBeInTheDocument();
+});
+
+it('names no masked details in the key when nothing is masked', async () => {
+  const u = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const row_ = row('Description');
+  await u.click(await within(row_).findByRole('button', { name: 'Review and decide' }));
+  expect(within(row_).queryByText(/a victim’s details you may not see/)).toBeNull();
 });
 
 it('includes a location only once it is confirmed, and sends the confirmation with the version read', async () => {
