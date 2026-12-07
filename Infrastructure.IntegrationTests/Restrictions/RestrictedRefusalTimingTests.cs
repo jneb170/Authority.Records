@@ -1,9 +1,13 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
@@ -54,6 +58,20 @@ public sealed class RestrictedRefusalTimingTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, suspect));
         await using var db = CreateDb();
         return (incidentId, await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync());
+    }
+
+    /// <summary>A citation UserA wrote, marked Sensitive, so hidden from an officer who took no part.</summary>
+    private async Task<(Guid Id, long Number)> SensitiveCitationAsync()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var number = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
+        await using var db = CreateDb();
+        var id = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
+        db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Add(new Modules.Records.Domain.Entities.RestrictedRecord(
+            id, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Sensitive, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        return (id, number);
     }
 
     /// <summary>The database commands <paramref name="send"/> ran, as their text (no values), in order.</summary>
@@ -111,13 +129,27 @@ public sealed class RestrictedRefusalTimingTests : MasterIndexHarness
         Assert.NotEmpty(hiddenPrint);
         Assert.Equal(missingPrint, hiddenPrint);
 
+        // Another record type, restricted by a mark rather than by a juvenile: the same shared path, the same work.
+        var (citationId, citationNumber) = await SensitiveCitationAsync();
+        ActAs(Outsider, AgencyA);
+        ActWith(new HashSet<string>(Officer) { Permissions.RecordsPrint });
+        var hiddenCitation = await CommandsOf(() => Send(new GetCitationByIdQuery(citationId)));
+        var missingCitation = await CommandsOf(() => Send(new GetCitationByIdQuery(Guid.NewGuid())));
+        Assert.NotEmpty(hiddenCitation);
+        Assert.Equal(missingCitation, hiddenCitation);
+        var hiddenCitationByNumber = await CommandsOf(() => Send(new GetCitationByRecordNumberQuery(citationNumber)));
+        var missingCitationByNumber = await CommandsOf(() => Send(new GetCitationByRecordNumberQuery(987_654_323)));
+        Assert.NotEmpty(hiddenCitationByNumber);
+        Assert.Equal(missingCitationByNumber, hiddenCitationByNumber);
+
         // Nothing was decided while answering: no refused row yet, and each attempt left one check, saved with its row.
         Assert.Empty(await RowsAsync(IRestrictedRecordAccessLog.Refused));
         var checks = await ChecksAsync();
-        Assert.Equal(7, checks.Count);
+        Assert.Equal(11, checks.Count);
         var notFound = (await RowsAsync(nameof(GetIncidentByIdQuery))).Concat(await RowsAsync(nameof(GetIncidentByRecordNumberQuery)))
-            .Concat(await RowsAsync(nameof(PrintIncidentReportCommand))).Where(r => r.UserId == Outsider).ToList();
-        Assert.Equal(7, notFound.Count);
+            .Concat(await RowsAsync(nameof(PrintIncidentReportCommand))).Concat(await RowsAsync(nameof(GetCitationByIdQuery)))
+            .Concat(await RowsAsync(nameof(GetCitationByRecordNumberQuery))).Where(r => r.UserId == Outsider).ToList();
+        Assert.Equal(11, notFound.Count);
         Assert.All(notFound, r => Assert.Contains(checks, c => c.CorrelationId == r.CorrelationId && c.OccurredOnUtc == r.OccurredOnUtc));
     }
 
