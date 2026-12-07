@@ -104,4 +104,33 @@ public sealed class NibrsCodeRulesTests
             c => Assert.False(NibrsCodeRules.CircumstanceStandsAlone(c.Code), c.Code));
         Assert.Equal(["G", "J"], NibrsCodeRules.CriminalActivityExclusions["N"].Order());
     }
+
+    [Fact]
+    public void ANewOffenseStartsAsCompleted_OnTheFormOnly_AndNoOtherListStartsWithAValue()
+    {
+        // The owner's ruling of 6 December 2026 on #497: DE 7 starts as C = Completed.
+        Assert.Equal("C", NibrsCodes.AttemptedCompleted.Default);
+        Assert.Equal("Completed", NibrsCodes.AttemptedCompleted.MeaningOf(NibrsCodes.AttemptedCompleted.Default));
+        var others = typeof(NibrsCodes).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.FieldType == typeof(NibrsCodeList))
+            .Select(f => (NibrsCodeList)f.GetValue(null)!)
+            .Where(l => !ReferenceEquals(l, NibrsCodes.AttemptedCompleted))
+            .ToList();
+        Assert.True(others.Count > 20, $"Only {others.Count} lists found.");
+        Assert.All(others, l => Assert.Null(l.Default));
+
+        // A starting value for a form, never a save's: an offense saved without DE 7 keeps it blank, so the check still
+        // reports error 201 and nothing is filled in for the officer.
+        var incident = (Incident)Offense(new IncidentOffenseDetails());
+        Assert.Null(Assert.Single(incident.Offenses).AttemptedCompleted);
+    }
+
+    [Fact]
+    public void ADefault_MustBeOneOfTheListsCodes()
+    {
+        var error = Assert.Throws<ArgumentException>(() => new NibrsCodeList("DE 7", "Offense Attempted/Completed/Unfounded",
+            [new("A", "Attempted"), new("C", "Completed")]) { Default = "X" });
+        Assert.Contains("\"X\"", error.Message);
+        Assert.Null(new NibrsCodeList("DE 9", "Location Type", [new("01", "Air/Bus/Train Terminal")]).Default);
+    }
 }

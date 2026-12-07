@@ -312,7 +312,7 @@ export function NibrsSection({
             }}
           />
         )}
-        onAdd={() => openEditor({ kind: 'offense', key: 'new', base: '', form: newOffenseForm(nibrs) })}
+        onAdd={() => openEditor({ kind: 'offense', key: 'new', base: '', form: newOffenseForm(nibrs, codes) })}
         onEdit={(o) => openEditor({ kind: 'offense', key: o.id, base: entrySnapshot(o), form: offenseFormFrom(o) })}
         onRemove={(o) =>
           setRemoval({

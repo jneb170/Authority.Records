@@ -240,7 +240,11 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                 json.GetProperty("codes").EnumerateArray().Select(c => (c.GetProperty("code").GetString()!, c.GetProperty("meaning").GetString()!)));
             Assert.Equal(max, json.GetProperty("maxValues").GetInt32());
             Assert.Equal(max == 1 ? [] : list.Codes.Select(c => c.Code).Where(c => NibrsCodeRules.StandsAlone(list, c)), Strings(json, "standAlone"));
+            Assert.Equal(list.Default, json.GetProperty("default").GetString());
         }
+        // A new offense starts as Completed (the owner's ruling on #497); every other list starts blank.
+        Assert.Equal("C", lists.GetProperty("attemptedCompleted").GetProperty("default").GetString());
+        Assert.Equal(JsonValueKind.Null, lists.GetProperty("locationType").GetProperty("default").ValueKind);
         Assert.Equal(["10", "20", "21", "30", "31", "32", "33", "34"], Strings(lists.GetProperty("circumstances"), "standAlone"));
         var exclusion = Assert.Single(lists.GetProperty("criminalActivity").GetProperty("exclusions").EnumerateArray());
         Assert.Equal("N", exclusion.GetProperty("code").GetString());

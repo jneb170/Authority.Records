@@ -31,6 +31,21 @@ public sealed class NibrsCodeList
     /// <summary>Values that cannot be entered together with any other value of this element (error 207 and its kin).</summary>
     public IReadOnlyList<string> MutuallyExclusive { get; }
 
+    /// <summary>
+    /// The value a new entry starts with on a form, or null when the user chooses from blank. A starting value only: it is
+    /// never written into a saved record the user did not save with it, and a stored blank stays blank.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is not one of the list's codes.</exception>
+    public string? Default
+    {
+        get => _default;
+        init => _default = value is null || _byCode.ContainsKey(value)
+            ? value
+            : throw new ArgumentException($"{DataElement}: the default \"{value}\" is not one of its codes.", nameof(value));
+    }
+
+    private readonly string? _default;
+
     public string Label => $"{DataElement} {Name}";
 
     public bool Contains(string? code) => code is not null && _byCode.ContainsKey(code);

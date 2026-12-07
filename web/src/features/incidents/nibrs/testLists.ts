@@ -9,6 +9,7 @@ const list = (
   maxValues = 1,
   standAlone: string[] = [],
   exclusions: { code: string; notWith: string[] }[] = [],
+  defaultCode: string | null = null,
 ): NibrsCodeList => ({
   dataElement,
   name,
@@ -16,6 +17,7 @@ const list = (
   maxValues,
   standAlone,
   exclusions,
+  default: defaultCode,
 });
 
 const offense = (o: Partial<OffenseFields> & Pick<OffenseFields, 'code' | 'name' | 'crimeAgainst'>): OffenseFields => ({
@@ -89,10 +91,18 @@ export const lists: NibrsCodeLists = {
     ['A', 'Death of Offender'],
     ['D', 'Victim Refused to Cooperate (in the prosecution)'],
   ]),
-  attemptedCompleted: list('DE 7', 'Offense Attempted/Completed/Unfounded', [
-    ['A', 'Attempted'],
-    ['C', 'Completed'],
-  ]),
+  attemptedCompleted: list(
+    'DE 7',
+    'Offense Attempted/Completed/Unfounded',
+    [
+      ['A', 'Attempted'],
+      ['C', 'Completed'],
+    ],
+    1,
+    [],
+    [],
+    'C',
+  ),
   offenderSuspectedOfUsing: list(
     'DE 8',
     'Offender Suspected of Using',
