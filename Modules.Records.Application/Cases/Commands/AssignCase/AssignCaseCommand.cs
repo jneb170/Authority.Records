@@ -39,12 +39,14 @@ public sealed class AssignCaseHandler(
     public async Task Handle(AssignCaseCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var byUserId = tenantProvider.GetUserId();
 
+        await CaseVisibility.EnsureNotSelfGrantedAsync(
+            db, caseRecord.IncidentId, request.InvestigatorUserId, byUserId, "Assigning this case to yourself", cancellationToken);
         await CaseCommandSupport.EnsureAssigneeAsync(directory, request.InvestigatorUserId, caseRecord.AgencyId, cancellationToken);
         await CaseCommandSupport.EnsureUnitAsync(db, request.UnitId, caseRecord.AgencyId, cancellationToken);
 
         var previous = caseRecord.PrimaryInvestigatorUserId;
-        var byUserId = tenantProvider.GetUserId();
         var now = DateTime.UtcNow;
         caseRecord.Assign(request.InvestigatorUserId, request.UnitId, request.Reason, byUserId, now);
 

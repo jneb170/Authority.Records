@@ -184,6 +184,7 @@ internal static class RecordScopeCheck
         var deletedIncidents = access.CanSeeDeletedIncidents;
         var deletedArrests = access.CanSeeDeletedArrests;
         var deletedCitations = access.CanSeeDeletedCitations;
+        var caseIncidents = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted);
         Guid? id = type switch
         {
             InvolvementOwnerTypes.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -192,8 +193,10 @@ internal static class RecordScopeCheck
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedArrests)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             InvolvementOwnerTypes.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedCitations)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
-            // A case is found by its incident's number, as its print and its page find it.
-            RecordAccess.CaseRecordType => await db.Cases.Where(c => db.Incidents.Any(i => i.Id == c.IncidentId && i.RecordNumber == number))
+            // A case is found by its incident's number, as its print and its page find it. The case's own Visibility filter
+            // decides; its incident is read to decide (past its own, which a reader of the case may not pass) (a case is covered by
+            // the unit it is assigned to as well as by its incident's: owner, 6 December 2026, 15:41 UTC).
+            RecordAccess.CaseRecordType => await db.Cases.Where(c => caseIncidents.Any(i => i.Id == c.IncidentId && i.RecordNumber == number))
                 .Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken),
             _ => null,
         };

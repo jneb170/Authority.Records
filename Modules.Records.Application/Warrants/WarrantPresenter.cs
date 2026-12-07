@@ -386,8 +386,9 @@ internal sealed class WarrantPresenter
         warrant.Level);
 
     /// <summary>
-    /// The sealed active warrants under <c>RestrictedNotice</c> (D21): that at least one exists, nothing more, and never how
-    /// many. <paramref name="warrantId"/> is one of them, for the audit trail only.
+    /// The sealed active warrants under <c>RestrictedNotice</c> (D21), and the active warrants on a name hidden from the reader
+    /// by D15 that matches the person (roadmap 1.3, decision 6c): that at least one exists, nothing more, never how many and
+    /// never which kind. <paramref name="warrantId"/> is one of them, for the audit trail only.
     /// </summary>
     public static WarrantOnNameDto Restricted(Guid warrantId) => new(
         null, null, Restricted: true, IsSealed: false, WarrantStatus.Active, IsActive: true,

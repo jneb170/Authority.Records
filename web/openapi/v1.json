@@ -2313,6 +2313,10 @@
               "boolean"
             ]
           },
+          "incidentHidden": {
+            "default": false,
+            "type": "boolean"
+          },
           "screening": {
             "oneOf": [
               {
@@ -19743,11 +19747,21 @@
             "type": "boolean"
           },
           "expiryKind": {
-            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+              }
+            ]
           },
           "id": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "inForce": {
             "type": "boolean"
@@ -19766,16 +19780,43 @@
           },
           "recordNumber": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "restricted": {
+            "type": "boolean"
           },
           "role": {
-            "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+              }
+            ]
           },
           "serviceState": {
-            "$ref": "#/components/schemas/ProtectionOrderServiceState"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderServiceState"
+              }
+            ]
           },
           "status": {
-            "$ref": "#/components/schemas/ProtectionOrderStatus"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderStatus"
+              }
+            ]
           },
           "statusSentence": {
             "type": "string"
@@ -19790,6 +19831,7 @@
         "required": [
           "id",
           "recordNumber",
+          "restricted",
           "role",
           "typeLabel",
           "status",

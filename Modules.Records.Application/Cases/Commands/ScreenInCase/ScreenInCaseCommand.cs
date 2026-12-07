@@ -41,11 +41,15 @@ public sealed class ScreenInCaseHandler(
         var unitId = request.UnitId == Guid.Empty ? null : request.UnitId;
         var investigator = request.InvestigatorUserId == Guid.Empty ? null : request.InvestigatorUserId;
 
+        var byUserId = tenantProvider.GetUserId();
         await CaseCommandSupport.EnsureUnitAsync(db, unitId, caseRecord.AgencyId, cancellationToken);
         if (investigator is { } who)
+        {
+            await CaseVisibility.EnsureNotSelfGrantedAsync(
+                db, caseRecord.IncidentId, who, byUserId, "Assigning this case to yourself", cancellationToken);
             await CaseCommandSupport.EnsureAssigneeAsync(directory, who, caseRecord.AgencyId, cancellationToken);
+        }
 
-        var byUserId = tenantProvider.GetUserId();
         var now = DateTime.UtcNow;
         caseRecord.ScreenIn(unitId, byUserId, now);
         if (investigator is { } assignee)

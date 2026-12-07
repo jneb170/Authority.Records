@@ -46,6 +46,8 @@ public sealed class DiscloseToProsecutorHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "disclose on", cancellationToken);
+        // The packet carries the incident's narratives and people: refused, up front, to a reader who sees only the case.
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var undisclosed = (await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken)).NotYetDisclosedTo(filing);

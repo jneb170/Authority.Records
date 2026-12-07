@@ -59,7 +59,8 @@ public static class ReportFactVisibility
 
     /// <summary>
     /// Case rows the reader may open, by the case list's rule: the agency's cases, for a reader who may read cases, each
-    /// following its incident's restrictions and grants.
+    /// following its incident's restrictions and grants (a unit or division grant covering it by its incident's unit or by the
+    /// unit it is assigned to).
     /// </summary>
     public static IQueryable<CaseFact> WhereVisibleTo(this IQueryable<CaseFact> facts, IApplicationDbContext db, RecordAccess access)
     {
@@ -67,7 +68,7 @@ public static class ReportFactVisibility
             return facts.Where(_ => false);
         var agencyId = access.AgencyId;
         var visible = db.Cases.Where(c => c.AgencyId == agencyId)
-            .WhereRestrictionsAllow(access, c => c.IncidentId)
+            .WhereCaseRestrictionsAllow(access, c => c.IncidentId, c => c.AssignedUnitId)
             .Select(c => c.Id);
         return facts.Where(f => visible.Contains(f.CaseId));
     }

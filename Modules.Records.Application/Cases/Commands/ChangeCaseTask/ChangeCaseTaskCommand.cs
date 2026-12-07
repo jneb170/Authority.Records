@@ -46,7 +46,11 @@ public sealed class ChangeCaseTaskHandler(
 
         await CaseCommandSupport.EnsureCanManageTaskAsync(db, caseRecord, task, userId, currentUser, "change", cancellationToken);
         if (request.AssigneeUserId != task.AssigneeUserId)
+        {
+            await CaseVisibility.EnsureNotSelfGrantedAsync(
+                db, caseRecord.IncidentId, request.AssigneeUserId, userId, "Giving this task to yourself", cancellationToken);
             await AssignCaseTaskHandler.EnsureTaskAssigneeAsync(directory, request.AssigneeUserId, caseRecord.AgencyId, cancellationToken);
+        }
 
         var now = DateTime.UtcNow;
         var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, now, cancellationToken);

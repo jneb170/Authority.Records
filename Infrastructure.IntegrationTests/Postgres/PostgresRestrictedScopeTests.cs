@@ -1,11 +1,13 @@
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -15,7 +17,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// permission held at unit or division scope qualifies on the records owned within the user's unit or division subtree, or by
 /// none, through the aggregates' Visibility filter (the record's own unit; the categories as parameters, the subtrees as
 /// arrays), <c>WhereVisibleTo</c> on the read model (its own unit), the restriction test that looks the unit up in the read
-/// model by the restricted record's type, and D15's juvenile-only names (looked up the same way in the filter on names).
+/// model by the restricted record's type, and D15's juvenile-only names (looked up the same way in the filter on names). A
+/// restricted case is covered by its incident's unit, looked up, or by the unit it is assigned to (owner, 6 December 2026).
 /// </summary>
 public sealed class PostgresRestrictedScopeTests : IDisposable
 {
@@ -118,6 +121,74 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
             var shown = seen.Select(id => nameOf[id]).Order().ToList();
             Assert.Equal(shown, namesByFilter.Order());
             Assert.Equal(shown, namesByReadModel.Order());
+        }
+    }
+
+    /// <summary>
+    /// A Sensitive incident owned by <paramref name="incidentUnit"/>, with its read model, and its case assigned to
+    /// <paramref name="caseUnit"/> (unassigned when null), with the case's read model.
+    /// </summary>
+    private async Task<Guid> SensitiveCaseAsync(Guid? incidentUnit, Guid? caseUnit)
+    {
+        await using var app = Database.CreateAppContext();
+        var incident = new Modules.Records.Domain.Factories.IncidentFactory().Create(new Modules.Records.Domain.Factories.CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "RC-" + Guid.NewGuid().ToString("N")[..8], LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        if (incidentUnit is { } owning)
+            ((IUnitOwned)incident).StampOwningUnit(owning);
+        app.Incidents.Add(incident);
+        app.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+        await app.SaveChangesAsync();
+        app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
+        app.Set<RestrictedRecord>().Add(new RestrictedRecord(incident.Id, Database.TenantId, Database.AgencyId,
+            RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+        var theCase = Modules.Records.Domain.Factories.CaseFactory.Open(incident, Officer, DateTime.UtcNow);
+        if (caseUnit is { } unit)
+            theCase.Assign(Guid.NewGuid(), unit, null, Officer, DateTime.UtcNow);
+        app.Cases.Add(theCase);
+        await app.SaveChangesAsync();
+        app.CaseReadModels.Add(CaseReadModel.From(theCase,
+            new CaseIncident(incident.Id, incident.RecordNumber, incident.IncidentNum, "Test", null, false), CaseProgress.None));
+        await app.SaveChangesAsync();
+        return theCase.Id;
+    }
+
+    [PostgresFact]
+    public async Task A_restricted_case_is_covered_by_its_incidents_unit_or_the_unit_it_is_assigned_to_on_postgres()
+    {
+        var incidentNorth = await SensitiveCaseAsync(North, null);       // its incident's unit
+        var assignedNorth = await SensitiveCaseAsync(Vice, North);       // the unit it is assigned to
+        var assignedSouth = await SensitiveCaseAsync(Vice, South);       // in the officer's division, not their unit
+        var assignedVice = await SensitiveCaseAsync(Vice, Vice);         // neither
+        var unassigned = await SensitiveCaseAsync(Vice, null);           // its incident's unit alone
+        var incidentNone = await SensitiveCaseAsync(null, Vice);         // an incident of no unit is covered by every subtree (D9)
+        var all = new[] { incidentNorth, assignedNorth, assignedSouth, assignedVice, unassigned, incidentNone };
+
+        var expected = new Dictionary<PermissionScope, Guid[]>
+        {
+            [PermissionScope.Agency] = all,
+            [PermissionScope.Division] = [incidentNorth, assignedNorth, assignedSouth, incidentNone],
+            [PermissionScope.Unit] = [incidentNorth, assignedNorth, incidentNone],
+        };
+        foreach (var (scope, seen) in expected.Select(e => ((PermissionScope?)e.Key, e.Value)).Append((null, [])))
+        {
+            await using var officer = new AppDbContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+                new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                new TestDomainEventDispatcher(),
+                recordAccess: new FixedAccess(RecordAccess.For(
+                    Database.AgencyId, Officer,
+                    p => p is Permissions.CaseRead or Permissions.IncidentRead || (p == Permissions.RestrictedSensitive && scope is not null),
+                    null,
+                    p => p == Permissions.RestrictedSensitive ? scope : PermissionScope.Agency,
+                    () => new ScopeUnits(true, [North], [North, South]))));
+            var byFilter = await officer.Cases.Where(c => all.Contains(c.Id)).Select(c => c.Id).ToListAsync();
+            var byReadModel = await officer.CaseReadModels.WhereVisibleTo(officer.Access).Where(c => all.Contains(c.Id)).Select(c => c.Id).ToListAsync();
+            Assert.Equal(seen.Order(), byFilter.Order());
+            Assert.Equal(seen.Order(), byReadModel.Order());
         }
     }
 
