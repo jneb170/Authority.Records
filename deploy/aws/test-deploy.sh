@@ -188,6 +188,17 @@ workflow_undo_reset() { run_step demo-reset.yml reset "Undo the reset (the visit
 # ── What the test looks at ──────────────────────────────────────────────────────────────────
 
 revision() { dc exec -T caddy wget -q -T 5 -O - http://app:8080/health 2>/dev/null | sed -n 's/.*"revision":"\([^"]*\)".*/\1/p'; }
+# The revision once it is <expected>, waiting up to 30 seconds: for an app the script restarts and
+# does not wait for (after a failed snapshot), or one the test starts by hand.
+revision_when() {
+  local i r=""
+  for i in $(seq 1 30); do
+    r="$(revision)"
+    [ "$r" = "$1" ] && break
+    sleep 1
+  done
+  printf '%s' "$r"
+}
 env_image() { sed -n 's/^APP_IMAGE=//p' "$host/.env" | tail -n 1; }
 volume_sh() { docker run --rm -v "${project}_app-uploads:/data/uploads" "$busybox_image" sh -c "$1"; }
 # The volumes the app container mounts, and when it started (a command that stopped nothing leaves it).
@@ -271,7 +282,7 @@ say "2a. A snapshot that fails stops the deploy and starts the running app again
 # A leftover copy PostgreSQL refuses to drop (a template database), so the snapshot's first step fails.
 psql_su "ALTER DATABASE authority_app_predeploy IS_TEMPLATE true" >/dev/null
 if deploy p1; then fail "deployed although the snapshot failed"; fi
-check "$(revision)" p2 "p2 answers again"
+check "$(revision_when p2)" p2 "p2 answers again"
 check "$(env_image)" "$app_repo:p2" ".env names p2"
 [ ! -e "$host/predeploy-for" ] || fail "no snapshot is recorded"
 pass "no snapshot is recorded"
@@ -343,8 +354,7 @@ say "6c. A deploy over an app from before the cutover, left running by hand, ret
 set_env_image_by_hand() { sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$1|" "$host/.env"; }
 set_env_image_by_hand "$app_repo:s1"
 dc up -d --no-deps app >/dev/null 2>&1
-for i in $(seq 1 30); do [ "$(revision)" = s1 ] && break; sleep 1; done
-check "$(revision)" s1 "the SQLite image runs"
+check "$(revision_when s1)" s1 "the SQLite image runs"
 deploy p1 || fail "deploy over the SQLite app"
 check "$(revision)" p1 "p1 answers"
 check "$(notes authority_app)" "$app_notes" "on the PostgreSQL records as they were"
