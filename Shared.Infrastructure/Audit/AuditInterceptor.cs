@@ -52,9 +52,17 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// </summary>
     internal static bool IsEdit(EntityEntry<AggregateRoot> entry) =>
         entry.State == EntityState.Modified &&
-        !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent) &&
+        !IsLockOnlyChange(entry, IsAmendmentStart) &&
         !IsConcurrencyOnlyChange(entry) &&
         !IsReopenRequestOnlyChange(entry);
+
+    /// <summary>
+    /// The event of an approved report taken for editing with a reason: an incident's (1.1 PR 3) or an arrest's (the
+    /// owner's ruling on #501). It comes with taking the lock, so a save raising only it and the lock's events takes the lock.
+    /// </summary>
+    internal static bool IsAmendmentStart(IDomainEvent e) =>
+        e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent
+            or Modules.Records.Domain.DomainEvents.ArrestAmendmentStartedDomainEvent;
 
     /// <summary>
     /// True when the save asks for an incident report to be reopened, or declines or withdraws that request (1.1 PR 8):

@@ -102,8 +102,8 @@ The owner accepted all the conductor's recommendations.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
 - **1.27 (#508):** keep the true name on the citation and in the prosecutor packet; internal screens and the name print use pseudonyms. Queued.
 - **1.1 is done (#502):** the home-page queues suffice. The Report line of its spec is ticked.
-- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Queued.
-- **A returned report's reason (#499):** shown to its author. Queued with the arrest amendments.
+- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Done (#576).
+- **A returned report's reason (#499):** shown to its author. Done with the arrest amendments (#576).
 - **Refused Change commands (#500):** name their record in the audit row. Queued.
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
 - **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
@@ -206,7 +206,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
-- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
+- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
 ## Owner decisions (6 December, #549)

@@ -15,6 +15,7 @@ export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
   arrestsAwaiting: ['arrests', 'reviews', 'awaiting', 'home'] as const,
+  arrestsReturned: ['arrests', 'reviews', 'returned', 'home'] as const,
   reopenRequests: ['incidents', 'reopen-requests', 'awaiting', 'home'] as const,
 };
 
@@ -43,8 +44,7 @@ export const returnedToMeQuery = queryOptions({
 
 /**
  * Arrest reports waiting for review that this user may decide, oldest first (arrest.approve; roadmap 1.1 PR 7). Empty
- * unless the agency reviews arrest reports. A returned arrest stays as it was (a draft, or open), so its author finds it
- * under "My recent work" (their drafts, or the records they changed); the returned list is GET /arrests/reviews/returned.
+ * unless the agency reviews arrest reports.
  */
 export const awaitingArrestReviewQuery = queryOptions({
   queryKey: homeKeys.arrestsAwaiting,
@@ -52,6 +52,20 @@ export const awaitingArrestReviewQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/arrests/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});
+
+/**
+ * Arrest reports returned to this user (as creator or submitter of the returned round), newest return first, with the
+ * reviewer's comments (arrest.write; #499). Empty unless the agency reviews arrest reports. The server gives each row's
+ * comments only to the author it was returned to.
+ */
+export const arrestsReturnedToMeQuery = queryOptions({
+  queryKey: homeKeys.arrestsReturned,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/arrests/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
     ),
 });
 

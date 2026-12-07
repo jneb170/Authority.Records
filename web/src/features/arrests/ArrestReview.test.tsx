@@ -44,6 +44,8 @@ const baseReview = (actions: Record<string, boolean | string | null>, over: Part
     pendingReviewId: null,
     approvalWasSelf: false,
     history: [],
+    amendments: [],
+    changedAfterApproval: false,
     actions: {
       canSubmit: false,
       canApproveNow: false,
@@ -91,6 +93,19 @@ describe('the steps', () => {
     );
     expect(arrestWithheldReason(pending, true, true)).toMatch(/someone else must approve/);
     expect(arrestWithheldReason(pending, false, true)).toBeUndefined();
+  });
+
+  it('names why Return is not offered to an author who may approve their own arrest report (#499)', () => {
+    const selfApproving = baseReview(
+      {
+        canApprove: true,
+        canReturn: false,
+        cannotReturnReason: 'You wrote or changed this arrest report. Withdraw it instead.',
+      },
+      { reviewStatus: 'Pending' },
+    );
+    expect(arrestWithheldReason(selfApproving, true, true)).toMatch(/Withdraw it instead/);
+    expect(arrestWithheldReason(selfApproving, false, true)).toBeUndefined();
   });
 });
 
@@ -172,5 +187,33 @@ describe('the panel', () => {
       await screen.findByText("Shown to the arrest's authors and reviewers", { exact: false }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Add the charge.')).not.toBeInTheDocument();
+  });
+
+  it('lists the amendments of an approved arrest report with their reasons, and says a change asks why (#501)', async () => {
+    review = baseReview({ canAmend: true, modifyNeedsAmendment: true }, {
+      reviewStatus: 'Approved',
+      reviewStatusLabel: 'Approved',
+      approvedAtUtc: '2026-12-01T11:00:00Z',
+      approvedByName: 'Sgt. Diaz',
+      changedAfterApproval: true,
+      amendments: [
+        {
+          amendmentId: 'am-1',
+          userId: 'me',
+          userName: 'Officer Lee',
+          startedAtUtc: '2026-12-02T09:00:00Z',
+          endedAtUtc: '2026-12-02T09:30:00Z',
+          firstChangedAtUtc: '2026-12-02T09:10:00Z',
+          reason: 'Correct the arrest time.',
+          isOpen: false,
+        },
+      ],
+    } as Partial<ArrestReview>);
+    show();
+    expect(await screen.findByText(/Changed after approval in an amendment/)).toBeInTheDocument();
+    expect(screen.getByText(/Changing it asks why/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText(/Amendments after approval \(1\)/));
+    expect(screen.getByText('Correct the arrest time.')).toBeInTheDocument();
+    expect(screen.getByText('(changed)')).toBeInTheDocument();
   });
 });

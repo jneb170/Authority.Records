@@ -21,8 +21,16 @@ namespace Modules.Records.UI.Services;
 /// is refused as cancelled (a component's task that is cancelled is ignored by Blazor), a request sent from inside
 /// a running one still runs, and the hook waits for the running ones, up to <see cref="DrainTimeout"/>, before
 /// Blazor goes on to dispose the scope. They are not cancelled: a save the user started before closing the tab
-/// finishes and is audited as it was. A scope that never closes (prerender, an API request, a background
-/// service's own scope) only counts.
+/// finishes and is audited as it was. A background service's own scope only counts.
+/// </para>
+/// <para>
+/// An HTTP request's scope is closed the same way by <see cref="Middleware.RequestScopeDrainMiddleware"/>, before
+/// ASP.NET Core disposes it: the request's own scope, and the scopes the status-code page and the error page are
+/// re-executed in. A prerendered page does not always wait for its components (the not-found page re-executed for a
+/// 404 did not), so a request a component sent, such as the layout's maintenance notice, could still be reading when
+/// that scope was disposed, and the connection went back to the pool under it. The next request to take that
+/// connection failed: on an <c>AgencyConfiguration</c> read, "another read operation is pending", or an index out of
+/// range inside Npgsql.
 /// </para>
 /// </remarks>
 public sealed class CircuitRequests

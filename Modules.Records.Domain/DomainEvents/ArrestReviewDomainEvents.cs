@@ -45,3 +45,14 @@ public sealed record ArrestAmendedDomainEvent(
     Guid ArrestId,
     Guid UserId)
     : DomainEvent;
+
+/// <summary>
+/// An approved arrest report was taken for editing in an amendment (the owner's ruling on #501, as for incidents in 1.1
+/// PR 3). The reason is the one free text an amendment carries, and it is in the audit trail as an incident amendment's is.
+/// </summary>
+public sealed record ArrestAmendmentStartedDomainEvent(
+    Guid ArrestId,
+    Guid AmendmentId,
+    Guid UserId,
+    string Reason)
+    : DomainEvent;

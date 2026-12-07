@@ -54,6 +54,19 @@ describe('a step this user would expect but is not offered says why, as the revi
     expect(withheldReason(pending({ canApprove: true, cannotApproveReason: 'x' }), true, true)).toBeUndefined();
   });
 
+  it('tells an author who may approve their own report why Return is not offered, and nobody else (#499)', () => {
+    const r = pending({
+      canApprove: true,
+      canReturn: false,
+      cannotReturnReason: 'You wrote or changed this report. Withdraw it instead.',
+    });
+    expect(withheldReason(r, true, true)).toBe('You wrote or changed this report. Withdraw it instead.');
+    expect(withheldReason(r, false, true)).toBeUndefined();
+    expect(
+      withheldReason(pending({ canApprove: true, canReturn: true, cannotReturnReason: 'x' }), true, true),
+    ).toBeUndefined();
+  });
+
   it('tells a writer why a report that needs approval cannot be submitted, and nobody else', () => {
     const r = review({ cannotSubmitReason: 'Fill in the required fields first.' });
     expect(withheldReason(r, false, true)).toBe('Fill in the required fields first.');

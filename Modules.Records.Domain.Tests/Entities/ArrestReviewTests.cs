@@ -189,7 +189,7 @@ public sealed class ArrestReviewTests
             Assert.Throws<DomainException>(() => arrest.Finalize(approvalRequiredNow: false)).Code);
 
         var amended = Approved();
-        amended.NoteChangeAfterApproval(Officer, sendBack: true);
+        ChangeInAmendment(amended, sendBack: true);
         Assert.Equal(ReviewStatuses.Amended, amended.ReviewStatus);
         Assert.Single(amended.DomainEvents.OfType<ArrestAmendedDomainEvent>());
         Assert.True(amended.CloseNeedsApproval(approvalRequiredNow: true));
@@ -219,14 +219,14 @@ public sealed class ArrestReviewTests
     public void A_change_after_approval_stays_approved_unless_reapproval_is_required()
     {
         var audited = Approved();
-        audited.NoteChangeAfterApproval(Officer, sendBack: false);
+        ChangeInAmendment(audited, sendBack: false);
         Assert.Equal(ReviewStatuses.Approved, audited.ReviewStatus);
         Assert.Empty(audited.DomainEvents.OfType<ArrestAmendedDomainEvent>());
 
         // A closed arrest changed under the supervisor's override is not sent back: it can't be submitted again.
         var closed = Approved();
         closed.Close(Ctx(Officer), Lifecycle(), approvalRequiredNow: true);
-        closed.NoteChangeAfterApproval(Officer, sendBack: true);
+        ChangeInAmendment(closed, sendBack: true);
         Assert.Equal(ReviewStatuses.Approved, closed.ReviewStatus);
     }
 
@@ -234,7 +234,7 @@ public sealed class ArrestReviewTests
     public void An_amended_arrest_is_resubmitted_and_a_withdrawal_leaves_it_amended()
     {
         var arrest = Approved();
-        arrest.NoteChangeAfterApproval(Officer, sendBack: true);
+        ChangeInAmendment(arrest, sendBack: true);
 
         arrest.SubmitForReview(Ctx(Officer), LockTimeout);
         arrest.WithdrawReview(arrest.PendingReview!.Id, Ctx(Officer));
@@ -267,6 +267,13 @@ public sealed class ArrestReviewTests
         arrest.SubmitForReview(Ctx(Officer), LockTimeout);
         arrest.ClearDomainEvents();
         return arrest;
+    }
+
+    /// <summary>The officer takes the approved arrest for editing with a reason and saves a change in it (#501).</summary>
+    private static void ChangeInAmendment(Arrest arrest, bool sendBack)
+    {
+        arrest.StartAmendment(Ctx(Officer, canOverrideLocks: true), "Corrected the charge.", LockTimeout);
+        arrest.NoteAmendmentChange(Officer, sendBack);
     }
 
     private static Arrest Approved()

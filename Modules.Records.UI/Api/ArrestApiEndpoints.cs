@@ -114,6 +114,14 @@ public static class ArrestApiEndpoints
                 + "that is no longer the pending one (arrest.review.stale). It does not finalize the arrest.");
         arrests.MapPost("/{id:guid}/review/return", ReturnReviewAsync).Produces<ArrestReviewDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Return the pending submission reviewId to its authors, with the comments they must address");
+        // Amendments of an approved arrest report (the owner's ruling on #501, as incidents' 1.1 PR 3): its lock is taken
+        // with a reason, which opens the amendment; a plain POST /lock on it is refused (422 arrest.amendment.required).
+        arrests.MapPost("/{id:guid}/amendments", StartAmendmentAsync).Produces<ArrestReviewDto>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take the approved arrest report for editing: acquire its lock and open an amendment with the reason")
+            .WithDescription("201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. "
+                + "Refused (422 arrest.amendment.not-approved) on an arrest whose report is not approved, 409 while someone else holds the lock. "
+                + "Use it wherever the review's actions.modifyNeedsAmendment is set: a plain POST /lock on an approved arrest report is refused (422 arrest.amendment.required).");
         arrests.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ArrestReviewQueueItemDto>>()
             .WithSummary("Arrest reports waiting for review that you may decide, oldest first")
             .WithDescription("Needs arrest.approve. Leaves out arrests you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
@@ -267,6 +275,16 @@ public static class ArrestApiEndpoints
 
     private static Task<IResult> ReturnReviewAsync(Guid id, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ReviewChangeAsync(c => sender.Send(new ReturnArrestReportCommand(id, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, sender, users, user, ct);
+
+    private static async Task<IResult> StartAmendmentAsync(Guid id, StartAmendmentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var started = await ReviewChangeAsync(
+            c => sender.Send(new StartArrestAmendmentCommand(id, request.Reason ?? string.Empty), c), id, sender, users, user, ct);
+        // The amendment is a new item of the arrest report's review: 201 at the review, with it read back.
+        return started is Microsoft.AspNetCore.Http.HttpResults.Ok<ArrestReviewDto> ok
+            ? TypedResults.Created($"/api/v1/arrests/{id}/review", ok.Value)
+            : started;
+    }
 
     private static Task<PagedResult<ArrestReviewQueueItemDto>> AwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetArrestsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);

@@ -89,6 +89,21 @@ namespace Shared.Infrastructure.Persistence.Configurations
                 r.Ignore(x => x.IsPending);
             });
             builder.Navigation(x => x.Reviews).HasField("_reviews").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+            // Amendments of an approved arrest report (the owner's ruling on #501): who took it for editing, when and why.
+            builder.Ignore(x => x.EditingNeedsAmendment);
+            builder.Ignore(x => x.ChangedAfterApproval);
+            builder.OwnsMany(x => x.Amendments, a =>
+            {
+                a.ToTable("ArrestAmendments");
+                a.WithOwner().HasForeignKey(x => x.ArrestId);
+                a.HasKey(x => x.Id);
+                a.Property(x => x.Id).ValueGeneratedNever();
+                a.HasIndex(x => new { x.ArrestId, x.StartedAtUtc });
+                a.Property(x => x.Reason).HasMaxLength(ReportReviewRules.MaxAmendmentReasonLength).IsRequired();
+                a.Ignore(x => x.IsEnded);
+            });
+            builder.Navigation(x => x.Amendments).HasField("_amendments").UsePropertyAccessMode(PropertyAccessMode.Field);
         }
     }
 }

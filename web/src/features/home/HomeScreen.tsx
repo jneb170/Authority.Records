@@ -22,6 +22,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { caseCountsQuery } from '../cases/api';
 import { workWaiting } from './workWaiting';
 import {
+  arrestsReturnedToMeQuery,
   awaitingArrestReviewQuery,
   awaitingReopenRequestsQuery,
   awaitingReviewQuery,
@@ -87,8 +88,9 @@ export function HomeScreen() {
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
       <AreaTiles user={user} />
-      {/* The arrest queue needs arrest.approve alone, so a reviewer of arrests who doesn't read incidents still sees it. */}
-      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove)) && (
+      {/* The arrest queues need arrest.approve or arrest.write alone, so a reviewer or author of arrests who doesn't read
+          incidents still sees them. */}
+      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove) || can(Permissions.arrestWrite)) && (
         <ReviewQueues
           user={user}
           incidents={can(Permissions.incidentRead)}
@@ -236,7 +238,7 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
  * (incident.approve), reports returned to this author (incident.write), arrest reports awaiting this reviewer
- * (arrest.approve, 1.1 PR 7) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
+ * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
  * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
  */
 function ReviewQueues({
@@ -257,6 +259,8 @@ function ReviewQueues({
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
   const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
+  const arrestAuthor = hasPermission(user, Permissions.arrestWrite);
+  const returnedArrests = useQuery({ ...arrestsReturnedToMeQuery, enabled: arrestAuthor });
   const reopener = incidents && hasPermission(user, Permissions.incidentReopen);
   const reopenRequests = useQuery({ ...awaitingReopenRequestsQuery, enabled: reopener });
   const when = (utc: string | null | undefined) =>
@@ -264,12 +268,14 @@ function ReviewQueues({
   const awaitingItems = awaiting.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
   const arrestItems = arrests.data?.items ?? [];
+  const returnedArrestItems = returnedArrests.data?.items ?? [];
   const reopenItems = reopenRequests.data?.items ?? [];
-  const error = awaiting.error ?? returned.error ?? arrests.error ?? reopenRequests.error;
+  const error = awaiting.error ?? returned.error ?? arrests.error ?? returnedArrests.error ?? reopenRequests.error;
   if (
     awaitingItems.length === 0 &&
     returnedItems.length === 0 &&
     arrestItems.length === 0 &&
+    returnedArrestItems.length === 0 &&
     reopenItems.length === 0 &&
     !error
   )
@@ -303,6 +309,18 @@ function ReviewQueues({
     },
     { id: 'submittedBy', header: 'Submitted by', cell: (i) => i.submittedByName || '—' },
     { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
+  ];
+  const returnedArrestColumns: DataColumn<ArrestReviewQueueItem>[] = [
+    {
+      id: 'arrest',
+      header: 'Arrest',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.arrestNum?.trim() || `#${i.recordNumber}`,
+    },
+    { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
+    { id: 'returnedBy', header: 'Returned by', cell: (i) => i.returnedByName || '—' },
+    { id: 'returned', header: 'Returned', cell: (i) => when(i.returnedAtUtc) },
   ];
   const reopenColumns: DataColumn<ReopenRequestQueueItem>[] = [
     {
@@ -378,6 +396,20 @@ function ReviewQueues({
             rows={returnedItems}
             rowKey={(i) => i.reviewId}
             rowHref={(i) => `/app/incidents/${i.incidentId}`}
+          />
+        </div>
+      )}
+      {returnedArrestItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            Arrest reports returned to me <span className={styles.badge}>{returnedArrests.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="Arrest reports returned to me"
+            columns={returnedArrestColumns}
+            rows={returnedArrestItems}
+            rowKey={(i) => i.reviewId}
+            rowHref={(i) => `/app/arrests/${i.arrestId}`}
           />
         </div>
       )}

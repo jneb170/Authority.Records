@@ -496,8 +496,8 @@ public static class SettingsCatalog
             Title = "Changes after approval",
             Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
                           "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
-                          "back for approval before it can close. An approved arrest report is changed under its lock as before, with no reason " +
-                          "asked; Require re-approval sends an open arrest back for approval before it is closed or finalized.",
+                          "back for approval before it can close. The same goes for an approved arrest report, where Require re-approval sends " +
+                          "an open arrest back for approval before it is closed or finalized.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
                                     (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),

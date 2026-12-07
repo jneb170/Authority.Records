@@ -157,6 +157,17 @@ export const fromIncidentQuery = (id: string) =>
 export const postArrest = (body: components['schemas']['CreateArrestRequest']) =>
   unwrap(() => api.POST('/api/v1/arrests', { body })) as Promise<Arrest | { recordNumber: number }>;
 
+/**
+ * Takes an approved arrest report for editing (the owner's ruling on #501, as an incident report's 1.1 PR 3): opens an
+ * amendment with the reason and takes the lock, as `POST /lock` does. Passed to `useRecordLock`'s `startEditing` as the
+ * acquire wherever the review's `actions.modifyNeedsAmendment` is set.
+ */
+export const startArrestAmendment = (id: string, reason: string) =>
+  unwrap(() => api.POST('/api/v1/arrests/{id}/amendments', { params: { path: { id } }, body: { reason } }));
+
+/** A plain lock on an approved arrest report, refused: editing it needs a reason (`startArrestAmendment`). */
+export const arrestAmendmentRequiredCode = 'arrest.amendment.required';
+
 export const arrestLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock/renew', { params: { path: { id } } })),
