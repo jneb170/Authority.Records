@@ -48,8 +48,10 @@ case "$kind" in
     pg -d "$app_db" -c "CREATE TABLE IF NOT EXISTS \"schema_$rev\" (id int)"
     if [ "$fail" = fail ]; then pg -d "$app_db" -c "INSERT INTO note VALUES ('broken by $rev')"; fi
     ;;
-  # Sqlite: an image from before the 1.6D cutover, which deploy.sh must never start.
-  *) say "provider '$DefaultDatabaseProvider' is not one deploy.sh starts"; exit 1 ;;
+  # An image from before the 1.6D cutover, which deploy.sh never starts: the test starts it by
+  # hand to stand for one an old commit's workflow run left running. It keeps nothing.
+  sqlite) ;;
+  *) say "unknown provider '$DefaultDatabaseProvider'"; exit 1 ;;
 esac
 
 if [ "$fail" = fail ] || { [ "$fail" = fresh ] && [ "$created" = 1 ]; }; then

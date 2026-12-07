@@ -136,7 +136,10 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
 Re-running an old workflow run is different: it uploads that commit's own `deploy.sh` and compose file, which still
 handle SQLite, and starts the old image on the files on `app-db`, bringing back every account as it was on the cutover
 day (deleted ones included, with their old passwords and second factors). Do not deploy a commit from before the
-cutover; the hazard ends when the owner deletes the `app-db` volume (see "Back up").
+cutover; the hazard ends when the owner deletes the `app-db` volume (see "Back up"). If it happened, deploy `master`:
+the deploy replaces the SQLite app (with a `::warning::` saying so) and starts on the PostgreSQL databases, which the
+old image never touched; should that deploy fail, its rollback will not start the SQLite image again, and the demo
+stays down until the failure is fixed.
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive

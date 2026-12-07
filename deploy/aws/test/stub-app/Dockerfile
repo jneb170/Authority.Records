@@ -2,7 +2,7 @@
 # the way the real image does, as far as deploy.sh can see: in the two PostgreSQL databases in
 # the db container, created at startup as the app's role. It answers /health with its revision
 # and /account/login, as the real app does. Built with PROVIDER=Sqlite it stands for an image
-# from before the 1.6D cutover, which deploy.sh must refuse to start: it never runs.
+# from before the 1.6D cutover, which deploy.sh must refuse to start; it keeps nothing.
 ARG BASE=mirror.gcr.io/library/postgres:16-bookworm
 # The musl build: statically linked, so it runs on the Debian base whatever its glibc.
 ARG BUSYBOX=mirror.gcr.io/library/busybox:1.37-musl

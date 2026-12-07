@@ -104,7 +104,7 @@ stub() {
     "$here/test/stub-app" >/dev/null
   docker push -q "$app_repo:$1" >/dev/null
 }
-stub s1 Sqlite                # an image from before the cutover: refused, never started
+stub s1 Sqlite                # an image from before the cutover: deploy.sh never starts it
 stub p1 Postgres
 stub p2 Postgres
 stub p3bad Postgres fail
@@ -337,6 +337,22 @@ check_has "$(cat "$host/deploy-undo-reset.log")" "SQLite image's files" "it says
 check "$(app_started)" "$started" "the running app was not stopped"
 check "$(notes authority_app)" "$app_notes" "the databases are untouched"
 rm -f "$host/prereset-complete"
+
+say "6c. A deploy over an app from before the cutover, left running by hand, returns to PostgreSQL"
+# As an old commit's workflow run would leave it: the SQLite image started with that commit's files.
+set_env_image_by_hand() { sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$1|" "$host/.env"; }
+set_env_image_by_hand "$app_repo:s1"
+dc up -d --no-deps app >/dev/null 2>&1
+for i in $(seq 1 30); do [ "$(revision)" = s1 ] && break; sleep 1; done
+check "$(revision)" s1 "the SQLite image runs"
+deploy p1 || fail "deploy over the SQLite app"
+check "$(revision)" p1 "p1 answers"
+check "$(notes authority_app)" "$app_notes" "on the PostgreSQL records as they were"
+check_has "$(cat "$host/deploy-deploy.log")" "::warning::$app_repo:s1, the running app, keeps its records in SQLite files" "it says what it replaced"
+check "$(cat "$host/previous-image")" "$app_repo:s1" "the SQLite image is the rollback target"
+if workflow_rollback; then fail "rolled back to the SQLite image"; fi
+check "$(revision)" p1 "p1 still answers"
+deploy p2 || fail "back to p2"
 
 # ── 4. Rollbacks ────────────────────────────────────────────────────────────────────────────
 

@@ -23,9 +23,10 @@
 # The storage (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8): the app keeps its
 # records and accounts in two PostgreSQL databases (authority_app, authority_auth) in the db
 # container. The image says so itself (DefaultDatabaseProvider), and this script reads it from
-# there, never guesses. Since 1.6D PR 8 it handles nothing else: an image that keeps its records
-# in SQLite files (from before the 1.6D cutover) is refused by every command before anything is
-# stopped, because those files hold the demo's accounts as they were on the cutover day.
+# there, never guesses. Since 1.6D PR 8 it handles nothing else: it never starts an image that
+# keeps its records in SQLite files (from before the 1.6D cutover), because those files hold the
+# demo's accounts as they were on the cutover day; a command that would start one refuses before
+# it stops anything. A deploy replaces such an app found running (see do_deploy).
 #   snapshot   Each database that exists is copied to <name>_predeploy, and one that does not
 #              is recorded as absent.
 #   rollback   Restores the databases as recorded (an absent one is dropped, so the next
@@ -647,6 +648,7 @@ do_rollback() {
   if [ -n "$target" ] && [ "$target" = "$failed_image" ] && [ -z "$(running_image)" ]; then
     # .env already names the target but no app runs: a rollback stopped after it restored the
     # data and changed .env (the host went down). Finish it.
+    docker image inspect "$target" >/dev/null 2>&1 || docker pull -q "$target" >/dev/null 2>&1 || true
     require_postgres "$(image_kind "$target")" "$target" "the rollback" || return 1
     log "A rollback to $target stopped before the app started; starting it."
     finish_rollback "$target"
@@ -657,6 +659,8 @@ do_rollback() {
     return 1
   fi
   # Before anything is stopped: an image this script cannot start leaves the failed one as it is.
+  # Pulled first if it is not on the host (removed by hand), so its kind is read, not taken as unknown.
+  docker image inspect "$target" >/dev/null 2>&1 || docker pull -q "$target" >/dev/null 2>&1 || true
   require_postgres "$(image_kind "$target")" "$target" "the rollback" || return 1
 
   log "Rolling back from $failed_image to $target."
@@ -736,6 +740,14 @@ do_deploy() {
     abandon_deploy "$prev"
     log "The deploy stops here; nothing was changed${prev:+ and $prev keeps running}."
     exit 1
+  fi
+  # A running app from before the cutover (an old commit's workflow run started it, with that
+  # commit's script) is replaced: it runs on the cutover day's accounts, and this deploy returns
+  # the host to the PostgreSQL databases, which were never touched. If the new image fails, the
+  # rollback refuses to start the SQLite one again and the demo stays down until fixed by hand,
+  # which is better than the stale accounts.
+  if [ -n "$prev" ] && [ "$(running_kind)" = sqlite ]; then
+    echo "::warning::$prev, the running app, keeps its records in SQLite files, from before the 1.6D cutover. This deploy replaces it; a rollback will not start it again."
   fi
 
   # The database comes up before the app is stopped: if it cannot, the running app is left
