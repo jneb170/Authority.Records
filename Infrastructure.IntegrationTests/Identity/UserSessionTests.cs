@@ -486,8 +486,9 @@ public sealed class UserSessionTests : IDisposable
         public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);
 
-        public Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(DateTime signedInBeforeUtc, int max, CancellationToken cancellationToken = default) =>
-            inner.OpenSignedInBeforeAsync(signedInBeforeUtc, max, cancellationToken);
+        public Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(
+            DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.OpenSignedInBeforeAsync(signedInBeforeUtc, max, afterId, cancellationToken);
 
         public Task<int> DeleteEndedBeforeAsync(DateTime endedBeforeUtc, CancellationToken cancellationToken = default) =>
             inner.DeleteEndedBeforeAsync(endedBeforeUtc, cancellationToken);

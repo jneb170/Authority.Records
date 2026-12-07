@@ -50,7 +50,7 @@ public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvide
         if (_snapshot is { } current && current.Until > now)
             return current;
 
-        using var scope = scopes.CreateScope();
+        await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         // Every agency's row (no request's tenant applies), the deleted ones left out so a reset falls back to the default.
         var rows = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()

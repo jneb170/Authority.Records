@@ -45,8 +45,12 @@ public interface ISessionStore
     /// </summary>
     Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default);
 
-    /// <summary>The open sessions signed in before <paramref name="signedInBeforeUtc"/>, oldest first: those the limit may have reached.</summary>
-    Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(DateTime signedInBeforeUtc, int max, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Up to <paramref name="max"/> open sessions signed in before <paramref name="signedInBeforeUtc"/> (those the limit may
+    /// have reached), in id order, after <paramref name="afterId"/> when given, so a caller can page through all of them.
+    /// </summary>
+    Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(
+        DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default);
 
     /// <summary>Removes the rows of sessions that ended before <paramref name="endedBeforeUtc"/>.</summary>
     Task<int> DeleteEndedBeforeAsync(DateTime endedBeforeUtc, CancellationToken cancellationToken = default);
@@ -67,6 +71,12 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
 
     private readonly ConcurrentDictionary<string, (SessionState? State, DateTimeOffset Until)> _cache = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Counts the changes made through this store. A read that began before a change does not cache what it read, so a
+    /// session ended while another request was loading it is not served open again from the cache.
+    /// </summary>
+    private long _changes;
+
     public async Task<SessionState?> FindAsync(string sessionId, CancellationToken cancellationToken = default)
     {
         if (!IsSessionId(sessionId))
@@ -76,6 +86,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         if (_cache.TryGetValue(sessionId, out var cached) && cached.Until > now)
             return cached.State;
 
+        var changes = Interlocked.Read(ref _changes);
         var state = await LoadAsync(sessionId, cancellationToken);
         if (_cache.Count >= MaxCachedSessions)
         {
@@ -85,6 +96,10 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
                 _cache.Clear();
         }
         _cache[sessionId] = (state, now + CacheLifetime);
+        // Checked after the write, not before: a change made while this read ran, or before its result went into the cache,
+        // takes that result out again, so an ended session is never served open from the cache.
+        if (Interlocked.Read(ref _changes) != changes)
+            _cache.TryRemove(sessionId, out _);
         return state;
     }
 
@@ -115,7 +130,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         await using var accounts = AccountsContextLease.Create(scopes);
         accounts.Context.UserSessions.Add(session);
         await accounts.Context.SaveChangesAsync(cancellationToken);
-        _cache.TryRemove(session.Id, out _);
+        Changed(session.Id);
     }
 
     public async Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default)
@@ -128,7 +143,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         var ended = await accounts.Context.UserSessions
             .Where(s => s.Id == sessionId && s.EndedUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedUtc, now).SetProperty(x => x.EndReason, reason), cancellationToken);
-        _cache.TryRemove(sessionId, out _);
+        Changed(sessionId);
         return ended == 1;
     }
 
@@ -145,17 +160,20 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
                 .SetProperty(x => x.AuthenticationMethods, methods)
                 .SetProperty(x => x.LastAuthenticatedUtc, at), cancellationToken)
             : await open.ExecuteUpdateAsync(s => s.SetProperty(x => x.AuthenticationMethods, methods), cancellationToken);
-        _cache.TryRemove(sessionId, out _);
+        Changed(sessionId);
         return updated == 1;
     }
 
     public async Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(
-        DateTime signedInBeforeUtc, int max, CancellationToken cancellationToken = default)
+        DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default)
     {
         await using var accounts = AccountsContextLease.Create(scopes);
-        return await accounts.Context.UserSessions.AsNoTracking()
-            .Where(s => s.EndedUtc == null && s.SignedInUtc < signedInBeforeUtc)
-            .OrderBy(s => s.SignedInUtc)
+        var open = accounts.Context.UserSessions.AsNoTracking()
+            .Where(s => s.EndedUtc == null && s.SignedInUtc < signedInBeforeUtc);
+        if (afterId is not null)
+            open = open.Where(s => string.Compare(s.Id, afterId) > 0);
+        return await open
+            .OrderBy(s => s.Id)
             .Select(s => s.Id)
             .Take(max)
             .ToListAsync(cancellationToken);
@@ -167,6 +185,13 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         return await accounts.Context.UserSessions
             .Where(s => s.EndedUtc != null && s.EndedUtc < endedBeforeUtc)
             .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>After a write: reads already under way cache nothing, and this process's copy of the session goes.</summary>
+    private void Changed(string sessionId)
+    {
+        Interlocked.Increment(ref _changes);
+        _cache.TryRemove(sessionId, out _);
     }
 
     /// <summary>A <c>sid</c> as <see cref="SignInAuditRecorder.NewSessionId"/> makes them: 32 lower-case hexadecimal digits.</summary>

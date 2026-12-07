@@ -441,8 +441,13 @@ public static class DependencyInjection
         {
             services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(scheme)
                 .PostConfigure<Microsoft.AspNetCore.Http.IHttpContextAccessor, Microsoft.Extensions.Options.IOptionsMonitor<SignInSecurityOptions>>(
+                    // The name before 1.5 is the one Identity gave the scheme ("Identity.TwoFactorUserId" and the like), or
+                    // the cookie handler's default for one it left unnamed (the application cookie).
                     (options, accessor, security) => options.Cookie = SessionCookies.For(
-                        options.Cookie, name, Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.CookiePrefix + scheme,
+                        options.Cookie, name,
+                        string.IsNullOrEmpty(options.Cookie.Name)
+                            ? Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.CookiePrefix + scheme
+                            : options.Cookie.Name,
                         accessor, security));
         }
         services.AddOptions<Microsoft.AspNetCore.Antiforgery.AntiforgeryOptions>()
