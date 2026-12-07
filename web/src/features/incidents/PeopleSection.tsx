@@ -49,6 +49,7 @@ import {
   removePerson,
   roleText,
   takesEstimatedAge,
+  personRowSnapshot,
   toUpdateRequest,
   updatePerson,
   type LinkedArrestee,
@@ -472,13 +473,14 @@ function PersonRowForm({
   onSaved: (entryId: string) => Promise<void>;
 }) {
   const formId = `person-row-${p.involvementId}`;
+  const queryClient = useQueryClient();
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
-  // The incident's version the row was read with when the editor opened, kept with the values it filled (roadmap 1.27
-  // follow-up): the save sends it, so a row opened before a victim's pseudonym was withdrawn is refused (409
-  // `concurrency`) rather than saving the screened description over the recorded one. A refetch meanwhile changes
-  // neither.
-  const [incidentVersion] = useState(() => p.incidentVersion ?? null);
+  // The row the editor opened on and the incident's version it was read with (roadmap 1.27 follow-up). The save sends
+  // the version of the newest read whose row is still that one, else this one: a row opened while a victim's pseudonym
+  // was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the screened description over
+  // the recorded one, and the report's own save meanwhile, which leaves the row as it was, does not refuse it.
+  const [opened] = useState(() => ({ row: personRowSnapshot(p), version: p.incidentVersion ?? null }));
   const [issues, setIssues] = useState<Partial<Record<PersonRowField, string>>>({});
   // The server's validation messages that name no field of the row, listed in the summary.
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -517,7 +519,7 @@ function PersonRowForm({
     try {
       const saved = await updatePerson(incidentId, p.involvementId, {
         ...toUpdateRequest(values, takesAge),
-        expectedVersion: incidentVersion,
+        expectedVersion: personRowSnapshot(p) === opened.row ? (p.incidentVersion ?? null) : opened.version,
       });
       await onSaved(saved.involvementId);
     } catch (err) {
@@ -533,6 +535,10 @@ function PersonRowForm({
         if (Object.keys(placed).length === 0 && unplaced.length === 0) setProblem(err);
         else fail(placed, unplaced);
       } else {
+        // Refused as stale (roadmap 1.27 follow-up): the list is read again, so Cancel and Edit open the row with the
+        // incident's newer version rather than refusing again; this editor keeps what was typed, and its version.
+        if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency)
+          void queryClient.invalidateQueries({ queryKey: personsKey(incidentId), exact: true });
         setProblem(err);
       }
     } finally {

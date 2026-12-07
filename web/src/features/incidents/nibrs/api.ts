@@ -73,8 +73,9 @@ export const addVictim = (incidentId: string, details: VictimDetails) =>
 
 /**
  * `openedNameId`: the name the form opened with, so a link someone moved meanwhile is refused, not put back.
- * `expectedVersion`: the victim's `incidentVersion` when the form opened, so a form opened before a victim's pseudonym was
- * withdrawn is refused (409 `concurrency`) rather than saving the screened entry (roadmap 1.27 follow-up).
+ * `expectedVersion`: the `incidentVersion` of a read whose victim is the one the form opened on, so a save the incident
+ * moves on before (a victim's pseudonym withdrawn) is refused (409 `concurrency`) rather than saving the screened entry
+ * (roadmap 1.27 follow-up).
  */
 export const updateVictim = (
   incidentId: string,

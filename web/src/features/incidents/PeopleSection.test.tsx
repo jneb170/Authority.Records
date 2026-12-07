@@ -464,7 +464,7 @@ describe('changing the people', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
-  it('sends the incident version the row was read with when its editor opened, not a newer read’s', async () => {
+  it('sends the version its editor opened with once a newer read shows the row changed, as a withdrawal does', async () => {
     // Roadmap 1.27 follow-up: a row opened while a victim's pseudonym was in force shows the screened description; once
     // the pseudonym is withdrawn the incident's version moves, and the save must be refused, not saved with the newer one.
     persons = { people: [person()], arrestees: [] };
@@ -491,6 +491,23 @@ describe('changing the people', () => {
     // The refusal is shown as it comes, and what was typed stays to be copied.
     expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('sends a newer read’s incident version while that read shows the row as its editor opened on it', async () => {
+    // The report's own save (or anyone's) moves the incident's version but leaves the row as it was: the editor is not
+    // refused for it.
+    persons = { people: [person()], arrestees: [] };
+    updatePerson.mockResolvedValueOnce({ involvementId: 'inv-1' });
+    const { client } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    persons = { people: [person({ incidentVersion: 'ver-2' })], arrestees: [] };
+    await client.refetchQueries();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updatePerson).toHaveBeenLastCalledWith(
+      'inc-1',
+      'inv-1',
+      expect.objectContaining({ expectedVersion: 'ver-2' }),
+    );
   });
 
   it('gives the focus back to Add person on Cancel even when the first frame comes before the commit', async () => {

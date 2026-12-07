@@ -215,7 +215,7 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private sealed class FakeUser : ICurrentUserContext
+    internal sealed class FakeUser : ICurrentUserContext
     {
         public IReadOnlyCollection<string> Permissions { get; set; } = [];
         public bool IsInRole(string roleName) => false;
@@ -230,7 +230,7 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
             throw new NotSupportedException($"{targetMethod?.Name} is not used by these tests.");
     }
 
-    private sealed class NoReports : INibrsReportService
+    internal sealed class NoReports : INibrsReportService
     {
         public Task RecordAcceptanceAsync(NibrsReportSourceKind sourceKind, Guid sourceId, string expectedFingerprint, DateOnly acceptedOn, string? reference) =>
             throw new NotSupportedException();
@@ -238,7 +238,7 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         public Task RecordDeletionAsync(NibrsReportSourceKind sourceKind, Guid sourceId, DateOnly deletedOn) => throw new NotSupportedException();
     }
 
-    private sealed class FakeNibrs : IIncidentNibrsService
+    internal sealed class FakeNibrs : IIncidentNibrsService
     {
         public IncidentNibrsDto Data { get; set; } = null!;
         public int Loads { get; private set; }
@@ -270,7 +270,14 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         public Task<Guid> SaveOffenseAsync(Guid incidentId, Guid? offenseId, string offenseCode, IncidentOffenseDetails details) => throw new NotSupportedException();
         public Task RemoveOffenseAsync(Guid incidentId, Guid offenseId) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId) => throw new NotSupportedException();
-        public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null, Guid? expectedVersion = null) => throw new NotSupportedException();
+        /// <summary>The victims saved, with the incident version each save sent.</summary>
+        public List<(Guid? VictimId, Guid? ExpectedVersion)> SavedVictims { get; } = [];
+
+        public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null, Guid? expectedVersion = null)
+        {
+            SavedVictims.Add((victimId, expectedVersion));
+            return Task.FromResult(victimId ?? Guid.NewGuid());
+        }
         public Task RemoveVictimAsync(Guid incidentId, Guid victimId) => throw new NotSupportedException();
         public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null, Guid? expectedVersion = null) => throw new NotSupportedException();
         public Task<Guid> AddUnknownOffenderAsync(Guid incidentId) => throw new NotSupportedException();
@@ -290,7 +297,7 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
     }
 
     /// <summary>Only the agency's today is read by the section.</summary>
-    private sealed class FakeClock : IAgencyClock
+    internal sealed class FakeClock : IAgencyClock
     {
         public static readonly DateOnly AgencyToday = new(2026, 11, 20);
 

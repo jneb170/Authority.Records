@@ -218,6 +218,23 @@ export interface PersonRowValues {
 
 export type PersonRowField = keyof PersonRowValues;
 
+/**
+ * The row as an editor opened on it, with what the screen withheld (roadmap 1.27 follow-up): an editor sends the incident
+ * version of a read whose row is still this, so the report's own save meanwhile does not refuse it, while a withdrawn
+ * victim pseudonym, which shows the row in full, does.
+ */
+export function personRowSnapshot(p: ReportPerson): string {
+  return JSON.stringify([
+    p.roleId,
+    p.statementTaken ?? null,
+    p.estimatedAgeLow ?? null,
+    p.estimatedAgeHigh ?? null,
+    p.descriptionAtTime ?? null,
+    p.descriptionWithheld ?? false,
+    p.nameWithheld ?? false,
+  ]);
+}
+
 export function personRowValues(p: ReportPerson): PersonRowValues {
   return {
     roleId: p.roleId,

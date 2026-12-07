@@ -82,7 +82,7 @@ const entry = (over: Partial<ReportProperty> = {}) =>
     ...over,
   }) as unknown as ReportProperty;
 
-it('sends the incident version the entry was read with when the facts form opened, not a newer read’s', async () => {
+it('sends the version the facts form opened with once a newer read shows the entry changed, as a withdrawal does', async () => {
   state.entries = [entry()];
   saveReportFacts.mockRejectedValueOnce(
     new ApiProblem(409, {
@@ -110,4 +110,23 @@ it('sends the incident version the entry was read with when the facts form opene
   expect([incidentId, involvementId, expectedVersion]).toEqual(['inc-1', 'inv-1', 'ver-1']);
   expect(facts).toMatchObject({ remarks: 'Taken from [A.B.]’s truck.' });
   expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
+});
+
+it('sends a newer read’s incident version while that read shows the entry as the form opened on it', async () => {
+  // The report's own save moves the incident's version but leaves the entry as it was: the form is not refused for it.
+  state.entries = [entry()];
+  saveReportFacts.mockReset().mockResolvedValueOnce(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
+  state.entries = [entry({ incidentVersion: 'ver-2' })];
+  await client.refetchQueries();
+  await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
+
+  expect(saveReportFacts).toHaveBeenCalledTimes(1);
+  expect(saveReportFacts.mock.calls[0]?.[3]).toBe('ver-2');
 });
