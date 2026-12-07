@@ -22,6 +22,7 @@ const settings = {
 const user = {
   userId: 'me',
   permissions: ['property.read', 'property.write', 'property.delete', 'records.read', 'picklist.read'],
+  switchedOffModules: [] as { key: string; name: string }[],
 };
 
 const base = {
@@ -137,6 +138,7 @@ describe('PropertyScreen', () => {
   beforeEach(() => {
     record = base;
     reports = noReports;
+    user.switchedOffModules = [];
     saveProperty.mockReset();
     releases.mockReset();
     readsOfRecord.mockImplementation(() => Promise.resolve(record));
@@ -184,5 +186,16 @@ describe('PropertyScreen', () => {
     ).toBeInTheDocument();
     expect(within(card).queryByText('Not on any report you can open.')).not.toBeInTheDocument();
     expect(within(card).queryByRole('list')).not.toBeInTheDocument();
+  });
+  it('says a report type the agency switched off is switched off, not a matter of the user’s roles', async () => {
+    reports = { involvements: [], withheldReportTypes: ['Arrest', 'Citation'] };
+    user.switchedOffModules = [{ key: 'citations', name: 'Citations' }];
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(
+      await within(card).findByText(
+        'Arrests are withheld: your roles cannot read them. Citations are switched off for this agency.',
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -538,12 +538,19 @@ function CrossReferences({ id }: { id: string }) {
 
 /**
  * The reports of the user's agency the item is on, newest first, with its role on each. A report type the user cannot
- * read is withheld: the server names it and the card says so, rather than let the list pass for all there is (#515).
+ * read is withheld: the server names it and the card says so, and why (the agency switched its module off, or the
+ * user's roles do not read it), rather than let the list pass for all there is (#515).
  */
 function Reports({ id }: { id: string }) {
   const { data, error } = useQuery(propertyReportsQuery(id));
+  const user = useCurrentUser();
   const reports = data?.involvements;
-  const withheld = data ? withheldReportsText(data.withheldReportTypes) : undefined;
+  const withheld = data
+    ? withheldReportsText(
+        data.withheldReportTypes,
+        user?.switchedOffModules?.map((m) => m.key),
+      )
+    : undefined;
   return (
     <section className={styles.card} aria-labelledby="property-reports">
       <h2 id="property-reports" className={styles.cardTitle}>

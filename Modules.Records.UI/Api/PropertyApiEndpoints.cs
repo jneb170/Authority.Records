@@ -64,9 +64,9 @@ public static class PropertyApiEndpoints
         property.MapGet("/{id:guid}/reports", GetReportsAsync).Produces<PropertyItemReportsDto>()
             .WithSummary("Your agency's reports the item is on, newest first, with its role on each")
             .WithDescription("Another agency's reports are never listed. Needs records.read as well as property.read (403 without "
-                + "either). What your roles cannot read is withheld rather than returned empty: involvements is null when you can "
-                + "read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries "
-                + "are left out for that reason.");
+                + "either). A report type you cannot read, because your roles do not or the agency switched its module off, is "
+                + "withheld rather than returned empty: involvements is null when you can read no report type, and "
+                + "withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason.");
         property.MapPost("/matches", FindMatchesAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("Search before create: existing items that may be the item described, best first, with the evidence")
             .WithDescription("A POST so that a serial or owner-applied number never travels in a URL. Needs a serial or owner-applied number "
