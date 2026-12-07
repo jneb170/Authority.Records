@@ -1072,6 +1072,11 @@ public sealed class DeclareCourtOrderScopeCompleteHandler(IApplicationDbContext 
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        // With no line, whether the scope can be declared turns on the reasons of its set-asides (one handled by hand is a
+        // record the order reaches): the declarer must be able to open each, or the answer would tell them the reason of
+        // one they cannot (D25).
+        if (order.Status == CourtOrders.Received && order.ScopeLines.Count == 0)
+            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "declare it complete", cancellationToken);
         var undecided = order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
@@ -1150,6 +1155,11 @@ public sealed class ProposeCourtOrderCloseHandler(IApplicationDbContext db, ITen
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        // "No records" and "cannot identify" rest on the candidates set aside, and are refused while one is handled by hand:
+        // the proposer, like the confirmer, must be able to open each, or the answer would tell them the reason of one they
+        // cannot (D25).
+        if (request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received)
+            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "close it this way", cancellationToken);
         // "No records" and "cannot identify" need a search that leaves nothing undecided (D8); a withdrawal does not.
         var undecided = request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)

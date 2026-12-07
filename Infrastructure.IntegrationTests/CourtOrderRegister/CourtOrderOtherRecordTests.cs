@@ -224,6 +224,19 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
         var takeBack = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new RemoveCourtOrderSetAsideCommand(logged.Id, null, hidden.Id)));
         Assert.Equal("Record not found.", takeBack.Message);
+
+        // Closing as no records, or declaring a scope with no line, turns on the reasons of the set-asides, so neither
+        // answers by the reason of one they cannot open: the refusal is the same whatever it is (D25).
+        async Task<(string Close, string Declare)> RefusalsAsync() =>
+            ((await Assert.ThrowsAsync<DomainException>(() =>
+                    Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Nothing on file.")))).Code,
+                (await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)))).Code);
+        Assert.Equal(("court-order.scope.unreadable", "court-order.scope.unreadable"), await RefusalsAsync());
+        ActWith(Clerk);
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.WarrantRecord, sealedWarrant)],
+            CourtOrders.DifferentPerson));
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.WarrantConfidential])));
+        Assert.Equal(("court-order.scope.unreadable", "court-order.scope.unreadable"), await RefusalsAsync());
     }
 
     [Fact]
