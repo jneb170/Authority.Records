@@ -110,16 +110,20 @@ internal sealed class NameMatchFinder
             .ToListAsync(cancellationToken);
         var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
         var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
+        var probes = probeIds.Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
 
-        foreach (var probeId in probeIds.Distinct())
-        {
-            if (!profiles.TryGetValue(probeId, out var probe))
-                continue;
-            var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
+        // One table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
+        // table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
+        var withNicknames = probes.Where(p => UsesNicknames(p.Profile)).ToList();
+        var nicknames = withNicknames.Count == 0
+            ? NicknameTable.Empty
+            : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
+                withNicknames.SelectMany(p => p.Profile.Aliases.Select(a => a.FirstName).Prepend(p.Profile.FirstName)), cancellationToken);
+
+        foreach (var (probeId, probe) in probes)
             foreach (var otherId in otherIds.Distinct())
                 if (otherId != probeId && profiles.TryGetValue(otherId, out var other))
-                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, nicknames)));
-        }
+                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
         return results;
     }
 
@@ -133,8 +137,11 @@ internal sealed class NameMatchFinder
             ? _db.NameReadModels.AsNoTracking()
             : _db.NameReadModels.AsNoTracking().WhereNameAllows(_db.Access, n => n.Id);
 
+    /// <summary>Whether a probe's first name is compared by nickname: a person's who is identified.</summary>
+    private static bool UsesNicknames(NameMatchProfile probe) => probe.NameType == NameTypes.Person && !probe.IsUnidentified;
+
     private async Task<NicknameTable> NicknamesForAsync(Guid jurisdictionId, NameMatchProfile probe, CancellationToken cancellationToken) =>
-        probe.NameType == NameTypes.Person && !probe.IsUnidentified
+        UsesNicknames(probe)
             ? await NicknameLookup.LoadForAsync(
                 _db, jurisdictionId, probe.Aliases.Select(a => a.FirstName).Prepend(probe.FirstName), cancellationToken)
             : NicknameTable.Empty;
