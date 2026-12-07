@@ -205,7 +205,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).
-  - 1.4: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 (no incident in their payload) to their incident when the log is read, as it does a filing's; no migration (decided 7 December, about 18:30 UTC), Opus `xhigh`, queued;
+  - ~~1.4: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 (no incident in their payload) to their incident when the log is read, as it does a filing's; no migration (decided 7 December, about 18:30 UTC).~~ Done: the viewers work out a copy's and a pseudonym's incident when the log is read, for the withholding and the text search (the 1.4 spec's Progress list);
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
   - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
