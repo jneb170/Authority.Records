@@ -189,7 +189,7 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// <param name="ScopeVersion">The order's scope version as read.</param>
 /// <param name="Version">The order's version as read: send it as <c>expectedVersion</c> to set candidates aside.</param>
 /// <param name="ReachesPersonNote">Where the kind's law reaches every record of the person, not only the matters listed, what to say beside the list (Texas juvenile sealing); null otherwise.</param>
-/// <param name="JuvenileNote">Where the kind's law does not reach a juvenile's records, the warning a candidate marked <c>juvenile</c> carries, and why its line needs the adviser's instruction as its note (D12); null otherwise.</param>
+/// <param name="JuvenileNote">Where the kind's law does not reach a juvenile's records, the warning a candidate marked <c>juvenile</c> carries, and why its line needs the adviser's instruction, whatever its disposition (D12); null otherwise.</param>
 /// <param name="SharedReportNote">Under an order to destroy records, why removing whole an incident or case marked <c>concernsOthers</c> needs the adviser's instruction (D14); null otherwise.</param>
 /// <param name="OtherPersonsRecordNote">Under an order to destroy records, why removing an arrest or citation marked <c>concernsOthers</c> (someone else's) needs the adviser's instruction; null otherwise.</param>
 /// <param name="Persons">The name records the name index matches to the order's subject; null when the caller cannot read name records.</param>

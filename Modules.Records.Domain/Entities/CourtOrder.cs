@@ -576,7 +576,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (Status != CourtOrders.Received)
             throw new DomainException("court-order.status", "Only a received order whose scope is still open can be declared complete.");
-        if (_scopeLines.Count == 0)
+        // A scope is a line or a record the order reaches that no line can carry, handled by hand (PR 3b): an order whose
+        // only match is the person's warrant is neither "no records" nor left without a way forward.
+        if (_scopeLines.Count == 0 && !_setAsides.Any(a => a.Reason == CourtOrders.HandledByHand))
             throw new DomainException("court-order.scope", "No record is on this order. If the agency holds none, close it as no records.");
         // A scope is judged against the matters the order lists (D4: one or more), so it cannot be declared without one.
         if (_matters.Count == 0)
@@ -680,6 +682,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
                 throw new DomainException("court-order.status", "Only a received order whose scope is still open can be closed this way.");
             if (_scopeLines.Count > 0)
                 throw new DomainException("court-order.scope", "Records are on this order. Take them out of its scope first.");
+            EnsureNothingHandledByHand();
             EnsureCandidatesDecided(undecidedCandidates);
         }
 
@@ -716,8 +719,23 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (proposed == CourtOrders.Withdrawn && !IsBeforeCarryOut)
             throw new DomainException("court-order.status", "An order can be withdrawn only before anything was carried out.");
         if (proposed != CourtOrders.Withdrawn)
+        {
+            EnsureNothingHandledByHand();
             EnsureCandidatesDecided(undecidedCandidates);
+        }
         CloseAs(proposed, ProposedNote, byUserId, nowUtc);
+    }
+
+    /// <summary>
+    /// A record set aside as <see cref="CourtOrders.HandledByHand"/> is one the order reaches (PR 3b), so the agency does
+    /// hold a record it covers: the order is not closed as no records or cannot identify while such a set-aside stands.
+    /// </summary>
+    private void EnsureNothingHandledByHand()
+    {
+        if (_setAsides.Any(a => a.Reason == CourtOrders.HandledByHand))
+            throw new DomainException("court-order.scope",
+                "A record set aside from this order is one it reaches, handled outside the register, so the order cannot be "
+                + "closed as no records or cannot identify. Take that set-aside back first.");
     }
 
     /// <summary>Takes back a proposed close.</summary>

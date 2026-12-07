@@ -242,5 +242,12 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.WarrantRecord, warrant)],
             CourtOrders.HandledByHand, "Entered in error; the court is told no warrant was served."));
         Assert.Equal(0, (await CandidatesAsync(logged.Id)).UndecidedCount);
+
+        // The order reaches a record, so it is not closed as having none; its scope is declared on that record alone.
+        var noRecords = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Nothing on file.")));
+        Assert.Equal("court-order.scope", noRecords.Code);
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        Assert.Equal(CourtOrders.Scoped, (await Send(new GetCourtOrderQuery(logged.Id)))!.Status);
     }
 }

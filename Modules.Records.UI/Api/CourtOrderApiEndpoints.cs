@@ -170,9 +170,10 @@ public static class CourtOrderApiEndpoints
 
         orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Declare the scope complete; 200 with the order")
-            .WithDescription("Needs court-order.write. The order is Received, has at least one line and one matter, and every "
+            .WithDescription("Needs court-order.write. The order is Received, has at least one line (or a warrant or protection "
+                + "order set aside as HandledByHand) and one matter, and every "
                 + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), "
-                + "and no line lacks the adviser's instruction it needs now (422 court-order.note).");
+                + "and no line lacks the adviser's instruction it needs now (422 court-order.instruction).");
 
         orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a scope that was declared complete or confirmed; 200 with the order");
@@ -196,7 +197,7 @@ public static class CourtOrderApiEndpoints
             .WithSummary("Propose closing the order without an effect; a second person confirms it; 200 with the order")
             .WithDescription($"Needs court-order.write. outcome is one of {List(CourtOrders.ClosingOutcomes)}. NoRecords and "
                 + "CannotIdentify need a received order with no line in its scope and every candidate set aside "
-                + "(court-order.candidates-undecided); Withdrawn needs a note and nothing carried out, and a petition notice that "
+                + "(court-order.candidates-undecided), none of them HandledByHand (court-order.scope); Withdrawn needs a note and nothing carried out, and a petition notice that "
                 + "never became an order is withdrawn at once.");
 
         orders.MapPost("/{id:guid}/close/confirm", ConfirmCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)

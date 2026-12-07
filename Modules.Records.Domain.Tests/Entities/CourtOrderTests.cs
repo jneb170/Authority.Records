@@ -678,6 +678,18 @@ public sealed class CourtOrderTests
             order.AddScopeLine(CourtOrders.WarrantRecord, warrant.RecordId, 7, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>
             order.AddScopeLine(CourtOrders.ProtectionOrderRecord, Guid.NewGuid(), 9, CourtOrders.Remove, null, null, null, Clerk, Now)));
+
+        // A record handled by hand is one the order reaches, so the order is not closed as no records or cannot identify;
+        // its scope can be declared on that record alone instead.
+        Assert.Equal("court-order.scope", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0)));
+        Assert.Equal("court-order.scope", Code(() => order.ProposeClose(CourtOrders.CannotIdentify, "No match.", Clerk, Now, undecidedCandidates: 0)));
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.Scoped, order.Status);
+        order.ReopenScope();
+        order.SetAside([warrant], CourtOrders.NotCoveredByOrder, "The order lists another matter only.", Clerk, Now);
+        Assert.Equal("court-order.scope", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
+        order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.NoRecords, order.ProposedOutcome);
     }
 
     [Fact]
