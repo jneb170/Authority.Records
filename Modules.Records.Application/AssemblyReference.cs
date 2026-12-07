@@ -40,6 +40,10 @@ namespace Modules.Records.Application
             services.TryAddScoped<Abstractions.Audit.IAuditWriter, Common.Audit.ScopedAuditWriter>();
             // Roadmap 1.3, D22: opens of and refused attempts at restricted records get rows of their own.
             services.TryAddScoped<Common.Audit.IRestrictedRecordAccessLog, Common.Audit.RestrictedRecordAccessLog>();
+            // A refused attempt's row is decided after the answer (#505): the drain, and the signal that wakes it. The host
+            // runs the drain (Shared.Infrastructure); hosts without one, such as tests, call DrainAsync themselves.
+            services.TryAddSingleton<Common.Audit.RestrictedRefusalSignal>();
+            services.TryAddSingleton<Common.Audit.RestrictedRefusalProcessor>();
             services.TryAddScoped<Abstractions.Audit.IAuditOrigin>(_ => Abstractions.Audit.SystemAuditOrigin.Instance);
             services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
             services.TryAddSingleton<Common.Audit.AuditReadCoalescer>(_ => new Common.Audit.AuditReadCoalescer());

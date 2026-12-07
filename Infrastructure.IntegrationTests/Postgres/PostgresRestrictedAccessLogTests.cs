@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
@@ -8,6 +9,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -114,10 +116,16 @@ public sealed class PostgresRestrictedAccessLogTests : IDisposable
         var writer = new RecordingWriter();
         var officer = LogFor(Officer, p => p is Permissions.IncidentRead, writer);
 
-        await officer.RecordRefusedAsync(Attempt(Officer, AuditKind.Print), EveryShape(incidentId, number), CancellationToken.None);
-        var refused = Assert.Single(writer.Entries);
+        // Decided after the answer (#505), with the permissions the request was checked with.
+        var attempt = Attempt(Officer, AuditKind.Print);
+        var check = RestrictedRefusalCheck.Create(DateTime.UtcNow, Database.TenantId, Database.AgencyId, Officer, attempt.RequestName,
+            attempt.Kind, attempt.Source, null, null, attempt.CorrelationId, EveryShape(incidentId, number), [Permissions.IncidentRead]);
+        var refused = await officer.DecideRefusalAsync(check, CancellationToken.None);
+        Assert.NotNull(refused);
         Assert.Equal(IRestrictedRecordAccessLog.Refused, refused.EventType);
         Assert.Equal(AuditOutcomes.Denied, refused.Outcome);
+        Assert.Equal(check.Id, refused.Id);
+        Assert.Equal([new AuditSubject(AuditSubjects.Incident, incidentId, number)], refused.Subjects);
 
         // Once the officer takes part (a contributor grant), the record is theirs to open, and the row says why.
         await using (var app = Database.CreateAppContext())
@@ -131,6 +139,90 @@ public sealed class PostgresRestrictedAccessLogTests : IDisposable
         Assert.Equal(IRestrictedRecordAccessLog.Opened, opened.EventType);
         var qualifiedBy = JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records")[0].GetProperty("QualifiedBy");
         Assert.Equal(nameof(RecordAccessReason.Contributor), qualifiedBy[0].GetString());
+    }
+
+    [PostgresFact]
+    public async Task A_refused_attempts_check_is_saved_with_its_row_put_off_drained_and_deleted_on_postgres()
+    {
+        var (incidentId, number) = await JuvenileIncidentAsync();
+        var fail = new FailSwitch();
+        await using var services = new ServiceCollection()
+            .AddScoped<IApplicationDbContextFactory>(_ => new Contexts(() => new AppDbContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+                new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                new TestDomainEventDispatcher())))
+            .AddScoped<Modules.Records.Domain.Abstractions.ITenantProvider>(_ => new TestTenantProvider(Database.TenantId, Database.AgencyId))
+            .AddScoped<IAuditWriter>(sp => new FailingRefused(
+                new AppDbContextAuditWriter(new AuditDisplayNameCache(), sp.GetRequiredService<IServiceScopeFactory>()), fail))
+            .AddScoped<IRestrictedRecordAccessLog>(sp => new RestrictedRecordAccessLog(
+                sp.GetRequiredService<IApplicationDbContextFactory>(), sp.GetRequiredService<IAuditWriter>(), new AuditReadCoalescer()))
+            .AddSingleton<RestrictedRefusalProcessor>()
+            .BuildServiceProvider();
+
+        // Two "not found" rows, each saved with its check: one naming the record alone, one naming two records (the writer's
+        // transaction with its listed subjects).
+        AuditAccessEntry NotFound(IReadOnlyList<AuditSubject> subjects) => new()
+        {
+            // Prints, each an act of its own, so neither row is coalesced into the other.
+            Category = AuditCategories.Of(AuditKind.Print),
+            ActionType = nameof(AuditKind.Print),
+            EventType = "PrintIncidentReportCommand",
+            RequestName = "PrintIncidentReportCommand",
+            Outcome = AuditOutcomes.NotFound,
+            Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow,
+            AgencyId = Database.AgencyId,
+            UserId = Officer,
+            Source = AuditSources.Web,
+            Message = "Not found.",
+            Subjects = subjects,
+            QueuesRefusalCheck = RestrictedRefusalCheck.Create(DateTime.UtcNow, Database.TenantId, Database.AgencyId, Officer,
+                "PrintIncidentReportCommand", AuditKind.Print, AuditSources.Web, null, null, Guid.NewGuid(), subjects, [Permissions.IncidentRead]),
+        };
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+            await writer.WriteAsync(NotFound([AuditSubject.ById(AuditSubjects.Incident, incidentId)]), CancellationToken.None);
+            await writer.WriteAsync(NotFound([AuditSubject.ByNumber(AuditSubjects.Incident, number), AuditSubject.ById(AuditSubjects.Arrest, Guid.NewGuid())]),
+                CancellationToken.None);
+        }
+        await using (var app = Database.CreateAppContext())
+            Assert.Equal(2, await app.RestrictedRefusalChecks.CountAsync());
+
+        // A row that cannot be written: the check is kept and put off.
+        var processor = services.GetRequiredService<RestrictedRefusalProcessor>();
+        fail.On = true;
+        Assert.Equal(0, await processor.DrainAsync(CancellationToken.None));
+        await using (var app = Database.CreateAppContext())
+        {
+            var putOff = await app.RestrictedRefusalChecks.AsNoTracking().Where(c => c.Attempts == 1).SingleAsync();
+            Assert.True(putOff.NextAttemptUtc > DateTime.UtcNow);
+            await app.RestrictedRefusalChecks.ExecuteUpdateAsync(set => set.SetProperty(c => c.NextAttemptUtc, DateTime.UtcNow.AddSeconds(-1)));
+        }
+
+        fail.On = false;
+        Assert.Equal(2, await processor.DrainAsync(CancellationToken.None));
+        await using (var app = Database.CreateAppContext())
+        {
+            Assert.Empty(await app.RestrictedRefusalChecks.ToListAsync());
+            var refused = await app.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(a => a.EventType == IRestrictedRecordAccessLog.Refused).ToListAsync();
+            Assert.Equal(2, refused.Count);
+            Assert.All(refused, r => Assert.Equal((incidentId, (long?)number), (r.AggregateId, r.RecordNumber)));
+        }
+    }
+
+    private sealed class FailSwitch
+    {
+        public volatile bool On;
+    }
+
+    private sealed class FailingRefused(IAuditWriter inner, FailSwitch fail) : IAuditWriter
+    {
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
+            fail.On && entry.EventType == IRestrictedRecordAccessLog.Refused
+                ? throw new InvalidOperationException("The audit store is unavailable.")
+                : inner.WriteAsync(entry, cancellationToken);
     }
 
     private sealed class Contexts(Func<AppDbContext> create) : IApplicationDbContextFactory

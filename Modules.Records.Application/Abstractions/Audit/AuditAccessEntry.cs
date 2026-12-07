@@ -63,6 +63,13 @@ public sealed record AuditAccessEntry
     /// <c>Completed</c> in the same transaction as the row. Only a row whose outcome is <c>Succeeded</c> carries any.
     /// </summary>
     public IReadOnlyList<Guid> ConfirmsOutputs { get; init; } = [];
+
+    /// <summary>
+    /// A refused attempt's restricted-record row still to be decided (roadmap 1.3, D22; #505): the writer saves it in the
+    /// same transaction as this row, so the attempt and its pending check are recorded together or not at all, and the
+    /// background drain decides it after the answer. Only a "not found" row of a request that opens records carries one.
+    /// </summary>
+    public RestrictedRefusalCheck? QueuesRefusalCheck { get; init; }
 }
 
 /// <summary>

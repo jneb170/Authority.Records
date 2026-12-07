@@ -452,7 +452,11 @@ trace of integrity is wiped too, which the next start's "Audit integrity began" 
 Inside the UI host: the outbox processor (domain events to projections; they are also
 dispatched in-process on save), outbox cleanup, lock cleanup (expired record locks),
 scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
-until the app has been idle. The `Api` project is a worker host for the same outbox
+until the app has been idle. The audit sealer chains audit rows, and the refusal drain
+(`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows
+of refused attempts queued in `RestrictedRefusalChecks` within seconds of each attempt; a check
+that stays there, with a critical "could not be recorded yet" log line, is one the audit store
+refused, and it is retried every few minutes at most. The `Api` project is a worker host for the same outbox
 processing and is not deployed in the Lightsail stack.
 
 If list pages are stale: check for dead-lettered events, then run the read-model rebuild

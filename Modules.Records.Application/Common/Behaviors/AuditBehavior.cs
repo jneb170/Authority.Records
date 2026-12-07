@@ -30,7 +30,9 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// <item>a <see cref="AuditKind.Report"/> keeps its parameters and what its response says about the run
 /// (<see cref="IAuditReportSummary"/>), counts the records it counted, and names none (roadmap 1.21, D30);</item>
 /// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
-/// <item>a read identical to one the same session wrote seconds ago is coalesced (D18).</item>
+/// <item>a read identical to one the same session wrote seconds ago is coalesced (D18);</item>
+/// <item>an open of a record answered "not found" saves, with its row, the check that later decides whether the record was
+/// restricted from the user (1.3, D22; #505), so the answer never waits on that decision.</item>
 /// </list>
 /// </remarks>
 public sealed class AuditBehavior<TRequest, TResponse>(
@@ -101,11 +103,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                 var outcome = RequestExceptionClassifier.Classify(exception);
                 if (callerLeft && outcome == AuditOutcomes.Failed)
                     outcome = AuditOutcomes.Cancelled;
+                var failed = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception, callerLeft);
                 if (outcome == AuditOutcomes.NotFound)
-                    await RecordRestrictedRefusalAsync(rule, request, scope, actor);
-                await TryWriteAsync(
-                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception, callerLeft),
-                    refuseOnFailure: false);
+                    failed = WithRefusalCheck(failed, rule, request, scope, actor);
+                await TryWriteAsync(failed, refuseOnFailure: false);
                 throw;
             }
         }
@@ -118,9 +119,6 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
-        if (succeeded == AuditOutcomes.NotFound)
-            await RecordRestrictedRefusalAsync(rule, request, scope, actor);
-
         // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
         // written, never coalesced, and its failure refuses the request whatever its kind.
         var confirmsOutputs = scope.OutputsToConfirm.Count > 0;
@@ -131,6 +129,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // Read once: the row and the coalescing key both use it, and a summary that throws is logged once.
         var report = SafeReportSummary(rule, response);
         var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null, report: report);
+        if (succeeded == AuditOutcomes.NotFound)
+            entry = WithRefusalCheck(entry, rule, request, scope, actor);
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
         // (D18), and a report's run the same way (1.21, D30). A search, an export, an administrative read, an audit read
@@ -202,17 +202,23 @@ public sealed class AuditBehavior<TRequest, TResponse>(
 
     /// <summary>
     /// An open of a record its request names (a view, a print, an export by id such as a filing packet) answered "not
-    /// found": its row if that record is restricted from the user (D22). A list export names no record in its request, so
-    /// it never refuses: what the user may not see is not in it (D33).
+    /// found": its "not found" row carries the check that decides, after the answer, whether that record was restricted from
+    /// the user, and so whether its refused row is due (D22). The row and the check are saved together. Nothing about the
+    /// record is read here, so a hidden restricted record takes no longer to refuse than a number that does not exist
+    /// (owner decision 7 on #505). A list export names no record in its request, so it never refuses: what the user may not
+    /// see is not in it (D33).
     /// </summary>
-    private async Task RecordRestrictedRefusalAsync(
-        AuditRequestRule rule, TRequest request, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor)
+    private AuditAccessEntry WithRefusalCheck(
+        AuditAccessEntry entry, AuditRequestRule rule, TRequest request, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor)
     {
         if (restrictedAccess is null || !rule.OpensRecord)
-            return;
+            return entry;
         var asked = SafeRequestSubjects(rule, request);
-        if (asked.Count > 0)
-            await restrictedAccess.RecordRefusedAsync(Attempt(rule, scope, actor), asked, CancellationToken.None);
+        if (asked.Count == 0)
+            return entry;
+        // The 1.4 row's time, which the refused row keeps.
+        var check = restrictedAccess.RefusalCheck(Attempt(rule, scope, actor), asked, entry.OccurredOnUtc);
+        return check is null ? entry : entry with { QueuesRefusalCheck = check };
     }
 
     private static RestrictedAccessAttempt Attempt(

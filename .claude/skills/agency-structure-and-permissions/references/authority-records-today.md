@@ -220,7 +220,9 @@ the seeder) runs inside `SystemAccess.Begin()`; never show a user anything read 
 and Supervisor (`restricted.juvenile` and `restricted.sensitive`), Records (`restricted.juvenile`); Admin holds
 neither, so an administrator sees a juvenile record only where they took part. Every open of a restricted record (a view
 marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row and fails without it, and every refused
-attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
+attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`), after the answer: the "not found" row saves a
+`RestrictedRefusalCheck` and `RestrictedRefusalProcessor` decides it in the background, so a hidden record takes no
+longer to refuse than one that does not exist (#505); a new view that answers with a whole incident,
 arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
 `IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason.
 Since 4c's first part a holder of `record.restrict` marks a record they can see Sensitive or

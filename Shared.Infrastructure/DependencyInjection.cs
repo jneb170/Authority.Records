@@ -60,6 +60,8 @@ public static class DependencyInjection
         services.AddSingleton<Audit.Integrity.AuditChainVerifier>();
         services.AddHostedService<Audit.Integrity.AuditChainSealerService>();
         services.AddHostedService<Audit.Integrity.AuditVerificationService>();
+        // Roadmap 1.3, D22 (#505): refused attempts at restricted records are decided and recorded after their answer.
+        services.AddHostedService<Audit.RestrictedRefusalService>();
 
         var dbProvider = DatabaseProviderResolver.Resolve(configuration);
 
