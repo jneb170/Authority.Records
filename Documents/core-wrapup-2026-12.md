@@ -284,6 +284,10 @@ The owner answered "All as recommended" on 7 December (13:00 CST) on #584's (dec
 
 The owner answered "As recommended" on 7 December (13:40 CST) on #588's question, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 19:40 UTC)"): the versionless-save check reads the incident's version when the save is read, not in the save's own write, so a pseudonym withdrawal committed in that same instant is not caught; accepted as a known limit, as the same gap is for a child write beside a submission for review (roadmap 1.1).
 
+## Owner decisions (7 December, about 20:10 UTC)
+
+The owner answered "All as recommended" on 7 December (14:10 CST) on the nine open questions of spec 1.13 (`Documents/specs/1.13-organization-index.md`, "Owner decisions (7 December 2026)"): organizations stay in the name index; gangs are left out of 1.13 and a roadmap item 4.12, "Gang intelligence under CCP ch. 67 and 28 CFR Part 23", is added, built only if an agency asks; organization type and contact role labels are fixed; the unused organization picklists are retired; existing business names stay "type not recorded"; contacts are due for review after 12 months; religious, nonprofit, school and unclassified organizations allow building contacts only. 1.13 is re-sized from M to L.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
