@@ -247,7 +247,9 @@ for a read that keeps its own permission check), both reading `JuvenileOnlyNameR
 save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
 in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
-order's candidate search matches the whole index. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
+order's candidate search matches the whole index. The warrant and order checks on a name look past D15 (the owner's decision
+6c, `HiddenNameMatches`): the active warrants and orders in force on a hidden name that the duplicate check on create would
+have held the name on are one restricted item on its warrant section, marker and order section, naming neither. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
 unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
 agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
 citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
@@ -256,7 +258,9 @@ unit or division subtree, or none, and only once `OrganizationScope` is `Units`)
 `restricted.sensitive` and `restricted.internal` take unit, division or agency scope (not own or assigned, which a part in the
 record covers already): held at unit or division scope, a category qualifies the user only on the records owned within their
 unit or division subtree, or by none, in the `Visibility` filter, `WhereVisibleTo`, D15's names, the audit viewer, the access
-log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`), while
+log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`); a case
+is covered by its incident's unit or by the unit it is assigned to (`RecordAccess.UnqualifiedOnCase`, owner's ruling of 6
+December 2026), its incident by its own unit only, while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
 output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing

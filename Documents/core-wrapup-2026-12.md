@@ -193,12 +193,12 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
-- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15.
+- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)".
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
-  - warrant and order checks on a new name look past D15 (#516);
+  - warrant and order checks on a new name look past D15 (#516): done, with the 1.3 follow-up above;
   - the restricted-record timing probe: write the refusal row after the response (#505);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
