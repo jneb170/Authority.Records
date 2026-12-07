@@ -246,6 +246,13 @@ The owner answered "All as recommended" on 7 December (about 06:15 CST).
 - **#572's questions:** a case's assigned unit covers the case, not its incident; a unit-only supervisor may not assign the case or its tasks to themselves, fixed in #572 itself. Done in #572: recorded in the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)".
 - **#573:** findings 13 and 18 accepted.
 
+## Owner decisions (7 December, about 13:05 UTC)
+
+The owner answered "All as recommended" on 7 December (about 07:05 CST).
+
+- **A. 1.12 (questions 1 to 9, `Documents/specs/1.12-location-index.md`):** all as recommended; re-sized from M to L; the roadmap's sentence about beat or district read scope now says it is built on request only.
+- **B. #572's optional question (1.3, `Documents/specs/1.3-permissions-remaining.md`):** a unit-only supervisor whom a colleague assigns a task sees the incident through that grant and may then name themselves while it lasts; kept as built, no further refusal.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
