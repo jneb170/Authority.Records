@@ -1,3 +1,4 @@
+@using Modules.Records.Application.Release.Pseudonyms
 @inject IAgencyClock Clock
 @inject INarrativeService NarrativeService
 @inject IRecordLockService RecordLocks
@@ -95,7 +96,15 @@
                             @if (CanModify && _editingId is null && !_adding && !ReviewHoldsText(n) && (CanEditItem?.Invoke(n) ?? true))
                             {
                                 <div class="d-flex gap-1 ms-2">
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditAsync(n)">Edit</button>
+                                    @if (n.TextWithheld)
+                                    {
+                                        @* Roadmap 1.27: the server refuses a change to text it showed with a victim's details replaced. *@
+                                        <span class="small text-muted" title="@PseudonymScreens.TextWithheldMessage">Names a victim with a pseudonym: not editable by you</span>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditAsync(n)">Edit</button>
+                                    }
                                     @if (AllowDelete)
                                     {
                                         @* CanModify already implies records.write (modify mode needs the lock); deleting is supervisory. *@

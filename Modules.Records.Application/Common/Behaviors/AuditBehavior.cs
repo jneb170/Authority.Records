@@ -124,7 +124,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
         // written, never coalesced, and its failure refuses the request whatever its kind.
         var confirmsOutputs = scope.OutputsToConfirm.Count > 0;
-        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs)
+        // A request that showed a victim's true name behind a pseudonym (roadmap 1.27) is always in the trail.
+        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs && scope.ProtectedShown.Count == 0)
             return response;
 
         // Read once: the row and the coalescing key both use it, and a summary that throws is logged once.
@@ -333,6 +334,11 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             if (rule.Kind == AuditKind.Export)
                 resultCount = count ?? subjects.Count;
         }
+
+        // Each pseudonym whose victim's true name the request showed (roadmap 1.27), whatever else the row names: a cap
+        // never hides one.
+        if (exception is null)
+            Name(scope.ProtectedShown, int.MaxValue);
 
         var (jurisdictionId, agencyId, userId) = actor;
         // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.

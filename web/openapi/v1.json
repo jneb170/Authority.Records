@@ -1122,6 +1122,9 @@
               "integer"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
           "primaryIncidentId": {
             "format": "uuid",
             "type": [
@@ -1143,6 +1146,12 @@
             ]
           },
           "primaryMugshotUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pseudonym": {
             "type": [
               "null",
               "string"
@@ -4090,6 +4099,9 @@
               "string"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
           "needsCorrection": {
             "type": "boolean"
           },
@@ -4111,6 +4123,12 @@
               {
                 "$ref": "#/components/schemas/CitationOfficerProfileDto"
               }
+            ]
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "recordNumber": {
@@ -9837,6 +9855,12 @@
               "integer"
             ]
           },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sequenceLabel": {
             "type": "string"
           },
@@ -10499,6 +10523,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "sequenceLabel": {
@@ -11266,6 +11296,15 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "race": {
@@ -15106,6 +15145,9 @@
               "string"
             ]
           },
+          "textWithheld": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           },
@@ -18173,6 +18215,30 @@
           "serialNumber",
           "color",
           "isLocked"
+        ],
+        "type": "object"
+      },
+      "PropertyItemReportsDto": {
+        "properties": {
+          "involvements": {
+            "items": {
+              "$ref": "#/components/schemas/InvolvementDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "withheldReportTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "involvements",
+          "withheldReportTypes"
         ],
         "type": "object"
       },
@@ -23507,6 +23573,9 @@
               "string"
             ]
           },
+          "descriptionWithheld": {
+            "type": "boolean"
+          },
           "estimatedAgeHigh": {
             "format": "int32",
             "type": [
@@ -23551,6 +23620,15 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "roleId": {
@@ -23942,6 +24020,15 @@
               "string"
             ]
           },
+          "ownerPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
+          },
           "propertyDescriptionCode": {
             "type": "string"
           },
@@ -23964,6 +24051,9 @@
               "null",
               "string"
             ]
+          },
+          "remarksWithheld": {
+            "type": "boolean"
           },
           "roleId": {
             "format": "uuid",
@@ -45673,6 +45763,7 @@
     },
     "/api/v1/property/{id}/reports": {
       "get": {
+        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason.",
         "parameters": [
           {
             "in": "path",
@@ -45689,10 +45780,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/InvolvementDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PropertyItemReportsDto"
                 }
               }
             },
@@ -49997,7 +50085,7 @@
     },
     "/api/v1/vehicles/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. What your roles cannot read is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose entries are left out for that reason.",
+        "description": "Another agency's reports are never listed. A report type you cannot read, because your roles do not or the agency switched its module off, is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose entries are left out for that reason.",
         "parameters": [
           {
             "in": "path",

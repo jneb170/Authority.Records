@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -12,11 +13,13 @@ public sealed class GetNarrativesByOwnerHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNarrativesByOwnerHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetNarrativesByOwnerHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<IReadOnlyList<NarrativeDto>> Handle(
@@ -49,10 +52,17 @@ public sealed class GetNarrativesByOwnerHandler
                 .Select(l => new { l.NarrativeId, l.ReviewStatus })
                 .ToDictionaryAsync(l => l.NarrativeId, l => l.ReviewStatus, cancellationToken);
 
-        return results.Select(r => r.narrative.ToDto() with
+        // Victim pseudonyms (roadmap 1.27): the text as the caller may see it, each narrative by every record it is on, as
+        // its save decides.
+        var incidentsOf = results.Count == 0 || request.AsRecorded
+            ? new Dictionary<Guid, IReadOnlyList<Guid?>>()
+            : await ScreenPseudonyms.IncidentsOfNarrativesAsync(_dbContext, results.Select(r => r.narrative.Id).ToList(), cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+
+        return results.Select(r => (r.narrative.ToDto() with
         {
             IsSupplement = r.IsSupplement,
             SupplementReviewStatus = r.IsSupplement ? reviewStates.GetValueOrDefault(r.narrative.Id) : null,
-        }).ToList();
+        }).Screened(screens.For(incidentsOf.GetValueOrDefault(r.narrative.Id, [])))).ToList();
     }
 }

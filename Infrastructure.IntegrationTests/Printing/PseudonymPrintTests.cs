@@ -104,7 +104,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
 
         var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
         Assert.Equal("Narrative: Statement of [A.B.]", narrative.Heading);
-        Assert.Equal($"Officers spoke to [A.B.] at the scene. [A.B.] said Dale Suspectson left on foot. Ms. [A.B.]’s phone is ({PseudonymText.Withheld}.", narrative.Body);
+        Assert.Equal($"Officers spoke to [A.B.] at the scene. [A.B.] said Dale Suspectson left on foot. Ms. [A.B.]’s phone is {PseudonymText.Withheld}.", narrative.Body);
         var description = printed.Sections[0].Blocks.OfType<ReportText>().Single();
         Assert.Equal($"[A.B.] reported that a man followed her home. Call her at {PseudonymText.Withheld}.", description.Body);
 
@@ -277,7 +277,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_suspect_who_shares_the_victims_surname_keeps_it_while_the_victims_full_name_is_replaced()
+    public async Task A_suspect_who_shares_the_victims_surname_keeps_it_in_his_full_name_while_it_is_withheld_alone()
     {
         var incidentId = await CreateIncidentAsync(number: "26-PSDFAM1");
         var victim = await CreateNameAsync("Smithfield", "Mary", Adult);
@@ -288,12 +288,14 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await Send(new RecordVictimPseudonymCommand(involvement, "M.S.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report",
-            "John Smithfield struck Mary Smithfield. Mary ran; Smithfield followed."));
+            "John Smithfield struck Mary Smithfield. Mary ran; Smithfield followed. Smithfield, John was arrested."));
 
         var printed = await Send(new PrintIncidentReportCommand(incidentId));
 
         var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
-        Assert.Equal("John Smithfield struck [M.S.]. [M.S.] ran; Smithfield followed.", narrative.Body);
+        // Roadmap 1.27, the owner's ruling on #508: the surname alone is withheld, never given the pseudonym (which would
+        // put his acts on her), and stays inside John's full name in either order.
+        Assert.Equal($"John Smithfield struck [M.S.]. [M.S.] ran; {PseudonymText.Withheld} followed. Smithfield, John was arrested.", narrative.Body);
         Assert.StartsWith("Smithfield, John", PersonRow(printed, "Suspect")[1]);
     }
 
@@ -333,6 +335,38 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal("A.B. (pseudonym)", Assert.Single(given.Arrests!).Arrestee);
         Assert.Equal(["Harassment of [A.B.]", "Alma Pseudovictim, parking"], given.Citations!.Select(c => c.Description));
 
+    }
+
+    [Fact]
+    public async Task The_daily_activity_report_withholds_an_incidents_address_that_is_its_pseudonymous_victims_home()
+    {
+        var report = await ReportAsync();
+        var home = await CreateLocationAsync("Larkspur Ln", "Austin");
+        await using (var db = CreateDb())
+        {
+            var victim = await db.Names.SingleAsync(n => n.Id == report.VictimNameId);
+            db.Entry(victim).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await PseudonymAsync(report);
+        var other = await CreateIncidentAsync(number: $"26-PSO{Random.Shared.Next(10000, 99999)}");
+
+        static DailyIncidentRow Row(Guid incidentId, long recordNumber, string address) =>
+            new(incidentId, recordNumber, "26-" + recordNumber, DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+                null, false, [], address, null, "Open", "Approved");
+        var day = new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false,
+            [Row(report.IncidentId, 1, "100 Larkspur Ln., Austin"), Row(report.IncidentId, 1, "200 Elm St, Austin"),
+             Row(other, 2, "100 Larkspur Ln, Austin")],
+            [], [], null, null, [], [], []);
+        DailyActivityDto given;
+        await using (var db = CreateDb())
+            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+
+        // The victim's home (found through their name record's address, though the report writes its street line with a full stop) is withheld
+        // on the incident whose victim has the pseudonym, and another address there is kept; another incident at the home,
+        // with no pseudonym in force, keeps it.
+        Assert.Equal([PseudonymSubstitution.WithheldCell, "200 Elm St, Austin", "100 Larkspur Ln, Austin"],
+            given.Incidents!.Select(i => i.Address));
     }
 
     private async Task<List<Guid>> ArrestIdsAsync(Guid nameId)

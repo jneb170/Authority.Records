@@ -36,7 +36,7 @@ import {
   type PropertyItem,
   type PropertyMatchCandidate,
 } from './api';
-import { citationHref, itemTitle, reportLabel } from './display';
+import { citationHref, itemTitle, reportLabel, withheldReportsText } from './display';
 import './notice';
 import { PropertyFields } from './PropertyFields';
 import { MatchCard } from './PropertyMatches';
@@ -537,11 +537,20 @@ function CrossReferences({ id }: { id: string }) {
 }
 
 /**
- * The reports of the user's agency the item is on, newest first, with its role on each. The server lists only the
- * report types the user can read; nothing is said about the others.
+ * The reports of the user's agency the item is on, newest first, with its role on each. A report type the user cannot
+ * read is withheld: the server names it and the card says so, and why (the agency switched its module off, or the
+ * user's roles do not read it), rather than let the list pass for all there is (#515).
  */
 function Reports({ id }: { id: string }) {
   const { data, error } = useQuery(propertyReportsQuery(id));
+  const user = useCurrentUser();
+  const reports = data?.involvements;
+  const withheld = data
+    ? withheldReportsText(
+        data.withheldReportTypes,
+        user?.switchedOffModules?.map((m) => m.key),
+      )
+    : undefined;
   return (
     <section className={styles.card} aria-labelledby="property-reports">
       <h2 id="property-reports" className={styles.cardTitle}>
@@ -553,11 +562,11 @@ function Reports({ id }: { id: string }) {
         <p aria-busy="true" className={styles.muted}>
           Loading…
         </p>
-      ) : data.length === 0 ? (
+      ) : !reports ? null : reports.length === 0 ? (
         <p className={styles.muted}>Not on any report you can open.</p>
       ) : (
         <ul className={styles.entryList}>
-          {data.map((r) => {
+          {reports.map((r) => {
             const label = reportLabel(r);
             const date = calendarDate(r.involvedOn);
             const classic = r.ownerType === 'Citation' ? citationHref(r) : undefined;
@@ -583,6 +592,7 @@ function Reports({ id }: { id: string }) {
           })}
         </ul>
       )}
+      {withheld && <p className={styles.muted}>{withheld}</p>}
     </section>
   );
 }

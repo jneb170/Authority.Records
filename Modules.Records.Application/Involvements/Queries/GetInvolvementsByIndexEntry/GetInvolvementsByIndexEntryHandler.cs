@@ -32,22 +32,12 @@ public sealed class GetInvolvementsByIndexEntryHandler
 
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
 
-        // Sorted after loading (every row is loaded anyway): InvolvedOn is a calendar date and LinkedAtUtc an instant,
-        // which PostgreSQL stores as timestamp without and with time zone and refuses to coalesce in one expression
-        // (roadmap 1.6D). In memory the two compare by their digits, as SQLite compared them.
-        var rows = (await _dbContext.InvolvementReadModels
-                .AsNoTracking()
-                .Where(x => x.JurisdictionId == jurisdictionId
-                            && x.IndexType == request.IndexType
-                            && x.IndexEntryId == request.IndexEntryId)
-                .WhereVisibleTo(_dbContext.Access, _dbContext)
-                .ToListAsync(cancellationToken))
-            .OrderByDescending(x => x.InvolvedOn ?? x.LinkedAtUtc)
-            .ThenByDescending(x => x.LinkedAtUtc)
-            .ToList();
-
         // A deleted report drops out of the entry's list and comes back if it is restored.
-        var dtos = await InvolvementDtoMapper.ToDtosAsync(_dbContext, rows, cancellationToken);
-        return dtos.Where(x => x.OwnerRecordNumber is not null).ToList();
+        return await InvolvementDtoMapper.ListNewestFirstAsync(_dbContext, _dbContext.InvolvementReadModels
+            .AsNoTracking()
+            .Where(x => x.JurisdictionId == jurisdictionId
+                        && x.IndexType == request.IndexType
+                        && x.IndexEntryId == request.IndexEntryId)
+            .WhereVisibleTo(_dbContext.Access, _dbContext), cancellationToken);
     }
 }

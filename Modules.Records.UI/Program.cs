@@ -271,6 +271,12 @@ await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RecordRestrictionBackfill)));
 
+// Once (roadmap 1.4, the PR 5c follow-up, the owner's ruling of 6 December): audit.manage for each Admin role an agency
+// edited before PR 5c, whose change rows the application writes and MACs, so after the audit key ring above.
+await Shared.Infrastructure.Persistence.EditedAdminAuditManageGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedAdminAuditManageGrant)));
+
 {
     using var scope = app.Services.CreateScope();
     var maintenanceCoordinator = scope.ServiceProvider.GetRequiredService<ApplicationMaintenanceCoordinator>();

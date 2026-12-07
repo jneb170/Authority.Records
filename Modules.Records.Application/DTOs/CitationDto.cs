@@ -35,6 +35,18 @@ public sealed record CitationDto(
     bool IssuedAtTimeUnknown = false,
     string? CourtAppearanceZone = null) : IAuditSubject
 {
+    /// <summary>
+    /// On an incident's list of its citations (roadmap 1.27): the cited person is a victim with a pseudonym in force on the
+    /// incident, shown beside the name or, for a caller who may not see it, in its place (<see cref="NameWithheld"/>).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The caller may not see the cited victim's name (roadmap 1.27): <see cref="DefendantName"/> is the pseudonym, and
+    /// the name id, record number and the citation's copy of the person are left out.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+
     /// <summary>The citation, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Citation, Id, RecordNumber);
 

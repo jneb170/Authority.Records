@@ -26,3 +26,33 @@ export function reportLabel(r: { ownerType: string; ownerNumber?: string | null;
 export function citationHref(r: { ownerRecordNumber?: number | null }) {
   return r.ownerRecordNumber != null ? `/citations/${r.ownerRecordNumber}` : undefined;
 }
+
+const reportTypePlurals: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
+/** Each report type's module (`ModuleCatalog` key), which the agency may switch off. */
+const reportTypeModules: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
+
+/** "Incidents", "Arrests and citations", "Incidents, arrests and citations". */
+function typeList(types: readonly string[]): string {
+  const names = types.map((t) => reportTypePlurals[t] ?? t.toLowerCase());
+  const last = names.pop() ?? '';
+  const list = names.length === 0 ? last : `${names.join(', ')} and ${last}`;
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)}`;
+}
+
+/**
+ * The report types the server withheld from an item's reports, said as their cause: the agency switched the module off
+ * ("Citations are switched off for this agency."), or the user's roles do not read them ("Arrests are withheld: your
+ * roles cannot read them."). Undefined when nothing is withheld.
+ */
+export function withheldReportsText(
+  types: readonly string[],
+  switchedOffModules: readonly string[] = [],
+): string | undefined {
+  const off = types.filter((t) => switchedOffModules.includes(reportTypeModules[t] ?? ''));
+  const roles = types.filter((t) => !off.includes(t));
+  const sentences = [
+    roles.length > 0 ? `${typeList(roles)} are withheld: your roles cannot read them.` : '',
+    off.length > 0 ? `${typeList(off)} are switched off for this agency.` : '',
+  ].filter(Boolean);
+  return sentences.length > 0 ? sentences.join(' ') : undefined;
+}

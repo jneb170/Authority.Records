@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,8 @@ public sealed record GetMyCaseTasksQuery : IRequest<IReadOnlyList<CaseTaskListIt
 public sealed class GetMyCaseTasksHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IUserLookupService users) : IRequestHandler<GetMyCaseTasksQuery, IReadOnlyList<CaseTaskListItemDto>>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetMyCaseTasksQuery, IReadOnlyList<CaseTaskListItemDto>>
 {
     private const int MaxRows = 500;
 
@@ -50,17 +52,22 @@ public sealed class GetMyCaseTasksHandler(
 
         var clock = await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, cancellationToken);
         var dtos = await CaseTaskQueries.ToDtosAsync(db, users, tasks, agencyId, clock, cancellationToken);
+        // Victim pseudonyms (roadmap 1.27): a task's instructions, its cancel reason and its incident's summary, with the
+        // details of a victim with a pseudonym on the case's incident replaced for a caller who may not see them, as the
+        // case screen shows them.
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, cases.Values.Select(c => (Guid?)c.IncidentId), cancellationToken);
 
         return dtos
             .Where(t => cases.ContainsKey(t.CaseId))
             .Select(t =>
             {
                 var c = cases[t.CaseId];
+                var screen = screens.For(c.IncidentId);
                 return new CaseTaskListItemDto(
-                    t,
+                    t with { Instructions = screen.Text(t.Instructions) ?? t.Instructions, CancelReason = screen.Text(t.CancelReason) },
                     c.IncidentRecordNumber,
                     c.IncidentNum,
-                    c.IncidentSummary,
+                    screen.Text(c.IncidentSummary),
                     c.Status,
                     c.PrimaryInvestigatorUserId is { } id ? investigators.GetValueOrDefault(id) : null);
             })

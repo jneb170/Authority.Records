@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -20,11 +21,13 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNameProfileHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetNameProfileHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<NameProfileDto?> Handle(GetNameProfileQuery request, CancellationToken cancellationToken)
@@ -80,9 +83,22 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         // A source of a type the reader cannot read (roadmap 1.3) is not named at all: "from another agency's arrest"
         // would tell them the person has one, and would be wrong for their own agency's.
         var access = _dbContext.Access;
+        // Victim pseudonyms (roadmap 1.27): a detail that came from a report on which this person is a victim with one in
+        // force does not name that report to a reader who may not see the true name, as an unreadable source is not named.
+        var sourceOwners = items.Select(i => (i.SourceOwnerType, i.SourceOwnerId))
+            .Concat(timeline.Entries.Select(e => (e.SourceOwnerType, e.SourceOwnerId)))
+            .Where(x => x.SourceOwnerType is not null && x.SourceOwnerId is not null)
+            .Select(x => (Type: x.SourceOwnerType!, Id: x.SourceOwnerId!.Value)).Distinct().ToList();
+        var incidentsOf = new Dictionary<Guid, IReadOnlyList<Guid?>>();
+        foreach (var (type, id) in sourceOwners)
+            incidentsOf[id] = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, type, id, cancellationToken);
+        var screen = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
         NameDetailProvenanceDto Provenance(DateTime recordedAt, Guid recordedBy, string? ownerType, Guid? ownerId)
         {
             if (ownerType is not null && !access.CanReadOwner(ownerType))
+                return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
+            if (ownerId is { } sourceId && incidentsOf.TryGetValue(sourceId, out var protecting)
+                && screen.For(protecting).Person(request.NameId) is { Hide: true })
                 return new NameDetailProvenanceDto(recordedAt, recordedBy, null, null, null, null);
             var visible = ownerId is { } id && sources.TryGetValue(id, out var source) ? source : default((long, string?)?);
             return new NameDetailProvenanceDto(

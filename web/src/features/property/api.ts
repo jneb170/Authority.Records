@@ -17,6 +17,7 @@ export type CreatePropertyResult = components['schemas']['CreatePropertyItemResu
 export type UpdatePropertyResult = components['schemas']['UpdatePropertyItemDetailsResult'];
 export type FindPropertyMatchesRequest = components['schemas']['FindPropertyMatchesQuery'];
 export type Involvement = components['schemas']['InvolvementDto'];
+export type PropertyReports = components['schemas']['PropertyItemReportsDto'];
 export type ReportProperty = components['schemas']['ReportPropertyDto'];
 export type ReportPropertyFacts = components['schemas']['ReportPropertyFactsInput'];
 export type LinkPropertyRequest = components['schemas']['LinkPropertyRequest'];
@@ -119,7 +120,10 @@ export const crossReferencesQuery = (id: string) =>
       unwrap(() => api.GET('/api/v1/property/{id}/cross-references', { signal, params: { path: { id } } })),
   });
 
-/** The caller's agency's reports the item is on; the server leaves out report types the caller cannot read. */
+/**
+ * The caller's agency's reports the item is on. Report types the caller cannot read are withheld and named
+ * (`withheldReportTypes`), never shown as none; the list is null when no report type can be read.
+ */
 export const propertyReportsQuery = (id: string) =>
   queryOptions({
     queryKey: propertyKeys.reports(id),

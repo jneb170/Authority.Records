@@ -238,6 +238,40 @@ describe('the people on the report', () => {
     expect(within(card).getByRole('button', { name: /Fewer details/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('shows a victim with a pseudonym by it, without a name record, and says what is withheld (roadmap 1.27)', async () => {
+    persons = {
+      people: [
+        person({
+          nameId: '00000000-0000-0000-0000-000000000000',
+          nameRecordNumber: null,
+          pseudonym: 'A.B.',
+          nameWithheld: true,
+          snapshot: {
+            ...(person().snapshot as ReportPersonSnapshot),
+            displayName: 'A.B. (pseudonym)',
+            dateOfBirth: null,
+            address: null,
+          },
+        }),
+      ],
+      arrestees: [],
+    };
+    show(none);
+    const card = (await screen.findByRole('heading', { name: 'Victim 1: A.B. (pseudonym)' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(card).toHaveTextContent('Pseudonym on file: the victim is shown as A.B.');
+    expect(within(card).queryByRole('link', { name: /Open name/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a user who may see the true name the pseudonym beside it, and that the view is recorded', async () => {
+    persons = { people: [person({ pseudonym: 'A.B.', nameWithheld: false })], arrestees: [] };
+    show(none);
+    const card = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
+    expect(card).toHaveTextContent('use A.B. on anything that leaves');
+    expect(card).toHaveTextContent('recorded in the audit log');
+  });
+
   it('says when no one is on the report', async () => {
     show(all);
     expect(await screen.findByText('No people are recorded on this report.')).toBeInTheDocument();

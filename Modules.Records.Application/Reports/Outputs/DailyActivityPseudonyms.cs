@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
@@ -11,10 +12,53 @@ namespace Modules.Records.Application.Reports.Outputs;
 /// on an incident their arrest is linked to is named by the pseudonym, a citation's description has the names of the
 /// victims with a pseudonym on its linked incidents replaced, and an incident's address that is such a victim's is
 /// withheld (<see cref="PrintPseudonyms"/>). Read to decide, whatever the
-/// reader can see; the screen's own read is unchanged (internal screens show the true name, D26).
+/// reader can see. The screen honours pseudonyms too (roadmap 1.27, <see cref="ScreenAsync"/>).
 /// </summary>
 internal static class DailyActivityPseudonyms
 {
+    /// <summary>
+    /// The report as the screen shows it (roadmap 1.27): an arrestee who is a victim with a pseudonym in force on an
+    /// incident their arrest is linked to is shown by it, and a citation's description has such victims' details replaced,
+    /// unless the reader may see the true name (<see cref="ScreenPseudonyms"/>), which is audited.
+    /// </summary>
+    public static async Task<DailyActivityDto> ScreenAsync(
+        IApplicationDbContext db, ICurrentUserContext user, DailyActivityDto report, CancellationToken cancellationToken)
+    {
+        var arrests = report.Arrests ?? [];
+        var citations = report.Citations ?? [];
+        if (arrests.Count == 0 && citations.Count == 0)
+            return report;
+        var arrestIncidents = await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrests.Select(a => a.ArrestId), cancellationToken);
+        var citationIncidents = await PrintPseudonyms.IncidentsOfCitationsAsync(db, citations.Select(c => c.CitationId), cancellationToken);
+        var screen = await ScreenPseudonyms.LoadAsync(db, user,
+            arrestIncidents.Values.Concat(citationIncidents.Values).SelectMany(x => x).Select(x => (Guid?)x), cancellationToken);
+        if (screen.IsEmpty)
+            return report;
+
+        var arrestIds = arrests.Select(a => a.ArrestId).ToList();
+        var nameOf = await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
+            .Where(a => arrestIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.NameId })
+            .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
+        var bornOf = (await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(db.Access)
+                .Where(x => arrestIds.Contains(x.ArrestId))
+                .Select(x => new { x.ArrestId, x.DateOfBirth })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.ArrestId).ToDictionary(g => g.Key, g => g.First().DateOfBirth);
+        ScreenSubstitution For(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, Guid recordId) =>
+            screen.For(incidentsOf.GetValueOrDefault(recordId, []).Select(x => (Guid?)x));
+
+        return report with
+        {
+            Arrests = report.Arrests?.Select(a =>
+                For(arrestIncidents, a.ArrestId).Person(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee, bornOf.GetValueOrDefault(a.ArrestId))
+                    is { Hide: true } shown
+                    ? a with { Arrestee = shown.NameCell }
+                    : a).ToList(),
+            Citations = report.Citations?.Select(c => c with { Description = For(citationIncidents, c.CitationId).Text(c.Description)! }).ToList(),
+        };
+    }
+
     public static async Task<DailyActivityDto> ApplyAsync(IApplicationDbContext db, DailyActivityDto report, CancellationToken cancellationToken)
     {
         var arrests = report.Arrests ?? [];

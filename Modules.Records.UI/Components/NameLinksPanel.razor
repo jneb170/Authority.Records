@@ -44,12 +44,16 @@
                         @foreach (var link in _links)
                         {
                             <tr>
-                                <td><a href="@link.Url">@link.Description</a></td>
+                                @* A link withheld for a victim's pseudonym (roadmap 1.27) names no record and cannot be moved. *@
+                                <td>@if (string.IsNullOrEmpty(link.Url)) { <span>@link.Description</span> } else { <a href="@link.Url">@link.Description</a> }</td>
                                 <td>@(link.Date is { } d ? d.ToString("MM/dd/yyyy") : "—")</td>
                                 <td class="text-end">
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartMove(link)">
-                                        Move to another name
-                                    </button>
+                                    @if (link.RecordId != Guid.Empty)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartMove(link)">
+                                            Move to another name
+                                        </button>
+                                    }
                                 </td>
                             </tr>
                             @if (_moving == link)

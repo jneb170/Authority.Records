@@ -9,6 +9,7 @@
 // leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
+import { textWithheldHint } from './PseudonymNote';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import {
   useQuery,
@@ -237,6 +238,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
                     mayWrite &&
                     editingId === undefined &&
                     !reviewHoldsText(n) &&
+                    !n.textWithheld &&
                     (owner.canEditItem?.(n) ?? true)
                   }
                   canDelete={isEditing && mayDelete && editingId === undefined && !reviewHoldsText(n)}
@@ -335,6 +337,8 @@ function NarrativeView({
         </p>
       </header>
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
+      {/* Roadmap 1.27: the server refuses a change to text it showed with a victim's details replaced. */}
+      {narrative.textWithheld && <p className={styles.muted}>{textWithheldHint}</p>}
       {owner.renderReview?.(narrative, editing)}
       {problem !== undefined && (
         <ProblemMessage

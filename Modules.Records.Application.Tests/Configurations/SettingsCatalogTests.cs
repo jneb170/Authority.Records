@@ -302,6 +302,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AuditAccessRetentionDays, "364" }, { ConfigurationKeys.AuditAccessRetentionDays, "36501" }, { ConfigurationKeys.AuditAccessRetentionDays, "x" },
         { ConfigurationKeys.AuditPurgeSuspended, null }, { ConfigurationKeys.AuditPurgeSuspended, " True " }, { ConfigurationKeys.AuditPurgeSuspended, "yes" },
         { ConfigurationKeys.AuditRecordReferenceReads, null }, { ConfigurationKeys.AuditRecordReferenceReads, "TRUE" }, { ConfigurationKeys.AuditRecordReferenceReads, "1" },
+        { ConfigurationKeys.PseudonymOnScreens, null }, { ConfigurationKeys.PseudonymOnScreens, " off " }, { ConfigurationKeys.PseudonymOnScreens, "x" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -494,6 +495,10 @@ public sealed class SettingsCatalogTests
                 return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).PurgeSuspended);
             case ConfigurationKeys.AuditRecordReferenceReads:
                 return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).RecordReferenceReads);
+            case ConfigurationKeys.PseudonymOnScreens:
+                return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
+                    ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
+                    : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }

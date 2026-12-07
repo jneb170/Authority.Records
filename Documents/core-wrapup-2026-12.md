@@ -188,7 +188,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 ## Queued from the 6 December decisions
 
 - **1.4 PR 5c follow-up:** `audit.manage` for each edited Admin role, through an owner-approved data step (above). Opus 5.5
-  `xhigh`, a PR of its own.
+  `xhigh`, a PR of its own. Done: a one-time start-up step, `EditedAdminAuditManageGrant` (the spec's Progress list).
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
@@ -216,6 +216,16 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 ## Owner decisions (6 December, 22:20 UTC)
 
 - **1.15 (NIBRS submission, spec questions 1 to 8):** all as recommended. `nibrs.submit` is agency-wide only and held by Records only; `NibrsHoldReportsWithErrors` defaults to Yes; the manual channel only, with a DPS web service left to 1G.3; the open file readings are built as read and DPS is asked in one message with 1.10N's and 1.2's questions before 1G.3; Segments 8 and 9 follow the incident's action, and a change to a standalone Segment 9 is held until DPS says how; `NibrsSubmissionDueDay` defaults to the 15th (a target, not a deadline; confirm with DPS); 1.15 stays size L (seven build PRs); accepted reports of the current and previous year are re-evaluated live at each preparation. Recorded in the spec's "Owner decisions (6 December 2026)".
+
+## Owner decisions (7 December, about 02:30 UTC)
+
+The owner answered "All as recommended" on 7 December (about 20:30 CST on 6 December). Recorded in each spec's "Owner decisions (7 December 2026)".
+
+- **1.27 (#558's questions, in the 1.19 spec):** the true name stays on the arrest's and protection order's own screens and the name's own page and search; the incident's lists show the pseudonym. Screens substitute for every basis, family violence included. Only `records.pseudonym` sees the true name. Screens keep the incident's and a property's location (prints withhold it). The name print withholds a protected victim from everyone and says "Name withheld" to a non-holder. No extra review round on #558's round-3 fixes.
+- **1.3R (questions 1 to 11):** all as recommended; re-sized from M to L.
+- **1.14 (questions 1 to 8):** all as recommended; re-sized from M to L. Question 1: protected pseudonym victims are left out of a non-holder's box, Names search and list; the name's own page keeps the true name (1.27 ruling).
+- **#512 review thread (4813186278):** lock releases when sight is lost (narratives, reassigned cases, ended tasks and assignments, lost `restricted.*` permissions, lapsed locks) stay undone: a known limit (availability only), to revisit with 1.20. Noted in the 1.3 spec's known limits.
+- **Declined, accepted as declined:** #557's declined nits and #553's finding 23. Dependabot #540 merged.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 

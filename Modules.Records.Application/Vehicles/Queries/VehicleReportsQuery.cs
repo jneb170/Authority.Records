@@ -67,7 +67,7 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
         var readable = access.ReadableReportTypes;
         var vehicleReports = VehicleInvolvement.OwnerTypes;
         IReadOnlyList<InvolvementDto>? involvements = vehicleReports.Any(readable.Contains)
-            ? await ListAsync(_db.InvolvementReadModels.AsNoTracking()
+            ? await InvolvementDtoMapper.ListNewestFirstAsync(_db, _db.InvolvementReadModels.AsNoTracking()
                 .Where(x => x.JurisdictionId == jurisdictionId && x.IndexType == MasterIndexTypes.Vehicle && x.IndexEntryId == request.VehicleId)
                 .WhereVisibleTo(access, _db), cancellationToken)
             : null;
@@ -78,7 +78,7 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
         {
             // Items through their filters: a deleted item, or another agency's that cannot be told apart, is left out.
             var items = _db.PropertyItems.AsNoTracking().Where(p => p.VehicleId == request.VehicleId).Select(p => p.Id);
-            property = await ListAsync(_db.InvolvementReadModels.AsNoTracking()
+            property = await InvolvementDtoMapper.ListNewestFirstAsync(_db, _db.InvolvementReadModels.AsNoTracking()
                 .Where(x => x.JurisdictionId == jurisdictionId && x.IndexType == MasterIndexTypes.Property && items.Contains(x.IndexEntryId))
                 .WhereVisibleTo(access, _db), cancellationToken);
         }
@@ -92,19 +92,4 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
 
     private static readonly IReadOnlyList<string> ReportTypes =
         [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
-
-    /// <summary>
-    /// Newest first, sorted after loading: InvolvedOn is a calendar date and LinkedAtUtc an instant, which PostgreSQL will
-    /// not coalesce in one expression. A deleted report drops out (no number), as on a name's reports.
-    /// </summary>
-    private async Task<IReadOnlyList<InvolvementDto>> ListAsync(
-        IQueryable<ReadModels.InvolvementReadModel> query, CancellationToken cancellationToken)
-    {
-        var rows = (await query.ToListAsync(cancellationToken))
-            .OrderByDescending(x => x.InvolvedOn ?? x.LinkedAtUtc)
-            .ThenByDescending(x => x.LinkedAtUtc)
-            .ToList();
-        var dtos = await InvolvementDtoMapper.ToDtosAsync(_db, rows, cancellationToken);
-        return dtos.Where(x => x.OwnerRecordNumber is not null).ToList();
-    }
 }

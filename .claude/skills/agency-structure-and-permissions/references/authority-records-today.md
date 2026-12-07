@@ -47,7 +47,7 @@ holding `arrest.delete`, each grant audited), the same read, write and delete fo
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
-logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident (1.19, core), `release.read`, `release.write`,
+logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident and seeing the victim's true name where the screens show the pseudonym, each view audited (1.19 and 1.27, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
@@ -72,7 +72,9 @@ where it keeps what they could already do. `records.export` was not added to edi
 `GrantNewPermissionsToEditedRoles` (`EditedRoleGrant`, approved by the owner on 1 December 2026) gave every edited Admin
 role the permissions its default gained since roles became editable (`reports.run`, `records.export` and 26 others), but
 none the agency's audit trail shows it removed from that role, so an edited Admin can still give every default role; and
-every edited Command role `reports.public`. From 1.7 PR 4 the
+every edited Command role `reports.public`. `audit.manage` (1.4 PR 5c) reaches edited Admin roles by a one-time start-up
+step instead, `EditedAdminAuditManageGrant` (the owner's ruling of 6 December 2026), on the same rule (not to a role the
+trail shows it removed from), writing each role's change row through the application so the row is MAC'd. From 1.7 PR 4 the
 name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a

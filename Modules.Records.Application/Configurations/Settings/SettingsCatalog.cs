@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.Common.Locks;
@@ -953,6 +954,34 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= ConfigurationKeys.MaxPseudonymPrintNoticeLength ? null
                 : $"PseudonymPrintNotice is at most {ConfigurationKeys.MaxPseudonymPrintNoticeLength} characters. Leave it blank to print only the fixed line.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PseudonymOnScreens,
+            Area = SettingAreas.Names,
+            Title = "Victim pseudonyms on internal screens",
+            Description = "On: wherever a victim has a pseudonym in force, the screens show the pseudonym in place of the name and withhold " +
+                          "the victim's date of birth, address and phone, and free text has the name replaced, as the prints and exports " +
+                          "already do. Users holding \"Record or withdraw a victim's pseudonym\" (records.pseudonym) still see the true name, " +
+                          "and each time they do it is recorded in the audit log. Off: the screens show the true name to anyone who can read " +
+                          "the record. The citation form and the prosecutor's filing packet keep the true name either way.",
+            Kind = SettingKind.Choice,
+            AllowedValues =
+            [
+                new(PseudonymScreens.On, "On: show the pseudonym"),
+                new(PseudonymScreens.Off, "Off: show the true name"),
+            ],
+            DefaultFor = s => s.RequiresPseudonymOnInternalRecords ? PseudonymScreens.On : PseudonymScreens.Off,
+            ToCanonical = v => PseudonymScreens.Parse(v) ?? v.Trim(),
+            Check = v => PseudonymScreens.Parse(v) is null ? $"PseudonymOnScreens must be {PseudonymScreens.On} or {PseudonymScreens.Off}." : null,
+            CheckForAgency = (v, ctx) => ctx.State.RequiresPseudonymOnInternalRecords && PseudonymScreens.Parse(v) == PseudonymScreens.Off
+                ? $"PseudonymOnScreens cannot be {PseudonymScreens.Off} for an agency in {ctx.State.Name}: the law has the agency substitute the pseudonym on all its own records ({ctx.State.PseudonymOnInternalRecordsCitation})."
+                : null,
+            // PseudonymScreens.IsOnAsync: an unreadable value, or Off where the law requires the pseudonym, reads as the default.
+            ResolveWith = (stored, state) => PseudonymScreens.Resolve(stored, state),
+            LegalBasisFor = s => s.PseudonymOnInternalRecordsCitation is { } law
+                ? $"The agency substitutes the pseudonym for the victim's name on all its reports, files and records ({law}), so this cannot be turned off."
+                : null,
         },
         PrintSectionsSetting(ConfigurationKeys.IncidentPrintSectionsOff, "Incident report sections", PrintSections.Incident),
         PrintSectionsSetting(ConfigurationKeys.ArrestPrintSectionsOff, "Arrest report sections", PrintSections.Arrest),

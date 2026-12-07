@@ -65,7 +65,7 @@ public static class PermissionCatalog
         new(Permissions.RecordsRoute, "On every record", "Move an incident, arrest or citation to another unit, which changes who sees and supervises it"),
         new(Permissions.RecordsPrint, "On every record", "Print incident, arrest and case reports and the name record; each print is logged"),
         new(Permissions.RecordsExport, "On every record", "Export records lists to CSV; each export is logged"),
-        new(Permissions.RecordsPseudonym, "On every record", "Record or withdraw a victim's pseudonym on an incident, which replaces the name on every copy that leaves"),
+        new(Permissions.RecordsPseudonym, "On every record", "Record or withdraw a victim's pseudonym on an incident, which replaces the name on every copy that leaves, and see the victim's true name where the screens show the pseudonym (each view is audited)"),
         new(Permissions.ReleaseRead, "Records release", "View the records request log, its release copies and the files issued"),
         new(Permissions.ReleaseWrite, "Records release", "Log records requests and work them: steps, status, assignment, closing"),
         new(Permissions.ReleasePrepare, "Records release", "Prepare release copies: decide what each includes and withholds"),

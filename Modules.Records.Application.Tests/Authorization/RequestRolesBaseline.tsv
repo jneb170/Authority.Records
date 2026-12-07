@@ -362,6 +362,7 @@ Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails.Upd
 Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches.FindPropertyMatchesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences.GetPropertyCrossReferencesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById.GetPropertyItemByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
+Modules.Records.Application.PropertyItems.Queries.GetPropertyItemReports.GetPropertyItemReportsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage.GetPropertyItemsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial.SearchPropertyBySerialQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	property
 Modules.Records.Application.ProtectionOrders.Commands.AcquireProtectionOrderLockCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	protection-orders

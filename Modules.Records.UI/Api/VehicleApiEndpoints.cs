@@ -62,10 +62,11 @@ public static class VehicleApiEndpoints
             .WithDescription("Worked out now from the index. The candidates carry no VIN, plate or owner-applied number.");
         vehicles.MapGet("/{id:guid}/reports", GetReportsAsync).Produces<VehicleReportsDto>()
             .WithSummary("Your agency's reports the vehicle is on, with its role on each, and the property entries naming it")
-            .WithDescription("Another agency's reports are never listed. What your roles cannot read is withheld rather than "
-                + "returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is "
-                + "null without property.read or any readable report type, and withheldReportTypes names each report type "
-                + "(Incident, Arrest, and Citation with property.read) whose entries are left out for that reason.");
+            .WithDescription("Another agency's reports are never listed. A report type you cannot read, because your roles do not or "
+                + "the agency switched its module off, is withheld rather than returned empty: involvements is null when you can "
+                + "read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report "
+                + "type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose "
+                + "entries are left out for that reason.");
         vehicles.MapGet("/{id:guid}/status", GetStatusAsync).Produces<VehicleStatusHistoryDto>()
             .WithSummary("Your agency's status history of the vehicle, newest first, and what other agencies let be known of theirs")
             .WithDescription("Another agency's entries are never listed; its notices name the status and the agency only, as its "

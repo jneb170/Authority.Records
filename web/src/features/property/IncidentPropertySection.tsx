@@ -5,6 +5,7 @@
 // its role or date, refreshing the copy and taking it off need no lock on the incident (the involvement commands take
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
+import { textWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -376,10 +377,14 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
       {entry.quantity != null && <Fact label="Quantity">{entry.quantity.toLocaleString('en-US')}</Fact>}
       <Fact label="Total value">{value ?? 'Not recorded'}</Fact>
       {source && <Fact label="Whose estimate">{source}</Fact>}
-      {entry.ownerNameId && (
+      {entry.ownerNameId ? (
         <Fact label="Owner">
           <OwnerName id={entry.ownerNameId} canRead={hasPermission(user, Permissions.nameRead)} />
+          {entry.ownerPseudonym && ` (pseudonym on file: use ${entry.ownerPseudonym} on anything that leaves)`}
         </Fact>
+      ) : (
+        // Roadmap 1.27: an owner who is a victim with a pseudonym, whose name the user may not see.
+        entry.ownerWithheld && <Fact label="Owner">{`${entry.ownerPseudonym ?? 'Name withheld'} (pseudonym)`}</Fact>
       )}
       {entry.locationId && (
         <Fact label="Where">
@@ -511,11 +516,14 @@ function FactsFields({
   control,
   isDrugs,
   settings,
+  withheld,
 }: {
   formId: string;
   control: Control<FactsFormValues>;
   isDrugs: boolean;
   settings: AgencySettings | undefined;
+  /** Roadmap 1.27: the owner or remarks the server showed with a pseudonym victim's details withheld, which stay as they are. */
+  withheld?: { ownerPseudonym: string | null | undefined; owner: boolean; remarks: boolean } | undefined;
 }) {
   const user = useCurrentUser();
   const canReadPicklists = hasPermission(user, Permissions.picklistRead);
@@ -583,16 +591,25 @@ function FactsFields({
           />
         )}
       </div>
-      <OwnerPicker
-        id={fieldId(formId, 'ownerNameId')}
-        value={owner.value}
-        onChange={(v) => {
-          owner.onChange(v);
-          owner.onBlur();
-        }}
-        canRead={hasPermission(user, Permissions.nameRead)}
-        error={ownerState.error?.message}
-      />
+      {withheld?.owner ? (
+        <div>
+          <p className={styles.fakeLabel}>{factsLabels.ownerNameId}</p>
+          <p className={styles.muted}>
+            {`${withheld.ownerPseudonym ?? 'Name withheld'} (pseudonym). The owner is a victim with a pseudonym; only a user who may see their name can change the owner.`}
+          </p>
+        </div>
+      ) : (
+        <OwnerPicker
+          id={fieldId(formId, 'ownerNameId')}
+          value={owner.value}
+          onChange={(v) => {
+            owner.onChange(v);
+            owner.onBlur();
+          }}
+          canRead={hasPermission(user, Permissions.nameRead)}
+          error={ownerState.error?.message}
+        />
+      )}
       <div>
         <LocationPicker
           id={fieldId(formId, 'locationId')}
@@ -623,6 +640,8 @@ function FactsFields({
         multiline
         rows={2}
         maxLength={factLimits.remarks}
+        isReadOnly={withheld?.remarks}
+        description={withheld?.remarks ? textWithheldHint : undefined}
       />
     </>
   );
@@ -1058,6 +1077,11 @@ function FactsForm({
           control={control}
           isDrugs={entry.propertyDescriptionCode === PropertyCodes.drugs}
           settings={settings}
+          withheld={{
+            ownerPseudonym: entry.ownerPseudonym,
+            owner: entry.ownerWithheld ?? false,
+            remarks: entry.remarksWithheld ?? false,
+          }}
         />
         <div className={styles.formActions}>
           <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>

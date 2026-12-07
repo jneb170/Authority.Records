@@ -42,6 +42,18 @@ public sealed record ArrestDto(
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Arrest, Id, RecordNumber);
 
     /// <summary>
+    /// On an incident's list of its arrests (roadmap 1.27): the arrested person is a victim with a pseudonym in force on
+    /// the incident, shown beside the name or, for a caller who may not see it, in its place (<see cref="NameWithheld"/>).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The caller may not see the arrested victim's name (roadmap 1.27): <see cref="SuspectName"/> is the pseudonym, and
+    /// the name id, record number, the arrest's copy of the person and the photo are left out.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+
+    /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
     /// newer one is refused. It is a version at which the record and this answer's content agreed: the read model's
     /// row carries the version it was copied with, and <c>RecordVersionBehavior</c> keeps it where it is still the

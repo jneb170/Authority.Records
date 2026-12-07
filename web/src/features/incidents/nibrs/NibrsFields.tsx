@@ -200,6 +200,19 @@ export function NameLink({
   const [creating, setCreating] = useState(false);
   const [typed, setTyped] = useState('');
   const searchId = `${idPrefix}-name-search`;
+  if (form.nameWithheld)
+    return (
+      <div className={styles.block}>
+        <p className={styles.chosen}>
+          <span>Person in the name index:</span>
+          <span>{form.nameLabel ?? 'Name withheld'}</span>
+        </p>
+        <p className={styles.muted}>
+          A victim with a pseudonym is linked here. Their name is withheld from you, and only a user who may see it can
+          change who is linked; saving keeps the link.
+        </p>
+      </div>
+    );
   return (
     <div className={styles.block}>
       <p className={styles.chosen}>

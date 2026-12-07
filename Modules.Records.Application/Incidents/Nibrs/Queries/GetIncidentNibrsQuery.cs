@@ -15,6 +15,8 @@ using Modules.Records.Domain.Entities;
 
 using Modules.Records.Application.Common.Scopes;
 
+using Modules.Records.Application.Release.Pseudonyms;
+
 namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
 /// <summary>
@@ -26,7 +28,14 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
+public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>
+{
+    /// <summary>
+    /// As recorded, with no victim pseudonym honoured (roadmap 1.27): for the prints, exports and release copies, which
+    /// substitute pseudonyms themselves and must read the same whoever runs them. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 public sealed record IncidentNibrsDto(
     Guid IncidentId,
@@ -112,7 +121,14 @@ public sealed record IncidentVictimDto(
     string SequenceLabel,
     string? NameDisplay,
     long? NameRecordNumber,
-    IncidentVictimDetails Details);
+    IncidentVictimDetails Details)
+{
+    /// <summary>
+    /// The victim pseudonym in force for the linked person (roadmap 1.27): beside the name, or, for a caller who may not see
+    /// it, in its place (<see cref="NameDisplay"/> is the pseudonym and <see cref="NameRecordNumber"/> null).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+}
 
 public sealed record IncidentOffenderDto(
     Guid Id,
@@ -121,7 +137,11 @@ public sealed record IncidentOffenderDto(
     bool IsUnknown,
     string? NameDisplay,
     long? NameRecordNumber,
-    IncidentOffenderDetails Details);
+    IncidentOffenderDetails Details)
+{
+    /// <summary>As <see cref="IncidentVictimDto.Pseudonym"/>.</summary>
+    public string? Pseudonym { get; init; }
+}
 
 public sealed class GetIncidentNibrsValidator : AbstractValidator<GetIncidentNibrsQuery>
 {
@@ -161,16 +181,37 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             .Select(o => new IncidentOffenseDto(o.Id, o.OffenseCode, o.Offense.Name, o.Offense.CrimeAgainst, o.Details))
             .ToList();
 
+        // Victim pseudonyms (roadmap 1.27): a segment linked to a victim with one shows the pseudonym, with no record number
+        // or name id, to a caller who may not see the name; saving it with no name id keeps the link (the save commands).
+        var screen = request.AsRecorded
+            ? ScreenSubstitution.Nothing
+            : (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
+        (string? Display, long? Number, string? Pseudonym) Screened(Guid? nameId)
+        {
+            var (display, number) = NameOf(nameId);
+            if (nameId is null || screen.Person(nameId) is not { } shown)
+                return (display, number, null);
+            return shown.Hide ? (shown.NameCell, null, shown.Pseudonym) : (display, number, shown.Pseudonym);
+        }
+
         var victims = incident.Victims.Select(v =>
         {
-            var (display, number) = NameOf(v.NameId);
-            return new IncidentVictimDto(v.Id, v.SequenceNumber, v.SequenceLabel, display, number, v.Details);
+            var (display, number, pseudonym) = Screened(v.NameId);
+            var hidden = pseudonym is not null && !screen.SeesTrueName;
+            return new IncidentVictimDto(v.Id, v.SequenceNumber, v.SequenceLabel, display, number, hidden ? v.Details with { NameId = null } : v.Details)
+            {
+                Pseudonym = pseudonym,
+            };
         }).ToList();
 
         var offenders = incident.Offenders.Select(o =>
         {
-            var (display, number) = NameOf(o.NameId);
-            return new IncidentOffenderDto(o.Id, o.SequenceNumber, o.SequenceLabel, o.IsUnknown, display, number, o.Details);
+            var (display, number, pseudonym) = Screened(o.NameId);
+            var hidden = pseudonym is not null && !screen.SeesTrueName;
+            return new IncidentOffenderDto(o.Id, o.SequenceNumber, o.SequenceLabel, o.IsUnknown, display, number, hidden ? o.Details with { NameId = null } : o.Details)
+            {
+                Pseudonym = pseudonym,
+            };
         }).ToList();
 
         var charges = await IncidentNibrsCharges.LinkedAsync(db, incident.Id, cancellationToken);
@@ -201,8 +242,10 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
-            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames));
-            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames));
+            // A victim with a pseudonym the reader may not see (roadmap 1.27): no record number, which would open the name.
+            bool Hidden(Guid nameId) => !screen.SeesTrueName && screen.Matches(nameId);
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames, Hidden));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames, Hidden));
         }
 
         var administrative = new IncidentNibrsAdministrativeDto(
@@ -278,7 +321,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         IEnumerable<(Guid Id, string Label, Guid? NameId)> items,
         IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
         Func<Guid, long?> numberOf,
-        bool showNumbers)
+        bool showNumbers,
+        Func<Guid, bool> hidden)
     {
         var linked = items.Where(i => i.NameId is not null).ToList();
         Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
@@ -301,7 +345,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 item.Id,
                 $"{segment} {item.Label}",
                 // The name records' numbers are name index data, as NameOf decides: not for a reader without name.read.
-                (showNumbers
+                (showNumbers && !hidden(item.NameId!.Value)
                     ? $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
                     : "Linked to a name that was merged into another. ")
                 + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
