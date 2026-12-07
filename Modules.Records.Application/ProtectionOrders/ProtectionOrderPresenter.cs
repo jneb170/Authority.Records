@@ -288,12 +288,28 @@ internal sealed class ProtectionOrderPresenter
             order.ServiceState());
     }
 
+    /// <summary>The sentence of the restricted item on a name (roadmap 1.3, decision 6c).</summary>
+    public const string RestrictedSentence =
+        "Restricted order on file: an order in force may name this person under a record you cannot see. Contact records staff; confirm before acting.";
+
+    /// <summary>
+    /// The orders in force on a name hidden from the reader by D15 that matches the person (roadmap 1.3, decision 6c): that at
+    /// least one exists, nothing more, and never how many. <paramref name="orderId"/> is one of them, for the audit trail only.
+    /// </summary>
+    public static ProtectionOrderOnNameDto Restricted(Guid orderId) => new(
+        null, null, Restricted: true, null, null, null, ExpiringSoon: false, InForce: true, RestrictedSentence,
+        null, null, null, [], [], [], [], null, null)
+    {
+        AuditOrderId = orderId,
+    };
+
     public ProtectionOrderOnNameDto ToOnName(ProtectionOrder order, ProtectionOrderPartyRole role, IReadOnlySet<Guid> personNameIds)
     {
         var (status, soon) = StatusOf(order);
         return new ProtectionOrderOnNameDto(
             order.Id,
             order.RecordNumber,
+            Restricted: false,
             role,
             Label(order.TypeId),
             status,

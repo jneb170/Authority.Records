@@ -30,7 +30,8 @@ internal sealed class NameMatchFinder
     /// <param name="db">The caller's context.</param>
     /// <param name="wholeIndex">
     /// Match the whole index, names hidden from the caller by D15 included: only for a search that reads to decide and
-    /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification).
+    /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification; the
+    /// warrant and order checks on a name, <see cref="HiddenNameMatches"/>).
     /// </param>
     public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false)
     {
@@ -87,6 +88,39 @@ internal sealed class NameMatchFinder
 
         var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
         return NameMatcher.Compare(probe, other, nicknames);
+    }
+
+    /// <summary>
+    /// How each name of <paramref name="probeIds"/> scores against each of <paramref name="otherIds"/>, as the duplicate check
+    /// on create scores an entry against the index (with the probe's nicknames). A name not in the index as this finder reads
+    /// it, or retired by a merge (its survivor is matched), is left out, and no name is scored against itself.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid ProbeId, Guid OtherId, NameMatchResult Result)>> ScoreAsync(
+        Guid jurisdictionId,
+        IReadOnlyCollection<Guid> probeIds,
+        IReadOnlyCollection<Guid> otherIds,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<(Guid, Guid, NameMatchResult)>();
+        if (probeIds.Count == 0 || otherIds.Count == 0)
+            return results;
+        var ids = probeIds.Concat(otherIds).Distinct().ToList();
+        var names = await Names()
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
+            .ToListAsync(cancellationToken);
+        var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
+        var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
+
+        foreach (var probeId in probeIds.Distinct())
+        {
+            if (!profiles.TryGetValue(probeId, out var probe))
+                continue;
+            var nicknames = await NicknamesForAsync(jurisdictionId, probe, cancellationToken);
+            foreach (var otherId in otherIds.Distinct())
+                if (otherId != probeId && profiles.TryGetValue(otherId, out var other))
+                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, nicknames)));
+        }
+        return results;
     }
 
     /// <summary>

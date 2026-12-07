@@ -2,9 +2,11 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
@@ -42,11 +44,15 @@ using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.ValueObjects;
+using Modules.Records.Domain.Warrants;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -510,10 +516,9 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
     }
 
-    [Fact]
-    public async Task A_protection_order_names_its_restrained_juvenile_to_every_reader_of_orders_without_opening_the_name_record()
+    /// <summary>An order in force restraining the juvenile and protecting the child victim, entered by records staff who qualify.</summary>
+    private async Task<(Guid OrderId, ProtectionOrderDetails Details)> OrderRestrainingTheJuvenileAsync(People people)
     {
-        var people = await ReportAsync();
         ActAs(Holder, AgencyA);
         ActWith(RolePermissions.For(RoleNames.Records));
         var options = await Send(new GetProtectionOrderOptionsQuery());
@@ -538,31 +543,178 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         };
         var order = await Send(new CreateProtectionOrderCommand(details,
             new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+        return (order.Id, details);
+    }
+
+    [Fact]
+    public async Task A_protection_order_names_its_restrained_juvenile_to_every_reader_of_orders_without_opening_the_name_record()
+    {
+        var people = await ReportAsync();
+        var (orderId, details) = await OrderRestrainingTheJuvenileAsync(people);
 
         // Family Code 86.001: the officer who may not open the juvenile's name record is told whom the order restrains, as
         // a holder is, so the order does not mark which of its parties' records are hidden; the name record itself is not
         // found for them.
         ActAsReader(Reader.Outsider);
-        var seen = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+        var seen = (await Send(new GetProtectionOrderByIdQuery(orderId)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
         Assert.Equal("YOUNG, " + people.JuvenileFirst, seen.DisplayName);
         Assert.Equal(people.JuvenileNumber, seen.NameRecordNumber);
         Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
 
         ActAsReader(Reader.Holder);
-        var full = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+        var full = (await Send(new GetProtectionOrderByIdQuery(orderId)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
         Assert.Equal(people.JuvenileNumber, full.NameRecordNumber);
 
         // An administrator, who may write orders but not see juvenile records, corrects the court: the parties kept as they
         // are need no sight of their name records.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(RolePermissions.For(RoleNames.Admin));
-        var read = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!;
-        await Send(new UpdateProtectionOrderCommand(order.Id, details with
+        var read = (await Send(new GetProtectionOrderByIdQuery(orderId)))!;
+        await Send(new UpdateProtectionOrderCommand(orderId, details with
         {
             IssuingCourtName = "County Court at Law No. 2",
             Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
         }, read.Version));
-        Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.IssuingCourtName);
+        Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(orderId)))!.IssuingCourtName);
+    }
+
+    /// <summary>An active warrant on <paramref name="subject"/>, entered by records staff who qualify for Juvenile.</summary>
+    private async Task<Guid> WarrantOnAsync(Guid subject)
+    {
+        ActAs(Holder, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Records));
+        var options = await Send(new GetWarrantOptionsQuery());
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        var created = await Send(new CreateWarrantCommand(new WarrantDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasWarrantTypes.CapiasProFine).Id,
+            WarrantNumber = "MC-" + Suffix(),
+            CourtCaseNumber = "C-118-2026",
+            IssuingCourtName = "Springfield Municipal Court",
+            IssuedOn = today.AddDays(-10),
+            ReceivedOn = today.AddDays(-9),
+            SubjectNameId = subject,
+            SubjectNameAsOnWarrant = "YOUNG, KID",
+            Level = WarrantLevel.Misdemeanor,
+            Charges = [new(null, "Failure to appear (traffic)", 1, "5015", "C-118-2026")],
+            BondKind = WarrantBondKind.Amount,
+            BondAmount = 425m,
+            BondTypeId = options.BondTypes.Single(b => b.Value == "Cash").Id,
+            CautionIds = [],
+            Extradition = ExtraditionLimit.InStatePickupOnly,
+            ExtraditionLimits = "Within the county only",
+        }));
+        return created.Id;
+    }
+
+    /// <summary>
+    /// Roadmap 1.3, decision 6c (owner, 6 December 2026): the warrant checks on a name look past D15. An officer who may not
+    /// see the juvenile finds only the duplicate (the same name and date of birth, on no record) and enters the person
+    /// there; its warrant section and its marker in a name list still say a warrant is on file, as one restricted item that
+    /// names neither the warrant nor the hidden name. A reader who may see the juvenile finds the juvenile itself, so the
+    /// duplicate tells them nothing more; and no name that does not match is told anything.
+    /// </summary>
+    [Theory]
+    [InlineData(Reader.Outsider, true)]
+    [InlineData(Reader.Author, false)]
+    [InlineData(Reader.Holder, false)]
+    public async Task A_warrant_on_a_hidden_juvenile_is_on_file_for_their_duplicate_to_a_reader_who_may_not_see_them(Reader reader, bool told)
+    {
+        var people = await ReportAsync();
+        var warrantId = await WarrantOnAsync(people.Juvenile);
+
+        ActAsReader(reader);
+        var section = await Send(new GetWarrantsForNameQuery(people.Duplicate));
+        var markers = await Send(new GetActiveWarrantsForNamesQuery([people.Duplicate, people.Witness, people.ChildVictim]));
+        Assert.Empty((await Send(new GetWarrantsForNameQuery(people.Witness)))!);
+
+        Assert.NotNull(section);
+        if (told)
+        {
+            var item = Assert.Single(section);
+            Assert.True(item.Restricted);
+            Assert.True(item.IsActive);
+            Assert.False(item.IsSealed);
+            Assert.Equal((null, null, null, null, null), (item.Id, item.RecordNumber, item.WarrantNumber, item.IssuingCourtName, item.TypeLabel));
+            Assert.Empty(item.Offenses);
+            Assert.Empty(item.Cautions);
+            var marker = Assert.Single(markers);
+            Assert.Equal((people.Duplicate, 0, true), (marker.NameId, marker.ActiveCount, marker.Restricted));
+
+            // The access row names the warrant behind the item, which never reached the reader.
+            await using var db = CreateDb();
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.UserId == Outsider && a.RequestName == nameof(GetWarrantsForNameQuery))
+                .Select(a => a.Id).ToListAsync();
+            Assert.True(await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters()
+                .AnyAsync(e => rows.Contains(e.AuditEntryId) && e.RecordType == AuditSubjects.Warrant && e.RecordId == warrantId));
+        }
+        else
+        {
+            Assert.Empty(section);
+            Assert.Empty(markers);
+        }
+
+        // The juvenile's own section stays not found to the officer, and shows the warrant itself to those who see them.
+        var own = await Send(new GetWarrantsForNameQuery(people.Juvenile));
+        if (told)
+            Assert.Null(own);
+        else
+            Assert.Equal(warrantId, Assert.Single(own!).Id);
+    }
+
+    /// <summary>
+    /// Roadmap 1.3, decision 6c: the order check on a name looks past D15 too. The order in force restraining the hidden
+    /// juvenile is one restricted item on their duplicate's section for an officer who may not see them: no number, side,
+    /// type, status, party or link. The child victim, whom the order protects and who is visible, has the order itself, and
+    /// no restricted item beside it; a reader who may see the juvenile is told nothing on the duplicate.
+    /// </summary>
+    [Theory]
+    [InlineData(Reader.Outsider, true)]
+    [InlineData(Reader.Holder, false)]
+    public async Task An_order_in_force_on_a_hidden_juvenile_is_on_file_for_their_duplicate_to_a_reader_who_may_not_see_them(Reader reader, bool told)
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+
+        ActAsReader(reader);
+        var section = await Send(new GetProtectionOrdersForNameQuery(people.Duplicate));
+        Assert.NotNull(section);
+        if (told)
+        {
+            var item = Assert.Single(section);
+            Assert.True(item.Restricted);
+            Assert.True(item.InForce);
+            Assert.Equal(ProtectionOrderPresenter.RestrictedSentence, item.StatusSentence);
+            Assert.Equal((null, null, null, null, null, null), (item.Id, item.RecordNumber, item.Role, item.Status, item.TypeLabel, item.ServiceState));
+            Assert.Empty(item.OtherParties);
+            Assert.Empty(item.Conditions);
+            Assert.Null(item.ExpiresOn);
+        }
+        else
+            Assert.Empty(section);
+
+        var victim = Assert.Single((await Send(new GetProtectionOrdersForNameQuery(people.ChildVictim)))!);
+        Assert.Equal((orderId, false), (victim.Id!.Value, victim.Restricted));
+        Assert.Empty((await Send(new GetProtectionOrdersForNameQuery(people.Witness)))!);
+    }
+
+    [Fact]
+    public async Task An_order_no_longer_in_force_on_a_hidden_juvenile_is_not_on_file_for_their_duplicate()
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        await using (var db = CreateDb())
+        {
+            // Expired a week ago, past any window the law can move it by for this type.
+            var order = await db.ProtectionOrders.IgnoreQueryFilters().SingleAsync(o => o.Id == orderId);
+            db.Entry(order).Property(o => o.ExpiresOn).CurrentValue = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-7));
+            db.Entry(order).Property(o => o.EffectiveOn).CurrentValue = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-30));
+            await db.SaveChangesAsync();
+        }
+
+        ActAsReader(Reader.Outsider);
+        Assert.Empty((await Send(new GetProtectionOrdersForNameQuery(people.Duplicate)))!);
     }
 
     [Fact]

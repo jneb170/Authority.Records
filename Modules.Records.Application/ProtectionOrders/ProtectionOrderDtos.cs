@@ -131,28 +131,56 @@ public sealed record ProtectionOrderNameSummaryDto(Guid NameId, long? NameRecord
 /// <summary>
 /// An order on a person's name record (roadmap 1.18, the name section): the person's side of it, its status and what
 /// it forbids. Nothing confidential.
+/// <para>
+/// A restricted item (<see cref="Restricted"/>; roadmap 1.3, decision 6c) stands for the orders in force that name a person
+/// hidden from the reader by D15 whose name matches this one as the duplicate check on create would stop on: only that at
+/// least one such order is on file, in <see cref="StatusSentence"/>. It carries no id, number, side, type, status, date,
+/// party, condition, place or service (those are null or empty), never how many orders stand behind it, and says
+/// <see cref="InForce"/>, which is all it counts. The section sends one at most, first.
+/// </para>
 /// </summary>
 public sealed record ProtectionOrderOnNameDto(
-    Guid Id,
-    long RecordNumber,
-    ProtectionOrderPartyRole Role,
+    Guid? Id,
+    long? RecordNumber,
+    bool Restricted,
+    ProtectionOrderPartyRole? Role,
     string? TypeLabel,
-    ProtectionOrderStatus Status,
+    ProtectionOrderStatus? Status,
     bool ExpiringSoon,
     bool InForce,
     string StatusSentence,
-    ProtectionOrderExpiryKind ExpiryKind,
+    ProtectionOrderExpiryKind? ExpiryKind,
     DateOnly? ExpiresOn,
     TimeOnly? ExpiresAtTime,
     IReadOnlyList<ProtectionOrderNameSummaryDto> OtherParties,
     IReadOnlyList<string> Conditions,
     IReadOnlyList<ProtectionOrderPlaceDto> Places,
     IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
-    ProtectionOrderServiceState ServiceState,
+    ProtectionOrderServiceState? ServiceState,
     // The latest custody notice still standing (D20): "recorded as confined since ...".
     ProtectionOrderCustodyNoticeDto? Custody) : IAuditSubject
 {
-    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
+    /// <summary>
+    /// One of the orders a restricted item stands for, for the audit trail only: its id is never sent to the reader. The
+    /// answer that holds the item (<see cref="ProtectionOrdersOnName"/>) names every one of them on the access row. Not
+    /// public, so it is never serialized.
+    /// </summary>
+    internal Guid AuditOrderId { get; init; }
+
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id ?? AuditOrderId);
+}
+
+/// <summary>
+/// The name section's answer (roadmap 1.18): the orders on the person the reader may read, after at most one restricted item
+/// (roadmap 1.3, decision 6c). Serialized as the list it is. The access row names every order the answer stands for, each
+/// behind the restricted item by its id, which never reaches the reader.
+/// </summary>
+internal sealed class ProtectionOrdersOnName(IList<ProtectionOrderOnNameDto> items, IReadOnlyList<Guid> restrictedOrderIds)
+    : System.Collections.ObjectModel.ReadOnlyCollection<ProtectionOrderOnNameDto>(items), IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        restrictedOrderIds.Select(id => AuditSubject.ById(AuditSubjects.ProtectionOrder, id))
+            .Concat(this.Where(o => !o.Restricted).Select(o => o.GetAuditSubject()));
 }
 
 /// <summary>
