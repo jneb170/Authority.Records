@@ -26,7 +26,7 @@ against this deployment when written. Rehearse them on a local instance first.
 | App | Container from `Dockerfile`, image `ghcr.io/<owner>/<repo>:<sha>`, port 8080, non-root | `Modules.Records.UI`, Blazor Server, `ASPNETCORE_ENVIRONMENT=Production` |
 | Proxy | Caddy container, ports 80 and 443 | Automatic Let's Encrypt certificates, proxies to `app:8080`, WebSockets |
 | Databases | PostgreSQL: `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` (records) and `authority_auth` (accounts) | Provider fixed in the image: `DefaultDatabaseProvider=Postgres` (since the 1.6D cutover). On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
-| SQLite files | `/data/db/app.db` and `/data/db/auth.db` on volume `app-db` | The demo before the cutover: a rollback to a pre-cutover image uses them, and the account import read `auth.db` once. Kept until 1.6D PR 8 |
+| SQLite files | `app.db` and `auth.db` (and the `predeploy` and `prereset` copies) on volume `app-db`, mounted nowhere since 1.6D PR 8 | The demo as it was before the 1.6D cutover; nothing reads them. `auth.db` holds every account, password hash and authenticator key of that day, so the owner deletes the volume (see "Back up") |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
 | Uploads | Mugshots on volume `app-uploads`, outside the web root, served through `/mugshots/{id}` | |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
@@ -44,10 +44,9 @@ and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check
 PostgreSQL credential files parse, pull (a failed pull stops here and puts `.env` back),
 create `postgres.env` and `postgres-init.env` if they are missing, start the `db` container
 and wait for it, set up the role `authority` (a database that does not become ready stops
-the deploy here), stop the app, snapshot both kinds of storage
-(the SQLite files to `/data/db/predeploy`; each PostgreSQL database that exists to
-`<name>_predeploy`, one that does not recorded as absent in `predeploy-postgres`), start
-the new image, and wait up to about three minutes for `/health` (from inside the compose
+the deploy here), stop the app, snapshot the databases
+(each one that exists to `<name>_predeploy`, one that does not recorded as absent in
+`predeploy-postgres`), start the new image, and wait up to about three minutes for `/health` (from inside the compose
 network) to report the new commit. If it does not, the script prints the app's logs and
 rolls back by itself. At the end it prints `free -m` and `docker stats --no-stream`. A
 deploy that stops before it stops the app (credential files, pull, database) puts `.env`,
@@ -56,8 +55,10 @@ later reset never starts files that were never deployed; the rollback target is 
 only once the snapshot has been taken. The workflow runs `deploy.sh deploy` detached
 (`deploy-deploy.log` on the host), so a cancelled run cannot stop it, or its own rollback,
 half way.
-Which storage an image uses is read from the image's `DefaultDatabaseProvider`
-(`docker image inspect`); the snapshot covers both whatever the image being replaced uses. Once the app is healthy, if the Caddyfile
+The script starts only an image whose `DefaultDatabaseProvider` (read with `docker image
+inspect`) is PostgreSQL: since 1.6D PR 8 an image from before the cutover, which keeps its
+records in SQLite files, is refused right after the pull, with an `::error::` line and nothing
+stopped. Once the app is healthy, if the Caddyfile
 changed, it applies it with `caddy reload` (or, if Caddy is not running or still sees the old
 file, validates the new one and recreates Caddy). A Caddyfile Caddy rejects shows as a
 workflow warning, never as a failed deploy or a rollback: Caddy keeps its running config and
@@ -106,22 +107,21 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
 (`Documents/aws-deployment-guide.md`):
 
 - On the host, `bash deploy.sh rollback`: returns to the image in `previous-image` and
-  restores the snapshot taken by the deploy being undone (`predeploy-for` names it): for
-  a SQLite image the files, and the PostgreSQL databases as recorded, a database that did
-  not exist before the deploy being dropped (a failure there is a warning, since that
-  image does not use them); for a PostgreSQL image the databases. A database is put back
+  restores the snapshot taken by the deploy being undone (`predeploy-for` names it): the
+  databases as recorded, a database that did not exist before the deploy being dropped. It
+  refuses, before it stops anything, an image in `previous-image` that keeps its records in
+  SQLite (from before the cutover): starting one would bring back the accounts of the
+  cutover day from the files on `app-db`. A database is put back
   by renaming it aside and the copy in, in one transaction, then dropping the old one, and
   `.env` is changed only after the restore, so a rollback stopped half way can be run
   again; one that stopped after changing `.env` finds no app running and finishes by
   starting it. It also puts back the compose file from before the deploy
   (`docker-compose.rollback.yml`, kept like `Caddyfile.rollback`) before it touches the
   database, so `db` runs with its earlier settings. The `db` image is pinned by digest in the
-  compose file, so a new build never arrives with a deploy unannounced. A snapshot names what
-  it was taken on: the PostgreSQL cluster's system identifier in `predeploy-postgres`, and the
-  deploy in `/data/db/predeploy/for-image` on the volume itself. A restore that finds another
-  cluster, or another deploy's files, leaves the databases or files alone with a warning, so a
-  deploy whose compose file moved `db`'s data directory or the app's volume cannot make a
-  rollback drop or overwrite the live data. It refuses to restore a snapshot taken for another deploy, and does nothing when
+  compose file, so a new build never arrives with a deploy unannounced. A snapshot names the
+  cluster it was taken on (its system identifier, in `predeploy-postgres`). A restore that finds
+  another cluster leaves the databases alone with a warning, so a deploy whose compose file
+  moved `db`'s data directory cannot make a rollback drop the live databases. It refuses to restore a snapshot taken for another deploy, and does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -131,29 +131,12 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   an older one is pulled from GHCR (`docker login ghcr.io` first). The next deploy
   overwrites `.env`.
 
-**A cutover that came up without its accounts.** A deploy from a SQLite image to a PostgreSQL one prints the account
-import's lines from the app's log ("Importing the accounts…", "Copied N row(s) into …", "The accounts import is
-committed"). When the last of them is missing it prints a `::warning::` and still succeeds, because the app is healthy:
-it started without the old accounts, the seeder made its own, and the visitor check signs in as a new visitor. On new
-databases (the cutover) that is a failed cutover: run `bash deploy.sh rollback` at once, which returns to the SQLite
-image and its accounts and drops the new databases, then find out why the import did not run (the log's "SQLite
-accounts" or "SQLite file" line says). On databases that already held accounts (a return to PostgreSQL after a SQLite
-image was deployed over them) the warning is expected.
-
-**After a failed cutover** (a rollback from a PostgreSQL image to a SQLite one): the rollback drops the databases
-the failed deploy created. If it cannot (an `::error::` line in its log, and `postgres-stale` beside `.env` naming
-them), the next deploy of a PostgreSQL image drops them before it starts, so the account import copies `auth.db` again
-instead of keeping the failed attempt's accounts, which are older than `auth.db` by every change made on SQLite since;
-if it cannot drop them either, it stops without changing anything. By hand:
-`docker compose exec -T db dropdb -U postgres --force --if-exists authority_app` (and `authority_auth`), then delete
-`postgres-stale`.
-
-**Rolling back to the SQLite image after a cutover that came up** brings back the accounts as they were at the
-cutover: an account disabled, a password changed or a second factor reset since then is undone while the SQLite image
-runs, and a hand `deploy.sh rollback` before the next deploy also drops both PostgreSQL databases, losing every account
-change made on PostgreSQL. A re-run of the cutover's deploy keeps the SQLite image as its rollback target, so a re-run
-that fails its check does this by itself. Once the cutover has come up, roll back to a PostgreSQL image, or re-apply
-the account changes afterwards.
+**An image from before the cutover** (one that keeps its records in SQLite) is never started by `deploy.sh` since
+1.6D PR 8: a deploy, a rollback or a reset that would start one stops with an `::error::` line and changes nothing.
+Re-running an old workflow run is different: it uploads that commit's own `deploy.sh` and compose file, which still
+handle SQLite, and starts the old image on the files on `app-db`, bringing back every account as it was on the cutover
+day (deleted ones included, with their old passwords and second factors). Do not deploy a commit from before the
+cutover; the hazard ends when the owner deletes the `app-db` volume (see "Back up").
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
@@ -167,26 +150,25 @@ which kind of release it is before merging, not during the outage.
 `.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
 then the visitor check; run it on demand from **Actions, Demo reset, Run workflow**. The
 script resets the storage of the image the app container runs (read from that image, not
-from `.env`, which it sets back to that image if they differ). For a SQLite image it stops
-the app, moves `app.db` (with its `-wal` and `-shm` files) to `/data/db/prereset`; for a
-PostgreSQL image it drops `authority_app_prereset` and renames `authority_app` to it. Either
-way it moves the mugshot directory to `/data/uploads/prereset` and starts the app (and
-Caddy, by name, never the `db` container) on an empty records database, so migrations and
-`DemoSeeder` rebuild the dataset as on a first start. `auth.db`, `authority_auth` and the
+from `.env`, which it sets back to that image if they differ, and it refuses an image that
+is not a PostgreSQL one). It stops the app, drops `authority_app_prereset` and renames
+`authority_app` to it, moves the mugshot directory to `/data/uploads/prereset` and starts the
+app (and Caddy, by name, never the `db` container) on an empty records database, so
+migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. If `/health` does not answer within the usual wait, it
 puts the data back and exits 1. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside
 (`prereset-complete` next to `deploy.sh`, naming the image and the kind) taken for the
-image the app container runs. Either undo always starts the app again, even if putting the
-data back fails; the set-aside copy then stays in `prereset` or `authority_app_prereset`,
-and the script writes `reset-undo-failed` next to `deploy.sh`.
+image the app container runs; one a SQLite reset left before 1.6D PR 8 is refused. Either undo always starts the app again, even if putting the
+data back fails; the set-aside copy then stays in `authority_app_prereset` and
+`/data/uploads/prereset`, and the script writes `reset-undo-failed` next to `deploy.sh`.
 Resets refuse to run while that file exists, so the next night cannot delete the only copy:
-recover the data from `prereset` by hand, then remove the file. The reset also refuses when
+recover the data from the set-aside copy by hand, then remove the file. The reset also refuses when
 the app is unhealthy beforehand (no working state to return to) and when the running app
 container's environment turns the demo off (`Demo__Enabled` or `Demo:Enabled` set to false,
-0, no or off, from any source compose merges), because it discards everything in `app.db`,
-which is right only for the public demo. The workflow runs `deploy.sh` detached from the SSH
+0, no or off, from any source compose merges), because it discards every record, which is
+right only for the public demo. The workflow runs `deploy.sh` detached from the SSH
 session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it halfway; its log
 is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
 `off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
@@ -273,9 +255,10 @@ Rules for writing a migration that is safe to deploy and to roll back:
 1. **Additive first (expand).** Add nullable columns, new tables, new indexes. The previous image ignores them, so an
    image rollback works.
 2. **Backfill in the migration or in an idempotent startup step,** in batches if the table is large. Reference rows a
-   fresh database needs belong in the seeder, never only in a migration's SQL. Not in `HasData` either until 1.6D PR 8
-   removes the account import: a row a migration inserts makes the import take the new databases for ones in use, and
-   the cutover would then replace every account with the seeder's (a test fails on seed data meanwhile).
+   fresh database needs belong in the seeder, never only in a migration's SQL, nor in `HasData`: a new or reset records
+   database must hold no row once migrated, or the start after the nightly reset does not move the audit chain heads to
+   a new epoch (1.4 PR 5) and the new chains are reported as the old ones deleted
+   (`MigrationSetModelTests.The_records_migrations_insert_no_row` fails on such a migration).
 3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
    rename is an add, a copy and a later drop.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
@@ -299,8 +282,21 @@ copy, and time the startup.
 
 What must be captured together: the two PostgreSQL databases (`authority_app`, the records, and `authority_auth`,
 the accounts), the Data Protection keys, the mugshot files, `app.env` and `postgres.env`. A database without its
-mugshots or a restore without the keys is a partial restore. Since the 1.6D cutover the SQLite files on the `app-db`
-volume are the demo as it was before it (`auth.db` was read once by the account import); keep them until 1.6D PR 8.
+mugshots or a restore without the keys is a partial restore.
+
+**The SQLite files from before the 1.6D cutover** are on the `app-db` volume, which nothing has mounted since 1.6D
+PR 8. They are not part of a backup: `auth.db` holds every account, password hash and authenticator key as they were on
+the cutover day, and deploying a commit from before the cutover would start on them (see "Roll back"). The owner
+deletes the volume once the first deploy after PR 8 has passed (a destructive step, so it is the owner's, by hand; take
+a copy first only if one is wanted, mode 600, and delete it when done):
+
+```bash
+cd /opt/authority-records
+docker volume rm authority-records_app-db
+```
+
+`docker volume rm` refuses while a container still uses the volume (an app started by an older compose file); deploy
+first, then remove it.
 
 **What exists:** daily automatic Lightsail instance snapshots at 06:00 UTC, seven kept
 (see `provision-lightsail.ps1` and the deployment guide). They are crash-consistent
@@ -355,9 +351,9 @@ Lightsail console, then move the static IP to it. Everything since the snapshot 
 
 1. Take a fresh dump of the current state first, even if it is broken.
 2. Hold the deploy lock for the whole restore, so no deploy, rollback or nightly reset
-   starts the app between the drop and the restore (until 1.6D PR 8, a start that finds
-   both databases empty imports the accounts from `auth.db`): `exec 9<.deploy.lock &&
-   flock 9` in the shell you restore from, from `/opt/authority-records`.
+   starts the app between the drop and the restore (a start on an empty database migrates
+   and seeds it): `exec 9<.deploy.lock && flock 9` in the shell you restore from, from
+   `/opt/authority-records`.
 3. `docker compose stop app`.
 4. Re-create the database and restore into it, as its owner `authority` (the cluster's
    default collation is the ICU `en-US` the app expects), in one transaction that stops at
