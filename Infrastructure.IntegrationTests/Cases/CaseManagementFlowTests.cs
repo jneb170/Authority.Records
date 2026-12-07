@@ -357,6 +357,25 @@ public sealed partial class CaseManagementFlowTests : IDisposable
 
     private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
+    /// <summary>
+    /// The refusal drain's next pass (roadmap 1.3, D22; #505), as the host's background service runs it: with no signed-in
+    /// user. The acting user is put back.
+    /// </summary>
+    private async Task DrainRefusalChecksAsync()
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        (_actor.UserId, _actor.AgencyId) = (Guid.Empty, Guid.Empty);
+        try
+        {
+            await _provider.GetRequiredService<Modules.Records.Application.Common.Audit.RestrictedRefusalProcessor>()
+                .DrainAsync(CancellationToken.None);
+        }
+        finally
+        {
+            (_actor.UserId, _actor.AgencyId) = (userId, agencyId);
+        }
+    }
+
     private async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = _provider.CreateScope();

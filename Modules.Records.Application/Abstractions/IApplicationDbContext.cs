@@ -159,6 +159,12 @@ public interface IApplicationDbContext
     DbSet<RecordAccessListEntry> RecordAccessListEntries => throw new NotSupportedException("This context has no access lists.");
 
     /// <summary>
+    /// Refused attempts at records whose restricted-record row is still to be decided (roadmap 1.3, D22; #505). Written only
+    /// by the audit writer, with the attempt's 1.4 row; read and deleted only by <c>RestrictedRefusalProcessor</c>.
+    /// </summary>
+    DbSet<Audit.RestrictedRefusalCheck> RestrictedRefusalChecks => throw new NotSupportedException("This context has no refusal checks.");
+
+    /// <summary>
     /// The names that are only a juvenile subject, with the records they are on (roadmap 1.3, D15). Written only by the
     /// persistence layer, in the transaction of the save that changes them; read through <c>WhereVisibleTo</c> and the
     /// Visibility filter on names, never to show. Empty for the application tests' contexts.

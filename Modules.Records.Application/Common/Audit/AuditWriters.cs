@@ -72,6 +72,9 @@ public sealed class ScopedAuditWriter(IServiceScopeFactory scopes, AuditDisplayN
         var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
         var displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);
         db.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+        // In the row's own save: the attempt and its pending refusal check are recorded together (#505).
+        if (entry.QueuesRefusalCheck is { } check)
+            db.RestrictedRefusalChecks.Add(check);
         if (entry.ConfirmsOutputs.Count > 0)
         {
             // In the row's own save: an output counts as handed over only with the access row that records it.

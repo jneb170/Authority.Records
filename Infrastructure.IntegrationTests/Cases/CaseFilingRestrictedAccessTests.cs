@@ -35,6 +35,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ExportFilingPacketCommand(filingId, null)));
 
+        await DrainRefusalChecksAsync();
         await using var check = CreateDb();
         var rows = await check.AuditLogReadModels.AsNoTracking().IgnoreQueryFilters()
             .Where(a => a.EventType == IRestrictedRecordAccessLog.Opened || a.EventType == IRestrictedRecordAccessLog.Refused)

@@ -96,7 +96,7 @@ The owner accepted all the conductor's recommendations.
 - **`OrganizationScope` back to `AgencyWide` (#518):** needs `admin.roles` as well, in 1.3 PR 5 third part.
 - **A restricted case's unit (ruled at 15:41 UTC):** a restricted case stays covered by its incident's unit for now. Coverage by the case's assigned unit is a queued 1.3 follow-up, bundled with decision 6c (the juvenile duplicate checks: warrant and order checks on a new name that look past D15).
 - **Juvenile-only names (#516):** (a) orders and warrants show their people alike: kept. (b) "Not found" telling that a name is hidden: accepted. (c) Warrant and order checks on a new name look past D15: queued as a follow-up.
-- **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Queued.
+- **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Done: the 1.4 spec's Progress list, "Follow-up: the restricted-record timing probe".
 - **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. `OtherPersonsRecordNote`: kept.
 - **Vehicles (#515):** (a) and (c), another agency's removed plate confirmed by a refused reason and a different 422: fix with one generic refusal. (d) `/vehicles/{id}/reports` answering `[]` for an unreadable type: answer "withheld". (b) name ids without `name.read`: kept. (a), (c) and (d) are queued as one follow-up.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
@@ -199,7 +199,9 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
   - warrant and order checks on a new name look past D15 (#516): done, with the 1.3 follow-up above;
-  - the restricted-record timing probe: write the refusal row after the response (#505);
+  - ~~the restricted-record timing probe: write the refusal row after the response (#505).~~ Done: the "not found" row
+    saves a pending check and the refused row is written after the answer, from a durable queue (the 1.4 spec's Progress
+    list);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).

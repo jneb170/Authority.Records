@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Audit;
@@ -27,6 +28,13 @@ namespace Modules.Records.Application.Common.Audit;
 /// and are written to the audit trail, never shown to the user. A record of another agency is never named in this
 /// agency's trail, and a context with no agency or no user records nothing (it opens no restricted record, D19).
 /// </para>
+/// <para>
+/// A refused attempt's row is decided after the answer (owner decision 7 on #505): the request only queues a
+/// <see cref="RestrictedRefusalCheck"/> with its 1.4 row (<see cref="RefusalCheck"/>), and
+/// <see cref="RestrictedRefusalProcessor"/> decides it (<see cref="DecideRefusalAsync"/>) and writes the row. Reading the
+/// restriction while answering made a hidden restricted record slower to refuse than a number that does not exist, so
+/// timing told the two apart.
+/// </para>
 /// </remarks>
 public interface IRestrictedRecordAccessLog
 {
@@ -38,11 +46,23 @@ public interface IRestrictedRecordAccessLog
     Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The request answered "not found" about these records: writes one <see cref="Refused"/> row naming those that are
-    /// restricted in the user's agency for a category the user does not qualify for and took no part in. Never throws:
-    /// the request is refused already, and a failure is logged for audit staff (CJIS AU-5).
+    /// The request answered "not found" about these records: the check that decides, after the answer, whether a
+    /// <see cref="Refused"/> row is due (#505). It holds the attempt, the restrictable records it named, and the user's
+    /// permissions as this request was checked with them; the 1.4 row saves it in its own transaction. Null when no row can
+    /// be due: no agency, user or jurisdiction, no restrictable record named, or a signed-in user who is no longer the
+    /// request's actor. Reads nothing about the records, and nothing from the database, so a hidden restricted record and a
+    /// number that does not exist cost the request the same. Never throws: the request is refused already, and a failure
+    /// is logged for audit staff (CJIS AU-5).
     /// </summary>
-    Task RecordRefusedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, CancellationToken cancellationToken);
+    RestrictedRefusalCheck? RefusalCheck(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, DateTime occurredOnUtc);
+
+    /// <summary>
+    /// Decides a queued check, off the response path: the <see cref="Refused"/> row naming those of its records that are
+    /// restricted in the user's agency for a category the user, with the permissions the check holds, does not qualify for
+    /// and took no part in; null when none is. The row takes the check's id and the attempt's time. Throws when the
+    /// restrictions cannot be read, so the drain keeps the check and tries again.
+    /// </summary>
+    Task<AuditAccessEntry?> DecideRefusalAsync(RestrictedRefusalCheck check, CancellationToken cancellationToken);
 
     /// <summary>The event type of a row recording an open of a restricted record.</summary>
     public const string Opened = "RestrictedRecordOpened";
@@ -68,7 +88,10 @@ public sealed class RestrictedRecordAccessLog(
     IApplicationDbContextFactory contexts,
     IAuditWriter writer,
     AuditReadCoalescer coalescer,
-    ILogger<RestrictedRecordAccessLog>? logger = null) : IRestrictedRecordAccessLog
+    ILogger<RestrictedRecordAccessLog>? logger = null,
+    ICurrentUserContext? user = null,
+    ITenantProvider? tenant = null,
+    IUserOrganization? organization = null) : IRestrictedRecordAccessLog
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -93,7 +116,7 @@ public sealed class RestrictedRecordAccessLog(
             // Not the request's token: a user who navigates away must not leave a shown record unrecorded.
             using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
             // Restrictions read for someone other than the request's actor cannot say what this open showed: fail closed.
-            var found = await FindRestrictedAsync(attempt, opened, timeout.Token)
+            var found = await FindRestrictedAsync(attempt, opened, decidingAccess: null, timeout.Token)
                 ?? throw new InvalidOperationException("The signed-in user changed while the record was opened.");
             entry = found.Count == 0 ? null : Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, found);
             if (entry is null)
@@ -101,7 +124,7 @@ public sealed class RestrictedRecordAccessLog(
 
             // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
             // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
-            var key = attempt.Kind == AuditKind.View ? CoalesceKey(attempt, entry) : null;
+            var key = attempt.Kind == AuditKind.View ? CoalesceKey(entry) : null;
             if (key is not null && coalescer.IsRecent(key))
                 return;
 
@@ -118,41 +141,96 @@ public sealed class RestrictedRecordAccessLog(
         }
     }
 
-    public async Task RecordRefusedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, CancellationToken cancellationToken)
+    public RestrictedRefusalCheck? RefusalCheck(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, DateTime occurredOnUtc)
     {
-        if (!Applies(attempt, asked))
-            return;
+        if (!Applies(attempt, asked) || attempt.JurisdictionId is not { } jurisdictionId || jurisdictionId == Guid.Empty || user is null)
+            return null;
 
         try
         {
-            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
-            var found = await FindRestrictedAsync(attempt, asked, timeout.Token);
-            var refused = (found ?? []).Where(r => r.Basis.Count == 0).ToList();
-            if (refused.Count == 0)
-                return;
+            // The permissions the request was checked with are the signed-in user's, who must be the request's actor, as
+            // for an open: a principal revalidated away mid-request cannot say what the request was refused.
+            if (tenant is not null && (SignedIn(tenant.GetAgencyId) != attempt.AgencyId || SignedIn(tenant.GetUserId) != attempt.UserId))
+                return null;
 
-            // One row per look (D28): a Blazor page asks twice (prerender, then the circuit), as the 1.4 "not found" row
-            // is coalesced (D18). A print or an export asked for is an act of its own, each recorded.
-            var entry = Entry(attempt, IRestrictedRecordAccessLog.Refused, AuditOutcomes.Denied, refused);
-            var key = attempt.Kind == AuditKind.View ? CoalesceKey(attempt, entry) : null;
-            if (key is not null && coalescer.IsRecent(key))
-                return;
-            await writer.WriteAsync(entry, timeout.Token);
-            if (key is not null)
-                coalescer.Remember(key);
+            // Every permission the user holds, at the scope they hold it (as RecordAccess.For reads them): the decision
+            // builds the same access from these whenever it runs.
+            var grants = Abstractions.Permissions.All
+                .Where(user.HasPermission)
+                .Select(p => PermissionScopes.Grant(p, user.ScopeOf(p) ?? PermissionScope.Own));
+            return RestrictedRefusalCheck.Create(
+                occurredOnUtc, jurisdictionId, attempt.AgencyId!.Value, attempt.UserId!.Value, attempt.RequestName, attempt.Kind,
+                attempt.Source, attempt.ClientAddress, attempt.SessionId, attempt.CorrelationId,
+                asked.Where(IsCandidate).Distinct().ToList(), grants);
         }
         catch (Exception exception)
         {
             _logger.LogCritical(exception,
-                "The refused attempt at a restricted record by {RequestName} could not be recorded; correlation {CorrelationId}. CJIS AU-5 requires audit staff to be alerted.",
+                "The refused attempt at a record by {RequestName} could not be queued for its restricted-record check; correlation {CorrelationId}. CJIS AU-5 requires audit staff to be alerted.",
                 attempt.RequestName, attempt.CorrelationId);
+            return null;
+        }
+    }
+
+    public async Task<AuditAccessEntry?> DecideRefusalAsync(RestrictedRefusalCheck check, CancellationToken cancellationToken)
+    {
+        var attempt = new RestrictedAccessAttempt(
+            check.RequestName, check.ReadKind(), check.JurisdictionId, check.AgencyId, check.UserId,
+            check.Source, check.ClientAddress, check.SessionId, check.CorrelationId);
+        var asked = check.ReadSubjects();
+        if (!Applies(attempt, asked))
+            return null;
+
+        var found = await FindRestrictedAsync(attempt, asked, AccessOf(check), cancellationToken) ?? [];
+        var refused = found.Where(r => r.Basis.Count == 0).ToList();
+        if (refused.Count == 0)
+            return null;
+
+        // The check's id, so a drain stopped between the write and the delete never writes the row twice; the attempt's
+        // time, so the row sits beside the attempt's 1.4 row.
+        return Entry(attempt, IRestrictedRecordAccessLog.Refused, AuditOutcomes.Denied, refused) with
+        {
+            Id = check.Id,
+            OccurredOnUtc = check.OccurredOnUtc,
+        };
+    }
+
+    /// <summary>
+    /// The user's access as the check's request was checked with it: the permissions the check holds, and the agency's
+    /// structure today (their units, and whether the agency organises access by unit), as the request reads it.
+    /// </summary>
+    private RecordAccess AccessOf(RestrictedRefusalCheck check)
+    {
+        var held = PermissionScopes.Read(check.ReadGrants());
+        var (agencyId, userId) = (check.AgencyId, check.UserId);
+        return RecordAccess.For(
+            agencyId,
+            userId,
+            held.ContainsKey,
+            organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
+            permission => held.TryGetValue(permission, out var scope) ? scope : null,
+            organization is null ? null : () => CurrentRecordAccess.For(organization, agencyId, userId));
+    }
+
+    private static Guid SignedIn(Func<Guid> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (InvalidOperationException)
+        {
+            return Guid.Empty;
         }
     }
 
     private static bool Applies(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> subjects) =>
         attempt.AgencyId is { } agency && agency != Guid.Empty
         && attempt.UserId is { } user && user != Guid.Empty
-        && subjects.Any(s => Candidates.Contains(s.RecordType) && (s.RecordId is not null || s.RecordNumber is not null));
+        && subjects.Any(IsCandidate);
+
+    private static bool IsCandidate(AuditSubject subject) =>
+        Candidates.Contains(subject.RecordType) && (subject.RecordId is not null || subject.RecordNumber is not null);
 
     /// <summary>A restricted record a request named, with its restrictions and, when the user saw it, on what basis.</summary>
     private sealed record Found(AuditSubject Subject, RecordRestrictions Restrictions, IReadOnlyList<string> Basis);
@@ -160,17 +238,18 @@ public sealed class RestrictedRecordAccessLog(
     /// <summary>
     /// The restricted records among <paramref name="subjects"/>, in the user's active agency, deleted ones included (a
     /// deleted record keeps its restriction), each with what qualified the user to see it: the permission for each of its
-    /// categories, or their part in it (a grant's reason). An empty basis means the user does not qualify. Null when the
-    /// context's user or agency is not the request's actor (a principal revalidated away mid-request).
+    /// categories, or their part in it (a grant's reason). An empty basis means the user does not qualify. Decided with
+    /// <paramref name="decidingAccess"/> when given (a queued refusal's), else with the context's, the signed-in user's;
+    /// null when that access's user or agency is not the request's actor (a principal revalidated away mid-request).
     /// </summary>
     private async Task<IReadOnlyList<Found>?> FindRestrictedAsync(
-        RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> subjects, CancellationToken cancellationToken)
+        RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> subjects, RecordAccess? decidingAccess, CancellationToken cancellationToken)
     {
         await using var lease = contexts.Create();
         var db = lease.Context;
-        var access = db.Access;
+        var access = decidingAccess ?? db.Access;
         var agencyId = attempt.AgencyId!.Value;
-        // The access the context computed is the signed-in user's, which must be the request's actor.
+        // The access must be the request's actor's.
         if (access.AgencyId != agencyId || access.UserId != attempt.UserId)
             return null;
 
@@ -386,10 +465,14 @@ public sealed class RestrictedRecordAccessLog(
     private static string Name(AuditSubject subject) =>
         subject.RecordNumber is { } number ? $"{subject.RecordType.ToLowerInvariant()} {number}" : subject.RecordType.ToLowerInvariant();
 
-    private static string CoalesceKey(RestrictedAccessAttempt attempt, AuditAccessEntry entry)
+    /// <summary>
+    /// What two rows of one look share (D28): the event, who asked from where, the request, the agency and the records. A
+    /// row carries its attempt's session, user, source, address, request and agency, so the row alone says it.
+    /// </summary>
+    internal static string CoalesceKey(AuditAccessEntry entry)
     {
-        var who = $"{attempt.SessionId ?? attempt.UserId?.ToString()}@{attempt.Source}:{attempt.ClientAddress}";
+        var who = $"{entry.SessionId ?? entry.UserId?.ToString()}@{entry.Source}:{entry.ClientAddress}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}"));
-        return $"{entry.EventType}\n{who}\n{attempt.RequestName}\n{attempt.AgencyId}\n{what}";
+        return $"{entry.EventType}\n{who}\n{entry.RequestName}\n{entry.AgencyId}\n{what}";
     }
 }

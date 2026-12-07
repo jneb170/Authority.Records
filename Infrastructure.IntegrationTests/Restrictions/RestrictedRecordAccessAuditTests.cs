@@ -69,8 +69,10 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         return (incidentId, await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync());
     }
 
+    /// <summary>The rows of <paramref name="eventType"/>, once the refusal drain has decided every attempt queued so far (#505).</summary>
     private async Task<List<AuditLogReadModel>> RowsAsync(string eventType)
     {
+        await DrainRefusalChecksAsync();
         await using var db = CreateDb();
         return await db.AuditLogReadModels.IgnoreQueryFilters()
             .Where(a => a.EventType == eventType)
@@ -404,17 +406,8 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
 
         await Assert.ThrowsAsync<AuditUnavailableException>(() =>
             log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None));
-
-        // A refused attempt is answered "not found" already: its failed row is logged, never thrown.
-        ActAs(Outsider, AgencyA);
-        ActWith(Officer);
-        using var outsiderScope = Provider.CreateScope();
-        var outsiderLog = new RestrictedRecordAccessLog(
-            outsiderScope.ServiceProvider.GetRequiredService<IApplicationDbContextFactory>(),
-            new FailingWriter(),
-            new AuditReadCoalescer());
-        await outsiderLog.RecordRefusedAsync(attempt with { UserId = Outsider },
-            [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None);
+        // A refused attempt's row is written after its answer, by the refusal drain, which keeps the check when it cannot
+        // write the row (RestrictedRefusalTimingTests).
     }
 
     [Fact]
@@ -429,6 +422,61 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
             log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None));
         // An open of no record it could restrict asks nothing, and so cannot fail.
         await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], CancellationToken.None);
+
+        // A refused attempt's check reads nothing while the request answers, so it is made even with the database gone;
+        // deciding it later throws, so the drain keeps it and tries again.
+        var refusing = new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),
+            user: new HeldPermissions(Officer), tenant: new FixedActor(AgencyA, UserA));
+        var check = refusing.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], DateTime.UtcNow);
+        Assert.NotNull(check);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => refusing.DecideRefusalAsync(check, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_refusal_check_holds_what_the_request_was_checked_with_and_nothing_when_no_row_can_be_due()
+    {
+        var (incidentId, _) = await IncidentWithSuspectAsync(14);
+        var attempt = new RestrictedAccessAttempt(
+            nameof(GetIncidentByIdQuery), AuditKind.View, JurisdictionId, AgencyA, Outsider, AuditSources.Web, "203.0.113.9", "s-1", Guid.NewGuid());
+        var log = new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),
+            user: new HeldPermissions(Officer, (Permissions.IncidentRead, PermissionScope.Unit)), tenant: new FixedActor(AgencyA, Outsider));
+        var asked = new[] { AuditSubject.ById(AuditSubjects.Incident, incidentId), AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid()) };
+        var at = DateTime.UtcNow;
+
+        var check = log.RefusalCheck(attempt, asked, at)!;
+        Assert.Equal((JurisdictionId, AgencyA, Outsider, at), (check.JurisdictionId, check.AgencyId, check.UserId, check.OccurredOnUtc));
+        Assert.Equal((nameof(GetIncidentByIdQuery), nameof(AuditKind.View), AuditSources.Web, "203.0.113.9", "s-1", attempt.CorrelationId),
+            (check.RequestName, check.Kind, check.Source, check.ClientAddress, check.SessionId, check.CorrelationId));
+        // Only the restrictable records are kept; every permission held, at its scope.
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, incidentId)], check.ReadSubjects());
+        Assert.Contains("incident.read@unit", check.ReadGrants());
+        Assert.Equal(Officer.Count, check.ReadGrants().Count);
+
+        // No row can be due: a record that cannot be restricted, no user, or a signed-in user who is not the actor.
+        Assert.Null(log.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], at));
+        Assert.Null(log.RefusalCheck(attempt with { UserId = null }, asked, at));
+        Assert.Null(log.RefusalCheck(attempt with { JurisdictionId = null }, asked, at));
+        Assert.Null(new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),
+                user: new HeldPermissions(Officer), tenant: new FixedActor(AgencyA, UserA))
+            .RefusalCheck(attempt, asked, at));
+    }
+
+    private sealed class HeldPermissions(IReadOnlySet<string> held, params (string Permission, PermissionScope Scope)[] scopes) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => held.Contains(permission);
+        public PermissionScope? ScopeOf(string permission) =>
+            !held.Contains(permission) ? null
+            : scopes.Where(s => s.Permission == permission).Select(s => (PermissionScope?)s.Scope).FirstOrDefault() ?? PermissionScope.Agency;
+        public bool IsDemoUser => false;
+    }
+
+    private sealed class FixedActor(Guid agencyId, Guid userId) : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => userId;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 
     private sealed class UnreadableContexts : IApplicationDbContextFactory
