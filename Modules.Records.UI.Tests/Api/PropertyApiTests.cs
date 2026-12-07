@@ -62,7 +62,9 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Contains(candidate.GetProperty("evidence").EnumerateArray(), e => e.GetProperty("code").GetString() == "SERIAL_AND_MAKE");
         Assert.DoesNotContain(serial, crossReferences.GetRawText());
 
-        Assert.Empty((await JsonAsync(await client.GetAsync($"/api/v1/property/{id}/reports"))).EnumerateArray());
+        var none = await JsonAsync(await client.GetAsync($"/api/v1/property/{id}/reports"));
+        Assert.Empty(none.GetProperty("involvements").EnumerateArray());
+        Assert.Empty(none.GetProperty("withheldReportTypes").EnumerateArray());
     }
 
     [Fact]
@@ -408,13 +410,13 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         entry = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
         Assert.Equal("EliteBook 840", entry.GetProperty("model").GetString());
 
-        var report = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/property/{item}/reports"))).EnumerateArray());
+        var report = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/property/{item}/reports"))).GetProperty("involvements").EnumerateArray());
         Assert.Equal(incident, report.GetProperty("ownerId").GetGuid());
         Assert.Equal("Incident", report.GetProperty("ownerType").GetString());
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{incident}/property/{moved}")).StatusCode);
         Assert.Empty((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
-        Assert.Empty((await JsonAsync(await client.GetAsync($"/api/v1/property/{item}/reports"))).EnumerateArray());
+        Assert.Empty((await JsonAsync(await client.GetAsync($"/api/v1/property/{item}/reports"))).GetProperty("involvements").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/v1/incidents/{incident}/property/{moved}")).StatusCode);
     }
 
@@ -479,9 +481,86 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             Assert.DoesNotContain(marker, problem.GetRawText());
         }
 
-        Assert.Empty((await JsonAsync(await stranger.GetAsync($"/api/v1/property/{item}/reports"))).EnumerateArray());
+        Assert.Empty((await JsonAsync(await stranger.GetAsync($"/api/v1/property/{item}/reports"))).GetProperty("involvements").EnumerateArray());
         var kept = Assert.Single((await JsonAsync(await owner.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
         Assert.Equal(marker, kept.GetProperty("remarks").GetString());
+    }
+
+    [Fact]
+    public async Task AReportTypeTheReaderCannotRead_IsWithheld_NotShownAsNone()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var item = await CreateItemAsync(officer, Unique("Dell"), Serial());
+        await LinkToNewIncidentAsync(officer, agency, item);
+
+        var all = await JsonAsync(await officer.GetAsync($"/api/v1/property/{item}/reports"));
+        Assert.Single(all.GetProperty("involvements").EnumerateArray());
+        Assert.Empty(all.GetProperty("withheldReportTypes").EnumerateArray());
+
+        // Reports readable, arrests not: the reader's agency's incident is listed, and arrests are named as withheld.
+        var noArrests = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.ArrestRead).ToArray());
+        using var incidentsOnly = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noArrests));
+        var ownIncident = await LinkToNewIncidentAsync(incidentsOnly, noArrests, item);
+        var partial = await JsonAsync(await incidentsOnly.GetAsync($"/api/v1/property/{item}/reports"));
+        Assert.Equal(ownIncident, Assert.Single(partial.GetProperty("involvements").EnumerateArray()).GetProperty("ownerId").GetGuid());
+        Assert.Equal(["Arrest"], partial.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+
+        // No report type at all: the entries are withheld (null), never an empty list, and every type is named.
+        var noReports = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noReports, RoleNames.Officer, RolePermissions.For(RoleNames.Officer)
+            .Where(p => p is not Permissions.IncidentRead and not Permissions.ArrestRead and not Permissions.CitationRead).ToArray());
+        using var neither = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noReports));
+        var none = await JsonAsync(await neither.GetAsync($"/api/v1/property/{item}/reports"));
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("involvements").ValueKind);
+        Assert.Equal(["Incident", "Arrest", "Citation"], none.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+
+        // An item out of reach is still a 404, withheld types or not.
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await neither.GetAsync($"/api/v1/property/{Guid.NewGuid()}/reports"), HttpStatusCode.NotFound)));
+    }
+
+    [Fact]
+    public async Task AReportTypeWhoseModuleTheAgencySwitchedOff_IsWithheld_AndTheSessionSaysWhy()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var item = await CreateItemAsync(officer, Unique("Asus"), Serial());
+        var incident = await LinkToNewIncidentAsync(officer, agency, item);
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}",
+            new { enabled = false, expectedVersion = 0 })).StatusCode);
+
+        // The officer's roles read citations; the agency's choice withholds them, and the list still has the incident.
+        var reports = await JsonAsync(await officer.GetAsync($"/api/v1/property/{item}/reports"));
+        Assert.Equal(incident, Assert.Single(reports.GetProperty("involvements").EnumerateArray()).GetProperty("ownerId").GetGuid());
+        Assert.Equal(["Citation"], reports.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+        // The screen tells the cause from the session, which names the same module as switched off.
+        var me = await JsonAsync(await officer.GetAsync("/api/v1/auth/me"));
+        Assert.Contains(me.GetProperty("switchedOffModules").EnumerateArray(),
+            m => m.GetProperty("key").GetString() == ModuleCatalog.Citations);
+    }
+
+    [Fact]
+    public async Task WithoutRecordsRead_TheReportsAreRefused_BeforeTheItemIsLookedUp()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var item = await CreateItemAsync(officer, Unique("Acer"), Serial());
+
+        var noRecords = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noRecords, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.RecordsRead).ToArray());
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noRecords));
+
+        // The item itself is readable; its reports are refused, and an id that names no item gets the same refusal.
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"/api/v1/property/{item}")).StatusCode);
+        var refused = await Problem.ReadAsync(await reader.GetAsync($"/api/v1/property/{item}/reports"), HttpStatusCode.Forbidden);
+        Assert.Equal("forbidden", Problem.Code(refused));
+        var unknown = await Problem.ReadAsync(await reader.GetAsync($"/api/v1/property/{Guid.NewGuid()}/reports"), HttpStatusCode.Forbidden);
+        Assert.Equal(Problem.WithoutTrace(refused.GetRawText()), Problem.WithoutTrace(unknown.GetRawText()));
     }
 
     [Fact]
@@ -810,6 +889,16 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var own = await JsonAsync(await clientA.GetAsync($"/api/v1/property/{item}"));
         Assert.Equal(vehicle, own.GetProperty("vehicleId").GetGuid());
         Assert.False(own.GetProperty("vehicleWithheld").GetBoolean());
+    }
+
+    /// <summary>A new incident of the client's agency with the item on it, as evidence; the incident's id.</summary>
+    private async Task<Guid> LinkToNewIncidentAsync(ApiClient client, Guid agency, Guid item)
+    {
+        var incident = await CreateIncidentAsync(client);
+        var evidence = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "EVIDENCE", "Evidence");
+        await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = item, roleId = evidence }),
+            HttpStatusCode.Created);
+        return incident;
     }
 
     private static string Unique(string text) => $"{text} {Guid.NewGuid():N}"[..(text.Length + 9)];
