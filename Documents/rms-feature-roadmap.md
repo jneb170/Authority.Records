@@ -218,7 +218,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
-| 1.17 | Field interviews and field contacts | 1 | M | 3 | Specified, not yet built (`Documents/specs/1.17-field-interviews.md`, eight build PRs and one after 1.14; re-sizing to L is open question 10): the contact record, Texas stop data on motor vehicle stops, juvenile and restriction rules, retention with de-identifying disposal |
+| 1.17 | Field interviews and field contacts | 1 | L | 3 | Specified, not yet built (`Documents/specs/1.17-field-interviews.md`, eight build PRs and one after 1.14; re-sized from M to L by the owner on 7 December 2026): the contact record, Texas stop data on motor vehicle stops, juvenile and restriction rules, retention with de-identifying disposal |
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Built (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, the HTTP API and the React screens, with demo data, and pseudonyms on the internal prints and exports |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register, its candidate search and its HTTP API are built; no order changes a record yet |
@@ -762,7 +762,7 @@ records the arrest link and clears it.
 
 ### 1.17 Field interviews and field contacts
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`, not yet built · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
+Effort L · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`, not yet built · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
 
 Person, location, vehicle, reason, time and officer for a contact that is not an incident,
 searchable from the name index. Keep the data separable for intelligence retention rules
