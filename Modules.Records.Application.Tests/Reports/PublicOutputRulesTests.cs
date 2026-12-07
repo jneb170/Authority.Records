@@ -152,6 +152,14 @@ public sealed class PublicOutputRulesTests
         Assert.All(Enumerable.Range(1, 4), x => Assert.Equal(cells, PublicSuppressionRules.Line([104 - x, 5, 5, x], 5, null, null).Cells));
         // So does a line of seven races: 8, 5, 5, 4, 0, 0, 0 withholds the 8.
         Assert.Equal([Complement, None, None, Small, None, None, None], PublicSuppressionRules.Line([8, 5, 5, 4, 0, 0, 0], 5, null, null).Cells);
+        // A first choice that fails at both ends of the "fewer than" figures' range: 1, 1 and 4, 4 beside a withheld 5 each
+        // make one sum only. Withholding the 17 or the 11 instead, each line prints like the other and like no other line
+        // adding up to 24 with a 5: each "fewer than" figure is 1 or 4, the same as the other.
+        cells = PublicSuppressionRules.Line([1, 1, 17, 5], 5, null, null).Cells;
+        Assert.Equal([Small, Small, Complement, None], cells);
+        var same = Lines(3, 19).Where(l => l.Sum() == 19).Select(l => new[] { l[0], l[1], l[2], 5 })
+            .Where(l => PublicSuppressionRules.Line(l, 5, null, null).Cells.SequenceEqual(cells)).ToList();
+        Assert.Equal([[1, 1, 17, 5], [4, 4, 11, 5]], same);
     }
 
     /// <summary>
