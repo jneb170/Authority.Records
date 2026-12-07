@@ -41,8 +41,9 @@ internal sealed record AuditRowRecords(
 /// <remarks>
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
 /// it (a case, a filing, a narrative, a person on it, a photo), or is about a part of an arrest linked to it (a person, a
-/// narrative or a vehicle on the arrest), which the screens show under the arrest's incidents. The arrest's and citation's
-/// own rows and a name's keep their text, as their own screens keep the true name (the owner's rulings of 7 December 2026).
+/// narrative or a vehicle on the arrest), which the screens show under the arrest's incidents. A name's own rows keep their
+/// text, and so do an arrest's and a citation's unless they name the incident (an arrest created for it, a link to it), as
+/// their own screens keep the true name (the owner's rulings of 7 December 2026).
 /// The pseudonyms, the links and the cases are read past the tenant filters, only to decide, so the super-user's viewer,
 /// which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>

@@ -56,7 +56,7 @@ the two spec-progress sessions (#484, #485) all merged.
 | 4. web-citations PR 3b | PR 3b done; PR 4, 5, 7, 8 left | #492 |
 | 5. web-incidents PR 6: NIBRS segments on the React incident | done; the arrestees, the Texas panels and recording the state's acceptance or deletion stay on the classic page, "a later slice" | #497 (on #494, 1.2 PR 6c) |
 | 6. 1.1 | PR 6b (case page supplement review), PR 7 (arrest review, off by default) and PR 8 (reopen on request) done; the spec's Report line is still unticked (see "Owner decisions waiting") | #499, #501, #502 |
-| 7. 1.19 PR 4, 5, 6 | done; the spec's Report line is still unticked, and 1.27 is not closed (see below) | #500, #503, #508 |
+| 7. 1.19 PR 4, 5, 6 | done; the spec's Report line is ticked with 1.27 PR 3 (#579), which closes 1.27 | #500, #503, #508 |
 | 8. 1.3 PR 4b second part, 4c | 4b second part and 4c first part done; 4c second part left | #505, #509 |
 | Q1: the 4 December rulings on public outputs | done | #495 |
 | Q2: the builder's officer and investigator filters, charge names by id | done | #496 |
@@ -291,7 +291,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
    - at `xhigh`: 1.3R, 1.5, 1.10N, 1.11, 1.15, 1.6I, 1.6;
    - at `high`: 1.8, 1.12, 1.13, 1.14, 1.17, 1.22, 1.23, 1.24.
 
-Also open, with no queue line of their own: **1.1 and 1.19 Report lines** (1.1 is done, decided 6 December; 1.19 is unclear: PR 6 is done but 1.27 is not closed), and **1.2** (its PR 6c is merged, #494; what
+Also open, with no queue line of their own: **1.1 and 1.19 Report lines** (1.1 is done, decided 6 December; 1.19's is ticked by #579, which closes 1.27), and **1.2** (its PR 6c is merged, #494; what
 else its Progress list holds is unclear from this review, so check it before briefing).
 
 ## Fable, queued for later

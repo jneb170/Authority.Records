@@ -59,7 +59,7 @@ public sealed class PseudonymWithdrawalTests : MasterIndexHarness
             recordNumber = incident.RecordNumber;
         }
         await Send(new RebuildReadModelsCommand());
-        // A dual arrest of the victim linked to the report: its narrative is shown under the report's pseudonyms.
+        // An arrest of the suspect linked to the report: its narrative is shown under the report's pseudonyms.
         await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [recordNumber], "AR-26-PWD1"));
         Guid arrestId;
         await using (var db = CreateDb())

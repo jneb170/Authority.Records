@@ -341,9 +341,10 @@ internal sealed class ScreenPseudonyms
     /// screened by it, which <see cref="TextToSaveAsync"/> keeps as stored when it comes back unchanged; once the pseudonym
     /// is withdrawn nothing is screened, so that copy would replace the record's text. With the versions moved, a save from
     /// such a form is refused as stale (409 <c>concurrency</c>), and its user reloads the record as it now is. Saves that
-    /// carry no version (the incident's details on the older screen, a vehicle's, property's or person's entry on the
-    /// report) are not covered: the withdrawal takes no lock, so a form open under the record's lock can still send the
-    /// screened copy back after it (a known limit).
+    /// carry no version are not covered (a known limit, raised with the owner): a NIBRS victim or offender segment, a
+    /// vehicle's, property's or person's entry on the report, and the incident's details command no screen sends. A form of
+    /// one loaded while the pseudonym was in force can send back after it the screened text, which is then saved, or no
+    /// name id for the hidden person, which then unlinks them (<see cref="HidesPersonAsync"/> no longer hides anyone).
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
     {
