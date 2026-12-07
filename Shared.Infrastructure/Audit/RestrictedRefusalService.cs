@@ -22,6 +22,9 @@ internal sealed class RestrictedRefusalService(RestrictedRefusalProcessor proces
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Off the host's start: on SQLite an async query completes synchronously, so the first pass would otherwise run
+        // inside StartAsync and hold up the host's start behind it.
+        await Task.Yield();
         while (!stoppingToken.IsCancellationRequested)
         {
             try
