@@ -161,8 +161,16 @@ export const vehicleFormSchema = z
           `An owner-applied number cannot have more than ${vehicleLimits.ownerAppliedNumber} letters and digits.`,
         ]);
     }
-    // The first plate is checked only once a number is typed: it is optional.
-    if (v.plateNumber.trim() !== '' || v.plateStateCode.trim() !== '' || v.plateExpiryYear.trim() !== '') {
+    // The first plate is optional: it is checked once any of its fields is filled in, so a state, expiry or type given
+    // without a number is said, not dropped from the create (toCreateRequest sends a plate only with a number).
+    if (
+      v.plateNumber.trim() !== '' ||
+      v.plateStateCode.trim() !== '' ||
+      v.plateExpiryYear.trim() !== '' ||
+      v.plateTypeCode.trim() !== '' ||
+      v.plateStateUnknown ||
+      v.plateNonExpiring
+    ) {
       const fields: Record<keyof PlateFields, keyof VehicleFormValues> = {
         number: 'plateNumber',
         stateCode: 'plateStateCode',

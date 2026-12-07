@@ -290,6 +290,8 @@ function EntryCard({
         <FactsDialog
           entry={entry}
           incidentId={incidentId}
+          // A closed report keeps the copy of the plate seen it was closed with (the server refuses a change of it).
+          canChangePlate={rules.canRefresh}
           onCancel={() => setEditing(undefined)}
           onSaved={async () => {
             setEditing(undefined);
@@ -586,6 +588,7 @@ function FactsFields({
   onChange,
   linking,
   withheld,
+  canChangePlate = true,
 }: {
   formId: string;
   /** The vehicle whose plates may be the plate seen; none until one is chosen. */
@@ -595,6 +598,8 @@ function FactsFields({
   /** On a link, "the current plate" is offered as the default (the server takes it when there is exactly one). */
   linking: boolean;
   withheld?: { driver?: string | null | undefined; owner?: string | null | undefined; text: boolean } | undefined;
+  /** False on a closed report, which keeps the plate seen it was closed with: the plate is shown, not offered. */
+  canChangePlate?: boolean;
 }) {
   const { data: vehicle } = useQuery({ ...vehicleQuery(vehicleId ?? ''), enabled: Boolean(vehicleId) });
   const plates = (vehicle?.plates ?? []).filter((p) => !p.isRemoved || p.id === values.plate);
@@ -611,14 +616,24 @@ function FactsFields({
   ];
   return (
     <>
-      <SelectField
-        id={`${formId}-plate`}
-        label="Plate seen"
-        options={options}
-        selectedKey={values.plate}
-        onSelectionChange={(plate) => onChange({ plate })}
-        description="A change of the plate seen replaces the report's copy of the plate."
-      />
+      {canChangePlate ? (
+        <SelectField
+          id={`${formId}-plate`}
+          label="Plate seen"
+          options={options}
+          selectedKey={values.plate}
+          onSelectionChange={(plate) => onChange({ plate })}
+          description="A change of the plate seen replaces the report's copy of the plate."
+        />
+      ) : (
+        <TextField
+          id={`${formId}-plate`}
+          label="Plate seen"
+          value={options.find((o) => o.id === values.plate)?.label ?? 'The plate the report names'}
+          isReadOnly
+          description="This report is closed: it keeps the plate seen it was closed with."
+        />
+      )}
       <PersonField
         id={`${formId}-driver`}
         label="Driver"
@@ -774,7 +789,14 @@ function LinkDialog({
               Vehicle: <strong>{vehicle.title}</strong>
               <span className={styles.muted}> · No. {vehicle.recordNumber}</span>
             </span>
-            <Button variant="quiet" onPress={() => setVehicle(undefined)}>
+            <Button
+              variant="quiet"
+              onPress={() => {
+                setVehicle(undefined);
+                // The plate seen is one of that vehicle's plates: another vehicle starts from its own current plate.
+                setFacts((f) => ({ ...f, plate: '' }));
+              }}
+            >
               Choose another vehicle
             </Button>
           </p>
@@ -800,11 +822,13 @@ function LinkDialog({
 function FactsDialog({
   entry,
   incidentId,
+  canChangePlate,
   onCancel,
   onSaved,
 }: {
   entry: ReportVehicle;
   incidentId: string;
+  canChangePlate: boolean;
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -844,6 +868,7 @@ function FactsDialog({
           values={facts}
           onChange={(change) => setFacts((f) => ({ ...f, ...change }))}
           linking={false}
+          canChangePlate={canChangePlate}
           withheld={{
             driver: entry.driverWithheld ? (entry.driverPseudonym ?? null) : undefined,
             owner: entry.ownerWithheld ? (entry.ownerPseudonym ?? null) : undefined,
@@ -955,7 +980,11 @@ function PropertyVehicleDialog({
   const [errors, setErrors] = useState<Partial<Record<'vehicle' | 'code' | 'role' | 'date' | 'value', string>>>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
+  // The item an earlier try made for the vehicle when putting it on the report then failed: a retry links it, rather
+  // than make a second item naming the same vehicle.
+  const [made, setMade] = useState<{ vehicleId: string; id: string; recordNumber: number }>();
   const existing = vehicle ? onReport.find((p) => p.vehicleId === vehicle.id) : undefined;
+  const madeForVehicle = vehicle && made?.vehicleId === vehicle.id ? made : undefined;
   const recovered = lossRoles.find((r) => r.id === roleId)?.value === VehicleLossTypes.recovered;
 
   const submit = async (event: FormEvent) => {
@@ -964,7 +993,7 @@ function PropertyVehicleDialog({
     const dollars = value.trim();
     const found: typeof errors = {
       vehicle: vehicle ? undefined : 'Choose the vehicle from the index.',
-      code: existing || code ? undefined : 'Choose what kind of vehicle it is.',
+      code: existing || madeForVehicle || code ? undefined : 'Choose what kind of vehicle it is.',
       role: roleId ? undefined : 'Choose stolen or recovered.',
       date: recovered && !date ? 'Enter the date the vehicle was recovered.' : dateIssue(date, dates, false),
       value:
@@ -978,15 +1007,17 @@ function PropertyVehicleDialog({
     if (!vehicle || Object.values(found).some(Boolean)) return;
     setProblem(undefined);
     setSending(true);
-    let made: { id: string; recordNumber: number } | undefined;
+    let madeNow = madeForVehicle;
     try {
-      let itemId = existing?.propertyItemId;
+      let itemId = existing?.propertyItemId ?? madeForVehicle?.id;
       if (!itemId) {
         const created: unknown = await createVehicleProperty(vehicle.id, code, vehicle.isIdentified);
         if (!created || typeof created !== 'object' || !('id' in created))
           throw new Error('The property item was made but cannot be read.');
-        made = created as { id: string; recordNumber: number };
-        itemId = made.id;
+        const item = created as { id: string; recordNumber: number };
+        madeNow = { vehicleId: vehicle.id, id: item.id, recordNumber: item.recordNumber };
+        setMade(madeNow);
+        itemId = item.id;
       }
       const result = await linkVehicleProperty(incidentId, {
         propertyItemId: itemId,
@@ -1012,10 +1043,10 @@ function PropertyVehicleDialog({
       );
     } catch (e) {
       setProblem(e);
-      if (made)
+      if (madeNow)
         setErrors((x) => ({
           ...x,
-          vehicle: `Property item No. ${made?.recordNumber} was made for the vehicle but is not on the report: add it from the Property section, or try again here.`,
+          vehicle: `Property item No. ${madeNow?.recordNumber} was made for the vehicle but is not on the report: add it from the Property section, or try again here (the same item is used).`,
         }));
     } finally {
       setSending(false);
@@ -1048,8 +1079,12 @@ function PropertyVehicleDialog({
           <VehiclePicker id="incident-property-vehicle-picker" onChoose={setVehicle} error={errors.vehicle} />
         )}
         {vehicle && errors.vehicle && <p className={styles.reviewError}>{errors.vehicle}</p>}
-        {existing ? (
-          <p className={styles.muted}>This report already lists the vehicle as property: that item is used again.</p>
+        {existing || madeForVehicle ? (
+          <p className={styles.muted}>
+            {existing
+              ? 'This report already lists the vehicle as property: that item is used again.'
+              : `Property item No. ${madeForVehicle?.recordNumber}, made for the vehicle on the last try, is used.`}
+          </p>
         ) : (
           <SelectField
             label="Property description"

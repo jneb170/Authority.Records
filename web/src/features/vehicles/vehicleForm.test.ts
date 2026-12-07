@@ -75,6 +75,9 @@ describe('vehicleFormSchema', () => {
     const found = issues({ vin: '1HGCM82633A004352', plateNumber: 'ABC123' });
     expect(found.plateStateCode).toMatch(/state/);
     expect(issues({ vin: '1HGCM82633A004352', plateNumber: 'ABC123', plateStateUnknown: true })).toEqual({});
+    // A plate type or "does not expire" without a number is said, not dropped from the create.
+    expect(issues({ vin: '1HGCM82633A004352', plateTypeCode: 'PC' }).plateNumber).toMatch(/plate number/);
+    expect(issues({ vin: '1HGCM82633A004352', plateNonExpiring: true }).plateNumber).toMatch(/plate number/);
   });
 });
 

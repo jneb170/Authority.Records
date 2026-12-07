@@ -61,5 +61,7 @@ describe('filters', () => {
     expect(yearOf(' 2003 ')).toBe(2003);
     expect(yearOf('03')).toBeUndefined();
     expect(yearOf('1899')).toBeUndefined();
+    // A year the address would drop (listYears) is refused on the form, not lost.
+    expect(yearOf('2201')).toBeUndefined();
   });
 });

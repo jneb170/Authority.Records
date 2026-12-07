@@ -8,8 +8,10 @@ import { VehicleSort, type VehicleListParams } from './api';
 
 /** Codes are short (Vehicle.CodeMaxLength); a typed ?make=12 arrives as a number and is still the code "12". */
 const code = z.union([z.string(), z.number()]).transform(String).pipe(z.string().max(10)).optional().catch(undefined);
+/** The model years a filter may name (Vehicle.EarliestModelYear to a bound far ahead): the form and the URL alike. */
+export const listYears = { min: 1900, max: 2200 } as const;
 /** A model year (Vehicle.EarliestModelYear to a few years ahead); anything else is no filter. */
-const year = z.number().int().min(1900).max(2200).optional().catch(undefined);
+const year = z.number().int().min(listYears.min).max(listYears.max).optional().catch(undefined);
 
 export const vehicleListSearch = z.object({
   make: code,
@@ -99,10 +101,13 @@ export function cleanFilters(f: VehicleFilters): VehicleFilters {
   };
 }
 
-/** A model year as typed: a whole year from 1900, or undefined (blank or not a year). */
+/**
+ * A model year as typed: a whole year the address keeps (`listYears`), or undefined (blank or not such a year), so a
+ * year the URL would drop is refused on the form rather than lost silently.
+ */
 export function yearOf(text: string): number | undefined {
   const t = text.trim();
   if (!/^\d{4}$/.test(t)) return undefined;
   const n = Number(t);
-  return n >= 1900 ? n : undefined;
+  return n >= listYears.min && n <= listYears.max ? n : undefined;
 }

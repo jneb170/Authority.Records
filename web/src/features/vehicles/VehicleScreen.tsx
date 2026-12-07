@@ -50,6 +50,7 @@ import {
 } from './VehicleMatches';
 import { OwnersSection, PlatesSection, StatusSection } from './VehicleSections';
 import {
+  matchRequest,
   toDetailsRequest,
   valuesOf,
   vehicleFormSchema,
@@ -155,6 +156,9 @@ function VehicleEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>();
   const [duplicate, setDuplicate] = useState<VehicleDuplicateProblem>();
+  // The values the duplicate review was for: once the user changes them, the review no longer applies and goes, as on
+  // the new-vehicle form (the server checks again on the next save).
+  const [reviewedFor, setReviewedFor] = useState<string>();
   const [serverWarnings, setServerWarnings] = useState<{ vin: string | undefined; codes: string[] }>();
 
   // From the new-vehicle form or a restore: shown once, then the history entry's state is cleared so Back or a reload
@@ -232,6 +236,7 @@ function VehicleEditor({
       const dup = vehicleDuplicateProblem(e);
       if (dup) {
         setDuplicate(dup);
+        setReviewedFor(JSON.stringify(matchRequest(values, vehicle.id) ?? null));
         return;
       }
       const warnings = vinWarningProblem(e);
@@ -319,6 +324,11 @@ function VehicleEditor({
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const notices = noticesText(vehicle.statusNotices ?? []);
   const vinNow = normalizeVin(watch('vin'));
+  const checked = JSON.stringify(matchRequest(watch(), vehicle.id) ?? null);
+  if (duplicate && reviewedFor !== undefined && reviewedFor !== checked) {
+    setDuplicate(undefined);
+    setReviewedFor(undefined);
+  }
 
   return (
     <>
@@ -543,7 +553,10 @@ function VehicleEditor({
               {vehicle.createdFromOwnerType && (
                 <div className={styles.fact}>
                   <dt>Created from</dt>
-                  <dd>A {vehicle.createdFromOwnerType.toLowerCase()}</dd>
+                  <dd>
+                    {/^[aeiou]/i.test(vehicle.createdFromOwnerType) ? 'An' : 'A'}{' '}
+                    {vehicle.createdFromOwnerType.toLowerCase()}
+                  </dd>
                 </div>
               )}
             </dl>

@@ -23,6 +23,7 @@ import { vehicleTypeLabel, vehicleTypes } from './display';
 import {
   cleanFilters,
   hasFilters,
+  listYears,
   noFilters,
   typedVehicleList,
   yearOf,
@@ -294,6 +295,8 @@ function CodeFilter({
   );
 }
 
+const yearMessage = `A model year has four digits, from ${listYears.min} to ${listYears.max}.`;
+
 /** Filters apply on Search (or Enter), not on every keystroke, so a slow connection is not flooded with requests. */
 function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: VehicleFilters) => void }) {
   const [values, setValues] = useState<VehicleFilters>({
@@ -319,10 +322,10 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
     const from = years.from.trim() ? yearOf(years.from) : undefined;
     const to = years.to.trim() ? yearOf(years.to) : undefined;
     const errors = {
-      from: years.from.trim() && from === undefined ? 'A model year has four digits, from 1900.' : undefined,
+      from: years.from.trim() && from === undefined ? yearMessage : undefined,
       to:
         years.to.trim() && to === undefined
-          ? 'A model year has four digits, from 1900.'
+          ? yearMessage
           : from !== undefined && to !== undefined && to < from
             ? 'The last year cannot be before the first.'
             : undefined,
