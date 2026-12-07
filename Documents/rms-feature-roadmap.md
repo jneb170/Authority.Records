@@ -209,7 +209,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
-| 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
+| 1.8 | Attachments on any record | 1 | M | 4 | Specified, not yet built (`Documents/specs/1.8-attachments.md`, eight build PRs; re-sizing to L is a question for the owner): mugshots only today |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
@@ -658,7 +658,7 @@ can be exported to CSV under the same visibility rules as the screen.
 
 ### 1.8 Attachments on any record
 
-Effort M · Value 4 · Status: mugshots only · Depends on: before go-live, 1.6; later stage with 1.20
+Effort M · Value 4 · Status: specified, not yet built (`Documents/specs/1.8-attachments.md`: one owner per file, the record's visibility and the pseudonym rule, type checked by bytes, hashed, audited, on the prints, the filing packet and the removal catalog; eight build PRs); mugshots only today · Depends on: before go-live, 1.6; later stage with 1.20
 
 **Scope.** Files, photos and PDFs on incidents, arrests, citations, cases and index
 records, with a type, description and author. Storage follows the mugshot pattern
