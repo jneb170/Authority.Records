@@ -351,11 +351,12 @@ internal sealed class ScreenPseudonyms
 
         // The arrests linked to the incident, read to decide, so a narrative on one the caller cannot read is moved too.
         var access = db.Access;
-        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
-            .Where(a => a.PrimaryIncidentId == incidentId).Select(a => a.Id)
-            .Concat(db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId))
+        var arrests = (await db.Arrests.AsNoTracking().ReadToDecide(access)
+                .Where(a => a.PrimaryIncidentId == incidentId).Select(a => a.Id).ToListAsync(cancellationToken))
+            .Concat(await db.IncidentArrestLinks.AsNoTracking()
+                .Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId).ToListAsync(cancellationToken))
             .Distinct()
-            .ToListAsync(cancellationToken);
+            .ToList();
         var narrativeIds = await db.NarrativeLinks.AsNoTracking()
             .Where(l => (l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId)
                         || (l.OwnerType == NarrativeOwnerTypes.Arrest && arrests.Contains(l.OwnerId)))
@@ -364,8 +365,9 @@ internal sealed class ScreenPseudonyms
             .ToListAsync(cancellationToken);
         if (narrativeIds.Count == 0)
             return;
-        // Past the visibility filter only: a form someone else loaded may be on a narrative this caller cannot read.
-        var narratives = await db.Narratives.IgnoreQueryFilters([QueryFilterNames.Visibility])
+        // Whatever this caller can read: a form someone else loaded may be on a narrative they cannot (the tenant filters
+        // stay; a narrative carries no visibility filter of its own).
+        var narratives = await db.Narratives
             .Where(n => narrativeIds.Contains(n.Id))
             .ToListAsync(cancellationToken);
         foreach (var narrative in narratives)
