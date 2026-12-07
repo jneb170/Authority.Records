@@ -11,6 +11,7 @@ using Modules.Records.Application.Cases.Commands.CancelCaseTask;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
@@ -223,6 +224,43 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
         As(Guid.NewGuid(), RoleNames.Command);
         Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
             r => r.AggregateId == taskId && !r.RecordRestricted && r.Message == "Not found: change to casetask (CancelCaseTask).");
+    }
+
+    [Fact]
+    public async Task A_refused_create_naming_a_restricted_report_by_number_is_withheld_as_a_refused_view_of_it_is()
+    {
+        // A refused citation names the incidents it was to be linked to, by the numbers sent (#500): the row is resolved by
+        // number in its agency when written, so a reader who may not see the report keeps who, when and the number only.
+        var (incidentId, _) = await ReportWithNarrativeAsync("Canvass");
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // Refused for want of the permission: the row still names what was sent.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.CitationRead });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [number])));
+
+        await using (var db = CreateDb())
+        {
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(r => r.RequestName == nameof(CreateCitationCommand));
+            Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+            Assert.Equal((AuditSubjects.Incident, number, Guid.Empty), (row.RecordType, row.RecordNumber!.Value, row.AggregateId));
+            Assert.Equal(incidentId, row.RestrictedRecordId);
+        }
+
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var withheld = Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.EventType == nameof(CreateCitationCommand));
+        Assert.True(withheld.RecordRestricted);
+        Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, withheld.Message);
+        As(Guid.NewGuid(), RoleNames.Command);
+        Assert.False(Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.EventType == nameof(CreateCitationCommand)).RecordRestricted);
     }
 
     [Fact]

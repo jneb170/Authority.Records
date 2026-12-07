@@ -14,6 +14,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.CancelCaseTask;
 using Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
@@ -567,6 +568,9 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         var coveredTask = await Send(new AssignCaseTaskCommand(covered, "WitnessInterview", "Canvass the street.", Investigator, due));
         var outsideTask = await Send(new AssignCaseTaskCommand(outside, "WitnessInterview", "Canvass the street.", Investigator, due));
+        // A refused change to each task: its row names the task as such (roadmap 1.4, #500), with no incident in its payload.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new CancelCaseTaskCommand(coveredTask, "")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new CancelCaseTaskCommand(outsideTask, "")));
         await SensitiveAsync(layout.ByA3, layout.ByA2);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.AuditRead);
@@ -575,6 +579,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.NotNull(await Send(new GetCaseByIdQuery(covered)));
         Assert.Null(await Send(new GetCaseByIdQuery(outside)));
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.Case, PageSize: 200)))).Items;
+        var refusedTaskRows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.CaseTask, PageSize: 200)))).Items;
         AsAdminA();
 
         await using (var db = CreateDb())
@@ -602,6 +607,10 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var aboutOutsideTask = rows.Where(r => r.AggregateId == outsideTask).ToList();
         Assert.NotEmpty(aboutOutsideTask);
         Assert.All(aboutOutsideTask, r => Assert.True(r.RecordRestricted));
+
+        // The refused changes' rows, typed as the task, are decided by the task's case as its change rows are.
+        Assert.False(Assert.Single(refusedTaskRows, r => r.AggregateId == coveredTask).RecordRestricted);
+        Assert.True(Assert.Single(refusedTaskRows, r => r.AggregateId == outsideTask).RecordRestricted);
     }
 
     [Fact]

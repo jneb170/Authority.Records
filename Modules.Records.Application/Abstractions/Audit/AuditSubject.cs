@@ -101,8 +101,8 @@ public static class AuditSubjects
     };
 
     /// <summary>
-    /// The most records a request names of itself through <see cref="ByIds(string, IEnumerable{Guid}?)"/> or
-    /// <see cref="ByNumbers"/>: the request, not the database, says how many, so a refused one cannot make its row list more
+    /// The most records <see cref="ByIds(string, IEnumerable{Guid}?)"/> or <see cref="ByNumbers"/> names from one list a
+    /// request carries: the request, not the database, says how many, so a refused one cannot make its row list more of them
     /// than a page of a list does.
     /// </summary>
     public const int MaxNamedByRequest = Common.Paging.ListPaging.MaxPageSize;

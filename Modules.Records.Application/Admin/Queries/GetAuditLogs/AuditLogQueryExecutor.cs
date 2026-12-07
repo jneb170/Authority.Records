@@ -279,7 +279,17 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>Row types that are part of a restrictable record but name only themselves: their record is resolved.</summary>
     private static readonly string[] PartTypes =
-        [AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.Narrative, AuditSubjects.Involvement, AuditSubjects.Mugshot];
+    [
+        AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity, AuditSubjects.Narrative,
+        AuditSubjects.Involvement, AuditSubjects.Mugshot,
+    ];
+
+    /// <summary>
+    /// Row types naming a case or a part of one, decided by the case's assigned unit as well as its incident: a case or a task
+    /// or activity typed <c>Case</c> with its own id (change rows), a filing, and a task or activity entry a refused command
+    /// named by its id (roadmap 1.4, #500).
+    /// </summary>
+    private static readonly string[] CaseRowTypes = [AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity];
 
     private static readonly string[] RestrictableTypes = [.. RestrictableRecordTypes.All];
 
@@ -365,9 +375,11 @@ internal static class AuditLogQueryExecutor
 
         // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
         // tenant filters: the super-user's viewer has no jurisdiction or agency of its own, and must still find the record. A case's task, activity or
-        // filing row is typed Case with its own id; its incident is in its payload (above).
+        // filing row is typed Case with its own id; its incident is in its payload (above). A refused command's row naming a task or
+        // an activity entry is typed as one (#500): its incident is stamped on it when written, and its case is found here.
         List<Guid> PartIds(string type) => parts.Where(r => r.RecordType == type).Select(r => r.AggregateId).Distinct().ToList();
         var caseIds = PartIds(AuditSubjects.Case);
+        var taskOrActivityIds = PartIds(AuditSubjects.CaseTask).Concat(PartIds(AuditSubjects.CaseActivity)).ToList();
         var filingIds = PartIds(AuditSubjects.CaseFiling);
         var narrativeIds = PartIds(AuditSubjects.Narrative);
         var involvementIds = PartIds(AuditSubjects.Involvement);
@@ -376,23 +388,25 @@ internal static class AuditLogQueryExecutor
         // A case, or a filing of one, is covered by the unit the case is assigned to as well as by its incident's (owner, 6
         // December 2026, 15:41 UTC): the part's case incident and assigned unit, for a case of the reader's agency only.
         var caseOfPart = new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>();
-        if (caseIds.Count > 0 && ownAgency)
+        if ((caseIds.Count > 0 || taskOrActivityIds.Count > 0) && ownAgency)
         {
-            var cases = await db.Cases.ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
+            var cases = caseIds.Count == 0 ? [] : await db.Cases.ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
             owners.AddRange(cases.Select(c => (c.Id, c.IncidentId)));
             foreach (var c in cases.Where(c => c.AssignedUnitId is not null))
                 caseOfPart[c.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
 
-            // A task's or an activity's row is typed Case with its own id (its incident is in its payload): its case decides it too.
-            var partIds = caseIds.Except(cases.Select(c => c.Id)).ToList();
+            // A task's or an activity's row is typed Case with its own id (its incident is in its payload), or, for a refused
+            // command, as the task or activity itself: its case decides it too.
+            var partIds = caseIds.Except(cases.Select(c => c.Id)).Concat(taskOrActivityIds).Distinct().ToList();
             if (partIds.Count > 0)
             {
                 var caseOfTaskOrActivity = (await db.CaseTasks.AsNoTracking().Where(t => partIds.Contains(t.Id))
-                        .Select(t => new { t.Id, t.CaseId }).ToListAsync(cancellationToken))
+                        .Select(t => new { t.Id, t.CaseId, t.IncidentId }).ToListAsync(cancellationToken))
                     .Concat(await db.CaseActivities.AsNoTracking().Where(a => partIds.Contains(a.Id))
-                        .Select(a => new { a.Id, a.CaseId }).ToListAsync(cancellationToken))
+                        .Select(a => new { a.Id, a.CaseId, a.IncidentId }).ToListAsync(cancellationToken))
                     .ToList();
+                owners.AddRange(caseOfTaskOrActivity.Select(p => (p.Id, p.IncidentId)));
                 var ofTheirCases = caseOfTaskOrActivity.Select(p => p.CaseId).Distinct().ToList();
                 var assignedCases = ofTheirCases.Count == 0 ? [] : await db.Cases.ReadToDecide(access)
                     .Where(c => ofTheirCases.Contains(c.Id) && c.AssignedUnitId != null)
@@ -438,10 +452,10 @@ internal static class AuditLogQueryExecutor
             var found = ownerOf[row.AggregateId].ToList();
             foreach (var record in found)
                 Candidate(row.Id, record);
-            if ((row.RecordType == AuditSubjects.Case || row.RecordType == AuditSubjects.CaseFiling)
-                && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
+            if (CaseRowTypes.Contains(row.RecordType) && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
                 caseOfRow[row.Id] = ofCase;
-            if (found.Count == 0 && row.RecordType == AuditSubjects.Case && row.AgencyId is not null && row.AgencyId != access.AgencyId)
+            if (found.Count == 0 && row.RecordType is AuditSubjects.Case or AuditSubjects.CaseTask or AuditSubjects.CaseActivity
+                && row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 undecided.Add(row.Id);
         }
 
