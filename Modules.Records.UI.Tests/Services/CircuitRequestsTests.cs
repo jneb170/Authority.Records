@@ -129,6 +129,31 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
     }
 
     [Fact]
+    public async Task A_scope_waited_on_and_then_closed_waits_again_for_the_requests_running_then()
+    {
+        // The exception handler's path (RequestScopeDrainMiddleware): wait without closing, then close after the error
+        // page. The first wait's completion must not answer the second.
+        var requests = new CircuitRequests();
+        var first = new TaskCompletionSource<int>();
+        var running = requests.RunAsync(() => first.Task);
+        var idle = requests.IdleAsync(Wait);
+        first.SetResult(1);
+        Assert.True(await idle);
+        await running;
+        Assert.False(requests.Closed);
+
+        var second = new TaskCompletionSource<int>();
+        var stillRunning = requests.RunAsync(() => second.Task);
+        var closing = requests.CloseAsync(Wait);
+        await Task.Delay(100);
+        Assert.False(closing.IsCompleted, "The close took the earlier wait's completion for its own.");
+
+        second.SetResult(2);
+        Assert.True(await closing.WaitAsync(Wait));
+        Assert.Equal(2, await stillRunning);
+    }
+
+    [Fact]
     public void The_host_hands_out_the_counting_sender()
     {
         using var scope = host.Services.CreateScope();
