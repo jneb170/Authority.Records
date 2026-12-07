@@ -215,7 +215,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
-| 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
+| 1.14 | Search across all indices | 1 | M | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
@@ -728,7 +728,7 @@ Effort M · Value 3 · Status: planned · See `Documents/master-indices-plan.md`
 
 ### 1.14 Search across all indices
 
-Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 7 · Depends on: builds on 1.9, 1.10, 1.13; before go-live, 1.3
+Effort M · Value 4 · Status: specified, not yet built (`Documents/specs/1.14-search-across-indices.md`: one audited query and `POST /api/v1/search` over every index the viewer reads, with the existing visibility filters and the 1.27 pseudonym rule, PostgreSQL trigram indexes, and a React screen; five build PRs, and one after 1.13, which it does not wait for) · See `Documents/master-indices-plan.md`, phase 7 · Depends on: builds on 1.9, 1.10, 1.13; before go-live, 1.3
 
 One search box across persons, locations, vehicles, property, organizations and report
 numbers, filtered by the viewer's permissions. When 1G.1 exists, NCIC and state results join
