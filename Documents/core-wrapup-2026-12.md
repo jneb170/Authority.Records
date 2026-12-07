@@ -193,7 +193,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
-- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)".
+- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)", with the owner's two rulings on #572's questions (7 December, about 12:15 UTC).
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
@@ -243,7 +243,7 @@ The owner answered "All as recommended" on 7 December (about 06:15 CST).
 - **C. 1.17 (questions 1 to 12, `Documents/specs/1.17-field-interviews.md`):** all as recommended; the partly declined attack findings 13 and 18 accepted; re-sized from M to L.
 - **D. #576 (arrest amendments, `Documents/specs/1.1-report-approval.md`):** amendment reasons are not screened for victim pseudonyms here (left to the 1.27 free-text follow-up); the Blazor arrest page's Modify showing the server's refusal on an approved arrest is accepted.
 - **E. 1.5 (#574's question, PR 7b):** enrolling an authenticator does not count as re-authentication for the privileged-function window, or resetting an authenticator asks for the password first; PR 7b decides which and builds it.
-- **#572's questions:** a case's assigned unit covers the case, not its incident; a unit-only supervisor may not assign the case or its tasks to themselves, fixed in #572 itself.
+- **#572's questions:** a case's assigned unit covers the case, not its incident; a unit-only supervisor may not assign the case or its tasks to themselves, fixed in #572 itself. Done in #572: recorded in the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)".
 - **#573:** findings 13 and 18 accepted.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)

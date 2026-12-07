@@ -260,7 +260,8 @@ record covers already): held at unit or division scope, a category qualifies the
 unit or division subtree, or by none, in the `Visibility` filter, `WhereVisibleTo`, D15's names, the audit viewer, the access
 log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`); a case
 is covered by its incident's unit or by the unit it is assigned to (`RecordAccess.UnqualifiedOnCase`, owner's ruling of 6
-December 2026), its incident by its own unit only, while
+December 2026), its incident by its own unit only (a reader who sees the case but not its incident may not name
+themselves to it or a task on it, `CaseVisibility.EnsureNotSelfGrantedAsync`, owner's ruling of 7 December 2026), while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
 output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
