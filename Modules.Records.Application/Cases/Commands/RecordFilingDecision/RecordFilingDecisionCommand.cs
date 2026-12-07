@@ -21,7 +21,7 @@ namespace Modules.Records.Application.Cases.Commands.RecordFilingDecision;
 /// <param name="AcceptedCharges">For an acceptance on different charges: the charges as accepted, from the catalog.</param>
 /// <param name="TaskTypeCode">For a return: when given with <paramref name="TaskDueOn"/>, the request becomes a task of this type for the investigator.</param>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record RecordFilingDecisionCommand(
     Guid FilingId,
     string Decision,

@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.OpenCase;
 /// agency whose intake mode is "Manual". Idempotent: returns the existing case's id when there is one.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>

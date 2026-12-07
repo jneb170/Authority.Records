@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -14,6 +15,7 @@ using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -659,7 +661,11 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == copyId).OrderBy(a => a.OccurredOnUtc).ToListAsync();
         Assert.Contains(audit, a => a.ActionType == "View"); // the workbench read above
-        Assert.Equal(["Prepared", "Decided", "Discarded"], audit.Where(a => a.ActionType != "View").Select(a => a.ActionType));
+        Assert.Equal(["Prepared", "Decided", "Discarded"], audit.Where(a => a.Category == AuditCategories.Change).Select(a => a.ActionType));
+        // Each refused decision names the copy too (roadmap 1.4, #500): the stale one, and the one after the discard.
+        Assert.Equal([(AuditOutcomes.Rejected, "concurrency"), (AuditOutcomes.Rejected, "release.copy.not-draft")],
+            audit.Where(a => a.Category == AuditCategories.Command)
+                .Select(a => (a.Outcome, JsonDocument.Parse(a.Payload).RootElement.GetProperty("Code").GetString())));
         Assert.All(audit, a => Assert.Equal(AuditSubjects.ReleaseCopy, a.RecordType));
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(audit), ["Complainanta", "Rhea", "Quentin"]);
     }
@@ -675,5 +681,80 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.DoesNotContain(copy.Reasons, r => r.Code.StartsWith("TX-", StringComparison.Ordinal) || r.PrintedCitation.Contains("552"));
         Assert.Equal(ReleaseReasons.Protected, Element(copy, $"person.{report.People[0]}.name").ReasonCode);
         Assert.DoesNotContain(JsonSerializer.Serialize(copy), "Gov't Code");
+    }
+
+    [Fact]
+    public async Task A_refused_change_to_a_copy_or_a_pseudonym_names_it_and_is_withheld_with_its_restricted_report()
+    {
+        // The owner's ruling on #500: a refused change names its record, from the request alone, and says no more than a
+        // refused view of that record: an audit reader who may not see the report sees who tried what and when, not the text.
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var copyId = await CopyAsync(report);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, report.IncidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // A clerk of the agency who took no part in the report and does not qualify for it: each is not found.
+        var withoutSensitive = Clerk.Where(p => p != Permissions.RestrictedSensitive).ToHashSet();
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(withoutSensitive);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsync(copyId, [Include("incident.number")]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new WithdrawVictimPseudonymCommand(pseudonymId, null, "In error")));
+
+        await using (var db = CreateDb())
+        {
+            var refused = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(a => a.Category == AuditCategories.Command && (a.AggregateId == copyId || a.AggregateId == pseudonymId))
+                .ToListAsync();
+            Assert.Equal(
+                [(AuditSubjects.ReleaseCopy, copyId), (AuditSubjects.VictimPseudonym, pseudonymId)],
+                refused.OrderBy(a => a.RequestName == nameof(WithdrawVictimPseudonymCommand)).Select(a => (a.RecordType, a.AggregateId)));
+            Assert.All(refused, a =>
+            {
+                Assert.Equal(AuditOutcomes.NotFound, a.Outcome);
+                Assert.Equal(report.IncidentId, a.RestrictedRecordId);
+            });
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(refused), ["Pseudovictim", "Alma", "A.B.", "Quentin", "In error"]);
+        }
+
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.ActionType == nameof(AuditKind.Change) && (r.AggregateId == copyId || r.AggregateId == pseudonymId)).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.True(r.RecordRestricted && r.Payload.Length == 0, r.Message));
+    }
+
+    [Fact]
+    public async Task A_refused_change_to_a_pseudonym_or_a_copy_of_an_unrestricted_report_is_withheld_from_a_reader_without_records_pseudonym()
+    {
+        // No restriction here: the rows are tied to an incident with a pseudonym in force (1.27 PR 3), which keeps their text
+        // from an audit reader without records.pseudonym, a refused change's row as much as a change row (#500).
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var copyId = await CopyAsync(report);
+
+        var withoutPseudonyms = Clerk.Where(p => p != Permissions.RecordsPseudonym && p != Permissions.ReleasePrepare).ToHashSet();
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(withoutPseudonyms);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new WithdrawVictimPseudonymCommand(pseudonymId, null, "In error")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => DecideAsync(copyId, [Include("incident.number")]));
+
+        await using (var db = CreateDb())
+            Assert.All(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => a.Category == AuditCategories.Command && (a.AggregateId == copyId || a.AggregateId == pseudonymId)).ToListAsync(),
+                a => Assert.Equal(report.IncidentId, a.RestrictedRecordId));
+
+        IReadOnlyList<AuditLogEntryDto> Refused(IEnumerable<AuditLogEntryDto> rows) => rows
+            .Where(r => r.ActionType == nameof(AuditKind.Change) && (r.AggregateId == copyId || r.AggregateId == pseudonymId)).ToList();
+        var withheld = Refused((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items);
+        Assert.Equal(2, withheld.Count);
+        Assert.All(withheld, r =>
+        {
+            Assert.False(r.RecordRestricted);
+            Assert.True(r.VictimPseudonymWithheld, r.EventType);
+            Assert.Equal(AuditLogPseudonyms.WithheldMessage, r.Message);
+        });
+
+        ActWith(Clerk);
+        Assert.All(Refused((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items),
+            r => Assert.False(r.VictimPseudonymWithheld, r.EventType));
     }
 }

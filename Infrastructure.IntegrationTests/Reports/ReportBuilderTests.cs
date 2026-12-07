@@ -2,6 +2,7 @@ using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Reports;
@@ -612,10 +613,16 @@ public sealed partial class ReportBuilderTests : MasterIndexHarness
         ActWith(Supervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RunSavedReportQuery(saved.Id, Spring)));
         await using var db = CreateDb();
-        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == saved.Id).OrderBy(a => a.AggregateVersion).ToListAsync();
+        var named = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == saved.Id).OrderBy(a => a.AggregateVersion).ToListAsync();
+        var rows = named.Where(r => r.Category == AuditCategories.Change).ToList();
         Assert.Equal(["Created", "Updated", "Shared", "Shared", "Deleted"], rows.Select(r => r.ActionType));
-        Assert.All(rows, r => Assert.Equal("SavedReport", r.RecordType));
+        Assert.All(named, r => Assert.Equal("SavedReport", r.RecordType));
         Assert.Contains("by an administrator", rows[^1].Message);
+        // Each refused change names the report too (roadmap 1.4, #500); none reads as a change that happened.
+        var refused = named.Where(r => r.Category == AuditCategories.Command).ToList();
+        Assert.NotEmpty(refused);
+        Assert.All(refused, r => Assert.NotEqual(AuditOutcomes.Succeeded, r.Outcome));
+        Assert.Equal(named.Count, rows.Count + refused.Count);
     }
 
     // ---- Code groups (D26) --------------------------------------------------------------------------------------------

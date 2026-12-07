@@ -13,9 +13,10 @@ namespace Shared.Infrastructure.Audit;
 /// <see cref="AuditLogReadModel.RestrictedRecordId"/>), while what the row is about can still be read as it was: an
 /// incident, arrest or citation named by id is stamped when the row is built; this finds the rest. A row naming its
 /// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest or
-/// citation takes that; a row about a part of a record (a case, a filing, a narrative, a person or item on a report, a
-/// photo) takes the part's record as it is now. A row about no record (a setting, a unit, a name in the index) stays
-/// unstamped.
+/// citation takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
+/// or item on a report, a photo, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
+/// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about no
+/// record (a setting, a unit, a name in the index) stays unstamped.
 /// </summary>
 /// <remarks>
 /// The audit viewer withholds a row's text from a reader who may not see the stamped record, as it does for every record it
@@ -26,7 +27,10 @@ internal static class AuditRecordStamp
 {
     /// <summary>Row types that are a part of a restrictable record and name only themselves.</summary>
     private static readonly HashSet<string> PartTypes =
-        [AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.Narrative, AuditSubjects.Involvement, AuditSubjects.Mugshot];
+    [
+        AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity, AuditSubjects.Narrative,
+        AuditSubjects.Involvement, AuditSubjects.Mugshot, AuditSubjects.VictimPseudonym, AuditSubjects.ReleaseCopy,
+    ];
 
     public static async Task ApplyAsync(DbContext db, CancellationToken cancellationToken)
     {
@@ -160,6 +164,12 @@ internal static class AuditRecordStamp
             .Select(e => (e.Entity.Id, e.Entity.OwnerId)));
         owners.AddRange(db.ChangeTracker.Entries<MugshotLink>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.OwnerType))
             .SelectMany(e => new[] { (e.Entity.Id, e.Entity.OwnerId), (e.Entity.MugshotId, e.Entity.OwnerId) }));
+        owners.AddRange(db.ChangeTracker.Entries<CaseTask>().Where(e => e.State == EntityState.Added).Select(e => (e.Entity.Id, e.Entity.IncidentId)));
+        owners.AddRange(db.ChangeTracker.Entries<CaseActivity>().Where(e => e.State == EntityState.Added).Select(e => (e.Entity.Id, e.Entity.IncidentId)));
+        owners.AddRange(db.ChangeTracker.Entries<VictimPseudonym>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.OwnerType))
+            .Select(e => (e.Entity.Id, e.Entity.OwnerId)));
+        owners.AddRange(db.ChangeTracker.Entries<ReleaseCopy>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.RecordType))
+            .Select(e => (e.Entity.Id, e.Entity.RecordId)));
 
         if (Ids(AuditSubjects.Case) is { Count: > 0 } cases)
             owners.AddRange((await db.Set<Case>().IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
@@ -167,6 +177,21 @@ internal static class AuditRecordStamp
         if (Ids(AuditSubjects.CaseFiling) is { Count: > 0 } filings)
             owners.AddRange((await db.Set<CaseFiling>().IgnoreQueryFilters().AsNoTracking().Where(f => filings.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId }).ToListAsync(cancellationToken)).Select(f => (f.Id, f.IncidentId)));
+        // A case's task or activity entry carries its incident, as its change rows do.
+        if (Ids(AuditSubjects.CaseTask) is { Count: > 0 } tasks)
+            owners.AddRange((await db.Set<CaseTask>().IgnoreQueryFilters().AsNoTracking().Where(t => tasks.Contains(t.Id))
+                .Select(t => new { t.Id, t.IncidentId }).ToListAsync(cancellationToken)).Select(t => (t.Id, t.IncidentId)));
+        if (Ids(AuditSubjects.CaseActivity) is { Count: > 0 } activities)
+            owners.AddRange((await db.Set<CaseActivity>().IgnoreQueryFilters().AsNoTracking().Where(a => activities.Contains(a.Id))
+                .Select(a => new { a.Id, a.IncidentId }).ToListAsync(cancellationToken)).Select(a => (a.Id, a.IncidentId)));
+        if (Ids(AuditSubjects.VictimPseudonym) is { Count: > 0 } pseudonyms)
+            owners.AddRange((await db.Set<VictimPseudonym>().IgnoreQueryFilters().AsNoTracking()
+                .Where(p => pseudonyms.Contains(p.Id) && restrictable.Contains(p.OwnerType))
+                .Select(p => new { p.Id, p.OwnerId }).ToListAsync(cancellationToken)).Select(p => (p.Id, p.OwnerId)));
+        if (Ids(AuditSubjects.ReleaseCopy) is { Count: > 0 } copies)
+            owners.AddRange((await db.Set<ReleaseCopy>().IgnoreQueryFilters().AsNoTracking()
+                .Where(c => copies.Contains(c.Id) && restrictable.Contains(c.RecordType))
+                .Select(c => new { c.Id, c.RecordId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.RecordId)));
         if (Ids(AuditSubjects.Narrative) is { Count: > 0 } narratives)
             owners.AddRange((await db.Set<NarrativeLink>().IgnoreQueryFilters().AsNoTracking()
                 .Where(l => narratives.Contains(l.NarrativeId) && restrictable.Contains(l.OwnerType))

@@ -23,7 +23,13 @@ namespace Modules.Records.Application.Release.Copies;
 /// </summary>
 [RequiresPermission(Permissions.ReleasePrepare)]
 [Audited(AuditKind.Change)]
-public sealed record CreateReleaseCopyCommand(Guid RequestId, Guid IncidentId, string Kind, Guid? FromCopyId = null) : IRequest<Guid>, IRateLimitedCommand;
+public sealed record CreateReleaseCopyCommand(Guid RequestId, Guid IncidentId, string Kind, Guid? FromCopyId = null)
+    : IRequest<Guid>, IRateLimitedCommand, IAuditSubjectSource
+{
+    /// <summary>The incident the copy would be of, then the request it would be under, as sent (roadmap 1.4, #500).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        AuditSubjects.ByIds((AuditSubjects.Incident, IncidentId), (AuditSubjects.ReleaseRequest, RequestId));
+}
 
 /// <summary>A part of a free text the clerk withholds: its start and length in the text as shown, and the reason.</summary>
 public sealed record ReleaseSpanInput(int Start, int Length, string ReasonCode);
@@ -39,14 +45,14 @@ public sealed record ReleaseConfirmationEntry(string Kind, string Key);
 
 /// <summary>Records the clerk's decisions and confirmations on a draft copy; returns its new version.</summary>
 [RequiresPermission(Permissions.ReleasePrepare)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
 public sealed record SetReleaseCopyDecisionsCommand(
     Guid Id, Guid? ExpectedVersion, IReadOnlyList<ReleaseDecisionEntry> Decisions, IReadOnlyList<ReleaseConfirmationEntry>? Confirmations = null)
     : IRequest<string>;
 
 /// <summary>Discards a draft copy with a reason. An issued copy is never discarded.</summary>
 [RequiresPermission(Permissions.ReleasePrepare)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
 public sealed record DiscardReleaseCopyCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
 
 /// <summary>

@@ -10,5 +10,5 @@ namespace Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 /// edit, so the sender must hold the name's lock. False dismisses it, leaving the record as it is.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.NameProposedUpdate, SubjectKey = nameof(ProposalId))]
 public sealed record ResolveNameProposedUpdateCommand(Guid ProposalId, bool Applied) : IRequest;
