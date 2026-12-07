@@ -51,6 +51,13 @@ public sealed record ReportPersonDto(
     /// caller who may not see it; only a caller who may can change it (roadmap 1.27).
     /// </summary>
     public bool DescriptionWithheld { get; init; }
+
+    /// <summary>
+    /// The version of the incident this entry was read with, null on an arrest's or a citation's (roadmap 1.27 follow-up):
+    /// send it back as <c>expectedVersion</c> with the row's save, which is refused (409 <c>concurrency</c>) once the
+    /// incident has moved on, as it does when a victim's pseudonym is withdrawn (<c>IncidentEntryVersions</c>).
+    /// </summary>
+    public Guid? IncidentVersion { get; init; }
 }
 
 /// <summary>The report's copy of a person, with picklist labels resolved.</summary>

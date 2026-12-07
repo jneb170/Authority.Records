@@ -10030,6 +10030,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "incidentVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isUnknown": {
             "type": "boolean"
           },
@@ -10702,6 +10709,13 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "incidentVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "nameDisplay": {
             "type": [
@@ -23838,6 +23852,13 @@
               "integer"
             ]
           },
+          "incidentVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "involvedOn": {
             "format": "date-time",
             "type": [
@@ -24200,6 +24221,13 @@
             "type": "array"
           },
           "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentVersion": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -24825,6 +24853,13 @@
             "type": "boolean"
           },
           "features": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentVersion": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -25476,6 +25511,13 @@
               }
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "openedNameId": {
             "format": "uuid",
             "type": [
@@ -25524,6 +25566,13 @@
               {
                 "$ref": "#/components/schemas/IncidentVictimDetails"
               }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "openedNameId": {
@@ -28454,6 +28503,13 @@
               "integer"
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "roleId": {
             "format": "uuid",
             "type": [
@@ -28479,6 +28535,13 @@
       },
       "UpdateReportPropertyRequest": {
         "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "facts": {
             "oneOf": [
               {
@@ -28497,6 +28560,13 @@
       },
       "UpdateReportVehicleRequest": {
         "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "facts": {
             "oneOf": [
               {
@@ -39721,7 +39791,7 @@
         ]
       },
       "put": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). As for a victim: blank descriptors refilled from a linked name, the name.read rule for moving the link and openedNameId. An offender that is not on the incident is a 404.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). As for a victim: blank descriptors refilled from a linked name, the name.read rule for moving the link, openedNameId and expectedVersion. An offender that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -40142,7 +40212,7 @@
         ]
       },
       "put": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced, blank descriptors refilled from a linked name as on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 nibrs.name.changed. A victim that is not on the incident is a 404.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced, blank descriptors refilled from a linked name as on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 nibrs.name.changed. expectedVersion is the victim's incidentVersion as you read it: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency; left out, it is not checked. A victim that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -40333,7 +40403,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry in the new role with the next number (a new id); otherwise the id is kept.",
+        "description": "Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry in the new role with the next number (a new id); otherwise the id is kept. expectedVersion is the incidentVersion the row was read with: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency. Left out, it is not checked.",
         "parameters": [
           {
             "in": "path",
@@ -40533,7 +40603,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every fact in facts, drug lines included; a fact left out is cleared, and facts itself is required. An id in facts that is not there is a 422. The role and date change through PUT .../role.",
+        "description": "Replaces every fact in facts, drug lines included; a fact left out is cleared, and facts itself is required. An id in facts that is not there is a 422. The role and date change through PUT .../role. expectedVersion is the incidentVersion the entry was read with: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency. Left out, it is not checked.",
         "parameters": [
           {
             "in": "path",
@@ -41595,7 +41665,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every fact in facts; a fact left out is cleared, and facts itself is required. A change of the plate seen replaces the report's copy of the plate, so a closed incident refuses it. The role and date change through PUT .../role.",
+        "description": "Replaces every fact in facts; a fact left out is cleared, and facts itself is required. A change of the plate seen replaces the report's copy of the plate, so a closed incident refuses it. The role and date change through PUT .../role. expectedVersion is the incidentVersion the entry was read with: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency. Left out, it is not checked.",
         "parameters": [
           {
             "in": "path",

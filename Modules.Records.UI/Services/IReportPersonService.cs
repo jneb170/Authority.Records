@@ -12,9 +12,12 @@ public interface IReportPersonService
 
     /// <summary>
     /// Saves the person's role and details together (all or nothing). Returns the id of the
-    /// involvement that now holds the person, which is a new one after a role change.
+    /// involvement that now holds the person, which is a new one after a role change. <paramref name="expectedIncidentVersion"/>
+    /// is the incident's version the row was read with (<c>ReportPersonDto.IncidentVersion</c>); a save over a newer one is
+    /// refused as stale, as after a victim's pseudonym is withdrawn (roadmap 1.27 follow-up).
     /// </summary>
-    Task<Guid> UpdateAsync(Guid involvementId, Guid roleId, bool? statementTaken, int? estimatedAgeLow, int? estimatedAgeHigh, string? descriptionAtTime);
+    Task<Guid> UpdateAsync(Guid involvementId, Guid roleId, bool? statementTaken, int? estimatedAgeLow, int? estimatedAgeHigh, string? descriptionAtTime,
+        Guid? expectedIncidentVersion = null);
 
     Task RefreshAsync(Guid involvementId);
 

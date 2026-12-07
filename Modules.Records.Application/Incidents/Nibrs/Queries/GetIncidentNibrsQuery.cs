@@ -128,6 +128,13 @@ public sealed record IncidentVictimDto(
     /// it, in its place (<see cref="NameDisplay"/> is the pseudonym and <see cref="NameRecordNumber"/> null).
     /// </summary>
     public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The incident's version this victim was read with (roadmap 1.27 follow-up): send it back as <c>expectedVersion</c> with
+    /// the victim's save, which is refused (409 <c>concurrency</c>) once the incident has moved on, as it does when a victim's
+    /// pseudonym is withdrawn (<see cref="Release.Pseudonyms.IncidentEntryVersions"/>).
+    /// </summary>
+    public Guid? IncidentVersion { get; init; }
 }
 
 public sealed record IncidentOffenderDto(
@@ -141,6 +148,9 @@ public sealed record IncidentOffenderDto(
 {
     /// <summary>As <see cref="IncidentVictimDto.Pseudonym"/>.</summary>
     public string? Pseudonym { get; init; }
+
+    /// <summary>As <see cref="IncidentVictimDto.IncidentVersion"/>, for the offender's save.</summary>
+    public Guid? IncidentVersion { get; init; }
 }
 
 public sealed class GetIncidentNibrsValidator : AbstractValidator<GetIncidentNibrsQuery>
@@ -183,6 +193,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
 
         // Victim pseudonyms (roadmap 1.27): a segment linked to a victim with one shows the pseudonym, with no record number
         // or name id, to a caller who may not see the name; saving it with no name id keeps the link (the save commands).
+        // Each victim and offender carries the incident's version as read above, before the pseudonyms in force are read
+        // here, so a save from this view after a withdrawal is refused as stale (IncidentEntryVersions).
         var screen = request.AsRecorded
             ? ScreenSubstitution.Nothing
             : (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
@@ -201,6 +213,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             return new IncidentVictimDto(v.Id, v.SequenceNumber, v.SequenceLabel, display, number, hidden ? v.Details with { NameId = null } : v.Details)
             {
                 Pseudonym = pseudonym,
+                IncidentVersion = incident.ContentVersion,
             };
         }).ToList();
 
@@ -211,6 +224,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             return new IncidentOffenderDto(o.Id, o.SequenceNumber, o.SequenceLabel, o.IsUnknown, display, number, hidden ? o.Details with { NameId = null } : o.Details)
             {
                 Pseudonym = pseudonym,
+                IncidentVersion = incident.ContentVersion,
             };
         }).ToList();
 

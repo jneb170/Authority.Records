@@ -8,7 +8,7 @@
       - an Ubuntu 24.04 Lightsail instance, bootstrapped with Docker by cloud-init.sh
       - a static IPv4 address attached to the instance
       - firewall rules: 22 (SSH), 80 and 443 (Caddy / Let's Encrypt)
-      - daily automatic snapshots (backups of the SQLite databases and uploads)
+      - daily automatic snapshots (backups of the PostgreSQL databases and uploads)
 
     Requires the AWS CLI v2 signed in to the target account (aws configure / aws sso login)
     and OpenSSH's ssh-keygen (built into Windows 10+, macOS and Linux).

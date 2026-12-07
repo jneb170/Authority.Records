@@ -111,6 +111,7 @@ const person = (over: Partial<ReportPerson> = {}) =>
     ageAtTime: 36,
     involvedOn: null,
     linkedAtUtc: '2026-11-26T18:00:00Z',
+    incidentVersion: 'ver-1',
     snapshot: {
       displayName: 'Lee, Ann',
       nameType: 'Person',
@@ -161,7 +162,7 @@ function show(
     </QueryClientProvider>
   );
   const { rerender } = render(ui(rules));
-  return { onActivity, withRules: (r: PeopleRules) => rerender(ui(r)) };
+  return { client, onActivity, withRules: (r: PeopleRules) => rerender(ui(r)) };
 }
 
 beforeEach(() => {
@@ -445,6 +446,7 @@ describe('changing the people', () => {
       estimatedAgeLow: 30,
       estimatedAgeHigh: 35,
       descriptionAtTime: 'Red hooded sweatshirt',
+      expectedVersion: 'ver-1',
     });
     // On the field, and in the summary, which takes focus.
     const summary = await screen.findByRole('alert', { name: '1 field needs attention' });
@@ -460,6 +462,51 @@ describe('changing the people', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Lee, Ann saved.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('sends the version its editor opened with once a newer read shows the row changed, as a withdrawal does', async () => {
+    // Roadmap 1.27 follow-up: a row opened while a victim's pseudonym was in force shows the screened description; once
+    // the pseudonym is withdrawn the incident's version moves, and the save must be refused, not saved with the newer one.
+    persons = { people: [person()], arrestees: [] };
+    updatePerson.mockRejectedValueOnce(
+      new ApiProblem(409, {
+        code: 'concurrency',
+        status: 409,
+        detail: 'This incident was changed after you opened it. Reload it to see the changes, then make yours again.',
+      }),
+    );
+    const { client } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    persons = {
+      people: [person({ incidentVersion: 'ver-2', descriptionAtTime: 'Red hooded sweatshirt, A.B.' })],
+      arrestees: [],
+    };
+    await client.refetchQueries();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updatePerson).toHaveBeenLastCalledWith(
+      'inc-1',
+      'inv-1',
+      expect.objectContaining({ descriptionAtTime: 'Red hooded sweatshirt', expectedVersion: 'ver-1' }),
+    );
+    // The refusal is shown as it comes, and what was typed stays to be copied.
+    expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('reads the row again on save and sends its newer incident version while the row is as its editor opened on it', async () => {
+    // Another user's save of the report moves the incident's version but leaves the row as it was: the editor, whose
+    // list has not been read again since, is not refused for it.
+    persons = { people: [person()], arrestees: [] };
+    updatePerson.mockResolvedValueOnce({ involvementId: 'inv-1' });
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    persons = { people: [person({ incidentVersion: 'ver-2' })], arrestees: [] };
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updatePerson).toHaveBeenLastCalledWith(
+      'inc-1',
+      'inv-1',
+      expect.objectContaining({ expectedVersion: 'ver-2' }),
+    );
   });
 
   it('gives the focus back to Add person on Cancel even when the first frame comes before the commit', async () => {
@@ -655,6 +702,8 @@ describe('changing the people', () => {
     const form = save.closest('form') as HTMLFormElement;
     form.requestSubmit();
     form.requestSubmit();
+    // The save reads the row again first (roadmap 1.27 follow-up), then sends it once.
+    await waitFor(() => expect(updatePerson).toHaveBeenCalled());
     expect(updatePerson).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(cancel).toBeDisabled());
     resolveSave({ involvementId: 'inv-1' });

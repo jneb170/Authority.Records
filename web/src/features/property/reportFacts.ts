@@ -197,6 +197,15 @@ export function emptyFacts(): FactsFormValues {
   };
 }
 
+/**
+ * The facts as a form opened on them, with what the screen withheld (roadmap 1.27 follow-up): the form sends the incident
+ * version of a read whose entry is still this, so the report's own save meanwhile does not refuse it, while a withdrawn
+ * victim pseudonym, which shows the remarks and the owner in full, does.
+ */
+export function factsSnapshot(entry: ReportProperty): string {
+  return JSON.stringify([factsOf(entry), entry.ownerWithheld ?? false, entry.remarksWithheld ?? false]);
+}
+
 /** The facts form for an entry as the incident has it. */
 export function factsOf(entry: ReportProperty): FactsFormValues {
   return {

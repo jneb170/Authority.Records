@@ -10,7 +10,6 @@ GitHub push (master)
         └── Deploy (SSH) ───────────► Lightsail instance  /opt/authority-records
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
                                         ├── app    :8080     Blazor Server UI (Modules.Records.UI)
-                                        │     ├── volume app-db       → /data/db       (SQLite files from before the 1.6D cutover)
                                         │     ├── volume app-keys     → /data/keys     (Data Protection keys)
                                         │     └── volume app-uploads  → /data/uploads  (mugshots; served only via /mugshots/{id})
                                         └── db     :5432     PostgreSQL 16: the records and accounts, reachable from app only
@@ -18,9 +17,9 @@ GitHub push (master)
 ```
 
 Since the 1.6D cutover (`Documents/specs/1.6D-postgresql.md`, PR 6) the image keeps its records and accounts in
-PostgreSQL. The SQLite files are the demo as it was before: a rollback to an image from before the cutover uses them,
-and the cutover's first start read `auth.db` once to carry the accounts over. Which of the two an image uses is fixed
-in the image.
+PostgreSQL, and since 1.6D PR 8 `deploy.sh` starts no other kind of image. The demo's SQLite files from before the
+cutover are on the `app-db` volume, which nothing mounts any more; it holds the accounts as they were on the cutover day,
+so delete it (see "Backups").
 
 | File | Purpose |
 |------|---------|
@@ -250,16 +249,15 @@ reset keeps its data in the seeded state.
 **Automatic rollback.** `deploy/aws/deploy.sh deploy` pulls, starts the `db` container and
 waits for it (if it does not come up, the compose file of the last deploy that came up is
 put back and `db` restarted with it), stops the app, takes a
-snapshot of both kinds of storage (the SQLite files are copied to `/data/db/predeploy` on the
-`app-db` volume; each PostgreSQL database that exists is copied to `<name>_predeploy`, and
-one that does not is recorded as absent), records the running image in `previous-image`,
-and starts the new image. If `/health` does not
-report the new commit within about three minutes, it starts the previous image again and
-restores that image's storage from the snapshot: for a SQLite image the files, and the
-PostgreSQL databases as recorded (one that did not exist before is dropped); for a
-PostgreSQL image the databases, after putting back the compose file from before the deploy.
-A failed pull, or a database that does not become ready, stops the deploy before the running
-app is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
+snapshot of the databases (each one that exists is copied to `<name>_predeploy`, and one
+that does not is recorded as absent), records the running image in `previous-image`, and
+starts the new image. If `/health` does not
+report the new commit within about three minutes, it puts back the compose file from before
+the deploy, restores the databases from the snapshot (one that did not exist before is
+dropped) and starts the previous image again.
+A failed pull, a database that does not become ready, or an image that does not keep its
+records in PostgreSQL (one from before the cutover) stops the deploy before the running app
+is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
 live demo**, waits for the React home it lands on, and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails,
 the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot
 stop it half way (its log is `deploy-rollback.log` on the host). Either way the workflow run
@@ -287,20 +285,19 @@ turn it back on from **Actions → Nightly**.
 
 **Nightly reset.** Last, the nightly run calls `.github/workflows/demo-reset.yml`, which
 runs `deploy.sh reset` on the host and then the visitor check.
-The script stops the app, sets the records aside (`app.db` to `/data/db/prereset` for an
-image on SQLite, the database `authority_app` renamed to `authority_app_prereset` for one on
-PostgreSQL) and the uploaded mugshots to `/data/uploads/prereset`, and starts the app, whose
-migrations and demo seeder build the dataset again with dates relative to that day. Which
-kind is reset is read from the image the app container runs, not from `.env`. The accounts
-(`auth.db`, or the database `authority_auth`) are kept, so accounts,
+The script stops the app, sets the records aside (the database `authority_app` renamed to
+`authority_app_prereset`) and the uploaded mugshots to `/data/uploads/prereset`, and starts
+the app, whose migrations and demo seeder build the dataset again with dates relative to that
+day. The image reset is the one the app container runs, not the one `.env` names. The accounts
+(the database `authority_auth`) are kept, so accounts,
 passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
 the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
 for under a minute. If it does not come back healthy, or the visitor check afterwards
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
 emails you. The set-aside data stays until the next reset. If putting it back fails,
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
-until you recover the data from `/data/db/prereset` (or the database
-`authority_app_prereset`) and remove that file. The script refuses
+until you recover the data from the database `authority_app_prereset` (and the mugshots from
+`/data/uploads/prereset`) and remove that file. The script refuses
 to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
@@ -391,12 +388,12 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   (and the same for `authority_auth`, whose dump holds every password hash and authenticator
   key: keep it mode 600 and off shared storage, and delete it when done), then `scp` them down.
   The runbook's "Restore" section restores one.
-- **The SQLite files from before the cutover** (kept until 1.6D PR 8; `auth.db` holds the
-  pre-cutover password hashes and authenticator keys):
-  `(umask 077; docker run --rm -v authority-records_app-db:/db:ro alpine tar czf - -C /db . > db-backup.tgz)`.
-  The SQLite app no longer writes them, so nothing needs stopping. Keep the file mode 600 and off
-  shared storage, and delete it when done. The runbook's "Back up" covers the keys and the uploads
-  the same way.
+- **The SQLite files from before the cutover** are on the `app-db` volume, mounted nowhere since
+  1.6D PR 8. They are not a backup of anything that runs: `auth.db` holds every account, password
+  hash and authenticator key as they were on the cutover day, and a deploy of a commit from before
+  the cutover would start on them. Once the first deploy after 1.6D PR 8 has passed, delete the
+  volume on the host: `cd /opt/authority-records && docker volume rm authority-records_app-db`.
+  The runbook's "Back up" covers the keys and the uploads.
 
 ### Scaling
 

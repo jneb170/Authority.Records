@@ -112,8 +112,9 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "Demo sample record seeding failed; demo user can still sign in.");
             }
 
-            // The nightly reset empties app.db and keeps auth.db, so an agency a jurisdiction admin set up on the demo
-            // (roadmap 1.26) has lost its settings: it gets its defaults again, on the jurisdiction's state.
+            // The nightly reset empties the records database and keeps the accounts one, so an agency a jurisdiction
+            // admin set up on the demo (roadmap 1.26) has lost its settings: it gets its defaults again, on the
+            // jurisdiction's state.
             try
             {
                 await ApplyMissingAgencyDefaultsAsync(sp, authDb, jurisdiction, agency.Id, logger);

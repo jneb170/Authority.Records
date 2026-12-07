@@ -1,12 +1,10 @@
 using Infrastructure.IntegrationTests.Common;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -104,52 +102,7 @@ public sealed class PostgresDatabaseStartupTests
         await PostgresDatabaseStartup.RequireTheModelsTablesAsync(app, database.Name);
     }
 
-    /// <summary>
-    /// A start whose account import fails (here the file is not an accounts file) leaves both databases built but empty,
-    /// since a failed copy commits nothing. The next start, which the container makes by itself, finds them empty and
-    /// imports, instead of letting the seeder fill the accounts (roadmap 1.6D, PR 4).
-    /// </summary>
-    [PostgresFact]
-    public async Task AFailedImport_IsTriedAgain_ByTheNextStart()
-    {
-        await using var host = new ImportingStart();
-        await host.WriteFileAsync("CREATE TABLE \"Incidents\" (\"Id\" TEXT PRIMARY KEY)");
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
-        Assert.Contains("no AspNetUsers table", error.Message);
-        Assert.Equal("0", await host.UsersAsync());
-
-        await host.WriteAccountsFileAsync();
-        await host.StartAsync();
-
-        Assert.Equal("1", await host.UsersAsync());
-    }
-
-    /// <summary>
-    /// After the cutover the records hold rows. An accounts database emptied then (every account deleted, the tables
-    /// truncated) is not filled again from the file, which holds the accounts as they were on the day of the cutover.
-    /// </summary>
-    [PostgresFact]
-    public async Task AnEmptiedAccountsDatabase_BesideRecordsThatHoldRows_IsNotFilledAgain()
-    {
-        await using var host = new ImportingStart();
-        await host.WriteAccountsFileAsync();
-        await host.StartAsync();
-        Assert.Equal("1", await host.UsersAsync());
-
-        await host.ExecuteAsync(host.AppName,
-            "INSERT INTO \"NameDuplicateScanStates\" (\"Id\", \"JurisdictionId\", \"LastNamesScanned\", \"LastPairsFound\", \"LastPairsClosed\") " +
-            "VALUES (gen_random_uuid(), gen_random_uuid(), 0, 0, 0)");
-        await host.ExecuteAsync(host.AuthName,
-            "TRUNCATE auth.\"AspNetUserTokens\", auth.\"AspNetUserLogins\", auth.\"AspNetUserClaims\", auth.\"AspNetUserRoles\", " +
-            "auth.\"UserAgencies\", auth.\"AspNetUsers\", auth.\"AspNetRoleClaims\", auth.\"AspNetRoles\", auth.\"Agencies\", auth.\"Jurisdictions\" CASCADE");
-
-        await host.StartAsync();
-
-        Assert.Equal("0", await host.UsersAsync());
-    }
-
-    /// <summary>The host's startup path with its real provider options, on two new databases and an import file.</summary>
+    /// <summary>The host's startup path with its real provider options, on two new databases.</summary>
     // Since the cutover (1.6D PR 6) the start migrates. EF's migrator reads its history table to learn whether it exists,
     // and logged that read, failing on a new database, as an error on every first start; the smoke job fails on any.
     [PostgresFact]
@@ -157,7 +110,7 @@ public sealed class PostgresDatabaseStartupTests
     {
         var errors = new ErrorLog();
         using var logs = LoggerFactory.Create(builder => builder.AddProvider(errors).SetMinimumLevel(LogLevel.Information));
-        await using var host = new ImportingStart(logs);
+        await using var host = new FreshStart(logs);
 
         await host.StartAsync();
 
@@ -172,7 +125,7 @@ public sealed class PostgresDatabaseStartupTests
     [PostgresFact]
     public async Task EachStart_SaysWhetherTheRecordsDatabaseHoldsNothing()
     {
-        await using var host = new ImportingStart();
+        await using var host = new FreshStart();
 
         Assert.True(await host.PrepareAsync());
         Assert.True(await host.PrepareAsync());
@@ -186,7 +139,7 @@ public sealed class PostgresDatabaseStartupTests
     [PostgresFact]
     public async Task ADatabaseHoldingOnlyAnEmptyHistory_IsMigrated_ByTheNextStart()
     {
-        await using var host = new ImportingStart();
+        await using var host = new FreshStart();
         foreach (var name in new[] { host.AppName, host.AuthName })
         {
             await host.CreateDatabaseAsync(name);
@@ -205,7 +158,7 @@ public sealed class PostgresDatabaseStartupTests
     [PostgresFact]
     public async Task ADatabaseBuiltFromTheModel_BeforeTheCutover_IsRefused_AndLeftAsItWas()
     {
-        await using var host = new ImportingStart();
+        await using var host = new FreshStart();
         await host.BuildFromTheModelAsync();
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
@@ -221,7 +174,7 @@ public sealed class PostgresDatabaseStartupTests
     [PostgresFact]
     public async Task AnAccountsDatabase_HoldingTheRecordsMigrations_IsRefused_AsOneDatabaseUnderTwoNames()
     {
-        await using var host = new ImportingStart();
+        await using var host = new FreshStart();
         await host.StartAsync();
         var records = await host.ScalarAsync(host.AppName, "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
         await host.ExecuteAsync(host.AuthName,
@@ -255,14 +208,13 @@ public sealed class PostgresDatabaseStartupTests
         }
     }
 
-    private sealed class ImportingStart : IAsyncDisposable
+    private sealed class FreshStart : IAsyncDisposable
     {
         private readonly NpgsqlConnectionStringBuilder _server = new(PostgresTestServer.ConnectionString!) { Pooling = false };
-        private readonly string _file = Path.Combine(Path.GetTempPath(), $"import-{Guid.NewGuid():N}.db");
         private readonly IConfiguration _configuration;
         private readonly ServiceProvider _services;
 
-        public ImportingStart(ILoggerFactory? efLogs = null)
+        public FreshStart(ILoggerFactory? efLogs = null)
         {
             var suffix = Guid.NewGuid().ToString("N");
             AppName = $"authority_test_{suffix}_app";
@@ -274,7 +226,6 @@ public sealed class PostgresDatabaseStartupTests
                     ["ConnectionStrings:PostgresAppConnection"] = On(AppName),
                     ["ConnectionStrings:PostgresAuthConnection"] = On(AuthName),
                     [PostgresDatabaseStartup.WaitSecondsKey] = "5",
-                    [LegacyAuthImport.SqlitePathKey] = _file,
                 })
                 .Build();
             var services = new ServiceCollection();
@@ -332,38 +283,6 @@ public sealed class PostgresDatabaseStartupTests
             await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
         }
 
-        public async Task WriteFileAsync(string sql)
-        {
-            SqliteConnection.ClearAllPools();
-            File.Delete(_file);
-            await using var sqlite = new SqliteConnection($"Data Source={_file};Pooling=False");
-            await sqlite.OpenAsync();
-            await using var command = sqlite.CreateCommand();
-            command.CommandText = sql;
-            await command.ExecuteNonQueryAsync();
-        }
-
-        /// <summary>An accounts file with one user, as the demo's auth.db holds.</summary>
-        public async Task WriteAccountsFileAsync()
-        {
-            SqliteConnection.ClearAllPools();
-            File.Delete(_file);
-            await using var sqlite = new AuthDbContext(new DbContextOptionsBuilder<AuthDbContext>()
-                .UseSqlite($"Data Source={_file};Pooling=False").Options);
-            await sqlite.Database.EnsureCreatedAsync();
-            sqlite.Users.Add(new ApplicationUser
-            {
-                UserName = "kept@example.test",
-                NormalizedUserName = "KEPT@EXAMPLE.TEST",
-                Email = "kept@example.test",
-                NormalizedEmail = "KEPT@EXAMPLE.TEST",
-                SecurityStamp = Guid.NewGuid().ToString(),
-                FirstName = "Kept",
-                LastName = "Account",
-            });
-            await sqlite.SaveChangesAsync();
-        }
-
         public async Task<string?> UsersAsync()
         {
             await using var connection = new NpgsqlConnection(On(AuthName));
@@ -411,9 +330,6 @@ public sealed class PostgresDatabaseStartupTests
                     await drop.ExecuteNonQueryAsync();
                 }
             }
-
-            SqliteConnection.ClearAllPools();
-            File.Delete(_file);
         }
     }
 

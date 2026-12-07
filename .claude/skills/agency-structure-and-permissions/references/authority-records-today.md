@@ -84,7 +84,7 @@ is a visible edit to that file.
 
 **Per-agency roles (migration step 4).** Each agency can change which permissions any of its roles
 holds on Administration > Roles (`Pages/Admin/Roles.razor`, `admin.roles`, Admin by default). A changed
-role is one `AgencyRole` row in `app.db` (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
+role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
 a role never changed has no row, and a row whose `Permissions` is null (the agency chose the default
 again) follows the default, including permissions later added to it. `IAgencyRolePermissions` answers
 every check for the user's active agency from a cache that the command clears; the UI's
@@ -100,7 +100,7 @@ dated role assignments (a user's roles are still Identity roles, the same in eve
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
 locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. Warrants (`warrants`, roadmap 1.16) likewise: `warrant.read` in every role's reads, `.serve` with the writes, `.recall` for dispatchers, records, supervisors and admins, `.write` and `.validate` for records, supervisors and admins, `.confidential` (sealed warrants) for records only, `.delete` with supervision. A switched-off module is an `AgencyModule`
-row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
+row in the records database (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
 `IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
@@ -244,11 +244,13 @@ restricted in the creating save, through the ledger, with the unit on its access
 (`RecordAccessListEntry.LimitedTo`: a juvenile's record in the unit stays hidden from members without `restricted.juvenile`;
 an entry a person set still covers every category). Each audit row names, when written,
 the restrictable record it is about (`AuditLogReadModel.RestrictedRecordId`), and the audit viewers withhold the row by it
-too. Since 4c's fourth part a name of the shared index that is only a juvenile subject (D15: on records only as the
-person who made them Juvenile) is hidden in every read of the index from a user who does not qualify for Juvenile and can
-see none of its records: the Visibility filter on `Name`, and `WhereVisibleTo` on the name read model (`WhereNameAllows`
-for a read that keeps its own permission check), both reading `JuvenileOnlyNameRecords`, which the stamper keeps in the
-save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
+too, and by the record a part it names is on, worked out when read (a row from before #583 naming a release copy or
+a pseudonym, and no incident in its payload, carries no stamp). Since 4c's fourth part a name of the shared index that is
+only a juvenile subject (D15: on records only as the person who made them Juvenile) is hidden in every read of the
+index from a user who does not qualify for Juvenile and can see none of its records: the Visibility filter on `Name`,
+and `WhereVisibleTo` on the name read model (`WhereNameAllows` for a read that keeps its own permission check), both
+reading `JuvenileOnlyNameRecords`, which the stamper keeps in the save. A new read of the name read model or the
+duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
 in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
 order's candidate search matches the whole index. The warrant and order checks on a name look past D15 (the owner's decision

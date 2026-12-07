@@ -52,7 +52,7 @@ the two spec-progress sessions (#484, #485) all merged.
 |---|---|---|
 | 1. 1.4 PR 4c: prints, exports, refusals, settings, arrests | done | #489 |
 | 2. 1.9 PR 4: vehicles on reports | PR 4 done; PR 5 to 7 left | #490 |
-| 3. 1.6D PR 7: retire SQL Server | PR 7 done; PR 8 left | #491 |
+| 3. 1.6D PR 7: retire SQL Server | PR 7 done; PR 8 done later (1.6D closed) | #491, #591 |
 | 4. web-citations PR 3b | PR 3b done; PR 4, 5, 7, 8 left | #492 |
 | 5. web-incidents PR 6: NIBRS segments on the React incident | done; the arrestees, the Texas panels and recording the state's acceptance or deletion stay on the classic page, "a later slice" | #497 (on #494, 1.2 PR 6c) |
 | 6. 1.1 | PR 6b (case page supplement review), PR 7 (arrest review, off by default) and PR 8 (reopen on request) done; the spec's Report line is still unticked (see "Owner decisions waiting") | #499, #501, #502 |
@@ -205,9 +205,9 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).
-  - 1.4: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 (no incident in their payload) to their incident when the log is read, as it does a filing's; no migration (decided 7 December, about 18:30 UTC), Opus `xhigh`, queued;
+  - ~~1.4: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 (no incident in their payload) to their incident when the log is read, as it does a filing's; no migration (decided 7 December, about 18:30 UTC).~~ Done: the viewers work out a copy's and a pseudonym's incident when the log is read, for the withholding and the text search (the 1.4 spec's Progress list);
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
-  - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
+  - ~~1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;~~ Done: the 1.19 spec's Progress list, "1.27 follow-up".
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
@@ -274,7 +274,7 @@ The owner answered "All as recommended" on 7 December (about 09:30 CST) on #579'
 
 ## Owner decisions (7 December, about 18:30 UTC)
 
-The owner answered "All as recommended" on 7 December (12:30 CST) on #583's questions and #582's question 1, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions (6 December 2026)", last entry): a refused release request's log names the incidents the request named and neither row names the requester, and a refused change writes no `RestrictedRecordRefused` row and keeps its timing (any change is decided with #505), kept; #582's known limits are accepted (the deferred decision reads the restriction, grants and access lists when the drain runs, normally 2 to 8 s after the attempt, and a check is lost with its "not found" row if the audit store refuses that row). Queued: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 to their incident when the log is read, Opus `xhigh`.
+The owner answered "All as recommended" on 7 December (12:30 CST) on #583's questions and #582's question 1, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions (6 December 2026)", last entry): a refused release request's log names the incidents the request named and neither row names the requester, and a refused change writes no `RestrictedRecordRefused` row and keeps its timing (any change is decided with #505), kept; #582's known limits are accepted (the deferred decision reads the restriction, grants and access lists when the drain runs, normally 2 to 8 s after the attempt, and a check is lost with its "not found" row if the audit store refuses that row). Queued, and since done (the 1.4 spec's Progress list): the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 to their incident when the log is read, Opus `xhigh`.
 
 ## Owner decisions (7 December, about 19:00 UTC)
 
@@ -283,6 +283,10 @@ The owner answered "All as recommended" on 7 December (13:00 CST) on #584's (dec
 ## Owner decisions (7 December, about 19:40 UTC)
 
 The owner answered "As recommended" on 7 December (13:40 CST) on #588's question, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 19:40 UTC)"): the versionless-save check reads the incident's version when the save is read, not in the save's own write, so a pseudonym withdrawal committed in that same instant is not caught; accepted as a known limit, as the same gap is for a child write beside a submission for review (roadmap 1.1).
+
+## Owner decisions (7 December, about 20:10 UTC)
+
+The owner answered "All as recommended" on 7 December (14:10 CST) on the nine open questions of spec 1.13 (`Documents/specs/1.13-organization-index.md`, "Owner decisions (7 December 2026)"): organizations stay in the name index; gangs are left out of 1.13 and a roadmap item 4.12, "Gang intelligence under CCP ch. 67 and 28 CFR Part 23", is added, built only if an agency asks; organization type and contact role labels are fixed; the unused organization picklists are retired; existing business names stay "type not recorded"; contacts are due for review after 12 months; religious, nonprofit, school and unclassified organizations allow building contacts only. 1.13 is re-sized from M to L.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
@@ -314,7 +318,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 5. **1.9: PR 6, then PR 7.** PR 6 (the React screens) `high`; PR 7 (the citation's vehicle, with a
    backfill) `xhigh`. Model and effort as the spec gives them.
 6. **1.6D PR 8** (close out: remove the account import and the SQLite handling in `deploy.sh`, finish the
-   documents, mark 1.6D done). `xhigh`. After the same gate as PR 7.
+   documents, mark 1.6D done). `xhigh`. After the same gate as PR 7. Done: #591.
 7. **web-citations: PR 4 (in work, per the conductor), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
    folder; PR 7 (issue and delete) and PR 8 (narratives, print, export) are `xhigh` because a citation
    is a legal document.

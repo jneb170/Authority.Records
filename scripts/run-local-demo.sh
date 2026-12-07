@@ -150,7 +150,7 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
   echo "Wiping $WORK/data"
   rm -rf -- "${WORK:?}/data"
 fi
-mkdir -p "$WORK/data/db" "$WORK/data/keys" "$WORK/data/uploads/mugshots"
+mkdir -p "$WORK/data/keys" "$WORK/data/uploads/mugshots"
 
 # 4b. PostgreSQL: a role and two databases with the ICU en-US collation the demo host
 #     uses (a local cluster defaults to C.UTF-8, which sorts by code point). The app applies the
