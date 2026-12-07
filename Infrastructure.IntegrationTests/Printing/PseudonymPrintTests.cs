@@ -362,7 +362,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         await using (var db = CreateDb())
             given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
 
-        // The victim's home (found through their name record's address, its street line written with a full stop) is withheld
+        // The victim's home (found through their name record's address, though the report writes its street line with a full stop) is withheld
         // on the incident whose victim has the pseudonym, and another address there is kept; another incident at the home,
         // with no pseudonym in force, keeps it.
         Assert.Equal([PseudonymSubstitution.WithheldCell, "200 Elm St, Austin", "100 Larkspur Ln, Austin"],
