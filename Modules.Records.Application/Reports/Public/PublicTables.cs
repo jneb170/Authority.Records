@@ -320,11 +320,11 @@ public static class PublicSuppressionRules
                 return null;
             bool Known(int i) => earlier.Printed(i, values[i]);
             var smalls = Enumerable.Range(0, values.Count).Count(i => first[i] == PublicSuppression.Small && !Known(i));
-            var threshold = minimum + smalls * (minimum - 2);
-            if (values[added] >= threshold)
+            var bound = minimum + smalls * (minimum - 2);
+            if (values[added] >= bound)
                 return null;
             var larger = Enumerable.Range(0, values.Count)
-                .Where(i => i != added && first[i] == PublicSuppression.None && !Known(i) && values[i] >= threshold)
+                .Where(i => i != added && first[i] == PublicSuppression.None && !Known(i) && values[i] >= bound)
                 .OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault();
             if (larger is null)
                 return null;
