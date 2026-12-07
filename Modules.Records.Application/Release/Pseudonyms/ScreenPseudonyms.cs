@@ -342,7 +342,8 @@ internal sealed class ScreenPseudonyms
     /// is withdrawn nothing is screened, so that copy would replace the record's text. With the versions moved, a save from
     /// such a form is refused as stale (409 <c>concurrency</c>), and its user reloads the record as it now is. Saves that
     /// carry no version (the incident's details on the older screen, a vehicle's, property's or person's entry on the
-    /// report) are guarded by the record's lock only.
+    /// report) are not covered: the withdrawal takes no lock, so a form open under the record's lock can still send the
+    /// screened copy back after it (a known limit).
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
     {

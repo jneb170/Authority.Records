@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -77,15 +78,30 @@ internal sealed class AuditLogPseudonyms
         var agencies = await inForce.Select(p => p.AgencyId).Distinct().ToListAsync(cancellationToken);
         var showing = new HashSet<Guid>();
         foreach (var agencyId in agencies)
-            if (await PseudonymScreens.IsOnAsync(db, agencyId, cancellationToken))
+            if (await ScreensShowPseudonymsAsync(db, agencyId, cancellationToken))
                 showing.Add(agencyId);
         return showing.Count == 0 ? None : new AuditLogPseudonyms(reader, user, showing);
     }
 
     /// <summary>
+    /// Whether the agency's screens show pseudonyms, as <see cref="PseudonymScreens.IsOnAsync"/> decides it, with its settings
+    /// read past the jurisdiction filter: the super-user's viewer decides for agencies of every jurisdiction, and a
+    /// filtered read would give them the defaults instead of their own settings.
+    /// </summary>
+    private static async Task<bool> ScreensShowPseudonymsAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var stored = await db.AgencyConfigurations.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction])
+            .Where(c => c.AgencyId == agencyId)
+            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
+            .ToListAsync(cancellationToken);
+        return AgencySettings.From(stored).Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On;
+    }
+
+    /// <summary>
     /// The rows among <paramref name="rows"/> tied to an incident with a pseudonym in force that this reader may not see the
-    /// victim's name on. A row about an incident or a case whose record could not be worked out, and which was not stamped
-    /// with one when written, is withheld too (fails closed).
+    /// victim's name on. A row about an incident or a case of such an agency whose record could not be worked out, and which
+    /// was not stamped with one when written, is withheld too (fails closed).
     /// </summary>
     public async Task<HashSet<Guid>> WithheldRowsAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, AuditRowRecords named, CancellationToken cancellationToken)
@@ -94,8 +110,11 @@ internal sealed class AuditLogPseudonyms
         if (!MayHide || rows.Count == 0)
             return withheld;
 
+        // Only an agency with a pseudonym in force where its screens show it can have one on the record: another agency's
+        // undecided rows are left to the restricted-record rule.
         foreach (var row in rows)
             if (named.Undecided.Contains(row.Id) && row.RestrictedRecordId is null
+                && row.AgencyId is { } rowAgency && _agencies.Contains(rowAgency)
                 && (row.RecordType == RestrictableRecordTypes.Incident || row.RecordType == AuditSubjects.Case))
                 withheld.Add(row.Id);
 
