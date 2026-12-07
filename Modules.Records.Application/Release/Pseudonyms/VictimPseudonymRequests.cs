@@ -214,6 +214,11 @@ public sealed class WithdrawVictimPseudonymHandler(IApplicationDbContext db, ITe
         var pseudonym = await PseudonymRules.FindAsync(db, request.Id, cancellationToken);
         pseudonym.EnsureVersion(request.ExpectedVersion);
         pseudonym.Withdraw(request.Reason, tenant.GetUserId(), DateTime.UtcNow);
+        // A form loaded while the pseudonym was in force holds text screened by it; once withdrawn, nothing would tell that
+        // copy, sent back unchanged, from the record's own text. Moving the versions refuses it as stale (roadmap 1.27 PR 3).
+        // What the report says is unchanged, so this is neither frozen by its review nor a change by this user.
+        await ScreenPseudonyms.MoveScreenedVersionsAsync(db, pseudonym.OwnerId, cancellationToken);
+        db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.PseudonymWithdrawal);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

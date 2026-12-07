@@ -43,6 +43,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
@@ -352,6 +353,46 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.False(seen.DriverWithheld);
         Assert.Equal("Alma Pseudovictim was driving.", seen.Remarks);
         Assert.Contains(Rows(nameof(GetReportVehiclesQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task A_vehicles_and_a_locations_own_pages_keep_the_victims_true_name_on_their_person_links()
+    {
+        // The owner's ruling of 7 December 2026 on #569, question 2: index records, like a name's own page.
+        var report = await ReportAsync();
+        var vehicle = (await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord",
+            StyleCode = "4D", PrimaryColorCode = "SIL", VehicleTypeCode = VehicleTypes.Automobile,
+        }, null))).Id;
+        await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, vehicle,
+            await RoleAsync(PicklistTypes.VehicleInvolvementRole, "VictimVehicle"), null, new ReportVehicleFactsInput { NoPlateSeen = true }));
+        await Send(new LinkVehiclePersonCommand(vehicle, report.VictimNameId, VehiclePersonRoles.RegisteredOwner,
+            VehiclePersonBases.Registration, DateTime.UtcNow.Date.AddYears(-1)));
+        // The victim lives where the incident happened.
+        var locationId = await CreateLocationAsync("Larkspur Ln", "Austin");
+        await using (var db = CreateDb())
+        {
+            var victim = await db.Names.SingleAsync(n => n.Id == report.VictimNameId);
+            db.Entry(victim).Property(nameof(Name.PrimaryLocationId)).CurrentValue = locationId;
+            var incident = await db.Incidents.SingleAsync(i => i.Id == report.IncidentId);
+            db.Entry(incident).Property(nameof(Incident.LocationId)).CurrentValue = locationId;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        long locationNumber;
+        await using (var db = CreateDb())
+            locationNumber = await db.Locations.Where(l => l.Id == locationId).Select(l => l.RecordNumber).SingleAsync();
+        ActWith(NonHolder);
+
+        var link = Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.PersonLinks!);
+        Assert.Equal(report.VictimNameId, link.NameId);
+        Assert.Equal(("Pseudovictim", "Alma"), (link.LastOrBusinessName, link.FirstName));
+        Assert.Contains((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements!, i => i.OwnerId == report.IncidentId);
+
+        var groups = (await Send(new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Location, locationNumber)))!.Groups;
+        Assert.Contains(groups.Single(g => g.Title == "Related Names").Items, i => i.Title == "Pseudovictim, Alma");
+        Assert.Contains(groups.Single(g => g.Title == "Related Incidents").Items, i => i.RecordNumber == report.RecordNumber);
     }
 
     [Fact]

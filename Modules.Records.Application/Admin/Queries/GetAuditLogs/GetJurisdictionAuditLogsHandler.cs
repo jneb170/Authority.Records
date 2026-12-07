@@ -51,6 +51,7 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
         var managesAudit = _currentUser?.HasPermission(Permissions.AuditManage) == true;
 
         return AuditLogQueryExecutor.ExecuteAsync(
-            _db, query, scopedRequest, _userLookupService, managesAudit, cancellationToken, linkAccess: _db.Access);
+            _db, query, scopedRequest, _userLookupService, managesAudit, cancellationToken, linkAccess: _db.Access,
+            currentUser: _currentUser);
     }
 }

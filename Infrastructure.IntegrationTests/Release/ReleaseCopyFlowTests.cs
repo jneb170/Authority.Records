@@ -486,6 +486,37 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_protected_victims_dates_of_birth_are_withheld_from_free_text_in_every_form_and_no_one_elses()
+    {
+        // The victim (pseudonym) born 1 June 1980; a witness born 2 March 1975, who is not protected.
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"), ("Bystander", "Ray", new DateTime(1975, 3, 2), "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "The victim gave her date of birth as 6/1/1980 (June 1st, 1980). Ray Bystander, born 3/2/1975, saw it."));
+
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        var withheld = narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)).ToList();
+
+        // Roadmap 1.27 PR 3 (the owner's ruling of 7 December 2026 on #569): a protected person's recorded date of birth is a
+        // mandatory span, in figures and in words; the witness's is the clerk's to decide.
+        Assert.Contains("6/1/1980", withheld);
+        Assert.Contains("June 1st, 1980", withheld);
+        Assert.DoesNotContain(withheld, w => w.Contains("1975"));
+        Assert.All(narrative.MandatorySpans.Where(s => narrative.Value!.Substring(s.Start, s.Length).Contains("1980")),
+            s => Assert.Null(s.Replacement));
+
+        // A preparer without records.pseudonym is shown the date masked, and since the copy withholds it they may include
+        // the text without withholding it themselves.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+        var masked = Element(await WorkbenchAsync(copyId), narrative.Key);
+        Assert.DoesNotContain("1980", masked.Value);
+        await DecideAsync(copyId, [Include(narrative.Key, reviewed: true)]);
+        Assert.Equal(ReleaseCopies.Included, Element(await WorkbenchAsync(copyId), narrative.Key).Decision);
+    }
+
+    [Fact]
     public async Task A_pseudonym_follows_the_victim_through_a_merge_of_their_two_names()
     {
         // The same victim entered twice on the report, the pseudonym recorded on one, then the names merged.

@@ -721,6 +721,10 @@ internal sealed class ReleaseProtections
         foreach (var (person, guard) in guardOf.Where(g => g.Value != Guard.None))
         {
             result._protectedPeople.Add(person);
+            // Every date of birth recorded for the person, the name record's and each copy a record made, in the forms free
+            // text writes one (roadmap 1.27 PR 3, the owner's ruling of 7 December 2026 on #569, question 3; D15).
+            foreach (var birth in BirthsOf(person, null))
+                result.AddBirth(birth);
             if (names.GetValueOrDefault(person) is not { } name)
                 continue;
             var pseudonym = pseudonymOf.GetValueOrDefault(person);
@@ -926,6 +930,14 @@ internal sealed class ReleaseProtections
     {
         foreach (var value in values.Where(v => !string.IsNullOrWhiteSpace(v)))
             Terms.Add(new ProtectedTerm(value!.Trim(), IsPhone: false, pseudonym));
+    }
+
+    /// <summary>A date of birth, found whole in its numeric and written forms (<see cref="ProtectedTerm.IsDate"/>).</summary>
+    private void AddBirth(DateTime? birth)
+    {
+        if (birth is { } date)
+            Terms.Add(new ProtectedTerm(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                IsPhone: false, null, IsDate: true));
     }
 
     private void AddPhone(string? phone)

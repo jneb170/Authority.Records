@@ -265,6 +265,9 @@ public sealed class RecordVisibilityCoverageTests
         // A restriction's change releases the lock of a holder who may no longer see the record, even when the user making
         // it lost sight of the record by it (PR 4c); the record is read for its lock only, and nothing of it is shown.
         ["Restrictions/RecordRestrictionRequests.cs"] = 3,
+        // The audit viewers find the incidents an arrest is linked to, whatever the reader may see, only to decide whether a
+        // row about a part of the arrest is withheld for a victim pseudonym (roadmap 1.27 PR 3); only ids are read.
+        ["Admin/Queries/GetAuditLogs/AuditLogPseudonyms.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);
