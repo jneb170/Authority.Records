@@ -11,6 +11,9 @@ const asked: string[] = [];
 let awaiting: unknown[] = [];
 let returned: unknown[] = [];
 let arrestsAwaiting: unknown[] = [];
+// The arrest reports returned to the user (#499), counted apart from the reads above, which tests list exactly.
+let arrestsReturned: unknown[] = [];
+const askedArrestsReturned: string[] = [];
 let reopenRequests: unknown[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
@@ -80,6 +83,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('arrests-awaiting');
         return Promise.resolve(page(arrestsAwaiting));
+      },
+    },
+    arrestsReturnedToMeQuery: {
+      ...actual.arrestsReturnedToMeQuery,
+      queryFn: () => {
+        askedArrestsReturned.push('arrests-returned');
+        return Promise.resolve(page(arrestsReturned));
       },
     },
     awaitingReopenRequestsQuery: {
@@ -184,6 +194,8 @@ beforeEach(() => {
   awaiting = [];
   returned = [];
   arrestsAwaiting = [];
+  arrestsReturned = [];
+  askedArrestsReturned.length = 0;
   reopenRequests = [];
   failAwaiting = false;
   caseCounts = {};
@@ -392,6 +404,37 @@ describe('the home page', () => {
     const table = await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' });
     expect(within(table).getByText('AR-2026-000001')).toBeInTheDocument();
     expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
+  });
+
+  it('lists the arrest reports returned to their author with what to fix, only for a holder of arrest.write (#499)', async () => {
+    arrestsReturned = [
+      {
+        reviewId: 'ar2',
+        arrestId: 'a2',
+        recordNumber: 20002,
+        arrestNum: 'AR-2026-000002',
+        submittedByName: 'D. Reyes',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+        returnComments: 'Add the second charge.',
+        returnedByName: 'Sgt. Ortiz',
+        returnedAtUtc: '2026-11-27T16:00:00Z',
+      },
+    ];
+    const { container } = mount();
+    const table = await screen.findByRole('grid', { name: 'Arrest reports returned to me' });
+    expect(within(table).getByText('AR-2026-000002')).toBeInTheDocument();
+    expect(within(table).getByText('Add the second charge.')).toBeInTheDocument();
+    expect(within(table).getByText('Sgt. Ortiz')).toBeInTheDocument();
+    expect(table.querySelector('[data-href]')?.getAttribute('data-href')).toBe('/app/arrests/a2');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('does not ask a reader of arrests who may not write them for the arrest reports returned to them', async () => {
+    permissions = ['records.read', 'arrest.read'];
+    mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    expect(askedArrestsReturned).toEqual([]);
+    expect(screen.queryByRole('grid', { name: 'Arrest reports returned to me' })).toBeNull();
   });
 
   it('lists the requests to reopen a closed report only for a holder of incident.reopen (1.1 PR 8)', async () => {

@@ -94,6 +94,19 @@ describe('the steps', () => {
     expect(arrestWithheldReason(pending, true, true)).toMatch(/someone else must approve/);
     expect(arrestWithheldReason(pending, false, true)).toBeUndefined();
   });
+
+  it('names why Return is not offered to an author who may approve their own arrest report (#499)', () => {
+    const selfApproving = baseReview(
+      {
+        canApprove: true,
+        canReturn: false,
+        cannotReturnReason: 'You wrote or changed this arrest report. Withdraw it instead.',
+      },
+      { reviewStatus: 'Pending' },
+    );
+    expect(arrestWithheldReason(selfApproving, true, true)).toMatch(/Withdraw it instead/);
+    expect(arrestWithheldReason(selfApproving, false, true)).toBeUndefined();
+  });
 });
 
 describe('the panel', () => {
