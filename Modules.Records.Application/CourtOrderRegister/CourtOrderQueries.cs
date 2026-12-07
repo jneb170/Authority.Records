@@ -198,7 +198,7 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// The person's other records, which no scope line can carry (PR 3b): warrants on a matched name record and protection
 /// orders naming one, each shown to the readers of its own module (a sealed warrant only with <c>warrant.confidential</c>).
 /// Each is decided by a set-aside (<c>HandledByHand</c> where the order reaches it and the agency deals with it outside the
-/// register); the certificate lists them as not covered.
+/// register); those handled by hand the certificate lists as not covered.
 /// </param>
 /// <param name="UndecidedCount">Candidates and other records neither in the scope nor set aside, those the caller cannot open included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
 /// <param name="HiddenCount">Candidates and other records the caller cannot open: they need someone who can.</param>

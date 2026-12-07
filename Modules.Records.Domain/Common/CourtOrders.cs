@@ -61,7 +61,8 @@ public static class CourtOrders
 
     /// <summary>
     /// Records the search lists beside the candidates as the person's other records: each is set aside or handled by hand,
-    /// never put on a scope line, and the certificate lists them as not covered (3.3 PR 3b and PR 10).
+    /// never put on a scope line; those the order reaches (handled by hand) the certificate lists as not covered (3.3 PR 3b
+    /// and PR 10).
     /// </summary>
     public static readonly IReadOnlyList<string> OtherRecordTypes = [WarrantRecord, ProtectionOrderRecord];
 
