@@ -247,7 +247,7 @@ public sealed class AuditBehaviorTests
         Assert.Equal(
             [AuditSubject.ByNumber(AuditSubjects.Incident, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 10024), AuditSubject.ById(AuditSubjects.Incident, primary)],
             arrest.Subjects);
-        Assert.Equal("Refused (no permission): change to incident 10023 (CreateArrest).", arrest.Message);
+        Assert.Equal("Refused (no permission): change to incident 10023 and 2 more (CreateArrest).", arrest.Message);
         Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, copyIncident), AuditSubject.ById(AuditSubjects.ReleaseRequest, requestId)],
             _writer.Entries[1].Subjects);
         // An empty id is the request's own mistake, answered by validation: never a record.

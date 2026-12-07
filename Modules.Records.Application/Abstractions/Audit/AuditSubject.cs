@@ -37,8 +37,10 @@ public static class AuditSubjects
     public const string CaseFiling = "CaseFiling";
 
     /// <summary>
-    /// A task on a case, by its id: what a command on the task alone is about. Its change rows are the case's (<see cref="Case"/>);
-    /// an access row names the task because the request carries only the task's id (roadmap 1.4, #500).
+    /// A task on a case, by its id: what a command on the task alone is about (roadmap 1.4, #500). Its change rows are typed
+    /// <see cref="Case"/> with the task's id and its incident in their payload; an access row carries only what the request
+    /// sent, the task's id, so it names a task, which <c>AuditRecordStamp</c> resolves to the task's incident (a row typed
+    /// <see cref="Case"/> is read as a case's id).
     /// </summary>
     public const string CaseTask = "CaseTask";
 
@@ -52,8 +54,9 @@ public static class AuditSubjects
     public const string NameDuplicate = "NameDuplicate";
 
     /// <summary>
-    /// Details for an existing name held for review instead of saved, by its id. Its change rows are the name's
-    /// (<see cref="Name"/>); an access row names the proposal because the request carries only its id (roadmap 1.4, #500).
+    /// Details for an existing name held for review instead of saved, by its id (roadmap 1.4, #500). Its change rows are typed
+    /// <see cref="Name"/> with the proposal's id; an access row carries only what the request sent, so it names a proposal,
+    /// never a name looked up from it.
     /// </summary>
     public const string NameProposedUpdate = "NameProposedUpdate";
 
@@ -116,9 +119,12 @@ public static class AuditSubjects
     public static IEnumerable<AuditSubject> ByIds(string recordType, IEnumerable<Guid>? ids) =>
         (ids ?? []).Where(id => id != Guid.Empty).Distinct().Take(MaxNamedByRequest).Select(id => AuditSubject.ById(recordType, id));
 
-    /// <summary>Each of <paramref name="numbers"/> as a record of <paramref name="recordType"/> by its number, at most <see cref="MaxNamedByRequest"/>.</summary>
+    /// <summary>
+    /// Each of <paramref name="numbers"/> as a record of <paramref name="recordType"/> by its number, those below 1 skipped (no
+    /// record has one: the request's own mistake, answered by validation), at most <see cref="MaxNamedByRequest"/>.
+    /// </summary>
     public static IEnumerable<AuditSubject> ByNumbers(string recordType, IEnumerable<long>? numbers) =>
-        (numbers ?? []).Distinct().Take(MaxNamedByRequest).Select(n => AuditSubject.ByNumber(recordType, n));
+        (numbers ?? []).Where(n => n > 0).Distinct().Take(MaxNamedByRequest).Select(n => AuditSubject.ByNumber(recordType, n));
 
     /// <summary>
     /// The audit record type for an owner or index type a request carries as text ("Incident", "Name", ...), or
