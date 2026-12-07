@@ -125,7 +125,9 @@ public static class PropertyApiEndpoints
         incidents.MapPut("/{involvementId:guid}", UpdateOnIncidentAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save what the incident says about the item: quantity, value, value source, place, owner, remarks, drug lines")
             .WithDescription("Replaces every fact in facts, drug lines included; a fact left out is cleared, and facts itself is required. "
-                + "An id in facts that is not there is a 422. The role and date change through PUT .../role.");
+                + "An id in facts that is not there is a 422. The role and date change through PUT .../role. expectedVersion is the "
+                + "incidentVersion the entry was read with: a save over a newer version of the incident (one a victim's pseudonym was "
+                + "withdrawn from since, say) is a 409 concurrency. Left out, it is not checked.");
         incidents.MapPut("/{involvementId:guid}/role", ChangeRoleOnIncidentAsync).Produces<InvolvementIdResponse>()
             .WithSummary("Change the item's role or date on the incident; 200 with the id of the entry that now holds it")
             .WithDescription("A role change moves the entry, with its facts and item number, to a new entry in the new role (a new id); a "

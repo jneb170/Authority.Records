@@ -922,10 +922,14 @@ public sealed record LinkPropertyRequest(
 /// left out is cleared. <see cref="Facts"/> itself is required (a 400 keyed <c>Facts</c>), so a body that sends the
 /// facts flat clears nothing. Errors are keyed <c>Facts.Value</c>, as the body nests them.
 /// </summary>
-public sealed record UpdateReportPropertyRequest(ReportPropertyFactsInput? Facts)
+/// <param name="ExpectedVersion">
+/// The <c>incidentVersion</c> the entry was read with (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>, as after a victim's pseudonym is withdrawn: reload the entry and make the change again.
+/// </param>
+public sealed record UpdateReportPropertyRequest(ReportPropertyFactsInput? Facts, Guid? ExpectedVersion = null)
 {
     // Facts left out: the command's validator answers it, keyed Facts.
-    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!);
+    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!, ExpectedVersion);
 
     // The remarks and value stay out of logs.
     public override string ToString() => nameof(UpdateReportPropertyRequest);

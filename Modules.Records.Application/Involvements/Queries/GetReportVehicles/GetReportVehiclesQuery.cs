@@ -104,6 +104,13 @@ public sealed record ReportVehicleDto(
     /// a user who may see them can change them; sent back as shown, they are kept as recorded.
     /// </summary>
     public bool TextWithheld { get; init; }
+
+    /// <summary>
+    /// The version of the incident this entry was read with, null on an arrest's or a citation's (roadmap 1.27 follow-up):
+    /// send it back as <c>expectedVersion</c> with the entry's save, which is refused (409 <c>concurrency</c>) once the
+    /// incident has moved on, as it does when a victim's pseudonym is withdrawn (<c>IncidentEntryVersions</c>).
+    /// </summary>
+    public Guid? IncidentVersion { get; init; }
 }
 
 /// <summary>A property entry on the report whose item names a vehicle (D24): read-only here, changed through the property requests.</summary>
@@ -138,6 +145,9 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
         // The same owner check as the report's persons and property, so a later permission on the owner type applies to all.
         if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
             return null;
+
+        // The incident's version, read before the vehicles and the pseudonyms screening them (roadmap 1.27 follow-up).
+        var incidentVersion = await IncidentEntryVersions.ReadAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var involvements = await _dbContext.VehicleInvolvements
             .AsNoTracking()
@@ -188,7 +198,10 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
                     c?.OwnerAppliedNumberAsMarked, c?.Features,
                     x.PlateId, c?.PlateNumber, c?.PlateStateCode, c?.PlateExpiryYear, c?.PlateIsNonExpiring ?? false, c?.PlateTypeCode,
                     x.DriverNameId, x.OwnerNameId, x.IsCommercial, x.CarriesHazardousMaterial, x.Damage, x.Remarks,
-                    c?.CopiedAtUtc);
+                    c?.CopiedAtUtc)
+                {
+                    IncidentVersion = incidentVersion,
+                };
             })
             .ToList();
 

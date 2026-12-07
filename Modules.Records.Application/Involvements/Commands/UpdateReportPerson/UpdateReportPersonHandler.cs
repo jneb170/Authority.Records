@@ -27,6 +27,10 @@ public sealed class UpdateReportPersonHandler : IRequestHandler<UpdateReportPers
         var involvement = await ReportPersonRules.FindAsync(_dbContext, request.InvolvementId, cancellationToken);
         await ReportPersonRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: false, cancellationToken);
+        // A row read before the incident moved on (a victim's pseudonym withdrawn) is refused before its description is
+        // weighed: the screened copy would otherwise be saved over the recorded one (roadmap 1.27 follow-up).
+        await IncidentEntryVersions.EnsureAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, request.ExpectedIncidentVersion,
+            nameof(request.ExpectedIncidentVersion), cancellationToken);
 
         // A description shown with a pseudonym victim's details replaced is kept as stored, or refused if changed (roadmap 1.27).
         var description = await ScreenPseudonyms.TextToSaveAsync(

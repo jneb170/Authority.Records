@@ -32,6 +32,9 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
             return Empty;
 
+        // The incident's version, read before the people and the pseudonyms screening them (roadmap 1.27 follow-up).
+        var incidentVersion = await IncidentEntryVersions.ReadAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+
         // The report's own record of each person is shown to any reader of the report; what comes from the name index
         // (its record numbers, whether the record changed or was deleted since) only to a reader of names (roadmap 1.3,
         // 1.25 slice F), as an arrest's answer withholds them.
@@ -104,7 +107,10 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                     x.EstimatedAgeHigh,
                     x.DescriptionAtTime,
                     differs,
-                    x.LinkedAtUtc);
+                    x.LinkedAtUtc)
+                {
+                    IncidentVersion = incidentVersion,
+                };
             })
             .OrderBy(p => p.RoleLabel ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.SequenceNumber)
