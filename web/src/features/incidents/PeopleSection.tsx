@@ -49,6 +49,7 @@ import {
   removePerson,
   roleText,
   takesEstimatedAge,
+  personRowSnapshot,
   toUpdateRequest,
   updatePerson,
   type LinkedArrestee,
@@ -472,8 +473,15 @@ function PersonRowForm({
   onSaved: (entryId: string) => Promise<void>;
 }) {
   const formId = `person-row-${p.involvementId}`;
+  const queryClient = useQueryClient();
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
+  // The row the editor opened on and the incident's version it was read with (roadmap 1.27 follow-up). The save reads
+  // the row again and sends that read's version while the row is still the one opened on, else this one: a row opened
+  // while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the
+  // screened description over the recorded one, and the report's save meanwhile, by this user or another, which leaves
+  // the row as it was, does not refuse it.
+  const [opened] = useState(() => ({ row: personRowSnapshot(p), version: p.incidentVersion ?? null }));
   const [issues, setIssues] = useState<Partial<Record<PersonRowField, string>>>({});
   // The server's validation messages that name no field of the row, listed in the summary.
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -510,7 +518,13 @@ function PersonRowForm({
     setProblem(undefined);
     setSending(true);
     try {
-      const saved = await updatePerson(incidentId, p.involvementId, toUpdateRequest(values, takesAge));
+      const now = (await queryClient.fetchQuery({ ...incidentPersonsQuery(incidentId), staleTime: 0 })).people.find(
+        (r) => r.involvementId === p.involvementId,
+      );
+      const saved = await updatePerson(incidentId, p.involvementId, {
+        ...toUpdateRequest(values, takesAge),
+        expectedVersion: now && personRowSnapshot(now) === opened.row ? (now.incidentVersion ?? null) : opened.version,
+      });
       await onSaved(saved.involvementId);
     } catch (err) {
       // The server's field errors on their fields; anything else (a refusal by rule) above the form.
@@ -525,6 +539,10 @@ function PersonRowForm({
         if (Object.keys(placed).length === 0 && unplaced.length === 0) setProblem(err);
         else fail(placed, unplaced);
       } else {
+        // Refused as stale (roadmap 1.27 follow-up): the list is read again, so Cancel and Edit open the row with the
+        // incident's newer version rather than refusing again; this editor keeps what was typed, and its version.
+        if (err instanceof ApiProblem && err.code === ProblemCodes.concurrency)
+          void queryClient.invalidateQueries({ queryKey: personsKey(incidentId), exact: true });
         setProblem(err);
       }
     } finally {

@@ -179,6 +179,10 @@
         catch (Exception ex)
         {
             _error = UiErrors.Describe(ex);
+            // A save refused as stale (roadmap 1.27 follow-up): the segments are read again, so Cancel and Edit open the
+            // entry with the incident's newer version rather than refusing again; the open form keeps what was typed.
+            if (ex is Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException)
+                await LoadAsync();
         }
         finally
         {
@@ -721,8 +725,23 @@
     private Task SaveVictimAsync()
     {
         var form = _victim;
-        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
+        var latest = _data?.Victims.FirstOrDefault(v => v.Id == form.Id);
+        var version = VersionToSend(form, latest is null ? null : Snapshot(latest.Details), latest?.IncidentVersion);
+        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId, version));
     }
+
+    /// <summary>
+    /// The incident version a victim's or offender's save sends (roadmap 1.27 follow-up): the section's latest read's while
+    /// it shows the segment as the form opened on it, else the one the form opened with. A form opened while a victim's
+    /// pseudonym was in force is then refused once it is withdrawn (the segment shows the person's name id from then on,
+    /// and the incident's version moves) rather than saving the screened copy or unlinking the person; the page's own save
+    /// meanwhile, after which the section reads the segments again, leaves the segment as it was and does not refuse it.
+    /// </summary>
+    private static Guid? VersionToSend(PersonForm form, string? latestSnapshot, Guid? latestVersion) =>
+        latestSnapshot is not null && latestSnapshot == form.OpenedSnapshot ? latestVersion : form.IncidentVersion;
+
+    /// <summary>A segment's saved fields, to compare a read with the one a form opened on.</summary>
+    private static string Snapshot(object details) => System.Text.Json.JsonSerializer.Serialize(details);
 
     // ---------------------------------------------------------------------
     // Offenders
@@ -859,7 +878,9 @@
     private Task SaveOffenderAsync()
     {
         var form = _offender;
-        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
+        var latest = _data?.Offenders.FirstOrDefault(o => o.Id == form.Id);
+        var version = VersionToSend(form, latest is null ? null : Snapshot(latest.Details), latest?.IncidentVersion);
+        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId, version));
     }
 
     // ---------------------------------------------------------------------
@@ -1343,6 +1364,13 @@
 
         /// <summary>A victim with a pseudonym the user may not see (roadmap 1.27): no name id came, and none may be chosen.</summary>
         public bool NameWithheld { get; init; }
+
+        /// <summary>
+        /// The incident's version the segment was read with when the form was opened, and the segment as it was then
+        /// (<see cref="Snapshot"/>), for <see cref="VersionToSend"/> (roadmap 1.27 follow-up).
+        /// </summary>
+        public Guid? IncidentVersion { get; init; }
+        public string? OpenedSnapshot { get; init; }
         public string? Age { get; set; }
         public string? Sex { get; set; }
         public string? Race { get; set; }
@@ -1376,6 +1404,8 @@
                 OpenedNameId = d.NameId,
                 NameDisplay = v.NameDisplay,
                 NameWithheld = d.NameId is null && v.Pseudonym is not null,
+                IncidentVersion = v.IncidentVersion,
+                OpenedSnapshot = Snapshot(d),
                 Age = d.Age,
                 Sex = d.Sex,
                 Race = d.Race,
@@ -1439,6 +1469,8 @@
             OpenedNameId = o.Details.NameId,
             NameDisplay = o.NameDisplay,
             NameWithheld = o.Details.NameId is null && o.Pseudonym is not null,
+            IncidentVersion = o.IncidentVersion,
+            OpenedSnapshot = Snapshot(o.Details),
             Age = o.Details.Age,
             Sex = o.Details.Sex,
             Race = o.Details.Race,

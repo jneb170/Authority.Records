@@ -209,12 +209,21 @@ export const incidentPropertyQuery = (incidentId: string) =>
 export const linkProperty = (incidentId: string, body: LinkPropertyRequest) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/property', { params: { path: { id: incidentId } }, body }));
 
-/** Saves what the incident says about the item (every fact replaced, drug lines included). */
-export const saveReportFacts = (incidentId: string, involvementId: string, facts: ReportPropertyFacts) =>
+/**
+ * Saves what the incident says about the item (every fact replaced, drug lines included). `expectedVersion` is the
+ * entry's `incidentVersion` when the form opened: a save over a newer version of the incident (a victim's pseudonym
+ * withdrawn since) is refused with `concurrency` (roadmap 1.27 follow-up).
+ */
+export const saveReportFacts = (
+  incidentId: string,
+  involvementId: string,
+  facts: ReportPropertyFacts,
+  expectedVersion: string | null,
+) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/property/{involvementId}', {
       params: { path: { id: incidentId, involvementId } },
-      body: { facts },
+      body: { facts, expectedVersion },
     }),
   );
 

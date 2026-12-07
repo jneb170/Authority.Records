@@ -45,7 +45,9 @@ internal static class ReportPersonApiEndpoints
         persons.MapPut("/{involvementId:guid}", UpdateAsync).Produces<InvolvementIdResponse>()
             .WithSummary("Save the person's row: role, statement taken, estimated age and the description at the time; 200 with the entry's id")
             .WithDescription("Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry "
-                + "in the new role with the next number (a new id); otherwise the id is kept.");
+                + "in the new role with the next number (a new id); otherwise the id is kept. expectedVersion is the incidentVersion "
+                + "the row was read with: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from "
+                + "since, say) is a 409 concurrency. Left out, it is not checked.");
         persons.MapPost("/{involvementId:guid}/refresh", RefreshAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Replace the report's copy of the person with the name record as it is now")
             .WithDescription("Needs name.read. Refused once the incident is closed or archived (it keeps what it said), and when the name "
@@ -97,7 +99,7 @@ internal static class ReportPersonApiEndpoints
 
         return await ReferencingAsync(async () => TypedResults.Ok(new InvolvementIdResponse(await sender.Send(new UpdateReportPersonCommand(
             involvementId, request.RoleId ?? Guid.Empty, request.StatementTaken, request.EstimatedAgeLow, request.EstimatedAgeHigh,
-            request.DescriptionAtTime), ct))));
+            request.DescriptionAtTime, request.ExpectedVersion), ct))));
     }
 
     private static async Task<IResult> RefreshAsync(Guid id, Guid involvementId, ISender sender, CancellationToken ct)
@@ -163,12 +165,17 @@ public sealed record LinkPersonRequest(Guid? NameId, Guid? RoleId);
 public sealed record LinkPersonResponse(Guid InvolvementId, bool LinkedToExisting);
 
 /// <summary>A person's row on the report, every field replaced, as the page's row saves it.</summary>
+/// <param name="ExpectedVersion">
+/// The <c>incidentVersion</c> the row was read with (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>, as after a victim's pseudonym is withdrawn: reload the row and make the change again.
+/// </param>
 public sealed record UpdateReportPersonRequest(
     Guid? RoleId,
     bool? StatementTaken,
     int? EstimatedAgeLow,
     int? EstimatedAgeHigh,
-    string? DescriptionAtTime)
+    string? DescriptionAtTime,
+    Guid? ExpectedVersion = null)
 {
     // The description is free text about a person: it stays out of logs.
     public override string ToString() =>

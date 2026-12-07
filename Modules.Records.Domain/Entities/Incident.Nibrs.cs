@@ -412,6 +412,21 @@ public sealed partial class Incident
             throw new DomainException("record.voided", "The incident has been voided and can no longer be changed.");
     }
 
+    /// <summary>
+    /// Refuses a victim's or an offender's save made from a form read at an older version of the incident (roadmap 1.27
+    /// follow-up): the segments' edit rules first (a deleted incident, the lock), as for any change to them, then
+    /// <paramref name="expected"/>, the version the segment was read with; null (a caller that sends none) is not checked.
+    /// The segments' own saves do not move the version, so a screen that saves one mid-edit does not collide with itself;
+    /// withdrawing a victim's pseudonym does, so a form loaded while it was in force is refused.
+    /// </summary>
+    public void EnsureSegmentVersion(Guid? expected, IModificationContext context)
+    {
+        if (expected is null)
+            return;
+        EnsureCanEditNibrs(context);
+        EnsureVersion(expected, "incident");
+    }
+
     // -------------------------------------------------------
     // Helpers
     // -------------------------------------------------------

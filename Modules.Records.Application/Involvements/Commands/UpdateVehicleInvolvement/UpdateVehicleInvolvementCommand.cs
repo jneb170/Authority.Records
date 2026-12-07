@@ -15,10 +15,14 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolve
 /// the commercial and hazardous-material flags, damage and remarks. A save replaces every fact: one left out is cleared, so
 /// a save without the driver removes the driver. Changing the plate seen replaces the report's copy of the plate, in every
 /// role the vehicle has on the report, which a closed incident keeps as it was closed with. The role and date change through <c>UpdateInvolvementCommand</c>.
+/// <paramref name="ExpectedIncidentVersion"/> is the incident's version the entry was read with
+/// (<c>ReportVehicleDto.IncidentVersion</c>): a save over a newer one is refused as stale, as after a victim's pseudonym is
+/// withdrawn (roadmap 1.27 follow-up, <see cref="IncidentEntryVersions"/>); null is not checked.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
-public sealed record UpdateVehicleInvolvementCommand(Guid InvolvementId, ReportVehicleFactsInput Facts) : IRequest, ITargetsRecords
+public sealed record UpdateVehicleInvolvementCommand(Guid InvolvementId, ReportVehicleFactsInput Facts, Guid? ExpectedIncidentVersion = null)
+    : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];
@@ -59,6 +63,10 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
         await VehicleReportRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId,
             replacingCopy: request.Facts.PlateId != involvement.PlateId, cancellationToken);
+        // A form read before the incident moved on (a victim's pseudonym withdrawn) is refused before anything it sends is
+        // weighed: its screened text and its missing driver or owner would otherwise be saved (roadmap 1.27 follow-up).
+        await IncidentEntryVersions.EnsureAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, request.ExpectedIncidentVersion,
+            nameof(request.ExpectedIncidentVersion), cancellationToken);
 
         // The vehicle as the report's agency sees it; a vehicle on a report is never deleted (D19), and the report's
         // agency always sees one that was identified when it was linked (D1's last-identifier guard).

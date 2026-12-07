@@ -71,17 +71,23 @@ export const addOffensesFromCharges = (incidentId: string) =>
 export const addVictim = (incidentId: string, details: VictimDetails) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/victims', { ...path(incidentId), body: details }));
 
-/** `openedNameId`: the name the form opened with, so a link someone moved meanwhile is refused, not put back. */
+/**
+ * `openedNameId`: the name the form opened with, so a link someone moved meanwhile is refused, not put back.
+ * `expectedVersion`: the `incidentVersion` of a read whose victim is the one the form opened on, so a save the incident
+ * moves on before (a victim's pseudonym withdrawn) is refused (409 `concurrency`) rather than saving the screened entry
+ * (roadmap 1.27 follow-up).
+ */
 export const updateVictim = (
   incidentId: string,
   victimId: string,
   details: VictimDetails,
   openedNameId: string | null,
+  expectedVersion: string | null,
 ) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/nibrs/victims/{victimId}', {
       params: { path: { id: incidentId, victimId } },
-      body: { details, openedNameId },
+      body: { details, openedNameId, expectedVersion },
     }),
   );
 
@@ -97,16 +103,18 @@ export const addOffender = (incidentId: string, details: OffenderDetails) =>
 export const addUnknownOffender = (incidentId: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/offenders/unknown', path(incidentId)));
 
+/** As `updateVictim`, with the offender's `incidentVersion`. */
 export const updateOffender = (
   incidentId: string,
   offenderId: string,
   details: OffenderDetails,
   openedNameId: string | null,
+  expectedVersion: string | null,
 ) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/nibrs/offenders/{offenderId}', {
       params: { path: { id: incidentId, offenderId } },
-      body: { details, openedNameId },
+      body: { details, openedNameId, expectedVersion },
     }),
   );
 

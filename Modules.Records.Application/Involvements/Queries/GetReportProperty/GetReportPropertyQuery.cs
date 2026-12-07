@@ -81,6 +81,13 @@ public sealed record ReportPropertyDto(
     /// not see it; only a caller who may can change it (roadmap 1.27).
     /// </summary>
     public bool RemarksWithheld { get; init; }
+
+    /// <summary>
+    /// The version of the incident this entry was read with, null on an arrest's or a citation's (roadmap 1.27 follow-up):
+    /// send it back as <c>expectedVersion</c> with the entry's save, which is refused (409 <c>concurrency</c>) once the
+    /// incident has moved on, as it does when a victim's pseudonym is withdrawn (<c>IncidentEntryVersions</c>).
+    /// </summary>
+    public Guid? IncidentVersion { get; init; }
 }
 
 public sealed record ReportPropertyDrugLineDto(
@@ -102,6 +109,9 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
         // The same owner check as the report's persons, so a later permission on the owner type applies to both.
         if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
             return null;
+
+        // The incident's version, read before the property and the pseudonyms screening it (roadmap 1.27 follow-up).
+        var incidentVersion = await IncidentEntryVersions.ReadAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var involvements = await _dbContext.PropertyInvolvements
             .AsNoTracking()
@@ -152,7 +162,10 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                         .Select(d => new ReportPropertyDrugLineDto(d.DrugTypeId, d.DrugTypeCode, d.Quantity, d.MeasurementId, d.MeasurementCode))
                         .ToList(),
                     copy?.CopiedAtUtc,
-                    withheld);
+                    withheld)
+                {
+                    IncidentVersion = incidentVersion,
+                };
             })
             .ToList();
         if (request.AsRecorded || rows.Count == 0)
