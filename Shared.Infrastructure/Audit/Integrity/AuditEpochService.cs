@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions.Audit;
@@ -203,18 +206,30 @@ public sealed class AuditEpochService(
     /// serves anything: from then on a row with no MAC is an unauthenticated insert, however old it claims to be. A row a
     /// value of which cannot be read is left as it is; the sealer reports it.
     /// </summary>
+    /// <remarks>
+    /// Set-based, so a database with years of rows is done within the deploy's health wait (the owner's ruling on #517, 1.4
+    /// PR 5d): each batch is read once, from where the last stopped (by time, through the index of unsealed rows, so a batch
+    /// never rescans the rows already done), and written with one <c>UPDATE</c> per <see cref="LegacyRowsPerUpdate"/> rows
+    /// in one transaction, each still conditional on the row having no MAC. A row written meanwhile by another process
+    /// carries its own MAC and is left alone.
+    /// </remarks>
     private async Task<int> MacLegacyAsync(AuditIntegrityKey key, CancellationToken cancellationToken)
     {
         var done = 0;
         var unreadable = new List<Guid>();
+        DateTime? from = null;
         while (true)
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters();
-            var ids = await rows.AsNoTracking()
-                .Where(r => r.RowMac == null && r.ChainSequence == null && !unreadable.Contains(r.Id))
-                .OrderBy(r => r.Id)
+            var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.RowMac == null && r.ChainSequence == null && !unreadable.Contains(r.Id));
+            // From the latest time the last batch held, not after it: rows of that same millisecond it did not reach are
+            // still unMAC'd, and those it did are not (RowMac is set), so nothing is skipped and nothing read twice.
+            if (from is { } since)
+                rows = rows.Where(r => r.OccurredOnUtc >= since);
+            var ids = await rows
+                .OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id)
                 .Select(r => r.Id)
                 .Take(LegacyBatch)
                 .ToListAsync(cancellationToken);
@@ -223,26 +238,106 @@ public sealed class AuditEpochService(
 
             var (batch, cannotRead) = await AuditIntegrityReads.ReadRowsAsync(db, ids, cancellationToken);
             unreadable.AddRange(cannotRead);
+            if (batch.Count == 0)
+                continue;
+            from = batch.Max(r => r.OccurredOnUtc);
+
             var subjects = await AuditIntegrityReads.SubjectsAsync(db, batch.Select(r => r.Id).ToList(), cancellationToken);
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var macs = new List<(Guid Id, string Digest, string Mac)>(batch.Count);
             foreach (var row in batch)
             {
                 var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, subjects.GetValueOrDefault(row.Id, [])));
-                var mac = key.Mac(AuditCanonical.Row(row, digest, key.Id));
-                done += await rows.Where(r => r.Id == row.Id && r.RowMac == null).ExecuteUpdateAsync(set => set
-                    .SetProperty(r => r.ContentDigest, digest)
-                    .SetProperty(r => r.RowMac, mac)
-                    .SetProperty(r => r.RowMacKeyId, key.Id)
-                    .SetProperty(r => r.SealFlag, AuditSealFlags.Legacy), cancellationToken);
+                macs.Add((row.Id, digest, key.Mac(AuditCanonical.Row(row, digest, key.Id))));
             }
+
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var updated = await SetLegacyMacsAsync(db, macs, key.Id, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            done += updated;
+
+            // Every row of the batch had no MAC when it was read. One that still has none was not written, and would be
+            // read again for ever: stop the start rather than loop (another process MAC'ing them first is not that).
+            if (updated < macs.Count)
+            {
+                var batchIds = macs.Select(m => m.Id).ToList();
+                if (await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AnyAsync(r => batchIds.Contains(r.Id) && r.RowMac == null, cancellationToken))
+                    throw new InvalidOperationException("The audit entries written before integrity began could not be MAC'd: an update changed none of them.");
+            }
         }
 
         logger.LogInformation("MAC'd {Count} audit entries written before integrity began, as legacy entries.", done);
         return done;
     }
 
-    private const int LegacyBatch = 500;
+    /// <summary>Rows read and MAC'd at a time.</summary>
+    internal const int LegacyBatch = 2000;
+
+    /// <summary>
+    /// Rows one <c>UPDATE</c> writes: few enough parameters for every provider, and for SQLite's lookup of each by name.
+    /// </summary>
+    internal const int LegacyRowsPerUpdate = 100;
+
+    /// <summary>
+    /// Writes each row's digest, MAC and key, flagged <see cref="AuditSealFlags.Legacy"/>, with one statement per
+    /// <see cref="LegacyRowsPerUpdate"/> rows: <c>WITH v AS (VALUES ...) UPDATE ... FROM v</c>, which PostgreSQL and SQLite
+    /// both take, each value bound through the provider's own type mapping so an id compares as EF Core stores it. Only a
+    /// row still without a MAC is written. Returns how many were.
+    /// </summary>
+    private static async Task<int> SetLegacyMacsAsync(
+        AppDbContext db, IReadOnlyList<(Guid Id, string Digest, string Mac)> rows, Guid keyId, CancellationToken cancellationToken)
+    {
+        var entity = db.Model.FindEntityType(typeof(AuditLogReadModel))
+            ?? throw new InvalidOperationException("AuditLogReadModel is not in the model.");
+        var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
+        var sql = db.GetService<ISqlGenerationHelper>();
+        string Column(string property) => sql.DelimitIdentifier(entity.FindProperty(property)!.GetColumnName(table)!);
+        var name = sql.DelimitIdentifier(table.Name, table.Schema);
+        var id = Column(nameof(AuditLogReadModel.Id));
+        var tail =
+            $" UPDATE {name} SET {Column(nameof(AuditLogReadModel.ContentDigest))} = v.digest, " +
+            $"{Column(nameof(AuditLogReadModel.RowMac))} = v.mac, {Column(nameof(AuditLogReadModel.RowMacKeyId))} = @key, " +
+            $"{Column(nameof(AuditLogReadModel.SealFlag))} = @flag " +
+            $"FROM v WHERE {name}.{id} = v.id AND {name}.{Column(nameof(AuditLogReadModel.RowMac))} IS NULL";
+
+        var mappings = db.GetService<IRelationalTypeMappingSource>();
+        RelationalTypeMapping Map(Type type) => mappings.FindMapping(type)
+            ?? throw new InvalidOperationException($"No type mapping for {type}.");
+        var guid = Map(typeof(Guid));
+        var text = Map(typeof(string));
+
+        var connection = db.Database.GetDbConnection();
+        await using var command = connection.CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        if (db.Database.GetCommandTimeout() is { } seconds)
+            command.CommandTimeout = seconds;
+
+        var updated = 0;
+        var rowsInText = 0;
+        for (var start = 0; start < rows.Count; start += LegacyRowsPerUpdate)
+        {
+            var count = Math.Min(LegacyRowsPerUpdate, rows.Count - start);
+            if (count != rowsInText)
+            {
+                command.CommandText = "WITH v(id, digest, mac) AS (VALUES " +
+                    string.Join(", ", Enumerable.Range(0, count).Select(i => $"(@p{i * 3}, @p{i * 3 + 1}, @p{i * 3 + 2})")) +
+                    ")" + tail;
+                rowsInText = count;
+            }
+
+            command.Parameters.Clear();
+            command.Parameters.Add(guid.CreateParameter(command, "@key", keyId));
+            command.Parameters.Add(text.CreateParameter(command, "@flag", AuditSealFlags.Legacy));
+            for (var i = 0; i < count; i++)
+            {
+                var (rowId, digest, mac) = rows[start + i];
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{i * 3}", rowId));
+                command.Parameters.Add(text.CreateParameter(command, $"@p{i * 3 + 1}", digest));
+                command.Parameters.Add(text.CreateParameter(command, $"@p{i * 3 + 2}", mac));
+            }
+            updated += await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        return updated;
+    }
 
     private async Task<bool> VerifiesAsync(AuditEpoch epoch, CancellationToken cancellationToken)
     {

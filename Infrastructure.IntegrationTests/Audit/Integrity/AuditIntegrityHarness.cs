@@ -257,6 +257,45 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         return row.Id;
     }
 
+    /// <summary>
+    /// Many access rows with no MAC, as a records database from before integrity holds them: agency A's, three to each
+    /// millisecond from <paramref name="from"/> (so a batch can end inside one), and every seventh with two listed subjects.
+    /// </summary>
+    public async Task<List<Guid>> InsertManyWithoutMacAsync(int count, DateTime from)
+    {
+        var ids = new List<Guid>(count);
+        await using var db = RawRecords();
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new AuditAccessEntry
+            {
+                Category = AuditCategories.Of(AuditKind.View),
+                ActionType = nameof(AuditKind.View),
+                EventType = "ViewThing",
+                Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information",
+                OccurredOnUtc = from.AddMilliseconds(i / 3),
+                JurisdictionId = Jurisdiction,
+                AgencyId = AgencyA,
+                UserId = User,
+                Source = AuditSources.Web,
+                SessionId = "sid-legacy",
+                CorrelationId = Guid.NewGuid(),
+                RequestName = "ViewThingQuery",
+                Message = $"Viewed thing {i}.",
+                Payload = "{}",
+                Subjects = i % 7 == 0
+                    ? [new AuditSubject(AuditSubjects.Name, Guid.NewGuid(), i), new AuditSubject(AuditSubjects.Incident, null, 10_000 + i)]
+                    : [],
+            };
+            var row = AuditLogReadModel.CreateAccess(entry, "Officer Tester", includeSubjects: true);
+            db.AuditLogReadModels.Add(row);
+            ids.Add(row.Id);
+        }
+        await db.SaveChangesAsync();
+        return ids;
+    }
+
     private static AuditLogReadModel ChangeRow(DateTime? at) => AuditLogReadModel.Create(
         Guid.NewGuid(), Guid.NewGuid(), "IncidentUpdatedDomainEvent", "Information", at ?? DateTime.UtcNow, Jurisdiction,
         Guid.NewGuid(), 3, "Incident", "Updated", User, "Incident 10023 updated.", "{\"Summary\":\"Burglary\"}",

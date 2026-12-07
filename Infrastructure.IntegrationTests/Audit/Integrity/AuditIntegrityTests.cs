@@ -861,6 +861,39 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_first_start_MACs_rows_from_before_integrity_in_batches_that_end_inside_a_millisecond()
+    {
+        // More than two batches, three rows to a millisecond so a batch ends inside one, some with listed subjects (1.4 PR
+        // 5d: the step is set-based, so a real agency's rows do not outlast the deploy's health wait).
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        var ids = await h.InsertManyWithoutMacAsync(2 * AuditEpochService.LegacyBatch + 37, DateTime.UtcNow.AddDays(-30));
+
+        await h.StartAsync();
+
+        await using (var db = h.RawRecords())
+        {
+            var rows = await db.AuditLogReadModels.AsNoTracking().ToListAsync();
+            Assert.Equal(ids.Count, rows.Count);
+            Assert.All(rows, r => Assert.Equal((AuditSealFlags.Legacy, true, true), (r.SealFlag, r.RowMac is not null, r.ContentDigest is not null)));
+        }
+        Assert.Contains($"{ids.Count:N0} entries", Assert.Single(await h.IntegrityRowsAsync(IntegrityActions.EpochStarted)).Message);
+
+        await h.SealAllAsync();
+        var verified = await h.VerifyAsync(full: true);
+        Assert.Equal(0, verified.Breaks);
+
+        // The digest covers a legacy row's listed subjects.
+        await using (var db = h.RawRecords())
+        {
+            await db.Set<AuditEntrySubjectReadModel>().Where(s => s.AuditEntryId == ids[7] && s.Ordinal == 0)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RecordNumber, 1));
+        }
+        await h.VerifyAsync(full: true);
+        var sequence = (await h.RowAsync(ids[7])).ChainSequence;
+        Assert.Contains(await h.BreaksAsync(), b => b.Kind == AuditBreakKinds.AlteredContent && b.Sequence == sequence);
+    }
+
+    [Fact]
     public async Task A_first_start_that_stopped_while_it_MACd_the_legacy_rows_is_finished_by_the_next()
     {
         await using var h = await AuditIntegrityHarness.SqliteAsync();

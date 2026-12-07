@@ -91,4 +91,21 @@ public sealed class PostgresAuditIntegrityTests
         Assert.Contains(await h.BreaksAsync(), b => b.Sequence == 1 && b.Kind == AuditBreakKinds.AlteredRow
             && b.ChainId == AuditChains.For(AuditCategories.Of(AuditKind.View), AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA));
     }
+
+    [PostgresFact]
+    public async Task The_first_start_MACs_rows_from_before_integrity_set_based_and_they_verify()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        var ids = await h.InsertManyWithoutMacAsync(2 * AuditEpochService.LegacyBatch + 11, DateTime.UtcNow.AddDays(-30).AddTicks(7));
+
+        await h.StartAsync();
+
+        await using (var db = h.RawRecords())
+            Assert.Equal(ids.Count, await db.AuditLogReadModels.CountAsync(r => r.SealFlag == AuditSealFlags.Legacy && r.RowMac != null));
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+    }
 }
