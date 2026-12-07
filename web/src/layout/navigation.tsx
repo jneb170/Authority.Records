@@ -12,6 +12,7 @@ import {
   Briefcase,
   Building,
   Building2,
+  Car,
   ChartNoAxesColumn,
   Database,
   FileLock,
@@ -79,6 +80,8 @@ export const navigation: NavSection[] = [
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
       { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
+      // A new module: React screens only, no Blazor page (roadmap 1.9).
+      { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles' },
       {
         label: 'Protection orders',
         icon: icon(ShieldAlert),

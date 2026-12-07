@@ -37,7 +37,7 @@ export const pinRecord = (recordType: PinRecordType, recordId: string) =>
 export const unpinRecord = (recordType: PinRecordType, recordId: string) =>
   unwrap(() => api.DELETE('/api/v1/me/pins/{recordType}/{recordId}', { params: { path: { recordType, recordId } } }));
 
-/** The record's React screen, by its id; none for a type that has no screen yet (vehicles). */
+/** The record's React screen, by its id; none for a type that has no screen. */
 export function pinnedRecordHref(item: Pick<PinnedRecord, 'recordType' | 'recordId'>): string | undefined {
   const area: Record<string, string> = {
     Incident: 'incidents',
@@ -47,6 +47,7 @@ export function pinnedRecordHref(item: Pick<PinnedRecord, 'recordType' | 'record
     Name: 'names',
     Location: 'locations',
     PropertyItem: 'property',
+    Vehicle: 'vehicles',
     Warrant: 'warrants',
   };
   const path = area[item.recordType];

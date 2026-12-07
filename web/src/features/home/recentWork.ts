@@ -7,11 +7,11 @@ const areas: Record<string, { path?: string; label: string }> = {
   Arrest: { path: 'arrests', label: 'Arrest' },
   Citation: { path: 'citations', label: 'Citation' },
   Name: { path: 'names', label: 'Name' },
-  // The record types only "My open locks" lists. A narrative and a vehicle have no React screen of their own yet.
+  // The record types only "My open locks" lists. A narrative has no React screen of its own.
   Location: { path: 'locations', label: 'Location' },
   Narrative: { label: 'Narrative' },
   PropertyItem: { path: 'property', label: 'Property' },
-  Vehicle: { label: 'Vehicle' },
+  Vehicle: { path: 'vehicles', label: 'Vehicle' },
   ProtectionOrder: { path: 'protection-orders', label: 'Protection order' },
   Warrant: { path: 'warrants', label: 'Warrant' },
 };
