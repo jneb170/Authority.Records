@@ -1,3 +1,4 @@
+using Modules.Records.Application.ReadModels;
 using System.Globalization;
 using FluentValidation;
 using MediatR;
@@ -167,7 +168,8 @@ internal static class ExportShapes
         RecordOutputs.CaseList, "Case", "cases",
         ["Incident record", "Incident number", "Summary", "Status", "Disposition", "Investigator", "Unit",
          "Opened", "Age (days)", "Days in status", "Last activity"],
-        k => [Num(k.IncidentRecordNumber), OrHash(k.IncidentNum, k.IncidentRecordNumber), ps.For(k.Id).Text(k.IncidentSummary),
+        k => [Num(k.IncidentRecordNumber), OrHash(k.IncidentNum, k.IncidentRecordNumber),
+              ps.For(k.Id).Summary(k.IncidentSummary, ps.WholeDescription(k.IncidentId), CaseReadModel.MaxSummaryLength),
               CaseStatuses.Label(k.Status), k.Disposition is null ? null : CaseDispositions.Label(k.Disposition),
               k.PrimaryInvestigatorName ?? "Unassigned", k.AssignedUnitName, c.Value.AgencyDate(k.OpenedAtUtc),
               k.AgeDays.ToString(CultureInfo.InvariantCulture), k.DaysInStatus.ToString(CultureInfo.InvariantCulture),
@@ -276,6 +278,15 @@ internal sealed class ExportPseudonyms(IApplicationDbContext db)
 {
     private PrintPseudonyms _pseudonyms = PrintPseudonyms.None;
     private IReadOnlyDictionary<Guid, List<Guid>> _incidentsOf = new Dictionary<Guid, List<Guid>>();
+    private IReadOnlyDictionary<Guid, string> _wholeDescriptions = new Dictionary<Guid, string>();
+
+    /// <summary>Reads the whole descriptions of incidents whose summaries were cut short (<see cref="PrintPseudonyms.WholeDescriptionsAsync"/>).</summary>
+    public async Task LoadWholeDescriptionsAsync(
+        IEnumerable<(Guid IncidentId, string? Summary)> rows, int maxLength, CancellationToken cancellationToken) =>
+        _wholeDescriptions = await PrintPseudonyms.WholeDescriptionsAsync(db, rows, maxLength, cancellationToken);
+
+    /// <summary>The incident's whole description, where <see cref="LoadWholeDescriptionsAsync"/> read it; otherwise null.</summary>
+    public string? WholeDescription(Guid incidentId) => _wholeDescriptions.GetValueOrDefault(incidentId);
 
     /// <summary>Loads the pseudonyms for rows each tied to one incident: (the row's record, its incident).</summary>
     public async Task LoadAsync(IEnumerable<(Guid RecordId, Guid IncidentId)> rows, CancellationToken cancellationToken)
@@ -438,13 +449,16 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
         await PrepareAsync(cancellationToken);
         var q = request.Query;
         var rows = await _sender.Send(q with { AsRecorded = true }, cancellationToken);
+        // Roadmap 1.27: a summary cut inside a victim's details is substituted from the whole description.
+        var pseudonyms = new ExportPseudonyms(Db);
+        await pseudonyms.LoadWholeDescriptionsAsync(rows.Select(r => (r.IncidentId, (string?)r.IncidentSummary)), CaseReadModel.MaxSummaryLength, cancellationToken);
         var description = ExportShapes.Describe(
             ("queue", q.Queue.ToString()), ("investigator", q.InvestigatorUserId), ("search", q.Search));
         IReadOnlyList<string>? notes = rows.Count >= CaseQueryLimit
             ? [$"The cases list shows at most {CaseQueryLimit} cases; this export holds the same {CaseQueryLimit}. Narrow the queue or search to see the rest."]
             : null;
 
-        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context, new ExportPseudonyms(Db)), rows, description, cancellationToken, notes,
+        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context, pseudonyms), rows, description, cancellationToken, notes,
             capped: rows.Count >= CaseQueryLimit);
     }
 }

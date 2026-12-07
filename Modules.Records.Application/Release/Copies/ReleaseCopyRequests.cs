@@ -366,6 +366,24 @@ public sealed class SetReleaseCopyDecisionsHandler(
         CopyRules.EnsureReleasable(build);
         var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
 
+        // Victim pseudonyms (roadmap 1.27): a preparer who was shown a victim's details masked does not include them on
+        // the copy, which prints the record.
+        var elements = build.For(copy.Kind).ToDictionary(e => e.Key);
+        var included = request.Decisions.Where(d => d.Decision == ReleaseCopies.Included && elements.ContainsKey(d.Key)).ToList();
+        if (included.Count > 0)
+        {
+            var workbench = await WorkbenchScreen.LoadAsync(db, currentUser, build, included.Select(d => elements[d.Key]), cancellationToken);
+            var refused = included.Where(d => workbench.IncludesMasked(elements[d.Key],
+                    (d.Spans ?? []).Select(s => (s.Start, s.Length)).ToList()))
+                .Select(d => new FluentValidation.Results.ValidationFailure(nameof(request.Decisions), WorkbenchScreen.IncludesMaskedMessage)
+                {
+                    CustomState = d.Key,
+                })
+                .ToList();
+            if (refused.Count > 0)
+                throw new FluentValidation.ValidationException(refused);
+        }
+
         copy.Decide(
             request.Decisions.Select(d => new ReleaseDecisionInput(d.Key, d.Decision, d.ReasonCode, d.Note, d.Reviewed,
                 d.Spans?.Select(s => new ReleaseClerkSpan(s.Start, s.Length, s.ReasonCode)).ToList())).ToList(),
@@ -416,22 +434,8 @@ public sealed class GetReleaseCopyHandler(
         var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
         var elements = build.For(copy.Kind);
 
-        // Victim pseudonyms (roadmap 1.27): every value is shown to a preparer who may not see a victim's details with
-        // them masked character for character, so every span in free text stays an offset into the record's text, and
-        // another person's copy of the victim's address or phone is masked as their row on the report is withheld. The
-        // incident's own location is kept, as on every screen (the owner's ruling of 7 December 2026). The copy itself is
-        // built and fingerprinted from the record, whoever prepares it. A narrative is masked under every record it is on,
-        // as its own screen is.
-        var narrativeIds = elements.Where(e => e.IsFreeText && NarrativeOf(e.Key) is not null).Select(e => NarrativeOf(e.Key)!.Value).ToList();
-        var incidentsOf = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, narrativeIds, cancellationToken);
-        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser,
-            incidentsOf.Values.SelectMany(x => x).Append(build.IncidentId), cancellationToken);
-        string? Shown(ReleaseElement e) =>
-            screens.IsEmpty || e.Key == "incident.location"
-                ? e.Value
-                : screens.For(NarrativeOf(e.Key) is { } narrative
-                    ? incidentsOf.GetValueOrDefault(narrative, []).Append(build.IncidentId)
-                    : [build.IncidentId]).Masked(e.Value);
+        // Victim pseudonyms (roadmap 1.27): what a preparer who may not see a victim's details is shown (WorkbenchScreen).
+        var workbench = await WorkbenchScreen.LoadAsync(db, currentUser, build, elements, cancellationToken);
 
         ReleaseCopyElementDto ToDto(ReleaseElement e)
         {
@@ -439,7 +443,7 @@ public sealed class GetReleaseCopyHandler(
             var facts = e.Facts;
             return new ReleaseCopyElementDto(
                 e.Key, e.Label,
-                e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : Shown(e),
+                e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : workbench.Shown(e),
                 e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
                 decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
@@ -486,7 +490,79 @@ public sealed class GetReleaseCopyHandler(
             state.HasPublicInformationAct);
     }
 
+}
+
+/// <summary>
+/// The workbench's values as a preparer is shown them (roadmap 1.27). Every value is shown to a preparer who may not see a
+/// victim's details with them masked character for character (<see cref="ScreenSubstitution.Masked"/>), so every span in
+/// free text stays an offset into the record's text, and another person's copy of the victim's address or phone is masked
+/// as their row on the report is withheld; the incident's own location is kept, as on every screen (the owner's ruling of
+/// 7 December 2026). A narrative is masked under every record it is on, as its own screen is. The copy itself is built,
+/// fingerprinted and issued from the record, whoever prepares it, so a preparer may not include what they were shown
+/// masked unless the copy withholds it (<see cref="IncludesMasked"/>).
+/// </summary>
+internal sealed class WorkbenchScreen
+{
+    private readonly ScreenPseudonyms _screens;
+    private readonly IReadOnlyDictionary<Guid, IReadOnlyList<Guid?>> _incidentsOf;
+    private readonly Guid _incidentId;
+
+    private WorkbenchScreen(ScreenPseudonyms screens, IReadOnlyDictionary<Guid, IReadOnlyList<Guid?>> incidentsOf, Guid incidentId)
+    {
+        _screens = screens;
+        _incidentsOf = incidentsOf;
+        _incidentId = incidentId;
+    }
+
+    public static async Task<WorkbenchScreen> LoadAsync(
+        IApplicationDbContext db, ICurrentUserContext user, ReleaseBuild build, IEnumerable<ReleaseElement> elements,
+        CancellationToken cancellationToken)
+    {
+        var narrativeIds = elements.Select(e => NarrativeOf(e.Key)).OfType<Guid>().Distinct().ToList();
+        var incidentsOf = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, narrativeIds, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, user, incidentsOf.Values.SelectMany(x => x).Append(build.IncidentId), cancellationToken);
+        return new WorkbenchScreen(screens, incidentsOf, build.IncidentId);
+    }
+
+    /// <summary>The element's value as this preparer is shown it (a holder's view of a victim's details is audited).</summary>
+    public string? Shown(ReleaseElement e) =>
+        _screens.IsEmpty || e.Key == "incident.location" ? e.Value : ScreenFor(e).Masked(e.Value);
+
+    /// <summary>
+    /// Including the element, withholding <paramref name="clerkSpans"/> as well, would put on the copy something this
+    /// preparer was shown masked: a masked value that is not free text, or a masked character of free text outside every
+    /// span the copy withholds. Nothing is recorded: it reveals nothing.
+    /// </summary>
+    public bool IncludesMasked(ReleaseElement e, IReadOnlyCollection<(int Start, int Length)> clerkSpans)
+    {
+        if (_screens.IsEmpty || e.Key == "incident.location" || e.Value is null)
+            return false;
+        var screen = ScreenFor(e);
+        if (screen.SeesTrueName)
+            return false;
+        var masked = screen.Masked(e.Value);
+        if (masked is null || masked.IndexOf(PseudonymText.MaskCharacter) < 0)
+            return false;
+        if (!e.IsFreeText)
+            return true;
+        var withheld = e.MandatorySpans.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
+        for (var i = 0; i < masked.Length; i++)
+            if (masked[i] == PseudonymText.MaskCharacter && e.Value[i] != PseudonymText.MaskCharacter
+                && !withheld.Any(s => i >= s.Start && i < s.Start + s.Length))
+                return true;
+        return false;
+    }
+
+    private ScreenSubstitution ScreenFor(ReleaseElement e) =>
+        _screens.For(NarrativeOf(e.Key) is { } narrative
+            ? _incidentsOf.GetValueOrDefault(narrative, []).Append(_incidentId)
+            : [_incidentId]);
+
     /// <summary>The narrative a narrative element is (its key is <c>narrative.{id}</c>), or null.</summary>
     private static Guid? NarrativeOf(string key) =>
         key.StartsWith("narrative.", StringComparison.Ordinal) && Guid.TryParse(key.AsSpan("narrative.".Length), out var id) ? id : null;
+
+    /// <summary>Why including an element that holds what the preparer was shown masked is refused.</summary>
+    public const string IncludesMaskedMessage =
+        "This item holds a victim's details you may not see (a pseudonym is on file), and the copy would print them. Withhold the masked parts, or ask a user who may see the victim's name to decide it.";
 }

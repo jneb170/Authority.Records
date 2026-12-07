@@ -74,7 +74,7 @@
                             <div class="small text-muted d-flex flex-wrap align-items-center gap-2 mb-2">
                                 <span>@(changed
                                     ? "This text names a victim who has a pseudonym. Undo your change, or save it, to replace their details with the pseudonym."
-                                    : "This text names a victim who has a pseudonym. Replace their name, phone, address and date of birth with it, then save.")</span>
+                                    : "This text names a victim who has a pseudonym. Put the pseudonym in place of their name and withhold their phone, address and date of birth, then check the text and save.")</span>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@changed"
                                         @onclick="() => { _draftTitle = correction.Title; _draftContent = correction.Content; }">Replace the victim's details with the pseudonym</button>
                             </div>

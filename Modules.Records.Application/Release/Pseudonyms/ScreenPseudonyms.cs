@@ -193,7 +193,8 @@ internal sealed class ScreenPseudonyms
     /// Incident summaries as a screen shows them (roadmap 1.27). A case keeps its incident's description cut at
     /// <paramref name="maxLength"/>, and the cut can fall inside a victim's name, phone or date of birth, whose part is no
     /// longer found. So for a caller who may not see a victim's details, a summary cut short is screened from the incident's
-    /// whole description, read to decide, and cut after; anything else as <see cref="ScreenSubstitution.Text"/> shows it.
+    /// whole description, read as the caller reads the incident (it is shown, screened, so never read to decide), and cut
+    /// after; one whose incident the caller cannot read has its cut word dropped instead (<see cref="ScreenSubstitution.Excerpt"/>).
     /// </summary>
     public static async Task<Func<Guid, string?, string?>> SummariesAsync(
         IApplicationDbContext db, ScreenPseudonyms screens, IEnumerable<(Guid IncidentId, string? Summary)> rows, int maxLength,
@@ -206,7 +207,7 @@ internal sealed class ScreenPseudonyms
                 .Select(r => r.IncidentId).Distinct().ToList();
         var whole = cut.Count == 0
             ? new Dictionary<Guid, string>()
-            : await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+            : await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access)
                 .Where(i => cut.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, i => i.Description, cancellationToken);
         return (incidentId, summary) =>
@@ -428,16 +429,18 @@ internal sealed class ScreenSubstitution
     }
 
     /// <summary>
-    /// For a user who sees the true name, the text with the victims' details replaced by the pseudonym, as a user who may
-    /// not see them is shown it: what a holder of <see cref="Permissions.RecordsPseudonym"/> saves to correct text that
-    /// names a victim (roadmap 1.27, the correction of free text). Null when the text holds none of their details, and
-    /// always for anyone else (they are shown that text already). Nothing is recorded: it reveals nothing.
+    /// For a user who sees the true name, the text with the victims' names replaced by the pseudonym and their phones, street
+    /// lines and dates of birth withheld: what a holder of <see cref="Permissions.RecordsPseudonym"/> saves to correct text
+    /// that names a victim (roadmap 1.27, the correction of free text). A word of the victim's name that someone else on the
+    /// record carries too (a shared surname) stays as written, since it may be theirs: the screens still withhold it from a
+    /// user who may not see the victim's name, and the holder decides it. Null when nothing would change, and always for
+    /// anyone else. Nothing is recorded: it reveals nothing.
     /// </summary>
     public string? Corrected(string? text)
     {
         if (text is null || _substitution.IsNothing || !SeesTrueName)
             return null;
-        var replaced = _substitution.Text(text);
+        var replaced = _substitution.Corrected(text);
         return string.Equals(replaced, text, StringComparison.Ordinal) ? null : replaced;
     }
 

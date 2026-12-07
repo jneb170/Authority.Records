@@ -35,6 +35,8 @@ using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Printing;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -223,9 +225,14 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var listed = (await Send(new GetCasesQuery(CaseQueue.All))).Single(c => c.IncidentId == report.IncidentId).IncidentSummary;
         var detail = (await Send(new GetCaseByIncidentQuery(report.RecordNumber)))!.Summary.IncidentSummary;
 
-        foreach (var summary in new[] { listed, detail })
+        // The case export and the case print substitute for everyone, holder or not, from the whole description too.
+        ActWith(Holder);
+        var exported = System.Text.Encoding.UTF8.GetString((await Send(new ExportCaseListCommand(new GetCasesQuery(CaseQueue.Open)))).Content);
+        var printed = string.Join("\n", RecordPrintFlowTests.AllText(await Send(new PrintCaseReportCommand(IncidentRecordNumber: report.RecordNumber))));
+
+        foreach (var summary in new[] { listed, detail, exported, printed })
         {
-            Assert.DoesNotContain("Pseud", summary);
+            Assert.DoesNotContain("Pseudovictim", summary);
             Assert.DoesNotContain("June", summary);
             Assert.DoesNotContain("512", summary);
             Assert.Contains("[A.B.], born " + PseudonymText.Withheld, summary);
@@ -376,6 +383,14 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Contains(PseudonymText.MaskCharacter, kinContact.Value!);
         Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
 
+        // The copy prints the record: what this preparer was shown masked is not included unless the copy withholds it.
+        var refused = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetReleaseCopyDecisionsCommand(copyId,
+            Guid.Parse(copy.Version), [new ReleaseDecisionEntry(kinContact.Key, ReleaseCopies.Included, null, null, false, null)])));
+        Assert.Equal(WorkbenchScreen.IncludesMaskedMessage, Assert.Single(refused.Errors).ErrorMessage);
+        // The description's masked stretches are the name, which the copy withholds, and the phone, which it does too.
+        await Send(new SetReleaseCopyDecisionsCommand(copyId, Guid.Parse(copy.Version),
+            [new ReleaseDecisionEntry(description.Key, ReleaseCopies.Included, null, null, true, null)]));
+
         ActWith(Holder);
         _audit.Clear();
         var holders = (await Send(new GetReleaseCopyQuery(copyId)))!;
@@ -506,5 +521,23 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
 
         Assert.Equal("Details.Description", Assert.Single(refused.Errors).PropertyName);
         Assert.Equal(Described, await StoredDescriptionAsync(report.IncidentId));
+    }
+
+    [Fact]
+    public async Task The_correction_keeps_a_surname_the_victim_shares_with_someone_else_on_the_report()
+    {
+        var report = await ReportAsync();
+        // A relative on the report shares the victim's surname: "Pseudovictim" alone may be theirs.
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId,
+            await CreateNameAsync("Pseudovictim", "Rory", Adult), await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await DescribeAsync(report.IncidentId, "Alma Pseudovictim called. Pseudovictim then fled.");
+
+        var incident = (await Send(new GetIncidentByIdQuery(report.IncidentId)))!;
+        ActWith(NonHolder);
+        var shown = (await Send(new GetIncidentByIdQuery(report.IncidentId)))!;
+
+        Assert.Equal("[A.B.] called. Pseudovictim then fled.", incident.DescriptionWithPseudonym);
+        // The screens still withhold the shared surname from a user who may not see the victim's name.
+        Assert.Equal($"[A.B.] called. {PseudonymText.Withheld} then fled.", shown.Details.Description);
     }
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -88,13 +89,15 @@ public sealed class PrintCaseReportHandler(
         // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force on the case's incident replaces their name in the case's
         // free text and on its filings; read to decide.
         var pseudonyms = await p.PseudonymsAsync([s.IncidentId], cancellationToken);
+        // Roadmap 1.27: a summary cut inside a victim's details is substituted from the whole description.
+        var whole = await PrintPseudonyms.WholeDescriptionsAsync(db, [(s.IncidentId, s.IncidentSummary)], CaseReadModel.MaxSummaryLength, cancellationToken);
 
         var built = new List<ReportSection>
         {
             new(PrintSections.Front, "Case", [
                 new ReportFields([
                     new("Incident", number),
-                    new("Summary", pseudonyms.Text(s.IncidentSummary)),
+                    new("Summary", pseudonyms.Summary(s.IncidentSummary, whole.GetValueOrDefault(s.IncidentId), CaseReadModel.MaxSummaryLength)),
                     new("Status", CaseStatuses.Label(s.Status)),
                     new("Disposition", s.Disposition is null ? null : CaseDispositions.Label(s.Disposition)),
                     new("Disposition reason", pseudonyms.Text(detail.DispositionReason)),

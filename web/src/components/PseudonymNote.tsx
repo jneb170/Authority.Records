@@ -67,7 +67,7 @@ export function PseudonymCorrection({
     >
       {changed
         ? 'This text names a victim who has a pseudonym. Undo your change, or save it, to replace their details with the pseudonym.'
-        : 'This text names a victim who has a pseudonym. Replace their name, phone, address and date of birth with it, then save.'}
+        : 'This text names a victim who has a pseudonym. Put the pseudonym in place of their name and withhold their phone, address and date of birth, then check the text and save.'}
     </StatusMessage>
   );
 }

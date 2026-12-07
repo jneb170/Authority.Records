@@ -159,7 +159,8 @@ export function FreeTextReview({
           // Roadmap 1.27: the server masks, character for character, a victim's details you may not see.
           <li>
             <span aria-hidden="true">{victimMask.repeat(3)}</span> a victim’s details you may not see (a pseudonym is on
-            file)
+            file): the copy prints what is not withheld, so withhold them or ask a user who may see the victim’s name to
+            decide this item
           </li>
         )}
       </ul>
