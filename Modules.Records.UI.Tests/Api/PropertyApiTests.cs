@@ -523,6 +523,28 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task AReportTypeWhoseModuleTheAgencySwitchedOff_IsWithheld_AndTheSessionSaysWhy()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var item = await CreateItemAsync(officer, Unique("Asus"), Serial());
+        var incident = await LinkToNewIncidentAsync(officer, agency, item);
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}",
+            new { enabled = false, expectedVersion = 0 })).StatusCode);
+
+        // The officer's roles read citations; the agency's choice withholds them, and the list still has the incident.
+        var reports = await JsonAsync(await officer.GetAsync($"/api/v1/property/{item}/reports"));
+        Assert.Equal(incident, Assert.Single(reports.GetProperty("involvements").EnumerateArray()).GetProperty("ownerId").GetGuid());
+        Assert.Equal(["Citation"], reports.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+        // The screen tells the cause from the session, which names the same module as switched off.
+        var me = await JsonAsync(await officer.GetAsync("/api/v1/auth/me"));
+        Assert.Contains(me.GetProperty("switchedOffModules").EnumerateArray(),
+            m => m.GetProperty("key").GetString() == ModuleCatalog.Citations);
+    }
+
+    [Fact]
     public async Task WithoutRecordsRead_TheReportsAreRefused_BeforeTheItemIsLookedUp()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

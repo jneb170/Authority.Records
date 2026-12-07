@@ -177,6 +177,35 @@ describe('PropertyScreen', () => {
     ).toBeInTheDocument();
   });
 
+  it('lists the reports the user can open with the withheld types named under them', async () => {
+    reports = {
+      involvements: [
+        {
+          id: 'inv-1',
+          indexType: 'Property',
+          indexEntryId: base.id,
+          ownerType: 'Incident',
+          ownerId: 'inc-1',
+          ownerRecordNumber: 7,
+          ownerNumber: '26-000007',
+          roleId: 'role-1',
+          roleValue: 'EVIDENCE',
+          roleLabel: 'Evidence',
+          sequenceNumber: 1,
+          involvedOn: null,
+          linkedAtUtc: '2026-11-20T15:00:00Z',
+        },
+      ],
+      withheldReportTypes: ['Arrest'],
+    };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(await within(card).findByText('Incident 26-000007')).toBeInTheDocument();
+    expect(within(card).getByText('Evidence')).toBeInTheDocument();
+    expect(within(card).getByText('Arrests are withheld: your roles cannot read them.')).toBeInTheDocument();
+    expect(within(card).queryByText('Not on any report you can open.')).not.toBeInTheDocument();
+  });
+
   it('says every report type is withheld, and lists nothing, when the user can read none', async () => {
     reports = { involvements: null, withheldReportTypes: ['Incident', 'Arrest', 'Citation'] };
     show();
