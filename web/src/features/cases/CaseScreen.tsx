@@ -95,6 +95,9 @@ function CaseView({
   // The incident is read, and linked, only for a reader who can read incidents: never a refusal on the case page.
   const readsIncidents = hasPermission(user, Permissions.incidentRead);
   const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
+  // A reader who sees the case only through the unit it is assigned to may not see its incident (roadmap 1.3, the owner's
+  // ruling of 6 December 2026): the server answers not found, so the incident is linked, and its report shown, only once read.
+  const seesIncident = readsIncidents && incident.data !== undefined;
   const filings = useQuery(caseFilingsQuery(s.id));
   const queryClient = useQueryClient();
   const number = caseNumber(s);
@@ -128,7 +131,7 @@ function CaseView({
             </Link>
           </li>
           <li>
-            {readsIncidents ? (
+            {seesIncident ? (
               <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
                 Incident {number}
               </Link>
@@ -147,7 +150,7 @@ function CaseView({
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
             {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
-            <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>
+            {seesIncident && <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>}
           </span>
         }
         actions={
@@ -161,7 +164,7 @@ function CaseView({
       />
       <div className={styles.page}>
         <SummaryCard
-          readsIncidents={readsIncidents}
+          readsIncidents={seesIncident}
           detail={detail}
           settings={settings}
           userId={user.userId}
@@ -177,7 +180,7 @@ function CaseView({
         <TasksSection detail={detail} settings={settings} userId={user.userId} work={work} />
         <ActivitySection detail={detail} settings={settings} userId={user.userId} work={work} />
         {/* Left out, not a role message, for a reader who cannot read the incident or narratives. */}
-        {readsIncidents && hasPermission(user, Permissions.recordsRead) && (
+        {seesIncident && hasPermission(user, Permissions.recordsRead) && (
           <Section
             id="narratives"
             title="Report and supplements"

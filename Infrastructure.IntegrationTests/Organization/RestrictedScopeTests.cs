@@ -21,6 +21,7 @@ using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetCasesPage;
 using Modules.Records.Application.Common.Audit;
@@ -388,7 +389,9 @@ public sealed class RestrictedScopeTests : OrganizationHarness
 
     /// <summary>
     /// A filing packet carries the incident's narratives and people, so a reader who sees the case only through the unit it
-    /// is assigned to is refused it, stored (the record of what was disclosed) as well as drafted, with the reason.
+    /// is assigned to is refused it, stored (the record of what was disclosed) as well as drafted, with the reason; the case's
+    /// filings show them the filing, without the incident's narratives (as items not yet disclosed, or in the count) or the
+    /// people on its report (as defendant choices).
     /// </summary>
     [Fact]
     public async Task A_filing_packet_stored_or_drafted_is_refused_to_a_reader_who_sees_only_the_case()
@@ -422,6 +425,11 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var filingId = await Send(new StartCaseFilingCommand(caseId, defendantId, null, officeId, CaseFilings.InCustody,
             [new FilingChargeInput(chargeId, 1)]));
         Assert.Equal(1, await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0500")));
+        // A supplement since, which the prosecutor has not received.
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Lab supplement", "SECRETTITLE prints."));
+        var asHolder = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
+        Assert.Contains(asHolder.Defendants!, d => d.NameId == defendantId);
         await SensitiveAsync(layout.ByA3);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
@@ -433,7 +441,42 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportFilingPacketCommand(filingId, disclosure)));
             Assert.Contains("needs sight of the case's incident", refused.Message);
         }
+        var asUnit = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Equal(filingId, Assert.Single(asUnit.Filings).Id);
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
+        Assert.Equal(asHolder.DisclosableCount - 2, asUnit.DisclosableCount);
+        Assert.Empty(asUnit.Defendants!);
         AsAdminA();
+    }
+
+    /// <summary>
+    /// Categories held at different scopes: Juvenile at division, Sensitive at unit. South's incident, Juvenile and Sensitive,
+    /// is covered by the division grant for Juvenile only; its case, assigned to North, is covered for both by the grants at
+    /// North, so the case is seen (by the filter, the read model and by id alike), logged on both grants at their reach, and
+    /// the incident is not.
+    /// </summary>
+    [Fact]
+    public async Task Categories_held_at_unit_and_division_cover_a_case_together_by_its_assigned_unit()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA2, layout.North);
+        await JuvenileSuspectOnAsync(layout.ByA2);
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit,
+            PermissionScopes.Grant(Permissions.RestrictedJuvenile, PermissionScope.Division));
+
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA2));
+
+        await using var db = CreateDb();
+        var opened = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.EventType == IRestrictedRecordAccessLog.Opened && a.UserId == OfficerA && a.AggregateId == caseId)
+            .FirstAsync();
+        var record = Assert.Single(JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records").EnumerateArray());
+        Assert.Equal(["restricted.juvenile@division", "restricted.sensitive@unit"],
+            record.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()).Order());
     }
 
     [Fact]

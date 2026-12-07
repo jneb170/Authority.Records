@@ -33,11 +33,17 @@ internal static class CaseVisibility
     public static async Task EnsureIncidentSeenAsync(
         IApplicationDbContext db, Guid incidentId, string what, CancellationToken cancellationToken)
     {
-        if (await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync(i => i.Id == incidentId, cancellationToken))
-            return;
-        if (await db.Incidents.ReadToDecide(db.Access).AnyAsync(i => i.Id == incidentId, cancellationToken))
+        if (await IsIncidentHiddenAsync(db, incidentId, cancellationToken))
             throw new UnauthorizedAccessException(
                 $"{what} needs sight of the case's incident, which is restricted from you: you see the case through the unit it is "
                 + "assigned to. Ask the case's investigator, or someone who may see the incident.");
     }
+
+    /// <summary>
+    /// True when the case's incident exists in the reader's agency (deleted or not) but its Visibility filter hides it from
+    /// them: a reader covered only by the unit the case is assigned to. Read to decide; false for a missing incident.
+    /// </summary>
+    public static async Task<bool> IsIncidentHiddenAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+        => !await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync(i => i.Id == incidentId, cancellationToken)
+           && await db.Incidents.ReadToDecide(db.Access).AnyAsync(i => i.Id == incidentId, cancellationToken);
 }

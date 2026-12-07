@@ -37,6 +37,8 @@ let detail: CaseDetail | Error = caseDetail();
 let theFilings: CaseFilings = filings();
 // Which packet each button would print: (filing, disclosure), recorded as the buttons are drawn.
 let packetCalls: [string, number | undefined][] = [];
+// False for a reader who sees the case only through the unit it is assigned to: the incident is not found for them.
+let incidentFound = true;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   printFilingPacket: (filingId: string, disclosureNumber?: number) => {
@@ -54,7 +56,9 @@ vi.mock('./api', async (original) => ({
   incidentByNumberQuery: (n: number) => ({
     queryKey: ['incidents', 'by-number', n],
     queryFn: () =>
-      Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } }),
+      incidentFound
+        ? Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } })
+        : Promise.reject(new Error('Not found')),
   }),
 }));
 vi.mock('../../api/client', async (original) => ({
@@ -79,6 +83,7 @@ beforeEach(() => {
   permissions = reader;
   detail = caseDetail();
   theFilings = filings();
+  incidentFound = true;
 });
 
 describe('the case page', () => {
@@ -184,6 +189,16 @@ describe('the case page', () => {
     mount();
     await screen.findByText('Me Myself asked to suspend this case: Leads exhausted');
     expect(screen.queryByText(/another supervisor approves it/)).not.toBeInTheDocument();
+  });
+
+  it('links the incident and shows its report only once the incident is read: a reader who sees only the case is not offered them', async () => {
+    incidentFound = false;
+    mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Prosecutor filing' });
+    expect(screen.queryByRole('heading', { name: 'Report and supplements' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Incident/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open in the classic view' })).not.toBeInTheDocument();
   });
 
   it('leaves the arrests card out for a reader who cannot read arrests, and says nothing of them', async () => {
