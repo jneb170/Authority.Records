@@ -721,4 +721,40 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Equal(2, rows.Count);
         Assert.All(rows, r => Assert.True(r.RecordRestricted && r.Payload.Length == 0, r.Message));
     }
+
+    [Fact]
+    public async Task A_refused_change_to_a_pseudonym_or_a_copy_of_an_unrestricted_report_is_withheld_from_a_reader_without_records_pseudonym()
+    {
+        // No restriction here: the rows are tied to an incident with a pseudonym in force (1.27 PR 3), which keeps their text
+        // from an audit reader without records.pseudonym, a refused change's row as much as a change row (#500).
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var copyId = await CopyAsync(report);
+
+        var withoutPseudonyms = Clerk.Where(p => p != Permissions.RecordsPseudonym && p != Permissions.ReleasePrepare).ToHashSet();
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(withoutPseudonyms);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new WithdrawVictimPseudonymCommand(pseudonymId, null, "In error")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => DecideAsync(copyId, [Include("incident.number")]));
+
+        await using (var db = CreateDb())
+            Assert.All(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => a.Category == AuditCategories.Command && (a.AggregateId == copyId || a.AggregateId == pseudonymId)).ToListAsync(),
+                a => Assert.Equal(report.IncidentId, a.RestrictedRecordId));
+
+        IReadOnlyList<AuditLogEntryDto> Refused(IEnumerable<AuditLogEntryDto> rows) => rows
+            .Where(r => r.ActionType == nameof(AuditKind.Change) && (r.AggregateId == copyId || r.AggregateId == pseudonymId)).ToList();
+        var withheld = Refused((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items);
+        Assert.Equal(2, withheld.Count);
+        Assert.All(withheld, r =>
+        {
+            Assert.False(r.RecordRestricted);
+            Assert.True(r.VictimPseudonymWithheld, r.EventType);
+            Assert.Equal(AuditLogPseudonyms.WithheldMessage, r.Message);
+        });
+
+        ActWith(Clerk);
+        Assert.All(Refused((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items),
+            r => Assert.False(r.VictimPseudonymWithheld, r.EventType));
+    }
 }

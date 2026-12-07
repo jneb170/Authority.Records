@@ -29,6 +29,9 @@ public sealed partial class RequestAuditCoverageTests
             "a new location in the index",
         [typeof(Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem.CreatePropertyItemCommand)] =
             "a new item in the property index",
+        [typeof(Modules.Records.Application.Vehicles.Commands.CreateVehicleCommand)] =
+            "a new vehicle in the index, attached to no report (the report it was entered from is where it came from, linked " +
+            "apart); its row names the candidates it showed, which naming that report first would push from the row's own record",
         [typeof(Modules.Records.Application.Warrants.Commands.CreateWarrantCommand)] =
             "a new warrant, attached to no report; its subject is a person in the index, as an arrest's is",
         [typeof(Modules.Records.Application.ProtectionOrders.Commands.CreateProtectionOrderCommand)] =

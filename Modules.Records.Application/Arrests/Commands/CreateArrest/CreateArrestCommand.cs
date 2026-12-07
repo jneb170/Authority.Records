@@ -29,7 +29,11 @@ public sealed record CreateArrestCommand(
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [.. RecordTarget.IncidentNumbers(IncidentRecordNumbers), RecordTarget.Incident(PrimaryIncidentId ?? Guid.Empty)];
 
-    /// <summary>The arrest is new, so a refused one names the incidents it was to be linked to, as sent (roadmap 1.4, #500).</summary>
+    /// <summary>
+    /// The arrest is new, so a refused one names the incidents it was to be linked to, as sent (roadmap 1.4, #500): the numbers
+    /// first, so the row shows one, then the primary by id. The primary is checked apart from the numbers, so it is named even
+    /// when it is one of them (the usual create sends both); a subject is never looked up to tell.
+    /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         [.. AuditSubjects.ByNumbers(AuditSubjects.Incident, IncidentRecordNumbers), .. AuditSubjects.ByIds((AuditSubjects.Incident, PrimaryIncidentId))];
 }

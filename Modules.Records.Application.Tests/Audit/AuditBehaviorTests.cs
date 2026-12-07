@@ -270,18 +270,34 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public async Task A_refused_vehicle_create_names_the_report_it_was_entered_from_and_none_without_one()
+    public async Task A_vehicle_create_names_the_candidates_it_showed_as_its_own_records_not_the_report_it_was_entered_from()
     {
+        // A new vehicle is attached to no report: its row's own record stays the first candidate it showed.
+        var candidate = AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid());
+
+        await Assert.ThrowsAsync<DisclosingRefusal>(() => Behavior<CreateVehicleCommand, CreateVehicleResult>().Handle(
+            new CreateVehicleCommand(new VehicleDetailsInput(), CreatedFromOwnerType: "Incident", CreatedFromOwnerId: Guid.NewGuid()),
+            _ => throw new DisclosingRefusal([candidate]), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal([candidate], entry.Subjects);
+        Assert.StartsWith("Failed: change (CreateVehicle). Showed vehicle", entry.Message);
+    }
+
+    [Fact]
+    public async Task A_refused_arrest_names_a_report_sent_both_by_number_and_as_its_primary_both_ways()
+    {
+        // The usual create sends the incident's number and its id as the primary: a subject is never looked up, so the row
+        // names it both ways, the number first so the row shows it.
         var incidentId = Guid.NewGuid();
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateVehicleCommand, CreateVehicleResult>().Handle(
-            new CreateVehicleCommand(new VehicleDetailsInput(), CreatedFromOwnerType: "Incident", CreatedFromOwnerId: incidentId),
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateArrestCommand, long>().Handle(
+            new CreateArrestCommand(Guid.NewGuid(), DateTime.UtcNow, [10023], PrimaryIncidentId: incidentId),
             _ => throw new UnauthorizedAccessException("no"), default));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateVehicleCommand, CreateVehicleResult>().Handle(
-            new CreateVehicleCommand(new VehicleDetailsInput()), _ => throw new UnauthorizedAccessException("no"), default));
 
-        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, incidentId)], _writer.Entries[0].Subjects);
-        Assert.Empty(_writer.Entries[1].Subjects);
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Incident, 10023), AuditSubject.ById(AuditSubjects.Incident, incidentId)], entry.Subjects);
+        Assert.Equal("Refused (no permission): change to incident 10023 and 1 more (CreateArrest).", entry.Message);
     }
 
     [Fact]
