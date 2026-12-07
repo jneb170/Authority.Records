@@ -303,6 +303,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AuditPurgeSuspended, null }, { ConfigurationKeys.AuditPurgeSuspended, " True " }, { ConfigurationKeys.AuditPurgeSuspended, "yes" },
         { ConfigurationKeys.AuditRecordReferenceReads, null }, { ConfigurationKeys.AuditRecordReferenceReads, "TRUE" }, { ConfigurationKeys.AuditRecordReferenceReads, "1" },
         { ConfigurationKeys.PseudonymOnScreens, null }, { ConfigurationKeys.PseudonymOnScreens, " off " }, { ConfigurationKeys.PseudonymOnScreens, "x" },
+        // Roadmap 1.5: never past the CJIS 12 hours.
+        { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
+        { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -499,6 +502,10 @@ public sealed class SettingsCatalogTests
                 return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
+            case ConfigurationKeys.SessionAbsoluteLimitHours:
+                // Shared.Infrastructure's AgencySessionLimits resolves each agency's row through AgencySettings, as here; its
+                // read across agencies is tested in Infrastructure.IntegrationTests (AgencySessionLimitsTests).
+                return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
@@ -634,6 +641,32 @@ public sealed class SettingsCatalogTests
         // The CJIS floor (AU-11) and the default of three years.
         var retention = SettingsCatalog.Get(ConfigurationKeys.AuditAccessRetentionDays);
         Assert.Equal((365, 36500, "1095"), (retention.MinimumFor(StateProfile.Texas), retention.Maximum, retention.Default(StateProfile.Texas)));
+    }
+
+    [Fact]
+    public void Every_sign_in_and_session_setting_needs_admin_users()
+    {
+        // Roadmap 1.5 (D9): the area's rule, for each setting a later PR adds to it as well as this one.
+        var area = SettingsCatalog.All.Where(d => d.Area == SettingAreas.SignInAndSessions).ToList();
+        Assert.NotEmpty(area);
+        Assert.All(area, d => Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, d.Permission));
+    }
+
+    [Fact]
+    public void The_session_limit_is_bounded_by_the_cjis_policy_and_needs_admin_users()
+    {
+        // Roadmap 1.5 (D6, D8, D9): IA-5 j (10) fixes the 12-hour maximum, and who stays signed in is user administration.
+        var limit = SettingsCatalog.Get(ConfigurationKeys.SessionAbsoluteLimitHours);
+        Assert.Equal(SettingAreas.SignInAndSessions, limit.Area);
+        Assert.Equal((1, 12, "12"), (limit.MinimumFor(StateProfile.Texas), limit.Maximum, limit.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, limit.Permission);
+        Assert.Contains("IA-5 j (10)", limit.LegalBasis(StateProfile.Texas));
+        Assert.Null(limit.Validate("8"));
+        Assert.NotNull(limit.Validate("13"));
+        Assert.NotNull(limit.Validate("0"));
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("12", limit.Resolve("24", StateProfile.Texas));
+        Assert.Equal("6", limit.Resolve("6", StateProfile.Texas));
     }
 
     [Theory]

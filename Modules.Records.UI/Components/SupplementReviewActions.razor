@@ -71,6 +71,11 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
             {
                 <span class="small text-muted supplement-review-why">@why</span>
             }
+            else if (_pending is not null && _review.Actions.CanApprove && !_review.Actions.CanReturn && _review.Actions.CannotReturnReason is { } whyNotReturn)
+            {
+                @* An author approving their own supplement under self-approval is not offered Return (#499): say why. *@
+                <span class="small text-muted supplement-review-why">@whyNotReturn</span>
+            }
         </div>
     </div>
 

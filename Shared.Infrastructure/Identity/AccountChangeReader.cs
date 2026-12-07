@@ -109,6 +109,8 @@ internal sealed class AccountChangeReader(
             // The audit trail's own keys and chain heads (roadmap 1.4 PR 5) are not accounts: the integrity services
             // record what they do as Integrity rows, and a row for each head they move would never stop.
             .Where(e => e.Entity is not Audit.Integrity.IAuditIntegrityRecord)
+            // A signed-in session (roadmap 1.5) is not an account change: the sign-in rows describe it.
+            .Where(e => e.Entity is not UserSession)
             .ToList());
         if (entries.Count == 0)
             return [];

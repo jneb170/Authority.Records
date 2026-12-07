@@ -167,6 +167,8 @@ internal static class CaseCommandSupport
 
         if (!currentUser.HasPermission(Permissions.RecordsRead))
             throw new InvalidOperationException("Link a supplement written on this case's incident.");
+        // The supplements are the incident's: refused to a reader who sees only the case, before asking whether this one is.
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Linking a supplement", cancellationToken);
 
         var onIncident = await db.NarrativeLinks.AnyAsync(l =>
             l.NarrativeId == id &&

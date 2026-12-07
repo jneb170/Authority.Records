@@ -47,7 +47,7 @@ holding `arrest.delete`, each grant audited), the same read, write and delete fo
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
-logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, and changing text that names the victim, which the screens offer to correct to the pseudonym (1.19 and 1.27, core), `release.read`, `release.write`,
+logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, reading the audit log's rows tied to such an incident in full, and changing text that names the victim, which the screens offer to correct to the pseudonym (1.19 and 1.27, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
@@ -247,7 +247,9 @@ for a read that keeps its own permission check), both reading `JuvenileOnlyNameR
 save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
 in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
-order's candidate search matches the whole index. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
+order's candidate search matches the whole index. The warrant and order checks on a name look past D15 (the owner's decision
+6c, `HiddenNameMatches`): the active warrants and orders in force on a hidden name that the duplicate check on create would
+have held the name on are one restricted item on its warrant section, marker and order section, naming neither. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
 unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
 agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
 citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
@@ -256,7 +258,10 @@ unit or division subtree, or none, and only once `OrganizationScope` is `Units`)
 `restricted.sensitive` and `restricted.internal` take unit, division or agency scope (not own or assigned, which a part in the
 record covers already): held at unit or division scope, a category qualifies the user only on the records owned within their
 unit or division subtree, or by none, in the `Visibility` filter, `WhereVisibleTo`, D15's names, the audit viewer, the access
-log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`), while
+log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`); a case
+is covered by its incident's unit or by the unit it is assigned to (`RecordAccess.UnqualifiedOnCase`, owner's ruling of 6
+December 2026), its incident by its own unit only (a reader who sees the case but not its incident may not name
+themselves to it or a task on it, `CaseVisibility.EnsureNotSelfGrantedAsync`, owner's ruling of 7 December 2026), while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
 output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing

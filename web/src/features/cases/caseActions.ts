@@ -67,7 +67,9 @@ export function caseSteps(user: CurrentUser, detail: CaseDetail): CaseStep[] {
     // A request that carries an exceptional clearance also needs incident.clear (ApproveCaseClosureCommand).
     const mayDecide = selfApproval || (!isPrimary && pending.requestedByUserId !== user.userId);
     const clears = Boolean(pending.exceptionalClearanceCode);
-    if (mayDecide && (!clears || hasPermission(user, Permissions.incidentClear))) steps.add('approve');
+    // The clearance changes the incident, refused to a reader who sees only the case (incidentHidden).
+    if (mayDecide && (!clears || (hasPermission(user, Permissions.incidentClear) && !detail.incidentHidden)))
+      steps.add('approve');
     // Returning is refused only to whoever asked (Case.ReturnClosure).
     if (pending.requestedByUserId !== user.userId) steps.add('returnRequest');
   }

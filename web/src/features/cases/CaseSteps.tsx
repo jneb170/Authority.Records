@@ -146,7 +146,7 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
     case 'assignTask':
       return {
         label: 'Assign task',
-        help: 'Give yourself or a colleague a piece of work with a due date. It is overdue from the day after.',
+        help: `Give ${detail.incidentHidden ? 'a colleague' : 'yourself or a colleague'} a piece of work with a due date. It is overdue from the day after.`,
         submit: 'Assign task',
         fields: ['type', 'investigator', 'due', 'text'],
         required: {
@@ -339,7 +339,8 @@ export function initialValues(step: CaseStep, detail: CaseDetail, userId: string
   // Work is logged as done now; a task is for the investigator (or the user), due in a week.
   if (step === 'logActivity') values.when = nowLocal(ctx.zone);
   if (step === 'assignTask') {
-    values.investigator = s.primaryInvestigatorUserId ?? userId;
+    // Not the user who sees the case only through its unit: naming themselves would open the incident (refused).
+    values.investigator = s.primaryInvestigatorUserId ?? (detail.incidentHidden ? '' : userId);
     values.due = addDays(detail.today, 7);
   }
   // Asking again after a return starts from what was asked before.
@@ -830,6 +831,7 @@ export function StepForm({
             control={control}
             isRequired={Boolean(spec.required.investigator)}
             user={user}
+            leaveOut={detail.incidentHidden && initial.investigator !== user.userId ? user.userId : undefined}
           />
         )}
         {spec.fields.includes('unit') && <UnitField formId={formId} control={control} user={user} />}
@@ -861,7 +863,13 @@ export function StepForm({
           </>
         )}
         {spec.fields.includes('narrative') && (
-          <NarrativeField formId={formId} control={control} user={user} incidentId={detail.summary.incidentId} />
+          <NarrativeField
+            formId={formId}
+            control={control}
+            user={user}
+            incidentId={detail.summary.incidentId}
+            incidentHidden={detail.incidentHidden === true}
+          />
         )}
         {spec.fields.includes('due') && (
           <FormTextField
@@ -1058,19 +1066,25 @@ function CodeField({
   return <BoundSelect {...props} options={empty ? [{ id: '', label: empty }, ...list] : list} />;
 }
 
-/** The users who can hold cases, each with their open cases for a supervisor (the caseload), as the classic form. */
+/**
+ * The users who can hold cases, each with their open cases for a supervisor (the caseload), as the classic form.
+ * `leaveOut` is the user, when they see the case only through its unit: the server refuses them naming themselves.
+ */
 function InvestigatorField({
   user,
   label,
+  leaveOut,
   ...props
-}: BoundSelectProps & { user: CurrentUser; label?: string | undefined }) {
+}: BoundSelectProps & { user: CurrentUser; label?: string | undefined; leaveOut?: string | undefined }) {
   const assignees = useQuery(assigneesQuery);
   const caseload = useQuery({ ...caseloadQuery, enabled: hasPermission(user, Permissions.caseSupervise) });
   const open = new Map((caseload.data ?? []).map((r) => [r.investigatorUserId, r.total]));
-  const options = (assignees.data ?? []).map((a) => ({
-    id: a.userId,
-    label: `${a.displayName} (${a.role === 'You' ? 'you' : a.role}${caseload.data ? `, ${open.get(a.userId) ?? 0} open` : ''})`,
-  }));
+  const options = (assignees.data ?? [])
+    .filter((a) => a.userId !== leaveOut)
+    .map((a) => ({
+      id: a.userId,
+      label: `${a.displayName} (${a.role === 'You' ? 'you' : a.role}${caseload.data ? `, ${open.get(a.userId) ?? 0} open` : ''})`,
+    }));
   if (assignees.error) return <ProblemMessage error={assignees.error} action="Could not load who can hold cases" />;
   return (
     <BoundSelect
@@ -1117,8 +1131,15 @@ function TypeField({ label, ...props }: BoundSelectProps & { label: string }) {
 }
 
 /** A narrative on the incident that records the work (records.read, as the classic choice needs); optional. */
-function NarrativeField({ user, incidentId, ...props }: BoundSelectProps & { user: CurrentUser; incidentId: string }) {
-  const reads = hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.incidentRead);
+function NarrativeField({
+  user,
+  incidentId,
+  incidentHidden,
+  ...props
+}: BoundSelectProps & { user: CurrentUser; incidentId: string; incidentHidden: boolean }) {
+  // Not for a reader who sees the case only through the unit it is assigned to: the supplements are the incident's.
+  const reads =
+    !incidentHidden && hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.incidentRead);
   const narratives = useQuery({ ...incidentNarrativesQuery(incidentId), enabled: reads });
   if (!reads) return null;
   if (narratives.error) return <ProblemMessage error={narratives.error} action="Could not load the supplements" />;

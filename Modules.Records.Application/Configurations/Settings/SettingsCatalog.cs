@@ -496,8 +496,8 @@ public static class SettingsCatalog
             Title = "Changes after approval",
             Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
                           "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
-                          "back for approval before it can close. An approved arrest report is changed under its lock as before, with no reason " +
-                          "asked; Require re-approval sends an open arrest back for approval before it is closed or finalized.",
+                          "back for approval before it can close. The same goes for an approved arrest report, where Require re-approval sends " +
+                          "an open arrest back for approval before it is closed or finalized.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
                                     (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),
@@ -1525,6 +1525,27 @@ public static class SettingsCatalog
             Check = v => MaintenanceNotice.TryParseAt(v, out _) ? null
                 : "MaintenanceNoticeAtUtc must be a UTC date and time, for example 2026-12-07T09:07:00Z. Reset the setting to remove the banner.",
             ResolveWith = (stored, _state) => MaintenanceNotice.TryParseAt(stored, out var at) ? MaintenanceNotice.Canonical(at) : null,
+        },
+
+        // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
+        new()
+        {
+            Key = ConfigurationKeys.SessionAbsoluteLimitHours,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Session limit (hours)",
+            Description = "How many hours after signing in a session ends, however active the user is; they then sign in again with " +
+                          "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
+                          "A change reaches sessions already open within a minute or two.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
+            Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,
+            DefaultFor = _ => ConfigurationKeys.DefaultSessionAbsoluteLimitHours.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinSessionAbsoluteLimitHours, ConfigurationKeys.MaxSessionAbsoluteLimitHours,
+                $"SessionAbsoluteLimitHours must be a whole number of hours from {ConfigurationKeys.MinSessionAbsoluteLimitHours} " +
+                $"to {ConfigurationKeys.MaxSessionAbsoluteLimitHours}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5 j (10) and IA-5 o (2): a session is re-authenticated at least every 12 hours.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----

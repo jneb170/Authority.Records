@@ -760,6 +760,10 @@ internal static partial class AuditLogEntryFactory
                     $"Arrest report {(arrestApproved.IsSelfApproval ? "self-approved" : "approved")}{(arrestApproved.OpenedReport ? " and opened" : string.Empty)}.");
             case ArrestReviewReturnedDomainEvent:
                 return new AuditLogMetadata("Information", "Arrest", "ReviewReturned", "Arrest report returned to the author with comments.");
+            // Amendments of the approved arrest report (#501): the reason is the one text it carries, as an incident's.
+            case ArrestAmendmentStartedDomainEvent arrestAmendment:
+                return new AuditLogMetadata("Information", "Arrest", "AmendmentStarted",
+                    Truncate($"Amendment of the approved arrest report started. Reason: {Scrubbed(arrestAmendment.Reason, tokenizer)}", AuditMessageMaxLength));
             case ArrestAmendedDomainEvent:
                 return new AuditLogMetadata("Information", "Arrest", "Amended",
                     "Changed after approval; it needs approval again before it is closed or finalized.");

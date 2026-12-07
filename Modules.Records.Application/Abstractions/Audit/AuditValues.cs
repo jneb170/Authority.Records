@@ -114,6 +114,15 @@ public static class AuthenticationActions
     /// <summary>The user signed out.</summary>
     public const string SignOut = "SignOut";
 
-    /// <summary>The session was ended by the server: its security stamp changed, or the account can no longer sign in.</summary>
+    /// <summary>
+    /// The session was ended by the server: its security stamp changed, the account can no longer sign in, or the server
+    /// holds no record of it (roadmap 1.5, D2). The message says why.
+    /// </summary>
     public const string SessionRevoked = "SessionRevoked";
+
+    /// <summary>The session reached its absolute limit and the server ended it (roadmap 1.5, D6, D21).</summary>
+    public const string SessionExpired = "SessionExpired";
+
+    /// <summary>A new sign-in in the same browser took the session's place (roadmap 1.5, D21).</summary>
+    public const string SessionReplaced = "SessionReplaced";
 }

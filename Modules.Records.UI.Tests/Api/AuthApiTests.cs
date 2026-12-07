@@ -18,7 +18,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
         Assert.Equal(HttpStatusCode.OK, password.StatusCode);
         Assert.Equal("second-factor-required", await ApiClient.StatusOfAsync(password));
-        Assert.DoesNotContain(SetCookies(password), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+        Assert.DoesNotContain(SetCookies(password), c => c.StartsWith(global::Shared.Infrastructure.Identity.SessionCookies.Application + "=", StringComparison.Ordinal));
 
         // The password alone is not a session.
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
@@ -28,10 +28,12 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.OK, code.StatusCode);
         Assert.Equal("signed-in", await ApiClient.StatusOfAsync(code));
 
-        var session = Assert.Single(SetCookies(code), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal)).ToLowerInvariant();
+        var session = Assert.Single(SetCookies(code), c => c.StartsWith(global::Shared.Infrastructure.Identity.SessionCookies.Application + "=", StringComparison.Ordinal)).ToLowerInvariant();
         Assert.Contains("; secure", session);
         Assert.Contains("; httponly", session);
         Assert.Contains("; samesite=lax", session);
+        Assert.Contains("; path=/", session);
+        Assert.DoesNotContain("domain=", session);
 
         var me = await (await client.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Equal(officer.UserId, me.GetProperty("userId").GetGuid());
@@ -77,7 +79,7 @@ public sealed class AuthApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var response = await client.PostAsync("/api/v1/auth/sign-in", new { email = unenrolled.Email, password = ApiTestHost.Password });
 
         Assert.Equal("mfa-required", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
-        Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+        Assert.DoesNotContain(SetCookies(response), c => c.StartsWith(global::Shared.Infrastructure.Identity.SessionCookies.Application + "=", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/incidents")).StatusCode);
     }
 

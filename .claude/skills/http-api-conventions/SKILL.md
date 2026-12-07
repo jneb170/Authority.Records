@@ -43,7 +43,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - NIBRS
 - the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
-- arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`)
+- arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
 - a report's PDF or CSV (1.21 PR 5: `POST /reports/export`, in `OutputApiEndpoints` with the other prints and exports; a custom report's from 1.28 PR 7b)
 - the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`, `/reports/officers`, `/reports/investigators`; a saved filter's charge names at `/charges/labels`)
@@ -92,8 +92,12 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 
 - **Same accounts, same cookie.** `POST /api/v1/auth/sign-in`, then
   `/sign-in/mfa` when the account has an authenticator (`AuthApiEndpoints.cs`). The
-  session is the web app's Identity cookie, HttpOnly, SameSite=Lax, Secure over HTTPS
-  (`RecordsApi.ConfigureCookieForApi`). No token is handed to browser script.
+  session is the web app's Identity cookie, `__Host-AuthorityRecords`: HttpOnly,
+  SameSite=Lax, Secure and path `/` on every host but a loopback one that allows insecure
+  cookies (`SessionCookies`, roadmap 1.5). The cookie carries only the session's id; the
+  session itself is a server-side row that `SessionStateMiddleware` checks on every
+  request, so a cookie whose session ended (signed out, revoked, replaced, past its limit)
+  gets 401 `unauthenticated`. No token is handed to browser script.
 - **No path skips the second factor.** An account that must enrol is refused without a
   session (403 `mfa-required`); `Middleware/MfaEnforcementMiddleware.cs` refuses any other
   API request from a session without one, except the routes in
@@ -108,8 +112,9 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 - **CSRF.** Because a browser sends the cookie on any request, every unsafe method
   (POST, PUT, PATCH, DELETE) needs the antiforgery request token from
   `GET /api/v1/auth/antiforgery` in the `RequestVerificationToken` header
-  (`ApiAntiforgeryFilter.cs`, on the whole group). The token is bound to the user: fetch
-  it again after signing in or out.
+  (`ApiAntiforgeryFilter.cs`, on the whole group). The token is bound to the user and the
+  session (`SessionAntiforgeryData`, roadmap 1.5 D22): fetch it again after signing in or
+  out, including a new sign-in as the same user.
 - **Identifiers never travel in a URL.** Proxy access logs, browser history and Referer
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
   needs the token too (`POST /api/v1/names/matches`); that is why `GET /names` has no

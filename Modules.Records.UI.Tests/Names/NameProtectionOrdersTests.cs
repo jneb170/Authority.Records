@@ -80,6 +80,24 @@ public sealed class NameProtectionOrdersTests : IDisposable
     }
 
     [Fact]
+    public void A_restricted_item_is_its_sentence_alone_said_first_and_never_counted()
+    {
+        // Roadmap 1.3, decision 6c: an order in force on a person hidden from this reader whose name matches this one.
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        var notice = ProtectionOrderPresenter.Restricted(Guid.NewGuid());
+        _sender.Answer = [notice];
+
+        var alone = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Contains(ProtectionOrderPresenter.RestrictedSentence, alone.Find("p[role=note]").TextContent);
+        Assert.DoesNotContain("No protection orders", alone.Markup);
+
+        _sender.Answer = [notice, Order(1042, "In effect.")];
+        var beside = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        Assert.Contains($"{ProtectionOrderPresenter.RestrictedSentence} 1 protection order on record in this agency. Order #1042: In effect.",
+            beside.Find("p[role=note]").TextContent);
+    }
+
+    [Fact]
     public void A_person_on_no_order_is_told_so_to_a_reader_of_orders()
     {
         _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
@@ -135,7 +153,7 @@ public sealed class NameProtectionOrdersTests : IDisposable
     public void Dispose() => _context.Dispose();
 
     private static ProtectionOrderOnNameDto Order(long number, string sentence) => new(
-        Guid.NewGuid(), number, ProtectionOrderPartyRole.Restrained, "Protective order", ProtectionOrderStatus.InEffect,
+        Guid.NewGuid(), number, Restricted: false, ProtectionOrderPartyRole.Restrained, "Protective order", ProtectionOrderStatus.InEffect,
         false, true, sentence, ProtectionOrderExpiryKind.Date, new DateOnly(2027, 1, 15), null, [], [], [], [],
         ProtectionOrderServiceState.Served, null);
 

@@ -436,24 +436,6 @@ public sealed class SignInAuditTests : IDisposable
     }
 
     [Fact]
-    public async Task A_session_from_before_session_ids_gets_one_at_its_next_re_check()
-    {
-        var user = await CreateUserAsync("officer@example.com");
-        ClaimsPrincipal old;
-        using (var scope = CreateRequestScope())
-        {
-            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
-            old = await signIn.CreateUserPrincipalAsync((await signIn.UserManager.FindByIdAsync(user.Id))!);
-        }
-        Assert.Null(SessionOf(old));
-
-        using var check = CreateRequestScope();
-        var revalidated = await RevalidateCookieAsync(check, old);
-
-        Assert.Matches("^[0-9a-f]{32}$", SessionOf(revalidated)!);
-    }
-
-    [Fact]
     public async Task Each_demo_sign_in_is_a_new_session_even_in_a_browser_already_signed_in_to_it()
     {
         var user = await CreateUserAsync("demo@example.com");
@@ -468,10 +450,13 @@ public sealed class SignInAuditTests : IDisposable
         await DemoSignInAsync(null);
         await DemoSignInAsync(_auth.Principal(IdentityConstants.ApplicationScheme));
 
+        // The second replaces the first in this browser (roadmap 1.5, D21).
         var rows = _audit.Entries;
-        Assert.Equal([AuthenticationActions.SignIn, AuthenticationActions.SignIn], rows.Select(r => r.ActionType));
-        Assert.All(rows, r => Assert.Equal("Signed in to the demo without a password.", r.Message));
+        Assert.Equal([AuthenticationActions.SignIn, AuthenticationActions.SignIn, AuthenticationActions.SessionReplaced],
+            rows.Select(r => r.ActionType));
+        Assert.All(rows.Take(2), r => Assert.Equal("Signed in to the demo without a password.", r.Message));
         Assert.NotEqual(rows[0].SessionId, rows[1].SessionId);
+        Assert.Equal(rows[0].SessionId, rows[2].SessionId);
     }
 
     [Fact]

@@ -129,7 +129,7 @@ internal static class RecordRestrictionStamper
     /// </summary>
     private static bool OnlyTakesTheLock(DbContext db, EntityEntry entry, AggregateRoot record) =>
         entry.State == EntityState.Modified
-        && AuditInterceptor.IsLockOnlyChange(db.Entry(record), static e => e is IncidentAmendmentStartedDomainEvent);
+        && AuditInterceptor.IsLockOnlyChange(db.Entry(record), AuditInterceptor.IsAmendmentStart);
 
     /// <summary>Notes what the pending save touches. Call before the save, while the entries still have their states.</summary>
     public static Touched Collect(DbContext db, bool hasUser)

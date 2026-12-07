@@ -158,6 +158,16 @@ describe('the steps and the reasons', () => {
     expect(supplementWithheldReason({ ...r, actions: { ...r.actions, canApprove: true } }, true, true)).toBeUndefined();
   });
 
+  it('gives the reason Return is withheld to an author who may approve their own supplement (#499)', () => {
+    const r = pendingReview({
+      canApprove: true,
+      canReturn: false,
+      cannotReturnReason: 'You wrote or changed this supplement. Withdraw it instead.',
+    });
+    expect(supplementWithheldReason(r, true, true)).toMatch(/Withdraw it instead/);
+    expect(supplementWithheldReason(r, false, true)).toBeUndefined();
+  });
+
   it('gives the reason Submit is withheld only to a writer, on a supplement that could be submitted', () => {
     const r = make({ actions: actions({ cannotSubmitReason: 'Only the supplement’s author can submit it.' }) });
     expect(supplementWithheldReason(r, false, true)).toMatch(/Only the supplement/);

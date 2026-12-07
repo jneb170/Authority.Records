@@ -22,7 +22,9 @@ namespace Shared.Infrastructure.Identity;
 /// in <see cref="SignOutAsync"/>. A sign-out forced by the security-stamp check is recorded as a revoked session.
 /// </para>
 /// <para>
-/// A session is issued only once its row is written (see <see cref="SignInAuditRecorder"/>).
+/// A session is issued only once its audit row (see <see cref="SignInAuditRecorder"/>) and its server-side record
+/// (<see cref="UserSession"/>, roadmap 1.5 D1) are written. Signing out, revocation and a new sign-in in the same browser
+/// end that record, so no copy of the cookie works afterwards (D2); each ending writes the session's one end row (D21).
 /// </para>
 /// </remarks>
 public sealed class AuditingSignInManager(
@@ -33,7 +35,9 @@ public sealed class AuditingSignInManager(
     ILogger<SignInManager<ApplicationUser>> logger,
     IAuthenticationSchemeProvider schemes,
     IUserConfirmation<ApplicationUser> confirmation,
-    SignInAuditRecorder audit)
+    SignInAuditRecorder audit,
+    ISessionStore sessions,
+    TimeProvider clock)
     : SignInManager<ApplicationUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
 {
     /// <summary>The credentials the sign-in in progress presented, so the session it issues says how it began.</summary>
@@ -49,8 +53,9 @@ public sealed class AuditingSignInManager(
     public const string DemoAuthenticationMethod = "demo";
 
     /// <summary>
-    /// The sessions already recorded as revoked, so a stale cookie sent again and again (a client that ignores the
-    /// deletion) writes one row, not one per request. Kept for the cookie's lifetime, in this process.
+    /// The sessions with no server-side row already recorded as revoked, so a stale cookie sent again and again (a client
+    /// that ignores the deletion) writes one row, not one per request. Kept for the cookie's lifetime, in this process. A
+    /// session with a row needs none of this: ending the row is the once-only step (<see cref="ISessionStore.EndAsync"/>).
     /// </summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> RevokedSessions = new();
     private static readonly TimeSpan RevokedSessionMemory = TimeSpan.FromHours(9);
@@ -60,6 +65,16 @@ public sealed class AuditingSignInManager(
     private const string Authenticator = "a password and an authenticator code";
     private const string RecoveryCode = "a password and a recovery code";
     private const string SecondFactor = "a password and a second factor";
+
+    /// <summary>The session's <see cref="UserSession.AuthenticationMethods"/> for the credentials a sign-in presented.</summary>
+    private static string MethodsOf(string? step, bool demo) => step switch
+    {
+        Password => SessionMethods.Password,
+        Authenticator => $"{SessionMethods.Password} {SessionMethods.Authenticator}",
+        RecoveryCode => $"{SessionMethods.Password} {SessionMethods.RecoveryCode}",
+        SecondFactor => $"{SessionMethods.Password} {SessionMethods.SecondFactor}",
+        _ => demo ? SessionMethods.Demo : SessionMethods.None,
+    };
 
     /// <summary>
     /// True while a sign-in call is in progress. The account-change audit skips what the sign-in rows already cover:
@@ -184,8 +199,10 @@ public sealed class AuditingSignInManager(
     }
 
     /// <summary>
-    /// Every session Identity issues comes through here. A new one gets a new <c>sid</c>; the same user's cookie issued
-    /// again outside a sign-in (a second factor enrolled or reset) keeps the one it has (D16).
+    /// Every session Identity issues comes through here. A new one gets a new <c>sid</c> and its server-side row (roadmap
+    /// 1.5, D1), and ends the session it replaces in this browser; the same user's cookie issued again outside a sign-in (a
+    /// second factor enrolled or reset) keeps the id it has (1.4, D16) and its row. No cookie is issued unless both the row
+    /// and the audit row are written.
     /// </summary>
     public override async Task SignInWithClaimsAsync(
         ApplicationUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims)
@@ -193,10 +210,12 @@ public sealed class AuditingSignInManager(
         additionalClaims = additionalClaims.ToList();
         var current = Context.User;
         var demo = additionalClaims.Any(c => c.Type == ClaimTypes.AuthenticationMethod && c.Value == DemoAuthenticationMethod);
+        var currentSession = current.Identity?.IsAuthenticated == true ? current.FindFirstValue(AuditClaims.SessionId) : null;
         var sameUser = CredentialStep.Value is null && !demo
             && current.Identity?.IsAuthenticated == true
             && string.Equals(UserManager.GetUserId(current), user.Id, StringComparison.Ordinal);
-        var sessionId = (sameUser ? current.FindFirstValue(AuditClaims.SessionId) : null) ?? SignInAuditRecorder.NewSessionId();
+        var sessionId = (sameUser ? currentSession : null) ?? SignInAuditRecorder.NewSessionId();
+        var attribution = await audit.AttributionAsync(user);
 
         if (sameUser)
         {
@@ -204,24 +223,145 @@ public sealed class AuditingSignInManager(
             var hadSecondFactor = SignInSecurityOptions.IsMultiFactorSession(current);
             var hasSecondFactor = additionalClaims.Any(c =>
                 c.Type == SignInSecurityOptions.AmrClaimType && c.Value == SignInSecurityOptions.MfaAmrValue);
+            if (await ReissueSessionAsync(sessionId, hadSecondFactor, hasSecondFactor) is not { } before)
+            {
+                // The session ended while this request ran (signed out in another tab, revoked): nothing to issue again.
+                Logger.LogWarning("A session was not issued again because the server no longer holds it open.");
+                return;
+            }
+
             var message = (hadSecondFactor, hasSecondFactor) switch
             {
                 (false, true) => "Session issued again for the same sign-in, now with a second factor.",
                 (true, false) => "Session issued again for the same sign-in, now without a second factor.",
                 _ => "Session issued again for the same sign-in.",
             };
-            await audit.RecordAsync(AuthenticationActions.SessionReissued, "SignInWithClaims", user, message, sessionId, issuesSession: true);
+            try
+            {
+                await audit.RecordAsync(AuthenticationActions.SessionReissued, "SignInWithClaims", user, attribution, message, sessionId, issuesSession: true);
+            }
+            catch (AuditUnavailableException)
+            {
+                // No cookie is issued, so the row goes back to the factors and time the session's cookie still says.
+                try
+                {
+                    await sessions.AuthenticatedAsync(sessionId, before.AuthenticationMethods, before.LastAuthenticatedUtc);
+                }
+                catch (Exception exception)
+                {
+                    Logger.LogError(exception, "A session's record could not be put back after its re-issue was refused.");
+                }
+                throw;
+            }
         }
         else
         {
+            await CreateSessionAsync(user, sessionId, attribution, MethodsOf(CredentialStep.Value, demo));
             var how = CredentialStep.Value is { } step ? $"Signed in with {step}."
                 : demo ? "Signed in to the demo without a password."
                 : "Signed in without a password.";
-            await audit.RecordAsync(AuthenticationActions.SignIn, "SignInWithClaims", user, how, sessionId, issuesSession: true);
+            try
+            {
+                await audit.RecordAsync(AuthenticationActions.SignIn, "SignInWithClaims", user, attribution, how, sessionId, issuesSession: true);
+            }
+            catch (AuditUnavailableException)
+            {
+                // No cookie is issued, so the row written for it ends at once rather than wait for its limit.
+                await EndQuietlyAsync(sessionId, SessionEndReasons.Revoked);
+                throw;
+            }
+
+            // A new sign-in over another session in this browser ends that one (roadmap 1.5, D21): its cookie is replaced
+            // here, and no copy of it works afterwards.
+            if (currentSession is not null && !string.Equals(currentSession, sessionId, StringComparison.Ordinal))
+                await ReplaceAsync(current, currentSession);
         }
 
         var claims = additionalClaims.Where(c => c.Type != AuditClaims.SessionId).Append(new Claim(AuditClaims.SessionId, sessionId));
         await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
+    }
+
+    /// <summary>
+    /// Writes a new session's row, before its cookie (D1). A row that cannot be written refuses the sign-in as an audit
+    /// row does (<see cref="AuditUnavailableException"/>): a session the server holds no record of could not be ended.
+    /// </summary>
+    private async Task CreateSessionAsync(ApplicationUser user, string sessionId, (Guid Jurisdiction, Guid Agency)? attribution, string methods)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        try
+        {
+            await sessions.CreateAsync(new UserSession
+            {
+                Id = sessionId,
+                UserId = user.Id,
+                AgencyId = attribution?.Agency,
+                JurisdictionId = attribution?.Jurisdiction,
+                AuthenticationMethods = methods,
+                SignedInUtc = now,
+                LastAuthenticatedUtc = now,
+                LastActivityUtc = now,
+            });
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "The session's record could not be written, so no session was issued.");
+            throw new AuditUnavailableException(exception);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the open session's row for its cookie issued again, its methods following the factor it gained or lost; a factor
+    /// just proved (an authenticator enrolled with its code) is a re-authentication. Returns the session as it was before,
+    /// or null when it is not open.
+    /// </summary>
+    private async Task<SessionState?> ReissueSessionAsync(string sessionId, bool hadSecondFactor, bool hasSecondFactor)
+    {
+        var session = await sessions.FindAsync(sessionId);
+        if (session is null || session.Ended)
+            return null;
+
+        var methods = session.AuthenticationMethods.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        DateTime? authenticatedUtc = null;
+        if (hasSecondFactor && !hadSecondFactor)
+        {
+            if (!methods.Contains(SessionMethods.Authenticator, StringComparer.Ordinal))
+                methods.Add(SessionMethods.Authenticator);
+            authenticatedUtc = clock.GetUtcNow().UtcDateTime;
+        }
+        else if (hadSecondFactor && !hasSecondFactor)
+        {
+            methods.RemoveAll(m => m is SessionMethods.Authenticator or SessionMethods.RecoveryCode or SessionMethods.SecondFactor);
+        }
+
+        return await sessions.AuthenticatedAsync(sessionId, string.Join(' ', methods), authenticatedUtc) ? session : null;
+    }
+
+    /// <summary>Ends the session <paramref name="previous"/> held in this browser, with its end row, once (D21).</summary>
+    private async Task ReplaceAsync(ClaimsPrincipal previous, string previousSession)
+    {
+        try
+        {
+            if (await sessions.EndAsync(previousSession, SessionEndReasons.Replaced))
+                await audit.RecordAsync(AuthenticationActions.SessionReplaced, "SignInWithClaims", previous,
+                    "Session ended: a new sign-in in the same browser took its place.");
+        }
+        catch (Exception exception)
+        {
+            // The new session stands; the old cookie is overwritten in this browser either way.
+            Logger.LogError(exception, "The session a new sign-in replaced could not be ended.");
+        }
+    }
+
+    private async Task EndQuietlyAsync(string sessionId, string reason)
+    {
+        try
+        {
+            await sessions.EndAsync(sessionId, reason);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "A session's record could not be ended after its sign-in was refused.");
+        }
     }
 
     public override async Task SignOutAsync()
@@ -231,19 +371,83 @@ public sealed class AuditingSignInManager(
         if (principal.Identity?.IsAuthenticated == true)
         {
             if (revoked is null && EndedBecause.Value is { } reason)
-                await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SignOut", principal, $"Session ended by the server: {reason}.");
+            {
+                var ending = await EndAsync(principal, SessionEndReasons.Revoked);
+                if (ending is not SessionEnding.AlreadyEnded)
+                    await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SignOut", principal,
+                        $"Session ended by the server: {reason}.{NotEnded(ending)}");
+            }
             else if (revoked is null)
-                await audit.RecordAsync(AuthenticationActions.SignOut, "SignOut", principal, "Signed out.");
-            else if (FirstRevocation(principal))
-                await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SecurityStampValidation", principal,
-                    "Session ended by the server: the account changed, or can no longer sign in.");
+            {
+                var ending = await EndAsync(principal, SessionEndReasons.SignOut);
+                if (ending is not SessionEnding.AlreadyEnded)
+                    await audit.RecordAsync(AuthenticationActions.SignOut, "SignOut", principal, $"Signed out.{NotEnded(ending)}");
+            }
+            else
+            {
+                var ending = await EndAsync(principal, SessionEndReasons.Revoked);
+                if (ending switch
+                    {
+                        SessionEnding.Ended or SessionEnding.Failed => true,
+                        SessionEnding.NoRecord => FirstRefusal(principal),
+                        _ => false,
+                    })
+                {
+                    await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SecurityStampValidation", principal,
+                        $"Session ended by the server: the account changed, or can no longer sign in.{NotEnded(ending)}");
+                }
+            }
         }
 
         await base.SignOutAsync();
     }
 
-    /// <summary>True the first time this session (or, with no session id, this user's sessions) is revoked here.</summary>
-    private static bool FirstRevocation(ClaimsPrincipal principal)
+    private enum SessionEnding
+    {
+        /// <summary>This call ended the session's row: it writes the end row.</summary>
+        Ended,
+
+        /// <summary>The row had already ended, and its end row was written then.</summary>
+        AlreadyEnded,
+
+        /// <summary>The server holds no row for the session (no id, or none written).</summary>
+        NoRecord,
+
+        /// <summary>The row could not be reached: the cookie still goes, and the row says the record is still open.</summary>
+        Failed,
+    }
+
+    /// <summary>What the end row adds when the session's record could not be ended, so it never claims more than happened.</summary>
+    private static string NotEnded(SessionEnding ending) => ending == SessionEnding.Failed
+        ? " The server could not end its record, so a copy of its cookie works until the record ends."
+        : string.Empty;
+
+    /// <summary>
+    /// Ends <paramref name="principal"/>'s session row for <paramref name="reason"/>. A sign-out still signs out when the
+    /// row cannot be reached: the browser's cookie goes, and the failure is logged (an alert once 1.4 PR 5e's exist).
+    /// </summary>
+    private async Task<SessionEnding> EndAsync(ClaimsPrincipal principal, string reason)
+    {
+        if (principal.FindFirstValue(AuditClaims.SessionId) is not { } sessionId)
+            return SessionEnding.NoRecord;
+        try
+        {
+            if (await sessions.EndAsync(sessionId, reason))
+                return SessionEnding.Ended;
+            return await sessions.FindAsync(sessionId) is null ? SessionEnding.NoRecord : SessionEnding.AlreadyEnded;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "A session's record could not be ended; its cookie is deleted all the same.");
+            return SessionEnding.Failed;
+        }
+    }
+
+    /// <summary>
+    /// True the first time a session with no server-side row is refused here, keyed by its id (or, with no id, by its
+    /// user), so a client that keeps sending the cookie writes one row.
+    /// </summary>
+    internal static bool FirstRefusal(ClaimsPrincipal principal)
     {
         var key = principal.FindFirstValue(AuditClaims.SessionId) is { } sid
             ? $"sid:{sid}"

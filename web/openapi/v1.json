@@ -1002,6 +1002,59 @@
         ],
         "type": "object"
       },
+      "ArrestAmendmentDto": {
+        "properties": {
+          "amendmentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstChangedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "amendmentId",
+          "userId",
+          "userName",
+          "startedAtUtc",
+          "endedAtUtc",
+          "firstChangedAtUtc",
+          "reason",
+          "isOpen"
+        ],
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -1321,6 +1374,9 @@
       },
       "ArrestReviewActionsDto": {
         "properties": {
+          "canAmend": {
+            "type": "boolean"
+          },
           "canApprove": {
             "type": "boolean"
           },
@@ -1335,6 +1391,12 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "cannotAmendReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "cannotApproveReason": {
             "type": [
@@ -1360,6 +1422,9 @@
           "isAuthor": {
             "type": "boolean"
           },
+          "modifyNeedsAmendment": {
+            "type": "boolean"
+          },
           "openNeedsApproval": {
             "type": "boolean"
           }
@@ -1375,7 +1440,10 @@
           "cannotReturnReason",
           "isAuthor",
           "openNeedsApproval",
-          "closeNeedsApproval"
+          "closeNeedsApproval",
+          "modifyNeedsAmendment",
+          "canAmend",
+          "cannotAmendReason"
         ],
         "type": "object"
       },
@@ -1386,6 +1454,12 @@
           },
           "amendmentMode": {
             "type": "string"
+          },
+          "amendments": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestAmendmentDto"
+            },
+            "type": "array"
           },
           "approvalMode": {
             "type": "string"
@@ -1420,6 +1494,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "changedAfterApproval": {
+            "type": "boolean"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/ArrestReviewEntryDto"
@@ -1453,7 +1530,9 @@
           "approvalWasSelf",
           "pendingReviewId",
           "history",
-          "actions"
+          "actions",
+          "changedAfterApproval",
+          "amendments"
         ],
         "type": "object"
       },
@@ -2233,6 +2312,10 @@
               "null",
               "boolean"
             ]
+          },
+          "incidentHidden": {
+            "default": false,
+            "type": "boolean"
           },
           "screening": {
             "oneOf": [
@@ -19664,11 +19747,21 @@
             "type": "boolean"
           },
           "expiryKind": {
-            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+              }
+            ]
           },
           "id": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "inForce": {
             "type": "boolean"
@@ -19687,16 +19780,43 @@
           },
           "recordNumber": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "restricted": {
+            "type": "boolean"
           },
           "role": {
-            "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+              }
+            ]
           },
           "serviceState": {
-            "$ref": "#/components/schemas/ProtectionOrderServiceState"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderServiceState"
+              }
+            ]
           },
           "status": {
-            "$ref": "#/components/schemas/ProtectionOrderStatus"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderStatus"
+              }
+            ]
           },
           "statusSentence": {
             "type": "string"
@@ -19711,6 +19831,7 @@
         "required": [
           "id",
           "recordNumber",
+          "restricted",
           "role",
           "typeLabel",
           "status",
@@ -32699,6 +32820,51 @@
           }
         },
         "summary": "What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/amendments": {
+      "post": {
+        "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. Refused (422 arrest.amendment.not-approved) on an arrest whose report is not approved, 409 while someone else holds the lock. Use it wherever the review's actions.modifyNeedsAmendment is set: a plain POST /lock on an approved arrest report is refused (422 arrest.amendment.required).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAmendmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestReviewDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the approved arrest report for editing: acquire its lock and open an amendment with the reason",
         "tags": [
           "Arrests"
         ]

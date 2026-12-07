@@ -56,7 +56,7 @@ the two spec-progress sessions (#484, #485) all merged.
 | 4. web-citations PR 3b | PR 3b done; PR 4, 5, 7, 8 left | #492 |
 | 5. web-incidents PR 6: NIBRS segments on the React incident | done; the arrestees, the Texas panels and recording the state's acceptance or deletion stay on the classic page, "a later slice" | #497 (on #494, 1.2 PR 6c) |
 | 6. 1.1 | PR 6b (case page supplement review), PR 7 (arrest review, off by default) and PR 8 (reopen on request) done; the spec's Report line is still unticked (see "Owner decisions waiting") | #499, #501, #502 |
-| 7. 1.19 PR 4, 5, 6 | done; the spec's Report line is still unticked, and 1.27 is not closed (see below) | #500, #503, #508 |
+| 7. 1.19 PR 4, 5, 6 | done; the spec's Report line is ticked with 1.27 PR 3 (#579), which closes 1.27 | #500, #503, #508 |
 | 8. 1.3 PR 4b second part, 4c | 4b second part and 4c first part done; 4c second part left | #505, #509 |
 | Q1: the 4 December rulings on public outputs | done | #495 |
 | Q2: the builder's officer and investigator filters, charge names by id | done | #496 |
@@ -102,8 +102,8 @@ The owner accepted all the conductor's recommendations.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
 - **1.27 (#508):** keep the true name on the citation and in the prosecutor packet; internal screens and the name print use pseudonyms. Queued.
 - **1.1 is done (#502):** the home-page queues suffice. The Report line of its spec is ticked.
-- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Queued.
-- **A returned report's reason (#499):** shown to its author. Queued with the arrest amendments.
+- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Done (#576).
+- **A returned report's reason (#499):** shown to its author. Done with the arrest amendments (#576).
 - **Refused Change commands (#500):** name their record in the audit row. Queued.
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
 - **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
@@ -193,20 +193,21 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
-- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15.
+- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)", with the owner's two rulings on #572's questions (7 December, about 12:15 UTC).
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
-  - warrant and order checks on a new name look past D15 (#516);
+  - warrant and order checks on a new name look past D15 (#516): done, with the 1.3 follow-up above;
   - the restricted-record timing probe: write the refusal row after the response (#505);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - refused Change commands name their record in the audit row (#500);
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
+  - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
-- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
+- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
 ## Owner decisions (6 December, #549)
@@ -233,6 +234,29 @@ The owner answered "All as recommended" on 7 December (about 21:40 CST on 6 Dece
 
 - **A. 1.8 (questions 1 to 14, `Documents/specs/1.8-attachments.md`):** all as recommended; re-sized from M to L. The partly declined finding 18 (no separate pre-check request before reading an upload's body) is accepted.
 - **B. 1.21 (`Documents/specs/1.21-reports.md`):** a follow-up is approved before reports PR 10, Opus `xhigh`: when the next-smallest complement fails the replaying-reader check, try a larger complement (one that stays at or above the minimum), and withhold the whole line only if that also fails; the check covers the second choice too. Queued after #561's small-lines follow-up. Built by #571, which found that a larger complement can only print where the first choice fails for more than one value of each "fewer than" figure (#561's example [176, 254, 1, 5] stays withheld whole); its PR notes carry an owner question.
+
+## Owner decisions (7 December, about 12:15 UTC)
+
+The owner answered "All as recommended" on 7 December (about 06:15 CST).
+
+- **A. 1.27 (#569's questions, `Documents/specs/1.19-records-release.md`, "Owner decisions"):** audit rows tied to an incident with a pseudonym in force are withheld from readers without `records.pseudonym` and left out of the audit text search (1.27 PR 3, Opus `xhigh`); vehicle and location index pages keep the true name on person links; PR 3 also bumps the record's version when a pseudonym is withdrawn and adds a protected victim's date of birth to the release copy's mandatory spans.
+- **B. 1.21 (#571):** kept as built; the ruled next-smallest complement is not replaced by "the first figure at or above the larger bound".
+- **C. 1.17 (questions 1 to 12, `Documents/specs/1.17-field-interviews.md`):** all as recommended; the partly declined attack findings 13 and 18 accepted; re-sized from M to L.
+- **D. #576 (arrest amendments, `Documents/specs/1.1-report-approval.md`):** amendment reasons are not screened for victim pseudonyms here (left to the 1.27 free-text follow-up); the Blazor arrest page's Modify showing the server's refusal on an approved arrest is accepted.
+- **E. 1.5 (#574's question, PR 7b):** enrolling an authenticator does not count as re-authentication for the privileged-function window, or resetting an authenticator asks for the password first; PR 7b decides which and builds it.
+- **#572's questions:** a case's assigned unit covers the case, not its incident; a unit-only supervisor may not assign the case or its tasks to themselves, fixed in #572 itself. Done in #572: recorded in the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)".
+- **#573:** findings 13 and 18 accepted.
+
+## Owner decisions (7 December, about 13:05 UTC)
+
+The owner answered "All as recommended" on 7 December (about 07:05 CST).
+
+- **A. 1.12 (questions 1 to 9, `Documents/specs/1.12-location-index.md`):** all as recommended; re-sized from M to L; the roadmap's sentence about beat or district read scope now says it is built on request only.
+- **B. #572's optional question (1.3, `Documents/specs/1.3-permissions-remaining.md`):** a unit-only supervisor whom a colleague assigns a task sees the incident through that grant and may then name themselves while it lasts; kept as built, no further refusal.
+
+## Owner decisions (7 December, about 15:30 UTC)
+
+The owner answered "All as recommended" on 7 December (about 09:30 CST) on #579's (1.27 PR 3's) two questions, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 15:30 UTC)"): saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) stay unrefused after a pseudonym withdrawal until the queued follow-up gives them the incident's version; release copies withhold dates of birth for every protected person, kept.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
@@ -279,7 +303,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
    - at `xhigh`: 1.3R, 1.5, 1.10N, 1.11, 1.15, 1.6I, 1.6;
    - at `high`: 1.8, 1.12, 1.13, 1.14, 1.17, 1.22, 1.23, 1.24.
 
-Also open, with no queue line of their own: **1.1 and 1.19 Report lines** (1.1 is done, decided 6 December; 1.19 is unclear: PR 6 is done but 1.27 is not closed), and **1.2** (its PR 6c is merged, #494; what
+Also open, with no queue line of their own: **1.1 and 1.19 Report lines** (1.1 is done, decided 6 December; 1.19's is ticked by #579, which closes 1.27), and **1.2** (its PR 6c is merged, #494; what
 else its Progress list holds is unclear from this review, so check it before briefing).
 
 ## Fable, queued for later

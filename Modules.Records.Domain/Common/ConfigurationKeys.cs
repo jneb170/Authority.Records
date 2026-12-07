@@ -834,6 +834,24 @@ public static class ConfigurationKeys
     /// stricter only (CJIS AU-12 b); default <c>false</c>, when they are recorded only when refused or failed.
     /// </summary>
     public const string AuditRecordReferenceReads = "AuditRecordReferenceReads";
+
+    // ---- Sign-in and sessions (roadmap 1.5) ----
+
+    /// <summary>
+    /// Whole hours from a session's full sign-in until it ends, whatever the activity (roadmap 1.5, D6; CJIS Security Policy
+    /// IA-5 j (10) and IA-5 o (2)): <see cref="MinSessionAbsoluteLimitHours"/> to <see cref="MaxSessionAbsoluteLimitHours"/>,
+    /// default <see cref="DefaultSessionAbsoluteLimitHours"/>. A session takes the strictest value among every agency its
+    /// account belongs to (D8).
+    /// </summary>
+    public const string SessionAbsoluteLimitHours = "SessionAbsoluteLimitHours";
+
+    /// <summary>The policy's maximum, and the default.</summary>
+    public const int DefaultSessionAbsoluteLimitHours = 12;
+
+    public const int MinSessionAbsoluteLimitHours = 1;
+
+    /// <summary>CJIS IA-5 j (10): re-authenticate at least every 12 hours. No agency may set more.</summary>
+    public const int MaxSessionAbsoluteLimitHours = 12;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

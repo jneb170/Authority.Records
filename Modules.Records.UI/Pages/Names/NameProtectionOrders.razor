@@ -57,14 +57,21 @@
         }
     }
 
-    /// <summary>The count and the most urgent order (the section lists in-force orders first), in the server's words.</summary>
+    /// <summary>
+    /// The count and the most urgent order (the section lists in-force orders first), in the server's words. A restricted item
+    /// (roadmap 1.3, decision 6c: an order in force on a person hidden from this reader whose name matches) is its sentence
+    /// alone, said first and never counted (the server sends one at most).
+    /// </summary>
     internal static string Describe(IReadOnlyList<ProtectionOrderOnNameDto> orders)
     {
-        if (orders.Count == 0)
-            return "No protection orders on record for this person in this agency.";
+        var notice = orders.FirstOrDefault(o => o.Restricted);
+        var listed = orders.Where(o => !o.Restricted).ToList();
+        if (listed.Count == 0)
+            return notice?.StatusSentence ?? "No protection orders on record for this person in this agency.";
 
-        var first = orders[0];
-        var count = orders.Count == 1 ? "1 protection order" : $"{orders.Count} protection orders";
-        return $"{count} on record in this agency. Order #{first.RecordNumber}: {first.StatusSentence}";
+        var first = listed[0];
+        var count = listed.Count == 1 ? "1 protection order" : $"{listed.Count} protection orders";
+        var line = $"{count} on record in this agency. Order #{first.RecordNumber}: {first.StatusSentence}";
+        return notice is null ? line : $"{notice.StatusSentence} {line}";
     }
 }

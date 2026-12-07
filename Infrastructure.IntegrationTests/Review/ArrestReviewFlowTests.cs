@@ -195,7 +195,10 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new ApproveArrestReportCommand(arrest.Id, reviewId));
 
         ActAsOfficer();
-        await Send(new AcquireArrestLockCommand(arrest.Id));
+        // An approved arrest report is taken for editing with a reason (#501); a plain lock is refused.
+        Assert.Equal("arrest.amendment.required",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireArrestLockCommand(arrest.Id)))).Code);
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Add the narrative the sergeant asked for."));
         var editedOn = (await StoredArrestAsync(arrest.Id)).ContentVersion;
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added after approval."));
         var amended = await StoredArrestAsync(arrest.Id);
@@ -215,6 +218,120 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         await Send(new FinalizeArrestCommand(arrest.Id));
         Assert.True((await StoredArrestAsync(arrest.Id)).IsFinalized);
+    }
+
+    // ---- Amendments of an approved arrest report (the owner's ruling on #501) ----
+
+    [Fact]
+    public async Task An_approved_arrest_is_changed_only_in_an_amendment_which_records_who_when_and_why()
+    {
+        var arrest = await ApprovedArrestAsync();
+        ActAsOfficer();
+
+        // Without an amendment: the plain lock and a write kept beside the arrest are both refused.
+        Assert.Equal("arrest.amendment.required",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireArrestLockCommand(arrest.Id)))).Code);
+        Assert.Equal("arrest.amendment.required", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added after approval.")))).Code);
+        var before = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.True(before.Actions.ModifyNeedsAmendment);
+        Assert.True(before.Actions.CanAmend);
+
+        DateTime? touched, modifiedAt;
+        await using (var db = CreateDb())
+        {
+            modifiedAt = (await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id)).ModifiedAt;
+            touched = await db.ArrestContributors.Where(c => c.ArrestId == arrest.Id && c.UserId == Officer).Select(c => (DateTime?)c.LastChangedAtUtc).SingleOrDefaultAsync();
+        }
+        var amendmentId = await Send(new StartArrestAmendmentCommand(arrest.Id, "Add the narrative the sergeant asked for."));
+        var opened = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.False(opened.Actions.ModifyNeedsAmendment);
+        Assert.False(opened.Actions.CanAmend);
+        Assert.False(opened.ChangedAfterApproval);
+        // Taking it for editing changes nothing it says: no contributor stamp, no "modified by".
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(touched, await db.ArrestContributors.Where(c => c.ArrestId == arrest.Id && c.UserId == Officer).Select(c => (DateTime?)c.LastChangedAtUtc).SingleOrDefaultAsync());
+            Assert.Equal(modifiedAt, (await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id)).ModifiedAt);
+        }
+
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added after approval."));
+
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        var amendment = Assert.Single(review.Amendments);
+        Assert.Equal((amendmentId, Officer, "Add the narrative the sergeant asked for.", true),
+            (amendment.AmendmentId, amendment.UserId, amendment.Reason, amendment.IsOpen));
+        Assert.NotNull(amendment.FirstChangedAtUtc);
+        Assert.True(review.ChangedAfterApproval);
+        // Audited (the default): it stays approved, the change is in the audit trail with the reason.
+        Assert.Equal(ReviewStatuses.Approved, review.ReviewStatus);
+        await using (var db = CreateDb())
+        {
+            Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == arrest.Id).Select(a => a.Message).ToListAsync(),
+                m => m.Contains("Amendment of the approved arrest report started. Reason: Add the narrative the sergeant asked for."));
+        }
+
+        // Releasing the lock ends it: the next change needs a new reason.
+        await Send(new ReleaseArrestLockCommand(arrest.Id));
+        var ended = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.False(Assert.Single(ended.Amendments).IsOpen);
+        Assert.True(ended.Actions.ModifyNeedsAmendment);
+        Assert.Equal("arrest.amendment.required",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireArrestLockCommand(arrest.Id)))).Code);
+    }
+
+    [Fact]
+    public async Task While_one_user_amends_an_approved_arrest_another_users_write_is_refused()
+    {
+        var arrest = await ApprovedArrestAsync();
+        ActAsOfficer();
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Correct the arrest time."));
+
+        // The sergeant holds no amendment: a write kept beside the arrest, which never takes its lock, is refused.
+        ActAsSergeant();
+        Assert.Equal("arrest.amendment.required", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Supervisor note", "Added by the sergeant.")))).Code);
+        Assert.False((await Send(new GetArrestReviewQuery(arrest.Id))).ChangedAfterApproval);
+    }
+
+    [Fact]
+    public async Task Once_the_agency_stops_reviewing_arrests_a_change_in_an_amendment_does_not_send_it_back()
+    {
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var arrest = await ApprovedArrestAsync();
+        await using (var db = CreateDb())
+        {
+            (await db.AgencyConfigurations.SingleAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.ReportApprovalRequired))
+                .Update("Incident,Supplement");
+            await db.SaveChangesAsync();
+        }
+        ActAsOfficer();
+
+        // Still approved, so still amended with a reason; but nothing is sent back for an approval the agency no longer asks.
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Add the custody narrative."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Custody", "Transported without incident."));
+
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.Equal(ReviewStatuses.Approved, review.ReviewStatus);
+        Assert.True(review.ChangedAfterApproval);
+    }
+
+    [Fact]
+    public async Task An_amendment_needs_a_reason_and_only_an_approved_arrest_is_amended()
+    {
+        var arrest = await ApprovedArrestAsync();
+        ActAsOfficer();
+
+        var invalid = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new StartArrestAmendmentCommand(arrest.Id, "  ")));
+        Assert.Contains(invalid.Errors, e => e.PropertyName == nameof(StartArrestAmendmentCommand.Reason));
+        Assert.False((await StoredArrestAsync(arrest.Id)).IsLocked);
+
+        var draft = await CreateDraftArrestAsync(Officer);
+        Assert.Equal("arrest.amendment.not-approved",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new StartArrestAmendmentCommand(draft.Id, "Fix the time.")))).Code);
+        var draftReview = await Send(new GetArrestReviewQuery(draft.Id));
+        Assert.False(draftReview.Actions.ModifyNeedsAmendment);
+        Assert.False(draftReview.Actions.CanAmend);
     }
 
     [Theory]
@@ -308,5 +425,17 @@ public sealed partial class IncidentReviewFlowTests
     {
         await using var db = CreateDb();
         return await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+    }
+
+    /// <summary>A draft arrest the officer submitted and the sergeant approved (which opens it), where arrests are reviewed.</summary>
+    private async Task<Arrest> ApprovedArrestAsync()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        ActAsSergeant();
+        await Send(new ApproveArrestReportCommand(arrest.Id, reviewId));
+        return arrest;
     }
 }

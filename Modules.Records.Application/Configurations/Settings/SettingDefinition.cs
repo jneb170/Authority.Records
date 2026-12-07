@@ -241,6 +241,12 @@ public static class SettingAreas
     public const string Notices = "Notices";
 
     /// <summary>
+    /// How long a session lasts (roadmap 1.5): CJIS bounds every value, and changing one needs <c>admin.users</c> besides
+    /// <c>admin.config</c> (D9), because it decides who stays signed in.
+    /// </summary>
+    public const string SignInAndSessions = "Sign-in and sessions";
+
+    /// <summary>
     /// The audit log's own settings (<see cref="SettingScope.Audit"/>): never on the settings page; read through
     /// <c>GetAuditSettingsQuery</c>, which no screen shows yet (roadmap 1.4 PR 6's audit viewer is the place).
     /// </summary>
@@ -249,5 +255,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, SignInAndSessions, Audit, System];
 }

@@ -189,7 +189,9 @@ both empty databases, seeds the demo account, and is ready at https://authorityr
 
 > **First smoke test before DNS is ready:** set `SITE_ADDRESS` to `:80` and browse to
 > `http://<STATIC_IP>`. Switch it back to the real hostnames once DNS resolves and redeploy
-> to get HTTPS.
+> to get HTTPS. Over plain HTTP the pages load but nobody can sign in: since roadmap 1.5 the
+> session and antiforgery cookies are `__Host-` cookies, which a browser sends only over HTTPS
+> (`Authentication__AllowInsecureCookies` applies only to `localhost` and loopback addresses).
 
 ### First Super user
 

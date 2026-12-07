@@ -56,6 +56,8 @@ public sealed class AssignCaseTaskHandler(
         var userId = tenantProvider.GetUserId();
 
         await CaseCommandSupport.EnsureCanWorkAsync(db, caseRecord, userId, currentUser, "assign tasks on", cancellationToken);
+        await CaseVisibility.EnsureNotSelfGrantedAsync(
+            db, caseRecord.IncidentId, request.AssigneeUserId, userId, "Assigning a task to yourself", cancellationToken);
 
         var typeCode = request.TypeCode.Trim();
         await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types.", cancellationToken);

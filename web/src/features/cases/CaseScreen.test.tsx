@@ -37,6 +37,10 @@ let detail: CaseDetail | Error = caseDetail();
 let theFilings: CaseFilings = filings();
 // Which packet each button would print: (filing, disclosure), recorded as the buttons are drawn.
 let packetCalls: [string, number | undefined][] = [];
+// False for a reader who sees the case only through the unit it is assigned to: the incident is not found for them.
+let incidentFound = true;
+// How many times the page asked for the incident (each ask of a hidden one is a refused attempt in the access trail).
+let incidentAsked = 0;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   printFilingPacket: (filingId: string, disclosureNumber?: number) => {
@@ -53,8 +57,12 @@ vi.mock('./api', async (original) => ({
   }),
   incidentByNumberQuery: (n: number) => ({
     queryKey: ['incidents', 'by-number', n],
-    queryFn: () =>
-      Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } }),
+    queryFn: () => {
+      incidentAsked += 1;
+      return incidentFound
+        ? Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } })
+        : Promise.reject(new Error('Not found'));
+    },
   }),
 }));
 vi.mock('../../api/client', async (original) => ({
@@ -79,6 +87,8 @@ beforeEach(() => {
   permissions = reader;
   detail = caseDetail();
   theFilings = filings();
+  incidentFound = true;
+  incidentAsked = 0;
 });
 
 describe('the case page', () => {
@@ -184,6 +194,22 @@ describe('the case page', () => {
     mount();
     await screen.findByText('Me Myself asked to suspend this case: Leads exhausted');
     expect(screen.queryByText(/another supervisor approves it/)).not.toBeInTheDocument();
+  });
+
+  it('never asks for the incident of a case the reader sees only through its unit, nor offers what needs it', async () => {
+    // The server says so (incidentHidden): asking would be a refused attempt at a restricted record in the access trail.
+    incidentFound = false;
+    detail = caseDetail({ incidentHidden: true }, { primaryInvestigatorUserId: 'me' });
+    theFilings = filings({ filings: [] });
+    permissions = [...reader, 'case.work', 'case.supervise', 'name.read', 'location.read'];
+    mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Prosecutor filing' });
+    expect(incidentAsked).toBe(0);
+    expect(screen.queryByRole('heading', { name: 'Report and supplements' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Incident/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open in the classic view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /packet/i })).not.toBeInTheDocument();
   });
 
   it('leaves the arrests card out for a reader who cannot read arrests, and says nothing of them', async () => {

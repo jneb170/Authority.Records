@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -75,6 +76,9 @@ public static class ProtectionOrderSortFields
 /// or deleted, unless they may see deleted names and it has orders): told apart here rather than by reading the name,
 /// which would add a View of the person to the access trail for every empty section (as for warrants, Fixes F1). The
 /// HTTP route answers null with a 404; the classic page, which shows a name it has already read, says none is on record.
+/// The orders in force that name a person hidden from the caller by D15 whose name matches this one as the duplicate check
+/// on create would stop on are one restricted item, first, which names none of them (roadmap 1.3, decision 6c:
+/// <see cref="HiddenNameMatches"/>); the access row names each by its id.
 /// </summary>
 [RequiresPermission(Permissions.ProtectionOrderRead)]
 [Audited(AuditKind.Search, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
@@ -319,12 +323,15 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
             .WhereVisibleTo(_db.Access)
             .Where(o => o.Parties.Any(p => nameIds.Contains(p.NameId)))
             .ToListAsync(cancellationToken);
-        if (orders.Count == 0)
+        var agency = await ProtectionOrderAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
+        // Roadmap 1.3, decision 6c: the orders in force on a hidden name (D15) that matches this one, so a duplicate created
+        // for a hidden juvenile still shows that an order is on file.
+        var pastD15 = await PastHiddenNamesAsync(agency, request.NameId, jurisdictionId, orders.Select(o => o.Id).ToList(), cancellationToken);
+        if (orders.Count == 0 && pastD15.Count == 0)
             return await NameExistsAsync(request.NameId, jurisdictionId, cancellationToken) ? [] : null;
 
-        var agency = await ProtectionOrderAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, orders, DateTime.UtcNow, cancellationToken);
-        return orders
+        var listed = orders
             // A person on both sides of an order (two names merged, D28) is shown as restrained: the safer reading for an
             // officer. The order's own agency is advised to correct it.
             .Select(o => presenter.ToOnName(o,
@@ -337,6 +344,40 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
             .ThenByDescending(o => o.ExpiresOn)
             .ThenByDescending(o => o.RecordNumber)
             .ToList();
+        // One restricted item stands for every order behind it, so the answer gives no count of them.
+        return new ProtectionOrdersOnName(
+            pastD15.Count == 0 ? listed : [ProtectionOrderPresenter.Restricted(pastD15[0]), .. listed], pastD15);
+    }
+
+    /// <summary>
+    /// Roadmap 1.3, decision 6c (<see cref="HiddenNameMatches"/>): the agency's orders in force, other than those
+    /// <paramref name="shown"/>, that name a person hidden from the caller by D15 whose name matches <paramref name="nameId"/>.
+    /// Read to decide: only that one exists leaves the handler, never a fact of the order or of the hidden name.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> PastHiddenNamesAsync(
+        ProtectionOrderAgency agency, Guid nameId, Guid jurisdictionId, IReadOnlyCollection<Guid> shown, CancellationToken cancellationToken)
+    {
+        var access = _db.Access;
+        if (access.SeesEveryName || !access.CanReadProtectionOrders || access.AgencyId == Guid.Empty)
+            return [];
+        var agencyId = access.AgencyId;
+        var movableTypeIds = await GetProtectionOrdersPageHandler.MovableTypeIdsAsync(_db, agency, agencyId, cancellationToken);
+        var inForce = ProtectionOrderStatusFilters.For(ProtectionOrderStatusFilter.InForce, agency.Today(DateTime.UtcNow), null, movableTypeIds);
+        var juvenileOnly = _db.JuvenileOnlyNameRecords.Select(j => j.NameId);
+        // Few: the orders in force naming a juvenile-only name. Their parties are read with them (one query, on every provider).
+        var onHidden = await _db.ProtectionOrders.AsNoTracking()
+            .WhereVisibleTo(access)
+            .Where(inForce)
+            .Where(o => !shown.Contains(o.Id) && o.Parties.Any(p => juvenileOnly.Contains(p.NameId)))
+            .ToListAsync(cancellationToken);
+        if (onHidden.Count == 0)
+            return [];
+
+        var matches = await HiddenNameMatches.FindAsync(
+            _db, jurisdictionId, [nameId], onHidden.SelectMany(o => o.Parties.Select(p => p.NameId)).Distinct().ToList(), cancellationToken);
+        return matches.TryGetValue(nameId, out var names)
+            ? onHidden.Where(o => o.Parties.Any(p => names.Contains(p.NameId))).Select(o => o.Id).Order().ToList()
+            : [];
     }
 
     /// <summary>

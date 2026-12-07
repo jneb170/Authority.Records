@@ -52,6 +52,9 @@ public sealed class ExportFilingPacketHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "print the filing packet of", cancellationToken);
+        // Every packet, stored or drafted, carries the incident's narratives and people: a reader of the case who may not see
+        // its incident (covered only by the unit the case is assigned to: owner, 6 December 2026) is refused both.
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Exporting the filing packet", cancellationToken);
 
         var now = DateTime.UtcNow;
         db.CaseFilingExports.Add(filing.RecordExport(request.DisclosureNumber, userId, now));
@@ -65,7 +68,8 @@ public sealed class ExportFilingPacketHandler(
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new InvalidOperationException("The packet for that disclosure was not stored.");
             // The stored packet is the record of what was disclosed to the prosecutor, so it is exported as stored to
-            // anyone who may print this case's packets, whatever they can read now (roadmap 1.3, decided in the spec).
+            // anyone who may print this case's packets and see its incident, whatever else they can read now (roadmap 1.3,
+            // decided in the spec).
             packet = FilingPacket.Deserialize(stored);
         }
         else

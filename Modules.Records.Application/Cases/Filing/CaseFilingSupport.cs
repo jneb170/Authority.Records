@@ -145,7 +145,14 @@ public static class CaseFilingSupport
             && (kept is null || await ActiveNameIdAsync(db, kept.Value, caseRecord, cancellationToken) != defendantNameId))
             throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");
 
-        if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken))
+        // A reader who sees the case only through the unit it is assigned to may not see its incident (owner, 6 December 2026):
+        // the people on its report are withheld from them, so they may name a person on the report only where the filing, or
+        // the filing it refiles, already names them; otherwise only the subject of an arrest they may see. Never a way to
+        // probe the hidden report by name id: a person on it is refused as any other name is.
+        var keptDefendant = (filingDefendantNameId ?? refiles?.DefendantNameId) is { } named
+            && await ActiveNameIdAsync(db, named, caseRecord, cancellationToken) == defendantNameId;
+        var fromReport = keptDefendant || !await CaseVisibility.IsIncidentHiddenAsync(db, caseRecord.IncidentId, cancellationToken);
+        if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken, fromReport))
             throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");
 
         var officeOk = await db.PicklistItems.AnyAsync(p =>
@@ -194,8 +201,11 @@ public static class CaseFilingSupport
             .Where(c => ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
+        // Read to decide: a reader of the case may not see its incident (a case is covered by the unit it is assigned to as
+        // well as by its incident's), and the offense date must still decide which charges were in effect. Never shown.
         var occurredUtc = await db.Incidents.AsNoTracking()
-            .Where(i => i.Id == caseRecord.IncidentId)
+            .ReadToDecide(db.Access)
+            .Where(i => i.Id == caseRecord.IncidentId && !i.IsDeleted)
             .Select(i => i.OccurredOn)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -240,13 +250,17 @@ public static class CaseFilingSupport
         return details;
     }
 
-    /// <summary>A person involved on the case's incident, or the subject of an arrest linked to it.</summary>
-    public static async Task<bool> IsCaseDefendantAsync(IApplicationDbContext db, Case caseRecord, Guid nameId, CancellationToken cancellationToken)
+    /// <summary>
+    /// A person involved on the case's incident (only when <paramref name="fromReport"/>), or the subject of an arrest linked
+    /// to it that the reader may see.
+    /// </summary>
+    public static async Task<bool> IsCaseDefendantAsync(
+        IApplicationDbContext db, Case caseRecord, Guid nameId, CancellationToken cancellationToken, bool fromReport = true)
     {
         if (nameId == Guid.Empty)
             return false;
 
-        var involved = await db.NameInvolvements.AsNoTracking().AnyAsync(i =>
+        var involved = fromReport && await db.NameInvolvements.AsNoTracking().AnyAsync(i =>
             i.OwnerType == InvolvementOwnerTypes.Incident &&
             i.OwnerId == caseRecord.IncidentId &&
             i.NameId == nameId &&

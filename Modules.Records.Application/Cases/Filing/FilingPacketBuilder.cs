@@ -72,6 +72,10 @@ public static class FilingPacketBuilder
             return $"{TimeZoneInfo.ConvertTimeFromUtc(instant, zone).ToString(dateTimePattern, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, instant)}";
         }
 
+        // The packet prints the incident's facts, people and narratives: a reader of the case who may not see its incident
+        // (covered only by the unit the case is assigned to) is refused, never handed them.
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId,
+            "Filing a case, disclosing to the prosecutor or exporting the filing packet", cancellationToken);
         var incident = await db.Incidents.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .FirstAsync(i => i.Id == caseRecord.IncidentId, cancellationToken);

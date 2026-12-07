@@ -242,6 +242,8 @@ public static class DependencyInjection
         // Identity / Modification Context
         // -------------------------------------------------------
         services.AddRecordsIdentity();
+        // A session's limit is the strictest of its account's agencies' settings (roadmap 1.5, D8).
+        services.Replace(ServiceDescriptor.Singleton<ISessionLimits, AgencySessionLimits>());
         services.Configure<SignInSecurityOptions>(configuration.GetSection(SignInSecurityOptions.SectionName));
 
         services.AddScoped<IModificationContext>(sp =>
@@ -351,6 +353,16 @@ public static class DependencyInjection
 
         // Roadmap 1.4: every sign-in outcome is an audit row. The writer and origin come from AddApplication and the host.
         services.AddScoped<SignInAuditRecorder>();
+
+        // Roadmap 1.5 (D1): the server's record of each session, which every request and open circuit is checked against.
+        // A host with a records database replaces the limits with the agencies' settings (AddInfrastructure).
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ISessionStore, SessionStore>();
+        services.TryAddSingleton<ISessionLimits, DefaultSessionLimits>();
+        services.AddScoped<SessionValidator>();
+        // Antiforgery tokens are bound to the session, not only the user (D22).
+        services.Replace(ServiceDescriptor.Singleton<
+            Microsoft.AspNetCore.Antiforgery.IAntiforgeryAdditionalDataProvider, SessionAntiforgeryData>());
         // A host that wires Identity alone records identifiers as "provided"; AddInfrastructure has already registered the
         // keyed tokenizer (AddAuditIdentifierTokens), which this leaves in place.
         services.TryAddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenizer,
@@ -386,13 +398,13 @@ public static class DependencyInjection
                         SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue));
                 }
 
-                // The session's id (roadmap 1.4, D16) lives as long as the session, not one re-check. A session issued
-                // before sessions had ids gets one now, so its rows from here on can be told apart from the user's others.
+                // The session's id (roadmap 1.4, D16) lives as long as the session, not one re-check. A session without
+                // one is not given one: the server holds no record of it, and it is refused (roadmap 1.5, D2).
                 const string sid = Modules.Records.Application.Abstractions.Audit.AuditClaims.SessionId;
-                if (identity is not null && identity.FindFirst(sid) is null)
+                if (identity is not null && identity.FindFirst(sid) is null
+                    && context.CurrentPrincipal?.FindFirst(sid)?.Value is { } sessionId)
                 {
-                    identity.AddClaim(new System.Security.Claims.Claim(
-                        sid, context.CurrentPrincipal?.FindFirst(sid)?.Value ?? SignInAuditRecorder.NewSessionId()));
+                    identity.AddClaim(new System.Security.Claims.Claim(sid, sessionId));
                 }
                 return Task.CompletedTask;
             };
@@ -412,9 +424,37 @@ public static class DependencyInjection
                 options.LoginPath = "/account/login";
                 options.LogoutPath = "/account/logout";
                 options.AccessDeniedPath = "/account/access-denied";
+                // Until roadmap 1.5 PR 3a: then the ticket stops sliding and lasts 12 hours, a backstop to the session's row.
                 options.SlidingExpiration = true;
                 options.ExpireTimeSpan = TimeSpan.FromHours(8);
             }));
+
+        // Roadmap 1.5 (D3): __Host- cookies, Secure on every networked host (SessionCookies).
+        services.AddHttpContextAccessor();
+        foreach (var (scheme, name) in new[]
+                 {
+                     (IdentityConstants.ApplicationScheme, SessionCookies.Application),
+                     (IdentityConstants.TwoFactorUserIdScheme, SessionCookies.TwoFactorUserId),
+                     (IdentityConstants.TwoFactorRememberMeScheme, SessionCookies.TwoFactorRememberMe),
+                     (IdentityConstants.ExternalScheme, SessionCookies.External),
+                 })
+        {
+            services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(scheme)
+                .PostConfigure<Microsoft.AspNetCore.Http.IHttpContextAccessor, Microsoft.Extensions.Options.IOptionsMonitor<SignInSecurityOptions>>(
+                    // The name before 1.5 is the one Identity gave the scheme ("Identity.TwoFactorUserId" and the like), or
+                    // the cookie handler's default for one it left unnamed (the application cookie).
+                    (options, accessor, security) => options.Cookie = SessionCookies.For(
+                        options.Cookie, name,
+                        string.IsNullOrEmpty(options.Cookie.Name)
+                            ? Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.CookiePrefix + scheme
+                            : options.Cookie.Name,
+                        accessor, security));
+        }
+        services.AddOptions<Microsoft.AspNetCore.Antiforgery.AntiforgeryOptions>()
+            .PostConfigure<Microsoft.AspNetCore.Http.IHttpContextAccessor, Microsoft.Extensions.Options.IOptionsMonitor<SignInSecurityOptions>>(
+                // The name before 1.5 is antiforgery's own, made from the application's discriminator by its setup.
+                (options, accessor, security) => options.Cookie = SessionCookies.For(
+                    options.Cookie, SessionCookies.Antiforgery, options.Cookie.Name ?? ".AspNetCore.Antiforgery.AuthorityRecords", accessor, security));
 
         return services;
     }

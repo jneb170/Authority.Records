@@ -86,6 +86,12 @@ public sealed record CaseListItemDto(
 
 /// <summary>The case page: current state, its activity log, and its full assignment and status history.</summary>
 /// <param name="IncidentHasLinkedArrest">An arrest is linked to the case's incident; null for a reader who cannot read arrests.</param>
+/// <param name="IncidentHidden">
+/// The reader sees the case only through the unit it is assigned to and may not open its incident (roadmap 1.3, the owner's
+/// ruling of 6 December 2026): the page leaves out what needs the incident (its link and report, the supplements an entry
+/// links, filing packets, an exceptional clearance) rather than ask for it, since asking would be recorded as a refused
+/// attempt at a restricted record.
+/// </param>
 public sealed record CaseDetailDto(
     CaseListItemDto Summary,
     string? DispositionReason,
@@ -99,7 +105,8 @@ public sealed record CaseDetailDto(
     CaseScreeningDto? Screening = null,
     CaseSolvabilityDto? Solvability = null,
     CaseApprovalDto? Approval = null,
-    CaseIncidentClearanceDto? IncidentClearance = null);
+    CaseIncidentClearanceDto? IncidentClearance = null,
+    bool IncidentHidden = false);
 
 /// <summary>
 /// The incident's exceptional clearance (NIBRS DE 4 and DE 5, roadmap 1.2), which reopening the case leaves in place:

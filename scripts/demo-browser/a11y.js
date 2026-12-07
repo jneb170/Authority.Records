@@ -57,9 +57,10 @@ const VIEWPORTS = (() => {
   return selected;
 })();
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label' }.
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true }.
 // clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
-// who: 'anon' checks the page signed out. Record numbers are the fresh-database seed (see run-demo skill).
+// who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
+// not load js/theme.js), checked once, as the sign-in page is. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -87,6 +88,8 @@ const DEFAULT_PAGES = [
   { route: '/admin/nicknames', admin: true, clicks: ['button:has-text("Add missing standard pairs")'], waitFor: 'button:has-text("Switch off")', as: 'with pairs' },
   { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
+  // Opening it does not sign out (roadmap 1.5, D23): the button's POST does.
+  { route: '/account/logout', as: 'sign out', unthemed: true },
   { route: '/Account/Login', as: 'signed out', who: 'anon' },
   // The React front end at /app (Documents/specs/frontend-shell.md), checked in both light and dark themes
   // in-place (web/src/theme/preferences.ts reacts live to prefers-color-scheme changes, so each route is
@@ -187,7 +190,7 @@ const DEFAULT_PAGES = [
 ];
 
 const pages = process.argv.slice(2).length
-  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app') }))
+  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app'), unthemed: a === '/account/logout' }))
   : DEFAULT_PAGES;
 const runAdmin = process.env.A11Y_ADMIN !== '0';
 
@@ -514,7 +517,7 @@ async function runAxe(page) {
             }
             await target.waitFor({ timeout: 15000 });
           }
-          if (p.bothThemes || (!react && who !== 'anon')) {
+          if (p.bothThemes || (!react && who !== 'anon' && !p.unthemed)) {
             await setColorScheme(t.page, false, react);
             await recordAxe(t.page, { ...p, dark: false }, vp);
             await setColorScheme(t.page, true, react);
