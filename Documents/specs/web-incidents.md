@@ -317,7 +317,7 @@ As built (`features/incidents/nibrs/`):
   editor and Escape does not release the report; Modify goes through while the editor cannot save. A save first
   checks the entry is still the one the editor opened (the segments carry no version of their own), and an editor whose
   entry was removed meanwhile stays, with a warning, to copy from. A victim's or offender's save also sends the
-  incident's version the entry was read with when the editor opened (`incidentVersion`, roadmap 1.27 follow-up), which
+  `incidentVersion` of that check's read, whose entry is the one the editor opened on (roadmap 1.27 follow-up), which
   the server refuses once the incident has moved on, as after a victim's pseudonym is withdrawn. An editor with unsaved input asks before leaving and holds
   Submit.
 - **What a field offers.** An offense shows DE 10, 11, 12 and 13 only where it uses them, offers cyberspace only where

@@ -132,8 +132,11 @@ between (1.25 PR 5).
   `IncidentEntryVersions`): each read answers it as `incidentVersion` on every entry, read
   before anything the pseudonym screens substitute, and each save takes it back as
   `expectedVersion`, a 409 `concurrency` once the incident has moved on (a withdrawn
-  victim pseudonym moves it). A client keeps the version its editor opened with, not a
-  later read's; a version sent for an arrest's or a citation's entry is a 400. A command that writes the record's own
+  victim pseudonym moves it). A client sends the version of the newest read whose entry is
+  still the one its editor opened on, else the one it opened with: a withdrawal changes a
+  screened entry (a name id, text), so it never carries an editor across one, and the
+  record's own save meanwhile does not refuse it. A version sent for an arrest's or a
+  citation's entry is a 400. A command that writes the record's own
   columns does move it: a description recorded in a name's profile panel changes the
   name's current descriptors, which the name's save also writes.
 - **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
