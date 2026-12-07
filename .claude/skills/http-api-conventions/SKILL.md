@@ -43,7 +43,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - NIBRS
 - the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
-- arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`)
+- arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
 - a report's PDF or CSV (1.21 PR 5: `POST /reports/export`, in `OutputApiEndpoints` with the other prints and exports; a custom report's from 1.28 PR 7b)
 - the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`, `/reports/officers`, `/reports/investigators`; a saved filter's charge names at `/charges/labels`)
