@@ -60,4 +60,18 @@ describe('vehicleReportRules', () => {
     } as unknown as CurrentUser;
     expect(vehicleReportRules(incident('Open'), noProperty).canAddAsProperty).toBe(false);
   });
+
+  it('offers nothing on an approved report but under the user’s open amendment, and says how to open one', () => {
+    const approved = incident('Closed', { reviewStatus: 'Approved' });
+    const shut = vehicleReportRules(approved, writer, { amendmentOpen: false, canModify: true });
+    expect(shut).toMatchObject({ canLink: false, canEditFacts: false, canUnlink: false, canAddAsProperty: false });
+    expect(shut.reason).toMatch(/press Modify and say why/);
+    expect(vehicleReportRules(approved, writer, { amendmentOpen: false, canModify: false }).reason).toBe(
+      'This report is approved, so its vehicles cannot change.',
+    );
+    expect(vehicleReportRules(approved, writer, { amendmentOpen: true, canModify: true })).toMatchObject({
+      canLink: true,
+      canEditFacts: true,
+    });
+  });
 });

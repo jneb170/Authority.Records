@@ -48,7 +48,7 @@ import {
 } from './api';
 import { calendarDate, colourText, personName, plateText, todayIn, vehicleTitle } from './display';
 import { NameLink, NamePicker, nameByIdQuery, type ChosenName } from './NamePicker';
-import { vehicleReportRules, type VehicleReportRules } from './reportRules';
+import { vehicleReportRules, type ApprovalState, type VehicleReportRules } from './reportRules';
 import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
@@ -63,13 +63,15 @@ export interface IncidentVehiclesSectionProps {
   settings: AgencySettings;
   /** The section's heading id, for the incident page's card (aria-labelledby). */
   headingId: string;
+  /** On an approved report: whether the user's amendment is open, and whether they may open one. */
+  approval?: ApprovalState | undefined;
 }
 
-export function IncidentVehiclesSection({ incident, settings, headingId }: IncidentVehiclesSectionProps) {
+export function IncidentVehiclesSection({ incident, settings, headingId, approval }: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data, error } = useQuery(incidentVehiclesQuery(incident.id));
-  const rules = vehicleReportRules(incident, user);
+  const rules = vehicleReportRules(incident, user, approval);
   const [adding, setAdding] = useState<'vehicle' | 'property'>();
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;

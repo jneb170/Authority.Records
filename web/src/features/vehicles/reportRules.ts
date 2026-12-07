@@ -1,7 +1,8 @@
 // What the incident's Vehicles panel offers, decided in one place from the user's permissions and the report's state.
 // It mirrors the server's report status rules for vehicles (spec 1.9, D14: Draft or Open allowed; Closed allowed except
-// refreshing the copy; Archived and Voided refused; nothing while the report waits for review). The server still decides
-// and refuses what it must, and a refusal is shown as it comes.
+// refreshing the copy; Archived and Voided refused; nothing while the report waits for review), and an approved report
+// changes only under the user's open amendment, as the People section's rules say (incidents/people.ts). The server
+// still decides and refuses what it must, and a refusal is shown as it comes.
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { components } from '../../api/schema.gen';
@@ -35,7 +36,19 @@ const none: VehicleReportRules = {
   reason: undefined,
 };
 
-export function vehicleReportRules(incident: Incident, user: CurrentUser): VehicleReportRules {
+/** Where the report stands in its review (1.1): whether this user has an amendment open on it, and may open one. */
+export interface ApprovalState {
+  /** The user's open amendment on an approved report (or the lock that opens it). */
+  amendmentOpen: boolean;
+  /** Whether the user may press Modify, which asks why and opens the amendment. */
+  canModify: boolean;
+}
+
+export function vehicleReportRules(
+  incident: Incident,
+  user: CurrentUser,
+  approval: ApprovalState = { amendmentOpen: false, canModify: false },
+): VehicleReportRules {
   // Every change of a vehicle on a report needs records.write and vehicle.read (VehicleReportRules); the panel is shown
   // only with vehicle.read.
   if (!hasPermission(user, Permissions.recordsWrite) || !hasPermission(user, Permissions.vehicleRead)) return none;
@@ -45,6 +58,15 @@ export function vehicleReportRules(incident: Incident, user: CurrentUser): Vehic
     return {
       ...none,
       reason: 'This report is waiting for review, so its vehicles cannot change until it is returned or approved.',
+    };
+  // An approved report changes only under the user's open amendment (incident.amendment.required), its vehicles and
+  // property included: the review freeze exempts neither.
+  if (incident.reviewStatus === 'Approved' && !approval.amendmentOpen)
+    return {
+      ...none,
+      reason: approval.canModify
+        ? 'This report is approved. To change its vehicles, press Modify and say why: the change is an amendment.'
+        : 'This report is approved, so its vehicles cannot change.',
     };
   let rules: VehicleReportRules;
   switch (incident.status) {

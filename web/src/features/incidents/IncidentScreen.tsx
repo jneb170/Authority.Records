@@ -797,7 +797,12 @@ function IncidentEditor({
               <h2 id="sec-vehicles" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 Vehicles
               </h2>
-              <IncidentVehiclesSection incident={incident} settings={settings} headingId="sec-vehicles" />
+              <IncidentVehiclesSection
+                incident={incident}
+                settings={settings}
+                headingId="sec-vehicles"
+                approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
+              />
             </section>
           )}
 

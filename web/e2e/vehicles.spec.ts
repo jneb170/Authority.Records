@@ -3,15 +3,8 @@
 // incident. The demo seeds vehicles on its incidents (Modules.Records.UI/Demo/DemoVehicles.cs): the two cars in the
 // collision on 26-004377, the Camry among them with its plate KPX2290. Each run adds a vehicle of its own, with a VIN
 // and plate made up for it, so a run never meets the last one's duplicate check.
-import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
-
-/** Chooses an option of a React Aria select by the select's label and the option's name. */
-async function choose(page: Page, label: RegExp | string, option: RegExp | string) {
-  await page.getByRole('button', { name: label }).click();
-  await page.getByRole('option', { name: option }).click();
-}
 
 /** A run's own 17-character VIN, whose check digit is wrong on purpose (no I, O or Q), and its own plate. */
 function madeUp() {
@@ -46,7 +39,7 @@ test('a new vehicle: the VIN warning and its reason, then a plate under the lock
   await page.getByRole('textbox', { name: 'Model year' }).fill('1998');
   await page.getByRole('textbox', { name: 'Model', exact: true }).fill('Test hauler');
   await page.getByRole('button', { name: /^Add vehicle/ }).click();
-  const summary = page.getByRole('alert').filter({ hasText: 'need attention' });
+  const summary = page.getByRole('alert').filter({ hasText: /needs? attention/ });
   await expect(summary).toBeFocused();
   await expect(summary).toContainText('Why the VIN is right');
   await page.getByRole('textbox', { name: /^Why the VIN is right/ }).fill('Read twice off the frame');
@@ -74,7 +67,8 @@ test('a new vehicle: the VIN warning and its reason, then a plate under the lock
   // A status is the agency's own report fact: no lock.
   await page.getByRole('button', { name: 'Record a status' }).click();
   const status = page.getByRole('dialog', { name: 'Record a status' });
-  await choose(page, /^Status/, /Towed/);
+  await status.getByRole('button', { name: /Status/ }).click();
+  await page.getByRole('option', { name: /Towed/ }).click();
   await status.getByRole('button', { name: 'Record status' }).click();
   await expect(page.getByText('Towed recorded.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Status' }).getByRole('heading', { name: 'Towed' })).toBeVisible();
@@ -89,7 +83,7 @@ test('the plate search finds a vehicle by part of its plate without the plate re
   await page.goto('/app/vehicles');
   const search = page.getByRole('search', { name: 'Search by plate or VIN' });
   await search.getByRole('searchbox', { name: /^Plate/ }).fill('KPX22*');
-  await search.getByRole('button', { name: 'Search' }).click();
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
   const found = page.getByRole('grid', { name: 'Vehicles found by plate or VIN' });
   await expect(found.getByText('KPX2290 (TX)')).toBeVisible();
   expect(page.url()).not.toMatch(/KPX/i);
