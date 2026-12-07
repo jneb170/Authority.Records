@@ -281,6 +281,42 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task While_one_user_amends_an_approved_arrest_another_users_write_is_refused()
+    {
+        var arrest = await ApprovedArrestAsync();
+        ActAsOfficer();
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Correct the arrest time."));
+
+        // The sergeant holds no amendment: a write kept beside the arrest, which never takes its lock, is refused.
+        ActAsSergeant();
+        Assert.Equal("arrest.amendment.required", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Supervisor note", "Added by the sergeant.")))).Code);
+        Assert.False((await Send(new GetArrestReviewQuery(arrest.Id))).ChangedAfterApproval);
+    }
+
+    [Fact]
+    public async Task Once_the_agency_stops_reviewing_arrests_a_change_in_an_amendment_does_not_send_it_back()
+    {
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var arrest = await ApprovedArrestAsync();
+        await using (var db = CreateDb())
+        {
+            (await db.AgencyConfigurations.SingleAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.ReportApprovalRequired))
+                .Update("Incident,Supplement");
+            await db.SaveChangesAsync();
+        }
+        ActAsOfficer();
+
+        // Still approved, so still amended with a reason; but nothing is sent back for an approval the agency no longer asks.
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Add the custody narrative."));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Custody", "Transported without incident."));
+
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.Equal(ReviewStatuses.Approved, review.ReviewStatus);
+        Assert.True(review.ChangedAfterApproval);
+    }
+
+    [Fact]
     public async Task An_amendment_needs_a_reason_and_only_an_approved_arrest_is_amended()
     {
         var arrest = await ApprovedArrestAsync();
