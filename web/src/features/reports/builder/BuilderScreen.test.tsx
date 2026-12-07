@@ -157,6 +157,10 @@ let hiddenSources: string[] = [];
 let officerReads = 0;
 let investigatorReads = 0;
 const chargeLabelReads: string[][] = [];
+const officerNameReads: string[][] = [];
+/** An investigator's key: their user id. */
+const detective = 'aaaaaaaa-0000-4000-8000-000000000001';
+const investigatorNameReads: string[][] = [];
 
 const result: ReportResult = {
   metadata: {
@@ -297,6 +301,31 @@ vi.mock('./api', async (original) => ({
     },
     staleTime: Infinity,
   },
+  // A saved filter's own values, named for a reader who runs it without building (GET /reports/officers?keys=): only
+  // those the server knows, spelt as its filter matches them.
+  reportOfficerNamesQuery: (keys: readonly string[]) => ({
+    queryKey: ['reports', 'officers', 'named', keys],
+    queryFn: () => {
+      officerNameReads.push([...keys]);
+      return Promise.resolve(
+        [
+          { key: 'name:n1', label: 'ANA RIVERA (77)' },
+          { key: 'badge:4471', label: 'J. SMITH (4471)' },
+        ].filter((o) => keys.includes(o.key)),
+      );
+    },
+    staleTime: Infinity,
+  }),
+  reportInvestigatorNamesQuery: (keys: readonly string[]) => ({
+    queryKey: ['reports', 'investigators', 'named', keys],
+    queryFn: () => {
+      investigatorNameReads.push([...keys]);
+      return Promise.resolve(
+        keys.some((k) => k.toLowerCase() === detective) ? [{ key: detective, label: 'Det. Rivera' }] : [],
+      );
+    },
+    staleTime: Infinity,
+  }),
   chargeLabelsQuery: (ids: readonly string[]) => ({
     queryKey: ['charges', 'labels', ids],
     queryFn: () => {
@@ -405,7 +434,19 @@ beforeEach(() => {
   rowFailure = undefined;
   updateFailure = undefined;
   updatedDefinition = undefined;
-  for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted, chargeLabelReads]) list.length = 0;
+  for (const list of [
+    runs,
+    rowReads,
+    cellReads,
+    created,
+    updated,
+    shared,
+    deleted,
+    chargeLabelReads,
+    officerNameReads,
+    investigatorNameReads,
+  ])
+    list.length = 0;
   officerReads = 0;
   investigatorReads = 0;
   hiddenSources = [];
@@ -797,16 +838,97 @@ it('reads the officers only once a filter on them is shown', async () => {
   expect((await axe(container)).violations).toEqual([]);
 });
 
-it('names the charges of a report shown in words, and counts its officers for a reader who may not list them', async () => {
-  // reports.officer without reports.build: the lists are the builder's, so they are never asked for.
+it('names the charges of a report shown in words, and counts its officers for a reader the server would not name them to', async () => {
+  // reports.officer without reports.build or citation.read: the whole list is the builder's, and the server names a
+  // filter's officers only to a reader of the citations, so neither is asked for.
   permissions = ['reports.run', 'reports.officer', 'charge.read'];
   saved = byOfficer({ isMine: false, ownerUserId: 'other', mayChange: false, mayUnshareOrDelete: false });
   mount({ savedId: 'r1' });
   await screen.findByRole('heading', { name: 'Violations by officer' });
-  // The reader cannot list the officers: they are counted, never shown as keys.
+  // The reader cannot have the officers named: they are counted, never shown as keys.
   expect(await screen.findByText('Charge: THEFT (31.03)')).toBeInTheDocument();
   expect(screen.getByText('Officer on the citation (D16): 2 more values')).toBeInTheDocument();
-  expect(officerReads).toBe(0);
+  expect([officerReads, officerNameReads.length]).toEqual([0, 0]);
+});
+
+it("names a shared report's officers to a sharee who holds reports.officer, reading only the filter's own values", async () => {
+  // The owner's ruling of 6 December 2026 on #496: a sharee without reports.build sees the officers' names.
+  permissions = ['reports.run', 'reports.officer', 'citation.read', 'charge.read'];
+  saved = byOfficer({
+    isMine: false,
+    ownerUserId: 'other',
+    mayChange: false,
+    mayUnshareOrDelete: false,
+    definition: {
+      ...byOfficer().definition,
+      filters: [
+        { field: 'officer', values: ['name:n1', 'badge:GONE', 'none'] },
+        { field: 'charge', values: ['c1'] },
+      ],
+    },
+  });
+  const { container } = mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  // The named officer, the filter's "none", and a value the server does not name counted, never shown as a key.
+  expect(
+    await screen.findByText('Officer on the citation (D16): ANA RIVERA (77), Not recorded, 1 more value'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/GONE|name:/)).toBeNull();
+  // Only the filter's own values are asked about, once each; the whole list is never read.
+  expect(officerNameReads).toEqual([['badge:GONE', 'name:n1']]);
+  expect([officerReads, investigatorReads, investigatorNameReads.length]).toEqual([0, 0, 0]);
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it("names a shared report's investigators to a sharee who holds reports.officer and the cases' reads", async () => {
+  permissions = ['reports.run', 'reports.officer', 'incident.read', 'case.read'];
+  saved = savedReport({
+    name: 'Cases by investigator',
+    isMine: false,
+    ownerUserId: 'other',
+    mayChange: false,
+    mayUnshareOrDelete: false,
+    definition: {
+      source: 'cases',
+      output: 'Table',
+      rows: [],
+      columns: null,
+      measures: ['cases'],
+      filters: [{ field: 'investigator', values: [detective.toUpperCase()] }],
+      rowFields: [],
+      dateField: 'opened',
+      sortBy: null,
+      sortDescending: false,
+    },
+  });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Cases by investigator' });
+  // A saved id in capitals is the investigator the server names.
+  expect(await screen.findByText('Investigator: Det. Rivera')).toBeInTheDocument();
+  expect(investigatorNameReads).toEqual([[detective.toUpperCase()]]);
+  expect([officerReads, investigatorReads, officerNameReads.length]).toEqual([0, 0, 0]);
+});
+
+it("asks no names of a sharee without the investigators' source reads", async () => {
+  permissions = ['reports.run', 'reports.officer', 'case.read'];
+  saved = savedReport({
+    name: 'Cases by investigator',
+    isMine: false,
+    ownerUserId: 'other',
+    mayChange: false,
+    mayUnshareOrDelete: false,
+    definition: {
+      ...savedReport().definition,
+      source: 'cases',
+      measures: ['cases'],
+      filters: [{ field: 'investigator', values: [detective.toUpperCase()] }],
+      dateField: 'opened',
+    },
+  });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Cases by investigator' });
+  expect(await screen.findByText('Investigator: 1 more value')).toBeInTheDocument();
+  expect(investigatorNameReads.length + investigatorReads).toBe(0);
 });
 
 it('names the officers of a definition shown in words for a holder who may list them', async () => {

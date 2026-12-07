@@ -39,7 +39,10 @@ import {
   createSavedReport,
   deleteSavedReport,
   exportBuilderReport,
+  peopleListNeeds,
+  reportInvestigatorNamesQuery,
   reportInvestigatorsQuery,
+  reportOfficerNamesQuery,
   reportOfficersQuery,
   savedReportQuery,
   type ReportPerson,
@@ -60,6 +63,7 @@ import {
   fieldsOutside,
   newDefinition,
   normalize,
+  peopleKeysOf,
   rowsLabel,
   sameDefinition,
   toRequest,
@@ -222,14 +226,29 @@ function Builder({
     canPickPeople && canUse(fieldOf(source, field), 'Filter') && !!definition?.filters.some((f) => f.field === field);
   const officersRead = useQuery({ ...reportOfficersQuery, enabled: listable('officer') });
   const investigatorsRead = useQuery({ ...reportInvestigatorsQuery, enabled: listable('investigator') });
+  // A reader who runs a saved report without building (no reports.build, so no lists) has its filter's own values named
+  // instead (the owner's ruling of 6 December 2026 on #496): only where the server would answer (reports.officer and the
+  // list's source reads), and only the values the filter holds, so the audit row names no one the screen does not show.
+  const canNamePeople = !canBuild && hasPermission(user, Permissions.reportsOfficer);
+  const nameable = (field: 'officer' | 'investigator') =>
+    canNamePeople && peopleListNeeds[field].every((p) => hasPermission(user, p)) ? peopleKeysOf(definition, field) : [];
+  const officerKeys = nameable('officer');
+  const investigatorKeys = nameable('investigator');
+  const officersNamed = useQuery({ ...reportOfficerNamesQuery(officerKeys), enabled: officerKeys.length > 0 });
+  const investigatorsNamed = useQuery({
+    ...reportInvestigatorNamesQuery(investigatorKeys),
+    enabled: investigatorKeys.length > 0,
+  });
+  const officers = canBuild ? officersRead : officersNamed;
+  const investigators = canBuild ? investigatorsRead : investigatorsNamed;
   const people = useMemo<PeopleChoices>(() => {
     const choices = (read: { isError: boolean; data: ReportPerson[] | undefined }): Option[] | 'loading' | 'error' =>
       read.isError ? 'error' : read.data ? read.data.map((o) => ({ id: o.key, label: o.label })) : 'loading';
     return {
-      officer: choices({ isError: officersRead.isError, data: officersRead.data }),
-      investigator: choices({ isError: investigatorsRead.isError, data: investigatorsRead.data }),
+      officer: choices({ isError: officers.isError, data: officers.data }),
+      investigator: choices({ isError: investigators.isError, data: investigators.data }),
     };
-  }, [officersRead.isError, officersRead.data, investigatorsRead.isError, investigatorsRead.data]);
+  }, [officers.isError, officers.data, investigators.isError, investigators.data]);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
   // A definition this reader's catalog cannot hold (a field that needs a permission they lack, a Texas field outside

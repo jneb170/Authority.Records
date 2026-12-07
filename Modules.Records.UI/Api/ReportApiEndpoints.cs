@@ -8,6 +8,7 @@ using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Saved;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Api;
 
@@ -147,6 +148,9 @@ public static class ReportApiEndpoints
     /// sharing and deleting reports and code groups. Each route sends one MediatR request; whoever runs a report sees only
     /// what they may see (D10, D25).
     /// </summary>
+    /// <summary>The keys asked about, or null for the whole list: no <c>keys</c> in the query string is the whole list.</summary>
+    private static IReadOnlyList<string>? PeopleKeys(string[]? keys) => keys is { Length: > 0 } ? keys : null;
+
     private static void MapBuilder(RouteGroupBuilder reports)
     {
         const string definition = "A definition is a source (incidents, offenses, victims, arrests, arrest-charges, citations, violations or "
@@ -182,11 +186,15 @@ public static class ReportApiEndpoints
                 + "Rows; parameters are a run's. Each row names and links its record; a column that needs a permission you lack is left "
                 + $"out and named in notIncluded. pageSize is at most {ListPaging.MaxPageSize}. Audited as a List naming the records on the page.");
 
-        const string people = "Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, "
-            + "naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not "
-            + "listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 "
-            + "report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. ";
-        reports.MapGet("/officers", (ISender sender, CancellationToken ct) => sender.Send(new GetReportOfficersQuery(), ct))
+        var people = "Needs reports.run, reports.officer and the source's reads, and for the whole list reports.build (refused as "
+            + "report-needs-permission, naming the one you lack). With keys (repeat it for each value, ?keys=...&keys=..., 1 to "
+            + $"{SavedReports.MaxFilterValues} of them, as a saved report's filter holds them), only those values are listed and reports.build "
+            + "is not needed: a reader who runs a saved report without building sees the names its filter holds. Only the records you may "
+            + "open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the "
+            + "filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures "
+            + "are first built; 422 report-too-large past a run's 30 seconds. ";
+        reports.MapGet("/officers", ([FromQuery] string[]? keys, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetReportOfficersQuery(PeopleKeys(keys)), ct))
             .Produces<IReadOnlyList<ReportFilterPersonDto>>()
             .WithSummary("The officers a custom report's officer filter may choose")
             .WithDescription("The officers printed on the issued citations you may open (the citations source: citation.read). key is the "
@@ -194,7 +202,8 @@ public static class ReportApiEndpoints
                 + "of those citations, with the badge. " + people + "Audited as a List naming each officer's name record, or for one known "
                 + "only by a badge the citation the label is read from.");
 
-        reports.MapGet("/investigators", (ISender sender, CancellationToken ct) => sender.Send(new GetReportInvestigatorsQuery(), ct))
+        reports.MapGet("/investigators", ([FromQuery] string[]? keys, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetReportInvestigatorsQuery(PeopleKeys(keys)), ct))
             .Produces<IReadOnlyList<ReportFilterPersonDto>>()
             .WithSummary("The investigators a custom report's investigator filter may choose")
             .WithDescription("The investigators of the cases you may open (the cases source: incident.read and case.read). key is the "
