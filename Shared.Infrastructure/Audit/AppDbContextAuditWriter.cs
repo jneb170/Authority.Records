@@ -40,8 +40,7 @@ namespace Shared.Infrastructure.Audit;
 /// </remarks>
 internal sealed class AppDbContextAuditWriter(
     AuditDisplayNameCache names,
-    IServiceScopeFactory scopes,
-    RestrictedRefusalSignal? refusals = null) : IAuditWriter
+    IServiceScopeFactory scopes) : IAuditWriter
 {
     /// <summary>How long one attempt waits for a locked database.</summary>
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(2);
@@ -66,18 +65,14 @@ internal sealed class AppDbContextAuditWriter(
                 if ((entry.Subjects.Count > 1 || entry.ConfirmsOutputs.Count > 0) && lease.Context is DbContext context)
                 {
                     await WriteWithSubjectsAsync(context, entry, displayName, cancellationToken);
-                }
-                else
-                {
-                    lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
-                    // In the row's own save: the attempt and its pending refusal check are recorded together (#505).
-                    if (entry.QueuesRefusalCheck is { } check)
-                        lease.Context.RestrictedRefusalChecks.Add(check);
-                    await lease.Context.SaveChangesAsync(cancellationToken);
+                    return;
                 }
 
-                if (entry.QueuesRefusalCheck is not null)
-                    refusals?.Pulse();
+                lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+                // In the row's own save: the attempt and its pending refusal check are recorded together (#505).
+                if (entry.QueuesRefusalCheck is { } check)
+                    lease.Context.RestrictedRefusalChecks.Add(check);
+                await lease.Context.SaveChangesAsync(cancellationToken);
                 return;
             }
             catch (Exception exception) when (attempt == 1 && IsBusy(exception) && !cancellationToken.IsCancellationRequested)

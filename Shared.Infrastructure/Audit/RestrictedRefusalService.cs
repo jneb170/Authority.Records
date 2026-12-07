@@ -6,12 +6,18 @@ namespace Shared.Infrastructure.Audit;
 
 /// <summary>
 /// Runs the refusal drain (roadmap 1.3, D22; #505): at start, so the checks a stopped process left are decided first, then
-/// whenever the audit writer saves a check, and every few seconds for the checks put off after a failure.
+/// every few seconds. It is not woken by a saved check: the work a hidden restricted record's row takes (reading its
+/// restrictions, writing the row) must not start while that attempt is answered or right after it, where it could slow the
+/// next answer and tell the record apart from one that does not exist. The pause is drawn afresh each time, so the drain's
+/// passes keep no fixed rhythm either.
 /// </summary>
-internal sealed class RestrictedRefusalService(
-    RestrictedRefusalProcessor processor, RestrictedRefusalSignal signal, ILogger<RestrictedRefusalService> logger) : BackgroundService
+internal sealed class RestrictedRefusalService(RestrictedRefusalProcessor processor, ILogger<RestrictedRefusalService> logger)
+    : BackgroundService
 {
-    private static readonly TimeSpan Idle = TimeSpan.FromSeconds(5);
+    /// <summary>The shortest and longest pause between passes; a refused row is written within about this long.</summary>
+    internal static readonly TimeSpan ShortestPause = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(8);
+
     private static readonly TimeSpan AfterFailure = TimeSpan.FromSeconds(30);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -21,7 +27,7 @@ internal sealed class RestrictedRefusalService(
             try
             {
                 await processor.DrainAsync(stoppingToken);
-                await signal.WaitAsync(Idle, stoppingToken);
+                await Task.Delay(Pause(), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -42,4 +48,7 @@ internal sealed class RestrictedRefusalService(
             }
         }
     }
+
+    private static TimeSpan Pause() =>
+        ShortestPause + TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * (LongestPause - ShortestPause).TotalMilliseconds);
 }

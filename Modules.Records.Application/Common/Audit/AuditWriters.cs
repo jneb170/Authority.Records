@@ -83,7 +83,5 @@ public sealed class ScopedAuditWriter(IServiceScopeFactory scopes, AuditDisplayN
                 output.ConfirmHandedOver();
         }
         await db.SaveChangesAsync(cancellationToken);
-        if (entry.QueuesRefusalCheck is not null)
-            scope.ServiceProvider.GetService<RestrictedRefusalSignal>()?.Pulse();
     }
 }

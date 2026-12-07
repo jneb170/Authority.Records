@@ -8,36 +8,13 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Common.Audit;
 
-/// <summary>Wakes the refusal drain when a pending check was saved, so a refused row waits seconds at most.</summary>
-public sealed class RestrictedRefusalSignal
-{
-    private readonly SemaphoreSlim _signal = new(0, 1);
-
-    public void Pulse()
-    {
-        if (_signal.CurrentCount == 0)
-        {
-            try
-            {
-                _signal.Release();
-            }
-            catch (SemaphoreFullException)
-            {
-                // Pulsed at the same moment by another write: one wake is enough.
-            }
-        }
-    }
-
-    /// <summary>Waits for a pulse or the timeout, whichever comes first.</summary>
-    public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => _signal.WaitAsync(timeout, cancellationToken);
-}
-
 /// <summary>
 /// Decides and writes the restricted-record rows of refused attempts after their answer (roadmap 1.3, D22; owner decision
 /// 7 on #505). Each <see cref="RestrictedRefusalCheck"/> the audit writer saved with an attempt's "not found" row is
 /// decided with the permissions it holds (<see cref="IRestrictedRecordAccessLog.DecideRefusalAsync"/>), its
-/// <c>RestrictedRecordRefused</c> row written if one is due, and then deleted. The host runs it whenever a check is saved
-/// and every few seconds, so a check a stopped process left behind is decided at the next start.
+/// <c>RestrictedRecordRefused</c> row written if one is due, and then deleted. The host runs it at start, so a check a
+/// stopped process left is decided then, and every few seconds after, on a timer: never woken by the attempt itself, so the
+/// work a restricted record's row takes is not done while that attempt is answered, nor just after it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -49,8 +26,9 @@ public sealed class RestrictedRefusalSignal
 /// <para>
 /// One look is one row (D28): a page that asks twice (prerender, then the circuit) queues two checks, or one when its 1.4
 /// row is coalesced, and the second view of the same records by the same session within
-/// <see cref="AuditReadCoalescer.Window"/> of a written row, by the attempts' own times, writes none. A print or an export
-/// is an act of its own, each recorded. One drain runs at a time in a process.
+/// <see cref="AuditReadCoalescer.Window"/> of a written row, by the attempts' own times, writes none. What was written is
+/// remembered in this process only, so a look whose two checks a restart falls between is recorded twice: more, never
+/// less. A print or an export is an act of its own, each recorded. One drain runs at a time in a process.
 /// </para>
 /// </remarks>
 public sealed class RestrictedRefusalProcessor(IServiceScopeFactory scopes, ILogger<RestrictedRefusalProcessor>? logger = null)
@@ -163,7 +141,8 @@ public sealed class RestrictedRefusalProcessor(IServiceScopeFactory scopes, ILog
     private static async Task<bool> WrittenAsync(IServiceProvider services, Guid rowId, CancellationToken cancellationToken)
     {
         await using var lease = services.GetRequiredService<IApplicationDbContextFactory>().Create();
-        return await lease.Context.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.Id == rowId, cancellationToken);
+        // The audit trail carries no query filter: the row is found by its id whatever the context's tenant.
+        return await lease.Context.AuditLogReadModels.AnyAsync(a => a.Id == rowId, cancellationToken);
     }
 
     /// <summary>True when a row for the same look was written within the window of this attempt's time.</summary>
