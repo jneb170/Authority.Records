@@ -4,7 +4,8 @@
 // identifies the vehicle outside it. That read opens the vehicle (an audited view), so it is sent only when the user
 // asks for it (Find, or Enter in the field), never for each pause in typing, which would open vehicles No. 4, 48 and
 // 482 on the way to 4821.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Search } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -12,7 +13,7 @@ import { SearchComboBox } from '../../components/SearchComboBox';
 import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
 import { useDebounced } from '../../components/useDebounced';
-import { searchByPlate, searchByVin, vehicleByNumber } from './api';
+import { searchByPlate, searchByVin, vehicleByNumber, vehicleKeys } from './api';
 import { colourText, plateText, vehicleTitle } from './display';
 import { searchIssue } from './VehicleSearch';
 import styles from './vehicles.module.css';
@@ -51,6 +52,10 @@ export function VehiclePicker({
   const [numberError, setNumberError] = useState<string>();
   const [numberProblem, setNumberProblem] = useState<unknown>();
   const [finding, setFinding] = useState(false);
+  const findingNow = useRef(false);
+  // Counts lookups and changes of the number or mode: an answer whose count is not the latest is for an old question.
+  const lookup = useRef(0);
+  const queryClient = useQueryClient();
   const searchable = (t: string) => by !== 'number' && searchIssue(by, t) === undefined;
 
   useEffect(() => {
@@ -79,8 +84,14 @@ export function VehiclePicker({
     return () => controller.abort();
   }, [term, by]);
 
-  /** Opens the vehicle with the record number typed, once the user asks: it is chosen when there is one. */
+  /**
+   * Opens the vehicle with the record number typed, once the user asks: it is chosen when there is one. One lookup at a
+   * time (Enter held or pressed twice sends one), and an answer for a number or mode the user has since changed is
+   * dropped. The answer is put in the cache as the vehicle's read, so the dialog's plate list does not open it again
+   * (a second audited view).
+   */
   const findByNumber = async () => {
+    if (findingNow.current) return;
     const n = text.trim();
     setNumberProblem(undefined);
     if (!/^\d{1,15}$/.test(n)) {
@@ -89,8 +100,12 @@ export function VehiclePicker({
     }
     setNumberError(undefined);
     setFinding(true);
+    findingNow.current = true;
+    const asked = ++lookup.current;
     try {
       const v = await vehicleByNumber(Number(n));
+      if (asked !== lookup.current) return;
+      queryClient.setQueryData(vehicleKeys.detail(v.id), v);
       onChoose({
         id: v.id,
         recordNumber: v.recordNumber,
@@ -100,10 +115,12 @@ export function VehiclePicker({
       });
       setText('');
     } catch (e) {
+      if (asked !== lookup.current) return;
       if (e instanceof ApiProblem && e.code === ProblemCodes.notFound)
         setNumberError(`No vehicle No. ${n} that you can open.`);
       else setNumberProblem(e);
     } finally {
+      findingNow.current = false;
       setFinding(false);
     }
   };
@@ -122,6 +139,7 @@ export function VehiclePicker({
           onSelectionChange={(k) => {
             setBy(k === 'vin' ? 'vin' : k === 'number' ? 'number' : 'plate');
             setText('');
+            lookup.current += 1;
             setNumberError(undefined);
             setNumberProblem(undefined);
           }}
@@ -136,6 +154,7 @@ export function VehiclePicker({
               maxLength={15}
               value={text}
               onChange={(v) => {
+                lookup.current += 1;
                 setText(v);
                 setNumberError(undefined);
               }}

@@ -79,4 +79,24 @@ describe('VehiclePicker', () => {
     expect(await screen.findByText('No vehicle No. 77 that you can open.')).toBeInTheDocument();
     expect(onChoose).not.toHaveBeenCalled();
   });
+
+  it('sends one lookup for Enter pressed twice while the first is out', async () => {
+    const u = userEvent.setup();
+    let settle: (v: unknown) => void = () => {};
+    answer = () => new Promise((r) => (settle = r));
+    const onChoose = show();
+    await byNumber(u);
+    await u.type(screen.getByRole('textbox', { name: /^Record number/ }), '9{Enter}{Enter}');
+    expect(asked).toEqual([9]);
+    settle({
+      id: 'v9',
+      recordNumber: 9,
+      modelYear: 2019,
+      makeLabel: 'Ford',
+      model: 'F-150',
+      plates: [],
+      isIdentified: true,
+    });
+    await waitFor(() => expect(onChoose).toHaveBeenCalledTimes(1));
+  });
 });

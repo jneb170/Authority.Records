@@ -168,6 +168,14 @@ function VehicleEditor({
   useEffect(() => {
     if (stale) staleRef.current?.focus();
   }, [stale]);
+  const [confirmNewest, setConfirmNewest] = useState(false);
+  const [newestError, setNewestError] = useState<unknown>();
+  // "The newest version is shown": takes the focus, since the button pressed has gone with the message.
+  const [newestShown, setNewestShown] = useState(false);
+  const newestRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (newestShown) newestRef.current?.focus();
+  }, [newestShown]);
 
   // From the new-vehicle form or a restore: shown once, then the history entry's state is cleared so Back or a reload
   // does not say it again. It takes focus once shown, so a screen reader reads it.
@@ -287,12 +295,22 @@ function VehicleEditor({
     }
   };
 
-  /** Leaves the changes refused as stale for the vehicle as it is now, read again rather than taken from the cache. */
+  /**
+   * Leaves the changes refused as stale for the vehicle as it is now, once the discard is confirmed. The vehicle is read
+   * again (fetchQuery throws when the read fails), never taken from the cache, which may still hold the version the
+   * save was refused over; if the read fails, the changes and the message stay, and the failure is said.
+   */
   const showNewest = async () => {
-    await queryClient.invalidateQueries({ queryKey: vehicleKeys.detail(vehicle.id) });
-    const fresh = queryClient.getQueryData<Vehicle>(vehicleKeys.detail(vehicle.id));
-    reset(fresh ? valuesOf(fresh) : defaults);
-    setStale(false);
+    setConfirmNewest(false);
+    setNewestError(undefined);
+    try {
+      const fresh = await queryClient.fetchQuery({ ...vehicleQuery(vehicle.id), staleTime: 0 });
+      reset(valuesOf(fresh));
+      setStale(false);
+      setNewestShown(true);
+    } catch (e) {
+      setNewestError(e);
+    }
   };
 
   const release = async () => {
@@ -439,19 +457,33 @@ function VehicleEditor({
       )}
       {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
 
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
       <div ref={staleRef} tabIndex={-1}>
         {stale && (
           <StatusMessage
             kind="warning"
             title="Someone saved this vehicle meanwhile"
-            actions={<Button onPress={() => void showNewest()}>Show the newest version</Button>}
+            actions={<Button onPress={() => setConfirmNewest(true)}>Show the newest version</Button>}
           >
             Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the newest
             version discards them.
           </StatusMessage>
         )}
       </div>
+      {newestError !== undefined && (
+        <ProblemMessage
+          error={newestError}
+          action="Could not read the newest version. Your changes are still on screen"
+          onDismiss={() => setNewestError(undefined)}
+        />
+      )}
+      <div ref={newestRef} tabIndex={-1}>
+        {newestShown && !stale && (
+          <StatusMessage kind="info" dismissible onDismiss={() => setNewestShown(false)}>
+            The newest version of this vehicle is shown.
+          </StatusMessage>
+        )}
+      </div>
+      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
       {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
         <StatusMessage
           kind="warning"
@@ -609,6 +641,15 @@ function VehicleEditor({
         report, status entry or property cannot be deleted.
       </ConfirmDialog>
       <ConfirmDialog
+        isOpen={confirmNewest}
+        title="Discard your changes?"
+        confirmLabel="Discard and show the newest version"
+        onCancel={() => setConfirmNewest(false)}
+        onConfirm={() => void showNewest()}
+      >
+        These changes were not saved. Copy anything you need first: the form then shows the newest saved version.
+      </ConfirmDialog>
+      <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
         confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
@@ -712,6 +753,8 @@ function ReportRow({
 function Reports({ id }: { id: string }) {
   const { data, error } = useQuery(vehicleReportsQuery(id));
   const user = useCurrentUser();
+  // The server withholds the property entries without property.read, and also when no report type can be read.
+  const canReadProperty = hasPermission(user, Permissions.propertyRead);
   const withheld = data
     ? withheldReportsText(
         data.withheldReportTypes,
@@ -753,7 +796,9 @@ function Reports({ id }: { id: string }) {
           )}
           {data.propertyInvolvements === null && (
             <p className={styles.muted}>
-              Property entries naming this vehicle are withheld: your roles cannot read property.
+              {canReadProperty
+                ? 'Property entries naming this vehicle are withheld: your roles cannot read the reports they are on.'
+                : 'Property entries naming this vehicle are withheld: your roles cannot read property.'}
             </p>
           )}
         </>

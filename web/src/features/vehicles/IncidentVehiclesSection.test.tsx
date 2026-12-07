@@ -200,6 +200,15 @@ describe('IncidentVehiclesSection', () => {
     expect(screen.getByRole('button', { name: 'Add a stolen or recovered vehicle' })).toBeInTheDocument();
   });
 
+  it('offers no facts edit or refresh for a vehicle the reader cannot see (record number 0)', async () => {
+    answer = { vehicles: [{ ...entry, vehicleRecordNumber: 0 } as ReportVehicle], propertyVehicles: null };
+    show();
+    await screen.findByRole('heading', { name: /Vehicle 2/ });
+    expect(screen.queryByRole('button', { name: /^Edit the facts/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Refresh/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take off the report' })).toBeInTheDocument();
+  });
+
   it('takes a vehicle off the report only once the user confirms', async () => {
     const u = userEvent.setup();
     unlinkVehicle.mockResolvedValue(undefined);

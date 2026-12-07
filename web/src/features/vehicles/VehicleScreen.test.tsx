@@ -85,6 +85,7 @@ const base = {
 let record: Vehicle = base;
 let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
 let statusEntries: unknown[] = [];
+let failReads = false;
 
 const saveVehicle = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
@@ -135,7 +136,10 @@ vi.mock('../../locks/useRecordLock', async () => {
 });
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  vehicleQuery: (id: string) => ({ queryKey: ['vehicles', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  vehicleQuery: (id: string) => ({
+    queryKey: ['vehicles', 'detail', id],
+    queryFn: () => (failReads ? Promise.reject(new Error('offline')) : Promise.resolve(record)),
+  }),
   crossReferencesQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'cross-references'],
     queryFn: () => Promise.resolve([]),
@@ -174,6 +178,7 @@ describe('VehicleScreen', () => {
     record = base;
     reports = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
     statusEntries = [];
+    failReads = false;
     user.permissions = [
       'vehicle.read',
       'vehicle.write',
@@ -302,8 +307,23 @@ describe('VehicleScreen', () => {
     expect(await screen.findByText('Someone saved this vehicle meanwhile')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord EX');
     expect(screen.queryByRole('button', { name: /^Modify/ })).not.toBeInTheDocument();
+    // Showing the newest version discards the changes: it asks first, and Cancel keeps them.
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
-    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord'));
+    await u.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord EX');
+    // A read that fails keeps the changes and says so.
+    failReads = true;
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(await screen.findByRole('button', { name: 'Discard and show the newest version' }));
+    expect(await screen.findByText(/Could not read the newest version/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord EX');
+    // Read again (not from the cache), the newest version replaces them, and its notice takes the focus.
+    failReads = false;
+    record = { ...base, model: 'Accord LX', version: 'v3' } as Vehicle;
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(await screen.findByRole('button', { name: 'Discard and show the newest version' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord LX'));
+    expect(screen.getByText('The newest version of this vehicle is shown.').closest('[tabindex="-1"]')).toHaveFocus();
     expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
   });
 

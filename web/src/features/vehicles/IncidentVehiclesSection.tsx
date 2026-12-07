@@ -220,8 +220,9 @@ function EntryCard({
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const title = `Vehicle ${entry.vehicleNumber}: ${vehicleTitle(entry)}`;
-  // The vehicle's record number is 0 when the reader can no longer see the vehicle (another agency's, made unshared):
-  // its facts and copy need the vehicle (VehicleReportRules.FindVehicleAsync), so they are not offered.
+  // The vehicle's record number is 0 when the reader cannot see the vehicle (the server's guards keep that from
+  // happening to a vehicle on the reader's own report, so this is a safeguard): its facts and copy need the vehicle
+  // (VehicleReportRules.FindVehicleAsync), so they are not offered.
   const visible = entry.vehicleRecordNumber !== 0;
   const date = calendarDate(entry.involvedOn);
 
