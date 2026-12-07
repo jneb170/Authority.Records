@@ -144,8 +144,9 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         var wasCustomized = IsCustomized;
         var wasLegacy = IsLegacy;
 
-        // Saving a legacy role exactly as it stands (the Roles page's Save with nothing changed) keeps it on its basis.
-        if (wasLegacy && chosen.SetEquals(previous))
+        // Saving a legacy role exactly as it stands (the Roles page's Save with nothing changed) keeps it on its basis, unless
+        // that is the default as well (a role whose legacy set adds nothing): choosing the default is a reset, which ends it.
+        if (wasLegacy && chosen.SetEquals(previous) && !chosen.SetEquals(defaultSet))
             return;
 
         var stored = chosen.SetEquals(defaultSet) ? null : Join(chosen);

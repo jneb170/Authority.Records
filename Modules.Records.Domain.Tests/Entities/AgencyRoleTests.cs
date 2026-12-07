@@ -237,4 +237,23 @@ public sealed class AgencyRoleTests
         Assert.Empty(changed.Added);
         Assert.Equal(["incident.write"], changed.Removed);
     }
+
+    [Fact]
+    public void Resetting_a_legacy_role_whose_legacy_set_adds_nothing_still_puts_it_on_the_default()
+    {
+        // Admin, Command, Records and Analyst: their legacy set is today's default, so a reset changes no grant.
+        var role = NewRole();
+        role.KeepOnLegacyBasis([]);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(Defaults, Defaults, Defaults);
+
+        Assert.False(role.IsLegacy);
+        Assert.Null(role.Basis);
+        Assert.Null(role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Empty(changed.Added);
+        Assert.Empty(changed.Removed);
+        Assert.True(changed.FollowsDefault);
+    }
 }

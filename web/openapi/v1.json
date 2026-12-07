@@ -49081,7 +49081,7 @@
     },
     "/api/v1/roles": {
       "get": {
-        "description": "grants is each permission the role holds with its scope (own, assigned, unit, division or agency); defaultPermissions are held agency-wide by default. scopes lists, for every permission, the scopes a role may hold it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. Send version back as expectedVersion when you change a role.",
+        "description": "grants is each permission the role holds with its scope (own, assigned, unit, division or agency); defaultPermissions are the default role's, some at a narrower scope (the default role set, roadmap 1.3 PR 6); displayName is what people read for the role, and basis is Legacy for a role an agency with data before the default role set keeps on what it held then together with its default (shown as changed until reset). scopes lists, for every permission, the scopes a role may hold it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. Send version back as expectedVersion when you change a role.",
         "responses": {
           "200": {
             "content": {

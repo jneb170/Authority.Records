@@ -44,9 +44,10 @@ public interface IAgencyRolePermissions
 
     /// <summary>
     /// The scope at which <paramref name="role"/> holds each of its permissions in <paramref name="agencyId"/> (roadmap 1.3,
-    /// PR 5): what <see cref="For"/> answers, each with its scope. A permission stored without one is held agency-wide (D24),
-    /// and the default roles hold every permission agency-wide. The default answers agency scope for each, which is what
-    /// every role stored before scopes holds.
+    /// PR 5): what <see cref="For"/> answers, each with its scope. A permission stored without one is held agency-wide (D24);
+    /// the default role set holds some narrower (PR 6, <see cref="RolePermissions.ScopeFor"/>). This default implementation
+    /// answers agency scope for each, which is what every role stored before scopes holds; <c>AgencyRolePermissions</c>
+    /// answers the stored and default scopes.
     /// </summary>
     IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
         => For(agencyId, role).ToDictionary(p => p, _ => PermissionScope.Agency, StringComparer.Ordinal);

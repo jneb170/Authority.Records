@@ -82,9 +82,11 @@ public sealed class ArrestReviewDataTests
         Assert.Equal(2, database.Query("SELECT count(*)::text FROM \"AuditTrailEntries\" WHERE \"EventType\" = 'AgencyRolePermissionsChanged'").Select(int.Parse).Single());
         Assert.Equal("arrest.approve arrest.delete arrest.read incident.read", Stored(database, supervisor));
 
-        // The application reads the stored role as holding it.
+        // The application reads the stored role as holding it, once the database is upgraded to the model it reads with (later
+        // migrations add columns to the table, such as 1.3 PR 6's Basis).
         await using (var db = database.CreateAppContext())
         {
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync();
             var stored = await db.AgencyRoles.IgnoreQueryFilters().SingleAsync(r => r.Id == supervisor);
             Assert.Contains(Permissions.ArrestApprove, stored.EffectivePermissions([]));
         }

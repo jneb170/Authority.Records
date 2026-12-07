@@ -71,9 +71,11 @@ public sealed class RestrictedJuvenileGrantTests
         Assert.Equal("Supervisor", payload.RootElement.GetProperty("RoleName").GetString());
         Assert.Equal("restricted.juvenile", payload.RootElement.GetProperty("Added")[0].GetString());
 
-        // The application reads the stored role as holding it.
+        // The application reads the stored role as holding it, once the database is upgraded to the model it reads with (later
+        // migrations add columns to the table, such as 1.3 PR 6's Basis).
         await using (var db = database.CreateAppContext())
         {
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync();
             var stored = await db.AgencyRoles.IgnoreQueryFilters().SingleAsync(r => r.Id == supervisor);
             Assert.Contains(Permissions.RestrictedJuvenile, stored.EffectivePermissions([]));
         }
