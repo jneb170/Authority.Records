@@ -226,6 +226,7 @@ describe('definition', () => {
     expect(canonicalValue('officer', 'badge: ab12|3 ')).toBe('badge:AB12/3');
     expect(canonicalValue('officer', 'none')).toBe('none');
     expect(canonicalValue('officer', 'badge:straße')).toBe('badge:STRAßE');
+    expect(canonicalValue('officer', 'badge:ı1')).toBe('badge:ı1');
     expect(chargeIdsOf(withFilter(newDefinition(source), 'charge', ['C1', 'c1']))).toEqual(['c1']);
   });
 

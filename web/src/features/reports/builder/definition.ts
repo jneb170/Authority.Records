@@ -349,11 +349,14 @@ export const withoutFilter = (d: Definition, field: string): Definition => ({
 });
 
 /**
- * Text in capitals as .NET's ToUpperInvariant writes it: letter by letter, leaving a letter whose capital is more than one
- * letter (JavaScript writes "ß" as "SS", .NET leaves it), so a badge the server matches is spelt the same here.
+ * Text in capitals as .NET's ToUpperInvariant writes it, so a badge the server matches is spelt the same here: letter by
+ * letter, leaving a letter whose capital is more than one letter (JavaScript writes "ß" as "SS", .NET leaves it) and the
+ * dotless "ı", which .NET leaves too. A few Greek letters with iota subscript and letters newer than .NET's Unicode tables
+ * still differ; badges are ASCII in practice, where both agree.
  */
 const upperInvariant = (text: string): string =>
   Array.from(text, (c) => {
+    if (c === '\u0131') return c;
     const upper = c.toUpperCase();
     return Array.from(upper).length === 1 ? upper : c;
   }).join('');

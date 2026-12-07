@@ -355,15 +355,18 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             new(incidentId, recordNumber, "26-" + recordNumber, DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
                 null, false, [], address, null, "Open", "Approved");
         var day = new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false,
-            [Row(report.IncidentId, 1, "100 Larkspur Ln., Austin"), Row(other, 2, "100 Larkspur Ln, Austin")],
+            [Row(report.IncidentId, 1, "100 Larkspur Ln., Austin"), Row(report.IncidentId, 1, "200 Elm St, Austin"),
+             Row(other, 2, "100 Larkspur Ln, Austin")],
             [], [], null, null, [], [], []);
         DailyActivityDto given;
         await using (var db = CreateDb())
             given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
 
-        // The victim's home is withheld on the incident whose victim has the pseudonym; another incident at that address,
+        // The victim's home (found through their name record's address, its street line written with a full stop) is withheld
+        // on the incident whose victim has the pseudonym, and another address there is kept; another incident at the home,
         // with no pseudonym in force, keeps it.
-        Assert.Equal([PseudonymSubstitution.WithheldCell, "100 Larkspur Ln, Austin"], given.Incidents!.Select(i => i.Address));
+        Assert.Equal([PseudonymSubstitution.WithheldCell, "200 Elm St, Austin", "100 Larkspur Ln, Austin"],
+            given.Incidents!.Select(i => i.Address));
     }
 
     private async Task<List<Guid>> ArrestIdsAsync(Guid nameId)
