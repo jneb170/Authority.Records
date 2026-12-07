@@ -150,7 +150,8 @@ public sealed class AuditRetention(
                 if (wasSuspended)
                     suspended++;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            // A cancellation that is not the host stopping (a provider's own timeout) fails this chain, not the run.
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 failed++;
                 logger.LogError(exception, "Audit retention of chain {ChainId} failed; the other chains go on, and it is tried again tomorrow.", chainId);
@@ -468,7 +469,8 @@ internal sealed class AuditRetentionService(AuditRetention retention, ILogger<Au
                         "Audit retention: {Removed} entries removed from {Chains} access chains ({Suspended} suspended, {Failed} failed).",
                         result.Removed, result.Chains, result.Suspended, result.Failed);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                // Only the host stopping ends the loop: any other cancellation is a failed run, tried again tomorrow.
+                catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogError(exception, "Audit retention failed; it runs again tomorrow.");
                 }

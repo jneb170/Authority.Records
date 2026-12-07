@@ -21,20 +21,28 @@ internal static class AuditCheckpoints
         AuthDbContext auth, AuditKeyRing keys, string chainId, int epoch, int lineageStart,
         Func<AuditChainCheckpoint, Task>? untrusted, CancellationToken cancellationToken)
     {
-        var checkpoints = await auth.AuditChainCheckpoints.AsNoTracking()
+        // A chain gains a checkpoint per page retention removes, and the sealer, retention and the verifier each ask for the
+        // latest, so they are read newest first a few at a time: normally the first one read is the answer.
+        var query = auth.AuditChainCheckpoints.AsNoTracking()
             .Where(c => c.ChainId == chainId && c.Epoch >= lineageStart && c.Epoch <= epoch)
-            .OrderByDescending(c => c.PurgedThroughSequence).ThenByDescending(c => c.Epoch)
-            .ToListAsync(cancellationToken);
-        foreach (var checkpoint in checkpoints)
+            .OrderByDescending(c => c.PurgedThroughSequence).ThenByDescending(c => c.Epoch);
+        for (var skip = 0; ; skip += ReadAtATime)
         {
-            var (state, key) = await keys.FindAsync(checkpoint.KeyId, cancellationToken);
-            if (state == AuditKeyState.Available && key!.Verifies(checkpoint.Canonical(checkpoint.KeyId), checkpoint.Mac))
-                return checkpoint;
-            if (state == AuditKeyState.Unavailable && checkpoint.Epoch < epoch)
-                return checkpoint;
-            if (untrusted is not null)
-                await untrusted(checkpoint);
+            var checkpoints = await query.Skip(skip).Take(ReadAtATime).ToListAsync(cancellationToken);
+            foreach (var checkpoint in checkpoints)
+            {
+                var (state, key) = await keys.FindAsync(checkpoint.KeyId, cancellationToken);
+                if (state == AuditKeyState.Available && key!.Verifies(checkpoint.Canonical(checkpoint.KeyId), checkpoint.Mac))
+                    return checkpoint;
+                if (state == AuditKeyState.Unavailable && checkpoint.Epoch < epoch)
+                    return checkpoint;
+                if (untrusted is not null)
+                    await untrusted(checkpoint);
+            }
+            if (checkpoints.Count < ReadAtATime)
+                return null;
         }
-        return null;
     }
+
+    private const int ReadAtATime = 8;
 }

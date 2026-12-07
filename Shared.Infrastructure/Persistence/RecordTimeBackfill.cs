@@ -51,15 +51,18 @@ public static class RecordTimeBackfill
             // ExecuteUpdate writes no change rows: one Integrity row names the job and the count (roadmap 1.4 PR 5d).
             if (result.Changed > 0)
             {
+                // The records themselves, not their read-model copies, which the payload counts apart.
+                var records = result.Incidents.Filled + result.Arrests.Filled + result.Citations.Filled;
+                var readModels = result.IncidentReadModels.Filled + result.ArrestReadModels.Filled + result.CitationReadModels.Filled;
                 await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(RecordTimeBackfill),
-                    $"Maintenance: the UTC, offset and zone of {result.Changed:N0} record time{(result.Changed == 1 ? "" : "s")} were filled from the old local-time columns (#134), with set-based updates that write no change rows.",
+                    $"Maintenance: the UTC, offset and zone of {records:N0} record time{(records == 1 ? " was" : "s were")} filled from the old local-time columns (#134), and of {readModels:N0} read-model {(readModels == 1 ? "row" : "rows")}, with set-based updates that write no change rows.",
                     new
                     {
                         job = nameof(RecordTimeBackfill),
                         incidents = result.Incidents.Filled,
                         arrests = result.Arrests.Filled,
                         citations = result.Citations.Filled,
-                        readModels = result.IncidentReadModels.Filled + result.ArrestReadModels.Filled + result.CitationReadModels.Filled,
+                        readModels,
                         skipped = result.Failed,
                     },
                     cancellationToken);

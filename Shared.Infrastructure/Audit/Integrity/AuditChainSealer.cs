@@ -293,6 +293,7 @@ public sealed class AuditChainSealer(
             alteredHeads[chainId] = head.Sequence;
             head = null;
         }
+        var trustedHead = head is not null;
 
         // No head in this epoch yet: the chain goes on from where an earlier epoch over the same records database left it
         // (a new key's epoch). That head may not verify now (its key is gone), but nobody without the accounts database
@@ -305,9 +306,11 @@ public sealed class AuditChainSealer(
         var sequence = head?.Sequence ?? 0;
         var hash = head?.Hash;
         // Never below where retention removed the chain's start (PR 5d): with no head to trust, the walk below would
-        // otherwise start at 1, find nothing there, and give the next row a place a removed one held. The verifier reports
-        // a checkpoint it cannot trust.
-        if (await AuditCheckpoints.TrustedAsync(auth, keys, chainId, epoch, lineageStart, untrusted: null, cancellationToken) is { } checkpoint
+        // otherwise start at 1, find nothing there, and give the next row a place a removed one held. A head of this epoch
+        // that checks out is never behind a checkpoint (retention removes nothing past it, and a head never moves back), so
+        // the checkpoints are read only without one. The verifier reports a checkpoint it cannot trust.
+        if (!trustedHead
+            && await AuditCheckpoints.TrustedAsync(auth, keys, chainId, epoch, lineageStart, untrusted: null, cancellationToken) is { } checkpoint
             && checkpoint.PurgedThroughSequence > sequence)
         {
             sequence = checkpoint.PurgedThroughSequence;
