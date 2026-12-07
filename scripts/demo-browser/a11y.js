@@ -138,14 +138,15 @@ const DEFAULT_PAGES = [
     { route: '/app/property/new' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
-    // The vehicle index (roadmap 1.9): the list, a vehicle, a vehicle in Modify, the new-vehicle form, and the Vehicles
-    // panel of the seeded collision (DemoVehicles.cs puts two cars on 26-004377) with its add dialog open.
+    // The vehicle index (roadmap 1.9): the list, a vehicle, a vehicle in Modify, the new-vehicle form, the Vehicles panel
+    // of the seeded collision (DemoVehicles.cs puts two cars on 26-004377), and its add dialog on the seeded draft no
+    // review holds (26-004595): the collision report is approved, so its vehicles change only under an amendment.
     { route: '/app/vehicles' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW], as: 'vehicle' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'vehicle editing' },
     { route: '/app/vehicles/new' },
     { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Vehicle 1:")', as: 'incident vehicles' },
-    { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]', 'button:has-text("Add a vehicle")'], waitFor: '[role="dialog"]', as: 'incident vehicles link' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a vehicle")'], waitFor: '[role="dialog"]', as: 'incident vehicles link' },
     // The People section (spec web-incidents, PR 5b): the people of the taproom report's arrest and citation
     // (26-004530), and the add form on the seeded draft no review holds (26-004595).
     { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
