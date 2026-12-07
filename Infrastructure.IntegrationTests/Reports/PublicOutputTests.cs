@@ -1084,6 +1084,26 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(12, corrected.Table.Total!.Cells.Single().Value);
     }
 
+    /// <summary>
+    /// The small-lines follow-up (spec 1.21, D43, "A reader who knows the rules"): four victims of four races printed four
+    /// "fewer than 5" figures and a "fewer than 5" total, which give each back as 1.
+    /// </summary>
+    [Fact]
+    public async Task Four_victims_of_four_races_print_no_figure_of_the_race_table()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        string[] races = ["W", "B", "I", "A"];
+        for (var i = 0; i < races.Length; i++)
+            await VictimAsync($"26-94000{i}", occurred, "M", race: races[i]);
+
+        var byRace = await PrepareStatisticsAsync(PublicTables.VictimsByRace, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        // Every figure withheld, none "fewer than", so the reader cannot tell which races, nor how many of each.
+        Assert.All(byRace.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
+        var total = byRace.Table.Total!.Cells.Single();
+        Assert.Equal((null, PublicSuppression.Small, "fewer than 5"), (total.Value, total.Suppression, total.Shown));
+    }
+
     [Fact]
     public async Task A_correction_that_makes_a_figure_small_withholds_the_line_when_the_figures_the_earlier_issue_printed_would_give_it()
     {
@@ -1534,10 +1554,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         return id;
     }
 
-    private async Task<(Guid Incident, Guid Victim)> VictimAsync(string number, DateTime occurred, string sex, string age = "30")
+    private async Task<(Guid Incident, Guid Victim)> VictimAsync(string number, DateTime occurred, string sex, string age = "30", string race = "W")
     {
         var incident = await IncidentAsync(number, null, occurred, ("13B", Plain(weapon: "40")));
-        var victim = await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = "W" }));
+        var victim = await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = race }));
         await OpenAsync(incident);
         return (incident, victim);
     }

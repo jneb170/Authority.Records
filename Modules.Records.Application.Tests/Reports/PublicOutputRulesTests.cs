@@ -101,8 +101,10 @@ public sealed class PublicOutputRulesTests
         int[][] cover = [[1, 1, 8], [8, 1, 1], [2, 1, 7], [1, 7, 2], [3, 6, 1]];
         Assert.All(cover, line => Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Line(line, 5, withheldBefore, null).Cells));
         Assert.Equal([Complement, Complement, Complement], PublicSuppressionRules.Line([1, 1, 100], 5, null, null).Cells);
-        // The figure an earlier issue withheld is 0, 1, 2, 3 or 8 among them.
-        Assert.Equal([0, 1, 2, 3, 8], cover.Select(l => l[0]).Append(0).Distinct().Order());
+        // So among the lines of ten that print the same, the figure an earlier issue withheld takes several values.
+        var same = Lines(3, 10).Where(l => l.Sum() == 10 && PublicSuppressionRules.Line(l, 5, withheldBefore, null).WithholdTotal).ToList();
+        Assert.Contains([0, 5, 5], same);
+        Assert.True(same.Select(l => l[0]).Distinct().Count() >= 2);
     }
 
     /// <summary>
@@ -185,7 +187,7 @@ public sealed class PublicOutputRulesTests
             l => PublicSuppressionRules.Line(l, minimum, new HashSet<int> { 0 }, null)));
         // After an earlier issue that printed the first figure as the minimum and the last as 0.
         var printedBefore = new PublicLineHistory(new HashSet<int>(), (i, value) => (i == 0 && value == minimum) || (i == figures - 1 && value == 0));
-        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore), printedBefore));
     }
 
     [Theory]
@@ -234,7 +236,20 @@ public sealed class PublicOutputRulesTests
         // gives U as 16 − 10 − 5.
         var (first, _) = PublicSuppressionRules.Line([10, 5, 0], 5, null, null);
         Assert.Equal([None, None, None], first);
-        Assert.Equal(1, 16 - 10 - 5);
+    }
+
+    /// <summary>
+    /// A correction to two "fewer than" figures beside figures the earlier issue printed unchanged: a reader who takes both
+    /// as still under the minimum gets their sum from the total, and 2 can only be 1 and 1.
+    /// </summary>
+    [Fact]
+    public void A_correction_to_two_small_figures_beside_unchanged_ones_is_withheld_whole()
+    {
+        // Issued: 1, 2, 100, 0 (two "fewer than 5", total 103). Corrected: 1, 1, 100, 0, total 102.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line(
+            [1, 1, 100, 0], 5, suppressedBefore: new HashSet<int> { 0, 1 }, knownBefore: new HashSet<int> { 2, 3 });
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
     }
 
     /// <summary>
@@ -321,8 +336,6 @@ public sealed class PublicOutputRulesTests
         // issue's total change would give the earlier 3 back, so it stays withheld, and its line still withholds another.
         Assert.Equal([Complement, None, Complement], PublicSuppressionRules.Apply([6, 120, 40], 5, new HashSet<int> { 0 }));
         Assert.Equal([Complement, Small, None], PublicSuppressionRules.Apply([6, 2, 40], 5, new HashSet<int> { 0 }));
-        // Now under the minimum, it still prints as withheld, not "fewer than": to a reader it may be anything, even 0.
-        Assert.Equal([Complement, None, Complement], PublicSuppressionRules.Apply([3, 120, 40], 5, new HashSet<int> { 0 }));
     }
 
     /// <summary>Every line of <paramref name="figures"/> figures adding up to at most <paramref name="limit"/>.</summary>
@@ -344,7 +357,8 @@ public sealed class PublicOutputRulesTests
     /// a withheld total the reader does not have, that takes one value in every line of its group is worked out.
     /// </summary>
     private static List<string> WorkedOut(
-        int figures, int minimum, int limit, bool totalKnown, Func<int[], (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal)> rules)
+        int figures, int minimum, int limit, bool totalKnown, Func<int[], (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal)> rules,
+        PublicLineHistory? earlier = null)
     {
         var failures = new List<string>();
         var printed = Lines(figures, limit).Select(l => (Line: l, Shown: rules(l))).ToList();
@@ -360,9 +374,29 @@ public sealed class PublicOutputRulesTests
             var cells = group.First().Shown.Cells;
             if (totalKnown && group.First().Line.Sum() == 0)
                 continue; // a total of 0 gives every figure as 0, whatever prints
-            for (var i = 0; i < figures; i++)
-                if (cells[i] != None && group.Select(p => p.Line[i]).Distinct().Count() < 2)
-                    failures.Add($"{group.Key}: figure {i} is {group.First().Line[i]}");
+            if (earlier is null)
+            {
+                for (var i = 0; i < figures; i++)
+                    if (cells[i] != None && group.Select(p => p.Line[i]).Distinct().Count() < 2)
+                        failures.Add($"{group.Key}: figure {i} is {group.First().Line[i]}");
+            }
+            else
+            {
+                // The reader assumes the figures an earlier issue printed are unchanged, as they are in this line, and so
+                // considers only the lines of the group that keep them. A lone figure left, or a sum of 0 left, is the
+                // accepted limit of a correction (D40).
+                var lines = group.Select(p => p.Line).ToList();
+                foreach (var line in lines)
+                {
+                    var known = Enumerable.Range(0, figures).Where(i => earlier.Printed(i, line[i])).ToList();
+                    var unknown = Enumerable.Range(0, figures).Where(i => cells[i] != None && !known.Contains(i)).ToList();
+                    if (unknown.Count < 2 || unknown.Sum(i => line[i]) == 0)
+                        continue;
+                    var considered = lines.Where(l => known.All(j => l[j] == line[j])).ToList();
+                    foreach (var i in unknown.Where(i => considered.Select(l => l[i]).Distinct().Count() < 2))
+                        failures.Add($"{group.Key}: figure {i} is {line[i]} in [{string.Join(",", line)}]");
+                }
+            }
             if (!totalKnown && group.First().Shown.WithholdTotal && group.Select(p => p.Line.Sum()).Distinct().Count() < 2)
                 failures.Add($"{group.Key}: the total is {group.First().Line.Sum()}");
         }

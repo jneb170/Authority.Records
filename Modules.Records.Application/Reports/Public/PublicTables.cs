@@ -150,7 +150,7 @@ public sealed class PublicLineHistory(IReadOnlySet<int> withheld, Func<int, int,
     /// An earlier issue that withheld the figures at <paramref name="withheldBefore"/> and printed those at
     /// <paramref name="knownBefore"/> as they are in <paramref name="values"/>.
     /// </summary>
-    public static PublicLineHistory Of(IReadOnlyList<int> values, IReadOnlySet<int>? withheldBefore, IReadOnlySet<int>? knownBefore)
+    internal static PublicLineHistory Of(IReadOnlyList<int> values, IReadOnlySet<int>? withheldBefore, IReadOnlySet<int>? knownBefore)
     {
         ArgumentNullException.ThrowIfNull(values);
         var figures = values.ToArray();
@@ -172,14 +172,14 @@ public static class PublicSuppressionRules
     public const int ReaderCheckLimit = 100_000;
 
     /// <summary>How each figure of one line is shown (<see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/>).</summary>
-    public static IReadOnlyList<PublicSuppression> Apply(IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore = null) =>
+    internal static IReadOnlyList<PublicSuppression> Apply(IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore = null) =>
         Line(values, minimum, PublicLineHistory.Of(values, suppressedBefore, knownBefore: null)).Cells;
 
     /// <summary>
     /// <see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/> after an earlier issue that withheld the figures at
     /// <paramref name="suppressedBefore"/> and printed those at <paramref name="knownBefore"/> as they are now.
     /// </summary>
-    public static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(
+    internal static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(
         IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore) =>
         Line(values, minimum, PublicLineHistory.Of(values, suppressedBefore, knownBefore));
 
@@ -187,8 +187,8 @@ public static class PublicSuppressionRules
     /// How each figure of one line, and its total, are shown:
     /// <list type="number">
     /// <item>a figure from 1 to <paramref name="minimum"/> − 1 prints "fewer than" the minimum; zeros print as 0;</item>
-    /// <item>across issues: a figure an earlier issue of the same table and period withheld stays withheld, and prints as
-    /// withheld whatever it is now; a figure it printed that is unchanged counts as known to anyone (<paramref name="earlier"/>);</item>
+    /// <item>across issues: a figure an earlier issue of the same table and period withheld stays withheld, and a figure it
+    /// printed that is unchanged counts as known to anyone (<paramref name="earlier"/>);</item>
     /// <item>complementary: when the "fewer than" figures could be worked out from the total and the figures known, the
     /// next-smallest figure above zero that no earlier issue printed unchanged is withheld too (a zero when none is above
     /// zero);</item>
@@ -258,10 +258,9 @@ public static class PublicSuppressionRules
         {
             var count = values.Count;
             var cells = new PublicSuppression[count];
-            // A figure an earlier issue withheld prints as withheld whatever it is now, so to a reader it may be anything.
             for (var i = 0; i < count; i++)
-                cells[i] = earlier.Withheld.Contains(i) ? PublicSuppression.Complementary
-                    : values[i] >= 1 && values[i] < minimum ? PublicSuppression.Small
+                cells[i] = values[i] >= 1 && values[i] < minimum ? PublicSuppression.Small
+                    : earlier.Withheld.Contains(i) ? PublicSuppression.Complementary
                     : PublicSuppression.None;
             if (cells.All(c => c == PublicSuppression.None))
                 return cells;
@@ -311,8 +310,7 @@ public static class PublicSuppressionRules
         /// <summary>
         /// Whether no "fewer than" figure can be worked out by someone who reads the total, every figure printed and the
         /// figures earlier issues printed, and takes each "fewer than" figure as 1 to the minimum − 1 and each other withheld
-        /// figure as 0 or at least the minimum (fewer possibilities than a figure an earlier issue withheld can take, so a
-        /// line this finds protected may still fail the reader's check, never the other way round). A lone withheld figure is the total less the rest; two small ones whose sum
+        /// figure as 0 or at least the minimum. The reader's check decides; this only says when to withhold a complement. A lone withheld figure is the total less the rest; two small ones whose sum
         /// leaves one possibility ([1, 1, 100] with its total) are worked out too.
         /// </summary>
         private bool Protected(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> shown, Func<int, bool> known)
@@ -403,17 +401,16 @@ public static class PublicSuppressionRules
         }
 
         /// <summary>
-        /// Splits of <paramref name="rest"/> among the withheld figures at <paramref name="others"/>: a figure an earlier issue
-        /// withheld any value, another 0 or at least the minimum (a figure under it would print "fewer than"), and neither a
-        /// value an earlier issue printed for it (it would then be known). Every figure but the last is tried near 0 and the
+        /// Splits of <paramref name="rest"/> among the withheld figures at <paramref name="others"/>: each 0 or at least the
+        /// minimum (a figure under it would print "fewer than"), and not a value an earlier issue printed for it (it would then
+        /// be known). Every figure but the last is tried near 0 and the
         /// minimum, near <paramref name="rest"/> and next to each printed figure (at most <paramref name="breadth"/> of them,
         /// smallest first); the last takes what is left.
         /// </summary>
         private IEnumerable<int[]> Splits(int[] others, int rest, int[] marks, int span, int breadth)
         {
             var figures = new int[others.Length];
-            bool Allowed(int k, int value) =>
-                (value == 0 || value >= minimum || earlier.Withheld.Contains(others[k])) && !earlier.Printed(others[k], value);
+            bool Allowed(int k, int value) => (value == 0 || value >= minimum) && !earlier.Printed(others[k], value);
 
             IEnumerable<int[]> From(int k, int left)
             {
