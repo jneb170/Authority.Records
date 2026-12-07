@@ -98,9 +98,10 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Contains("Sign out", await page.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
-        // Without the page's antiforgery token the post is refused, and the session stands.
+        // Without the page's antiforgery token the post signs nothing out: the page is shown again.
         var forged = await client.Http.PostAsync("/account/logout", new FormUrlEncodedContent([]));
-        Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, forged.StatusCode);
+        Assert.Contains("/account/logout", forged.Headers.Location!.OriginalString, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
         var signedOut = await SignInPageAuditTests.PostFormAsync(client, "/account/logout");
@@ -181,7 +182,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
-    public async Task An_open_circuit_whose_account_changed_ends_its_session_on_the_server_with_one_row()
+    public async Task An_open_circuit_whose_account_can_no_longer_sign_in_ends_its_session_on_the_server_with_one_row()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
@@ -190,8 +191,11 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         var provider = Provider();
         using (var scope = host.Services.CreateScope())
         {
+            // Deactivated, as an administrator does on the Users page (here without the stamp it would also rotate).
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            await users.UpdateSecurityStampAsync((await users.FindByIdAsync(officer.UserId.ToString()))!);
+            var user = (await users.FindByIdAsync(officer.UserId.ToString()))!;
+            user.IsActive = false;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
         }
 
         Assert.False(await ValidateAsync(provider, principal));
@@ -205,6 +209,30 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         // From the circuit, with its client's address, not from background work.
         Assert.Equal(AuditSources.Web, revoked.Source);
         Assert.Equal(CircuitAddress, revoked.ClientAddress);
+    }
+
+    [Fact]
+    public async Task A_circuit_left_behind_by_a_re_issued_cookie_does_not_end_the_session()
+    {
+        // Tab A's circuit holds the user from the request that opened it. Tab B enrols an authenticator: the stamp moves
+        // and the cookie is issued again with the same session id and the new stamp.
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var sessionId = await OpenSessionOfAsync(officer);
+        var circuitPrincipal = await PrincipalOfAsync(officer, sessionId);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.UpdateSecurityStampAsync((await users.FindByIdAsync(officer.UserId.ToString()))!);
+        }
+        var reissued = await PrincipalOfAsync(officer, sessionId);
+        var provider = Provider();
+
+        // The old circuit becomes anonymous; the session, which the new cookie carries, stays open.
+        Assert.False(await ValidateAsync(provider, circuitPrincipal));
+        Assert.True(await ValidateAsync(provider, reissued));
+        Assert.Null(RowOf(sessionId).EndedUtc);
+        Assert.DoesNotContain(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.SessionRevoked);
     }
 
     [Theory]
@@ -296,6 +324,13 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         var method = typeof(RevalidatingIdentityAuthenticationStateProvider).GetMethod(
             "ValidateAuthenticationStateAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         return await (Task<bool>)method.Invoke(provider, [new AuthenticationState(principal), CancellationToken.None])!;
+    }
+
+    private UserSession RowOf(string sessionId)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        return Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(db.UserSessions).Single(s => s.Id == sessionId);
     }
 
     private async Task<string> OpenSessionOfAsync(TestAccount account)

@@ -27,8 +27,10 @@ public class LogoutModel(SignInManager<ApplicationUser> signInManager, IAntiforg
         if (User.Identity?.IsAuthenticated != true)
             return LocalRedirect("~/account/login");
 
+        // A token from another page or session (this browser signed in again in another tab) signs nothing out: the page is
+        // shown again, with a token for the session the browser now holds.
         if (!await antiforgery.IsRequestValidAsync(HttpContext))
-            return BadRequest();
+            return RedirectToPage();
 
         await signInManager.SignOutAsync();
         return LocalRedirect("~/account/login");

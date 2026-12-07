@@ -63,9 +63,9 @@ public sealed class SessionValidator(
     }
 
     /// <summary>
-    /// Ends <paramref name="principal"/>'s session because its account changed or may no longer sign in, found by a check
-    /// that does not sign out (an open circuit's revalidation), with its one <see cref="AuthenticationActions.SessionRevoked"/>
-    /// row, as the cookie's own security-stamp check does on its next request.
+    /// Ends <paramref name="principal"/>'s session because its account may no longer sign in, found by a check that does not
+    /// sign out (an open circuit's revalidation), with its one <see cref="AuthenticationActions.SessionRevoked"/> row. Not for a
+    /// security stamp that merely differs from a circuit's: the cookie may carry the new one (see the circuit's revalidation).
     /// </summary>
     public async Task RevokeAsync(ClaimsPrincipal principal, string step)
     {
@@ -73,7 +73,7 @@ public sealed class SessionValidator(
             return;
         if (await sessions.EndAsync(sessionId, SessionEndReasons.Revoked, CancellationToken.None))
             await audit.RecordAsync(AuthenticationActions.SessionRevoked, step, principal,
-                "Session ended by the server: the account changed, or can no longer sign in.");
+                "Session ended by the server: the account can no longer sign in.");
     }
 
     private async Task RefusedUnknownAsync(ClaimsPrincipal principal, string step, string why)

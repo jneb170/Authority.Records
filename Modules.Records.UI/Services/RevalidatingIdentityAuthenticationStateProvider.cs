@@ -48,9 +48,14 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         if (user is not null && await signInManager.CanSignInAsync(user))
             return true;
 
-        // The account changed or can no longer sign in: the session ends now, on the server too, not when its cookie next
-        // comes back (roadmap 1.5, D1).
-        await sessions.RevokeAsync(authenticationState.User, "CircuitRevalidation");
+        // The circuit becomes anonymous. A stamp that no longer matches may be only this circuit's: its user is the one from
+        // the request that opened it, and the browser's cookie may have been issued again since, with the same session id
+        // and the new stamp (an authenticator enrolled in another tab). The session's row is the cookie's, so it is left to
+        // the cookie's own stamp check, which compares the stamp the cookie carries. An account that can no longer sign in
+        // (deactivated, deleted, locked out) ends the session now, on the server too (roadmap 1.5, D1).
+        var account = user ?? await signInManager.UserManager.GetUserAsync(authenticationState.User);
+        if (account is null || !await signInManager.CanSignInAsync(account))
+            await sessions.RevokeAsync(authenticationState.User, "CircuitRevalidation");
         return false;
     }
 }
