@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
 
 namespace Modules.Records.Application.Reports.Queries;
@@ -13,23 +15,69 @@ namespace Modules.Records.Application.Reports.Queries;
 /// <summary>
 /// The officers a custom report's officer filter may choose (roadmap 1.28, spec Review "PR 8", item 4): the officers
 /// printed on the issued citations the reader may open (D16). Scoped as officer figures are (<see cref="ReportPeople"/>):
-/// <see cref="Permissions.ReportsOfficer"/>, <see cref="Permissions.ReportsBuild"/> and the citations source's read, each
-/// refused naming it; only the records the reader may open (D10). Audited as a List naming, for each officer, their name
-/// record, or for an officer known only by a badge the citation their label is read from.
+/// <see cref="Permissions.ReportsOfficer"/>, the citations source's read and, for the whole list,
+/// <see cref="Permissions.ReportsBuild"/>, each refused naming it; only the records the reader may open (D10). With
+/// <paramref name="Keys"/>, only those officers: a saved report's filter named for a reader who runs it without building
+/// (the owner's ruling of 6 December 2026 on #496). Audited as a List naming, for each officer listed, their name record,
+/// or for an officer known only by a badge the citation their label is read from.
 /// </summary>
+/// <param name="Keys">
+/// The officer filter's values to name, as a saved definition holds them (spelt as the filter matches them,
+/// <see cref="BuilderRuns.Canonical(string, IReadOnlyList{string})"/>), or null for every officer, which needs
+/// <see cref="Permissions.ReportsBuild"/>. Personnel identifiers, so the audit row says only that they were given: it
+/// names each officer listed.
+/// </param>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetReportOfficersQuery : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
+public sealed record GetReportOfficersQuery([property: AuditRedact(AuditMask.Omit)] IReadOnlyList<string>? Keys = null)
+    : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
 
 /// <summary>
 /// The investigators a custom report's investigator filter may choose (roadmap 1.28, spec Review "PR 8", item 4): the
 /// investigators of the cases the reader may open (D17). Scoped as investigator figures are (<see cref="ReportPeople"/>):
-/// <see cref="Permissions.ReportsOfficer"/>, <see cref="Permissions.ReportsBuild"/> and the cases source's reads, each
-/// refused naming it; only the cases the reader may open (D10). Audited as a List naming each investigator's user.
+/// <see cref="Permissions.ReportsOfficer"/>, the cases source's reads and, for the whole list,
+/// <see cref="Permissions.ReportsBuild"/>, each refused naming it; only the cases the reader may open (D10). With
+/// <paramref name="Keys"/>, only those investigators, as <see cref="GetReportOfficersQuery"/>. Audited as a List naming
+/// each investigator listed by their user.
 /// </summary>
+/// <param name="Keys">The investigator filter's values (user ids) to name, or null for every investigator (<see cref="Permissions.ReportsBuild"/>).</param>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetReportInvestigatorsQuery : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
+public sealed record GetReportInvestigatorsQuery([property: AuditRedact(AuditMask.Omit)] IReadOnlyList<string>? Keys = null)
+    : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
+
+/// <summary>
+/// The keys asked about, when any are: as many as one definition's filters hold (<see cref="SavedReports.MaxFilterValues"/>),
+/// each no longer than a filter's value (<see cref="SavedReports.FilterValueMaxLength"/>).
+/// </summary>
+public sealed class GetReportOfficersValidator : AbstractValidator<GetReportOfficersQuery>
+{
+    public GetReportOfficersValidator()
+    {
+        RuleFor(q => q.Keys).Must(ReportPeopleKeys.CountAllowed).WithMessage(ReportPeopleKeys.CountMessage);
+        RuleForEach(q => q.Keys).Must(ReportPeopleKeys.ValueAllowed).WithMessage(ReportPeopleKeys.ValueMessage);
+    }
+}
+
+/// <inheritdoc cref="GetReportOfficersValidator"/>
+public sealed class GetReportInvestigatorsValidator : AbstractValidator<GetReportInvestigatorsQuery>
+{
+    public GetReportInvestigatorsValidator()
+    {
+        RuleFor(q => q.Keys).Must(ReportPeopleKeys.CountAllowed).WithMessage(ReportPeopleKeys.CountMessage);
+        RuleForEach(q => q.Keys).Must(ReportPeopleKeys.ValueAllowed).WithMessage(ReportPeopleKeys.ValueMessage);
+    }
+}
+
+internal static class ReportPeopleKeys
+{
+    public static readonly string CountMessage = $"Ask about 1 to {SavedReports.MaxFilterValues} values.";
+    public static readonly string ValueMessage = $"Each value is 1 to {SavedReports.FilterValueMaxLength} characters.";
+
+    public static bool CountAllowed(IReadOnlyList<string>? keys) => keys is null || keys.Count is > 0 and <= SavedReports.MaxFilterValues;
+
+    public static bool ValueAllowed(string? key) => !string.IsNullOrWhiteSpace(key) && key.Length <= SavedReports.FilterValueMaxLength;
+}
 
 /// <summary>
 /// One value of the officer or investigator filter, sorted by its label and never by a count (D16): <c>key</c> is the
@@ -49,10 +97,14 @@ public sealed record ReportFilterPersonDto(string Key, string Label) : IAuditSub
 /// <summary>
 /// What the two lists share. Each is read only as an officer or investigator figure may be (D16, D17, D27, D29):
 /// <list type="bullet">
-/// <item><see cref="Permissions.ReportsOfficer"/> first, since every such figure needs it, then
+/// <item><see cref="Permissions.ReportsOfficer"/> first, since every such figure needs it, then, for the whole list,
 /// <see cref="Permissions.ReportsBuild"/>, since only a definition being built takes a filter's values, then the source's
 /// reads and the field's, as the catalog offers the field (D23); a reader without one is refused, naming it
 /// (<c>report-needs-permission</c>, or <c>module-switched-off</c>), and gets nothing;</item>
+/// <item>with keys, no <see cref="Permissions.ReportsBuild"/> (the owner's ruling of 6 December 2026 on #496): a reader who
+/// runs a saved report without building sees the names its filter holds, and only those. The same reader sees every one
+/// of these names already, in the standard report on the same records (D16's citations by officer, the case workload
+/// by investigator), which needs the same permissions; the keys only narrow what is listed;</item>
 /// <item>only the keys on the records the reader may open, through the facts' semi-join on each type's visible set (D10):
 /// an officer or investigator known only from records restricted from the reader, or from another agency's, is not
 /// listed, so a list says no more than the reader's own runs would;</item>
@@ -65,11 +117,12 @@ internal static class ReportPeople
 {
     public static async Task<BuilderReader> ReaderAsync(
         IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, IAgencyModules modules, IUserOrganization organization,
-        string sourceKey, string fieldKey, CancellationToken cancellationToken)
+        string sourceKey, string fieldKey, bool whole, CancellationToken cancellationToken)
     {
         var reader = await BuilderReader.CreateAsync(db, tenant, user, modules, organization, cancellationToken);
         reader.Require(Permissions.ReportsOfficer);
-        reader.Require(Permissions.ReportsBuild);
+        if (whole)
+            reader.Require(Permissions.ReportsBuild);
         var source = C.Find(sourceKey) ?? throw new InvalidOperationException($"The catalog has no source {sourceKey}.");
         var field = source.Fields.Single(f => f.Key == fieldKey);
         foreach (var permission in source.Needs.Concat(field.Needs).Distinct(StringComparer.Ordinal))
@@ -99,6 +152,18 @@ internal static class ReportPeople
             .SelectMany(g => g.Count() == 1 ? [.. g] : g.Select((v, i) => v with { Label = $"{v.Label} ({i + 1})" }));
         return Sorted(numbered);
     }
+
+    /// <summary>
+    /// The values listed: every one for the whole list, else only those whose key is asked about, spelt as the filter
+    /// matches them. Labels are the whole list's, so a value reads as the builder's checklist shows it.
+    /// </summary>
+    public static IReadOnlyList<ReportFilterPersonDto> Only(IReadOnlyList<ReportFilterPersonDto> values, string field, IReadOnlyList<string>? keys)
+    {
+        if (keys is null)
+            return values;
+        var asked = BuilderRuns.Canonical(field, keys).ToHashSet(StringComparer.Ordinal);
+        return values.Where(v => asked.Contains(v.Key)).ToList();
+    }
 }
 
 public sealed class GetReportOfficersHandler(
@@ -114,8 +179,8 @@ public sealed class GetReportOfficersHandler(
     /// </summary>
     public async Task<IReadOnlyList<ReportFilterPersonDto>> Handle(GetReportOfficersQuery request, CancellationToken cancellationToken)
     {
-        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Citations, C.Officer, cancellationToken);
-        return await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken));
+        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Citations, C.Officer, request.Keys is null, cancellationToken);
+        return ReportPeople.Only(await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken)), C.Officer, request.Keys);
     }
 
     private async Task<IReadOnlyList<ReportFilterPersonDto>> ReadAsync(BuilderReader reader, CancellationToken cancellationToken)
@@ -182,8 +247,8 @@ public sealed class GetReportInvestigatorsHandler(
     /// </summary>
     public async Task<IReadOnlyList<ReportFilterPersonDto>> Handle(GetReportInvestigatorsQuery request, CancellationToken cancellationToken)
     {
-        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Cases, C.Investigator, cancellationToken);
-        return await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken));
+        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Cases, C.Investigator, request.Keys is null, cancellationToken);
+        return ReportPeople.Only(await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken)), C.Investigator, request.Keys);
     }
 
     private async Task<IReadOnlyList<ReportFilterPersonDto>> ReadAsync(BuilderReader reader, CancellationToken cancellationToken)

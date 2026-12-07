@@ -2,7 +2,8 @@
 // whose catalog holds no builder sources) or who may not change it (a filter's values withheld from them, Review "PR 7",
 // item 14). Labels come from the reader's catalog where it has the field; otherwise the catalog key is shown as words.
 // A filter's values are named by their labels where the screen knows them (a charge's name for a holder of
-// charge.read, an officer's or investigator's for a holder of reports.officer and reports.build), and counted where it
+// charge.read; an officer's or investigator's for a holder of reports.officer and the list's source reads, from the whole
+// list with reports.build and from the filter's own values without it, the owner's ruling on #496), and counted where it
 // does not, never shown as ids.
 import type { ReportMeasure } from '../api';
 import { groupingLabels } from '../reportSearch';

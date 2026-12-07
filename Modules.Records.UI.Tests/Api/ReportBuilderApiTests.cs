@@ -401,6 +401,29 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Empty(await NamedAsync(denied));
         var investigators = await Problem.ReadAsync(await officer.GetAsync("/api/v1/reports/investigators"), HttpStatusCode.Forbidden);
         Assert.Equal(Permissions.ReportsOfficer, investigators.GetProperty("permission").GetString());
+        // With keys, still refused without reports.officer.
+        Assert.Equal(Permissions.ReportsOfficer, (await Problem.ReadAsync(
+            await officer.GetAsync("/api/v1/reports/officers?keys=badge:4471"), HttpStatusCode.Forbidden)).GetProperty("permission").GetString());
+
+        // A sharee who holds reports.officer but not reports.build (the owner's ruling on #496): refused the whole list, but
+        // a saved filter's values are named, only those, and only they are on the audit row; the keys asked are not kept.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ReportsBuild).ToArray());
+        var shareeAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var sharee = await host.SignedInAsync(shareeAccount);
+        Assert.Equal(Permissions.ReportsBuild, (await Problem.ReadAsync(
+            await sharee.GetAsync("/api/v1/reports/officers"), HttpStatusCode.Forbidden)).GetProperty("permission").GetString());
+        var named = await JsonAsync(await sharee.GetAsync("/api/v1/reports/officers?keys=badge:4471&keys=badge:q7z&keys=none"));
+        Assert.Equal([("badge:4471", "J. Smith (4471)")],
+            named.EnumerateArray().Select(o => (o.GetProperty("key").GetString(), o.GetProperty("label").GetString())));
+        var keyed = Assert.Single(await host.AuditRowsForAsync(shareeAccount.UserId),
+            r => r.RequestName == "GetReportOfficersQuery" && r.Outcome == AuditOutcomes.Succeeded);
+        Assert.Equal([(AuditSubjects.Citation, smiths)], await NamedAsync(keyed));
+        Assert.DoesNotContain("Q7Z", keyed.Payload + keyed.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty((await JsonAsync(await sharee.GetAsync($"/api/v1/reports/investigators?keys={Guid.NewGuid()}"))).EnumerateArray());
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await sharee.GetAsync($"/api/v1/reports/officers?{string.Join('&', Enumerable.Range(0, 51).Select(i => $"keys=badge:{i}"))}"),
+            HttpStatusCode.BadRequest)));
     }
 
     [Fact]

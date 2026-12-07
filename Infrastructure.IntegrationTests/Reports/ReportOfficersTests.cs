@@ -19,8 +19,9 @@ namespace Infrastructure.IntegrationTests.Reports;
 /// <summary>
 /// The officers and investigators a custom report may filter on (roadmap 1.28, spec Review "PR 8", item 4) and the charge
 /// lookup by id, through the real pipeline on SQLite. The list is scoped as officer figures are: <c>reports.officer</c>
-/// (and <c>reports.build</c>, since only a definition takes a filter), only the records the reader may open (D10), the
-/// reader's own agency, and each list behind its source's read.
+/// (and, for the whole list, <c>reports.build</c>, since only a definition takes a filter), only the records the reader
+/// may open (D10), the reader's own agency, and each list behind its source's read. A saved report's own values are
+/// named without <c>reports.build</c> (the owner's ruling of 6 December 2026 on #496).
 /// </summary>
 public sealed class ReportOfficersTests : MasterIndexHarness
 {
@@ -166,7 +167,7 @@ public sealed class ReportOfficersTests : MasterIndexHarness
                 (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportInvestigatorsQuery()))).Permission);
         }
 
-        // Only a definition being built takes a filter's values (D27).
+        // Only a definition being built takes the whole list (D27).
         ActWith(Without(Supervisor, Permissions.ReportsBuild));
         Assert.Equal(Permissions.ReportsBuild,
             (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()))).Permission);
@@ -177,6 +178,79 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         ActWith(Without(Supervisor, Permissions.ReportsRun));
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetReportOfficersQuery()));
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetReportInvestigatorsQuery()));
+    }
+
+    [Fact]
+    public async Task A_reader_who_runs_without_building_has_a_saved_filters_values_named_and_only_those()
+    {
+        var f = await FixtureAsync();
+        // A sharee holding reports.officer but not reports.build (the owner's ruling on #496): the values asked about are
+        // named, spelt as a saved definition may hold them, and nothing else; "none" and a key no record carries are not.
+        var sharee = Without(Supervisor, Permissions.ReportsBuild);
+        ActWith(sharee);
+
+        var officers = await Send(new GetReportOfficersQuery(
+            [$"name:{f.Rivera.ToString("D").ToUpperInvariant()}", " badge:12|3", "none", "badge:0000"]));
+        Assert.Equal([($"name:{f.Rivera:D}", "ANA RIVERA (77)"), ("badge:12/3", "PAT DOE (12|3)")], officers.Select(o => (o.Key, o.Label)));
+        // The audit row names only what was listed.
+        Assert.Equal([(AuditNames.Name, f.Rivera), (AuditNames.Citation, f.Doe)],
+            officers.Select(o => o.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
+
+        var investigators = await Send(new GetReportInvestigatorsQuery([f.Detective.ToString("D").ToUpperInvariant(), "none"]));
+        Assert.Equal([(f.Detective.ToString("D"), "Det. Rivera")], investigators.Select(i => (i.Key, i.Label)));
+        Assert.Equal([(AuditNames.User, f.Detective)], investigators.Select(i => i.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
+
+        // Asked about every value, the sharee gets the whole list, each read as the builder's checklist shows it (the
+        // restricted citation's officer included: this sharee holds restricted.juvenile).
+        ActWith(Supervisor);
+        var whole = (await Send(new GetReportOfficersQuery())).Select(o => (o.Key, o.Label)).ToList();
+        var wholeInvestigators = (await Send(new GetReportInvestigatorsQuery())).Select(i => (i.Key, i.Label)).ToList();
+        ActWith(sharee);
+        Assert.Equal(whole, (await Send(new GetReportOfficersQuery([.. whole.Select(o => o.Key)]))).Select(o => (o.Key, o.Label)));
+        Assert.Contains(whole, o => o.Key == "badge:9999");
+        Assert.Equal(wholeInvestigators,
+            (await Send(new GetReportInvestigatorsQuery([.. wholeInvestigators.Select(i => i.Key)]))).Select(i => (i.Key, i.Label)));
+
+        // Every other rule holds. Only the records the reader may open (D10): one known only from a restricted record is
+        // not named.
+        ActWith(Without(sharee, Permissions.RestrictedJuvenile));
+        Assert.Empty(await Send(new GetReportOfficersQuery(["badge:9999"])));
+        Assert.Empty(await Send(new GetReportInvestigatorsQuery([f.Hidden.ToString("D")])));
+        // reports.officer and the source's reads, each refused naming it.
+        foreach (var held in new[] { Officer, Analyst })
+        {
+            ActWith(held);
+            Assert.Equal(Permissions.ReportsOfficer,
+                (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery(["badge:4471"])))).Permission);
+            Assert.Equal(Permissions.ReportsOfficer, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(
+                () => Send(new GetReportInvestigatorsQuery([f.Detective.ToString("D")])))).Permission);
+        }
+        ActWith(Without(sharee, Permissions.CitationRead));
+        Assert.Equal(Permissions.CitationRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery(["badge:4471"])))).Permission);
+        ActWith(Without(sharee, Permissions.CaseRead));
+        Assert.Equal(Permissions.CaseRead, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(
+            () => Send(new GetReportInvestigatorsQuery([f.Detective.ToString("D")])))).Permission);
+        // The other agency's reader names none of ours.
+        ActAs(UserB, AgencyB);
+        ActWith(sharee);
+        await using (var db = CreateDb())
+        {
+            var state = new ReportFactsState(JurisdictionId, AgencyB, DateTime.UtcNow, ReportFactBuilder.Version);
+            state.CompleteFirstFill(DateTime.UtcNow);
+            db.ReportFactsStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+        Assert.Empty(await Send(new GetReportOfficersQuery([$"name:{f.Rivera:D}", "badge:4471"])));
+        Assert.Empty(await Send(new GetReportInvestigatorsQuery([f.Detective.ToString("D")])));
+
+        // As many keys as a definition's filters hold, each as long as a filter's value at most.
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new GetReportOfficersQuery([])));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new GetReportOfficersQuery([.. Enumerable.Range(0, SavedReports.MaxFilterValues + 1).Select(i => $"badge:{i}")])));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new GetReportInvestigatorsQuery([" "])));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            Send(new GetReportInvestigatorsQuery([new string('a', SavedReports.FilterValueMaxLength + 1)])));
     }
 
     [Fact]

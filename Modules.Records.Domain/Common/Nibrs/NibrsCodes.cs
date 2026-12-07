@@ -106,12 +106,19 @@ public static partial class NibrsCodes
     // Offense segment
     // ---------------------------------------------------------------------
 
+    /// <summary>
+    /// DE 7. A new offense starts as C = Completed (the owner's ruling of 6 December 2026 on #497), as the classic page
+    /// always started it: most offenses are completed, and the officer changes it for an attempt.
+    /// </summary>
     public static readonly NibrsCodeList AttemptedCompleted = new("DE 7", "Offense Attempted/Completed/Unfounded",
     [
         C("A", "Attempted"),
         C("C", "Completed"),
         C("U", "Unfounded"),
-    ]);
+    ])
+    {
+        Default = "C",
+    };
 
     public static readonly NibrsCodeList OffenderSuspectedOfUsing = new("DE 8", "Offender Suspected of Using",
     [
