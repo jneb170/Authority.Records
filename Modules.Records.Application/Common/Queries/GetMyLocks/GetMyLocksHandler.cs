@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -18,7 +19,8 @@ namespace Modules.Records.Application.Common.Queries.GetMyLocks;
 public sealed class GetMyLocksHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IModificationContext modificationContext)
+    IModificationContext modificationContext,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetMyLocksQuery, MyLocksDto>
 {
     public async Task<MyLocksDto> Handle(GetMyLocksQuery request, CancellationToken cancellationToken)
@@ -139,11 +141,14 @@ public sealed class GetMyLocksHandler(
             foreach (var id in ids)
                 if (await AgencyRecordAccess.CanAccessNarrativeAsync(db, id, cancellationToken))
                     readable.Add(id);
-            rows.AddRange((await db.NarrativeReadModels.AsNoTracking()
-                    .Where(r => r.JurisdictionId == jurisdictionId && readable.Contains(r.Id))
-                    .Select(r => new { r.Id, r.RecordNumber, r.Title })
-                    .ToListAsync(cancellationToken))
-                .Select(r => Row("Narrative", r.Id, r.RecordNumber, FirstText(r.Title) ?? $"#{r.RecordNumber}", null, null, at)));
+            var narratives = await db.NarrativeReadModels.AsNoTracking()
+                .Where(r => r.JurisdictionId == jurisdictionId && readable.Contains(r.Id))
+                .Select(r => new { r.Id, r.RecordNumber, r.Title })
+                .ToListAsync(cancellationToken);
+            // Victim pseudonyms (roadmap 1.27): a title naming one, replaced for a caller who may not see the name.
+            var titles = await ScreenPseudonyms.TitlesAsync(db, currentUser, narratives.ToDictionary(r => r.Id, r => r.Title), cancellationToken);
+            rows.AddRange(narratives.Select(r =>
+                Row("Narrative", r.Id, r.RecordNumber, FirstText(titles.GetValueOrDefault(r.Id, r.Title)) ?? $"#{r.RecordNumber}", null, null, at)));
         }
         if (propertyLocks.Count > 0 && access.CanReadProperty)
         {

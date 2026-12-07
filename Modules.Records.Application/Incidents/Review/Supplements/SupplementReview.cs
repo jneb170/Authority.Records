@@ -325,6 +325,8 @@ public sealed class GetSupplementReviewHandler(
         var allowsSelf = await SupplementReviewSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken);
         // Comments are for the people who must act on them: its authors, anyone who submitted one of its rounds, and reviewers.
         var mayReadComments = isAuthor || canApprove || link.SupplementReviews.Any(r => r.SubmittedByUserId == me);
+        // Victim pseudonyms (roadmap 1.27): a comment naming one is shown with the name replaced to a caller who may not see it.
+        var screen = (await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, currentUser, [incident.Id], cancellationToken)).For(incident.Id);
 
         var narrativeDeleted = await db.Narratives.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => n.Id == link.NarrativeId).Select(n => n.IsDeleted).FirstOrDefaultAsync(cancellationToken);
@@ -385,7 +387,7 @@ public sealed class GetSupplementReviewHandler(
                 r.Id, r.SubmittedByUserId, NameOf(r.SubmittedByUserId), r.SubmittedAtUtc,
                 r.Outcome, ReviewOutcomes.Label(r.Outcome),
                 r.DecidedByUserId, NameOf(r.DecidedByUserId), r.DecidedAtUtc, r.IsSelfApproval,
-                mayReadComments ? r.Comments : null,
+                mayReadComments ? screen.Text(r.Comments) : null,
                 CommentsHidden: !mayReadComments && r.Comments is not null))
             .ToList();
 
@@ -435,7 +437,8 @@ public sealed class GetSupplementsAwaitingReviewHandler(
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
     IUserLookupService users,
-    IReportReviewerScope reviewerScope)
+    IReportReviewerScope reviewerScope,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetSupplementsAwaitingReviewQuery, PagedResult<SupplementQueueItemDto>>
 {
     public async Task<PagedResult<SupplementQueueItemDto>> Handle(GetSupplementsAwaitingReviewQuery request, CancellationToken cancellationToken)
@@ -500,8 +503,11 @@ public sealed class GetSupplementsAwaitingReviewHandler(
         var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
         string? NameOf(Guid id) => names.TryGetValue(id, out var n) ? n : null;
 
+        // Victim pseudonyms (roadmap 1.27): a title naming one, replaced for a reviewer who may not see the name.
+        var shownTitles = await Release.Pseudonyms.ScreenPseudonyms.TitlesAsync(
+            db, currentUser, items.Select(x => x.Link.NarrativeId).Distinct().ToDictionary(id => id, id => titles[id]), cancellationToken);
         var dtos = items.Select(x => new SupplementQueueItemDto(
-            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Link.NarrativeId, titles[x.Link.NarrativeId], x.Review.Id,
+            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Link.NarrativeId, shownTitles[x.Link.NarrativeId], x.Review.Id,
             x.Review.SubmittedByUserId, NameOf(x.Review.SubmittedByUserId), x.Review.SubmittedAtUtc,
             x.Link.LinkedByUserId, NameOf(x.Link.LinkedByUserId))).ToList();
 

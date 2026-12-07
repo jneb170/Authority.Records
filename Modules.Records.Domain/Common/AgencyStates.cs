@@ -290,6 +290,19 @@ public sealed record StateProfile(string Code)
     public string? VictimPseudonymLawName => IsTexas ? "Code of Criminal Procedure chapter 58" : null;
 
     /// <summary>
+    /// The state's law has the agency substitute a victim's pseudonym for the name on all its own reports, files and records,
+    /// not only on what it releases (roadmap 1.27). Texas: Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1) and
+    /// 58.253(c)(1), for subchapters C, D and F (read 2026-11-27); art. 58.208 does not require it for subchapter E on a
+    /// record not for the public, and the agency substitutes for it too (D26, stricter). Where true, internal screens show
+    /// the pseudonym and an agency cannot turn that off (<see cref="ConfigurationKeys.PseudonymOnScreens"/>); elsewhere
+    /// they show the true name unless the agency turns it on.
+    /// </summary>
+    public bool RequiresPseudonymOnInternalRecords => IsTexas;
+
+    /// <summary>The articles <see cref="RequiresPseudonymOnInternalRecords"/> rests on, where it is true.</summary>
+    public string? PseudonymOnInternalRecordsCitation => IsTexas ? "Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1)" : null;
+
+    /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney
     /// General for a decision and tell the requester (Gov't Code 552.301(b), (d)); also the 552.221(d) and (f) limit.
     /// Null where no law is on file.

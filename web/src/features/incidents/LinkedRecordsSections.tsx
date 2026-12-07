@@ -132,7 +132,13 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedArrest>[] = [
     { id: 'number', header: 'Arrest number', isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
-    { id: 'suspect', header: 'Suspect', cell: (a) => a.suspectName || '—' },
+    {
+      id: 'suspect',
+      header: 'Suspect',
+      // Roadmap 1.27: an arrested victim with a pseudonym comes as the pseudonym, or, for a user who may see the name,
+      // with the pseudonym beside it.
+      cell: (a) => withPseudonym(a.suspectName, a.pseudonym, a.nameWithheld),
+    },
     {
       id: 'arrestedAt',
       header: 'Arrested',
@@ -187,7 +193,11 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedCitation>[] = [
     { id: 'number', header: 'Citation number', isRowHeader: true, phone: 'title', cell: (c) => c.citationNum },
-    { id: 'defendant', header: 'Defendant', cell: (c) => c.defendantName || '—' },
+    {
+      id: 'defendant',
+      header: 'Defendant',
+      cell: (c) => withPseudonym(c.defendantName, c.pseudonym, c.nameWithheld),
+    },
     {
       id: 'issueDate',
       header: 'Issued on',
@@ -231,4 +241,14 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       canRead={canRead}
     />
   );
+}
+
+/** A name as the incident's list shows it: the pseudonym beside it for a user who may see the name (roadmap 1.27). */
+function withPseudonym(
+  name: string | null | undefined,
+  pseudonym: string | null | undefined,
+  withheld: boolean | null | undefined,
+): string {
+  if (!name) return '—';
+  return pseudonym && !withheld ? `${name} (pseudonym on file: use ${pseudonym} on anything that leaves)` : name;
 }

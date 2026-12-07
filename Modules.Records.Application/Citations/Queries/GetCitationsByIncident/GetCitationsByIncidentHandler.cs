@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
 using MediatR;
@@ -14,11 +15,13 @@ public sealed class GetCitationsByIncidentHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetCitationsByIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetCitationsByIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<CitationDto>> Handle(
@@ -42,6 +45,30 @@ public sealed class GetCitationsByIncidentHandler
             .Where(c => citationIds.Contains(c.Id))
             .ToListAsync(cancellationToken);
 
-        return await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        var citations = await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        if (request.AsRecorded || citations.Count == 0)
+            return citations;
+
+        // Victim pseudonyms (roadmap 1.27): a cited victim is shown on the incident by the pseudonym. The citation's own
+        // screens and form keep the true name (the owner's ruling of 6 December 2026).
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, [request.IncidentId], cancellationToken)).For(request.IncidentId);
+        return citations.Select(c =>
+        {
+            var copy = c.AtTimeOfName;
+            var screened = c with { Description = screen.Text(c.Description) ?? c.Description };
+            if (screen.Person(c.DefendantNameId, copy is null ? null : ScreenSubstitution.PrintedName(copy.FirstName, copy.MiddleName, copy.LastOrBusinessName),
+                    copy?.DateOfBirth) is not { } shown)
+                return screened;
+            // A cited victim the caller may not see: nothing on the row names them, the signature typed for them and
+            // their vehicle included.
+            return shown.Hide
+                ? screened with
+                {
+                    DefendantNameId = null, DefendantName = shown.NameCell, DefendantNameRecordNumber = null, AtTimeOfName = null,
+                    Vehicle = null, OffenseDetails = c.OffenseDetails is null ? null : c.OffenseDetails with { DefendantSignatureText = null },
+                    Pseudonym = shown.Pseudonym, NameWithheld = true,
+                }
+                : screened with { Pseudonym = shown.Pseudonym };
+        }).ToList();
     }
 }

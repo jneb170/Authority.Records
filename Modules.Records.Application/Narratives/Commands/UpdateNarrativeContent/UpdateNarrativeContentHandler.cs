@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -38,7 +39,14 @@ public sealed class UpdateNarrativeContentHandler : IRequestHandler<UpdateNarrat
         await IncidentNarrativeGuard.EnsureCanChangeAsync(
             _dbContext, _currentUser, _tenantProvider.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
 
-        narrative.UpdateContent(request.Title, request.Content, _modificationContext);
+        // A title or text shown with a pseudonym victim's details replaced is kept as stored, or refused if changed (roadmap 1.27).
+        var incidents = await ScreenPseudonyms.IncidentsOfNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        var title = await ScreenPseudonyms.TextToSaveAsync(
+            _dbContext, _currentUser, incidents, narrative.Title, request.Title, nameof(request.Title), cancellationToken) ?? request.Title;
+        var content = await ScreenPseudonyms.TextToSaveAsync(
+            _dbContext, _currentUser, incidents, narrative.Content, request.Content, nameof(request.Content), cancellationToken) ?? request.Content;
+
+        narrative.UpdateContent(title, content, _modificationContext);
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         narrative.EnsureVersion(request.ExpectedVersion, "narrative");

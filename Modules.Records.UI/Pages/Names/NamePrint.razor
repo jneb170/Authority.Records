@@ -46,13 +46,20 @@ else
         <div class="report-header">
             <div class="report-title">Name Record</div>
             <div class="report-meta">
-                <span>Record #@_name.RecordNumber</span>
+                <span>@(_print?.NameWithheld == true ? "Record number withheld" : $"Record #{_name.RecordNumber}")</span>
                 <span class="separator">|</span>
                 <span>@_name.NameType</span>
                 <span class="separator">|</span>
                 <span>Generated @Clock.Now.ToString(Clock.DateTimePattern, System.Globalization.CultureInfo.InvariantCulture) @Clock.ZoneLabel(Clock.Now)</span>
             </div>
         </div>
+
+        @if (_print?.NameWithheld == true)
+        {
+            <p class="report-meta">@(_print.Pseudonym is { } pseudonym
+                ? $"A victim pseudonym is on file: this person is printed as {pseudonym}, and their name, date of birth, identifiers and phones are withheld."
+                : "This person's name, date of birth, identifiers and phones are withheld.")</p>
+        }
 
         <!-- Identity -->
         <div class="report-section">
@@ -360,6 +367,17 @@ else
             if (_name is null) return; // rendered by <RecordNotFound> (#129)
             // Every print is logged (1.7) before the record is shown; if it cannot be logged, nothing is shown.
             _print = await NameService.RecordPrintAsync(RecordNumber);
+            // Victim pseudonyms (roadmap 1.27): a victim the printer may not see is printed by the pseudonym, with what
+            // identifies them withheld; the server decides.
+            if (_print.NameWithheld)
+                _name = _name with
+                {
+                    LastOrBusinessName = _print.Pseudonym is { } pseudonym ? $"{pseudonym} (pseudonym)" : "Name withheld",
+                    FirstName = null, MiddleName = null, SuffixId = null,
+                    DateOfBirth = null, PlaceOfBirth = null, DriversLicenseNumber = null, DriversLicenseStateId = null,
+                    FbiNumber = null, LocalNumber = null, SocialSecurityNumber = null, PrimaryPhone = null, PrimaryPhoneExtension = null,
+                    WorkPhone = null, WorkPhoneExtension = null, OtherPhone = null, OtherPhoneExtension = null, DeceasedDate = null,
+                };
             await ResolvePicklistLabelsAsync();
         }
         catch (Exception ex) { _name = null; _error = ex.Message; }

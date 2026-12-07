@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -10,7 +11,8 @@ namespace Modules.Records.Application.Relationships.Queries.GetRecordRelationshi
 
 public sealed class GetRecordRelationshipsHandler(
     IApplicationDbContext dbContext,
-    ITenantProvider tenantProvider)
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetRecordRelationshipsQuery, RecordRelationshipsDto?>
 {
     // One snapshot of what the reader may see for the whole request, so every group is filtered alike.
@@ -83,8 +85,11 @@ public sealed class GetRecordRelationshipsHandler(
             arrests.Where(x => x.NameId.HasValue).Select(x => x.NameId!.Value),
             cancellationToken);
 
+        // Victim pseudonyms (roadmap 1.27): an arrested victim (a dual arrest) is shown on the incident by the pseudonym.
+        var screen = (await ScreenPseudonyms.LoadAsync(dbContext, currentUser, [incident.Id], cancellationToken)).For(incident.Id);
         AddGroup(groups, "Linked Arrests", arrests
-            .Select(x => CreateArrestItem(x, GetNameValue(arrestNames, x.NameId), "Linked arrest"))
+            .Select(x => CreateArrestItem(x,
+                screen.Person(x.NameId) is { Hide: true } shown ? shown.NameCell : GetNameValue(arrestNames, x.NameId), "Linked arrest"))
             .ToList());
 
         var citations = await dbContext.IncidentCitationLinkReadModels
@@ -100,6 +105,8 @@ public sealed class GetRecordRelationshipsHandler(
 
         AddGroup(groups, "Linked Citations", citations
             .Select(x => CreateCitationItem(x, "Linked citation"))
+            // The citation's description, with a pseudonym victim's details replaced for a caller who may not see them.
+            .Select(item => item with { Subtitle = screen.Text(item.Subtitle) })
             .ToList());
 
         return new RecordRelationshipsDto(

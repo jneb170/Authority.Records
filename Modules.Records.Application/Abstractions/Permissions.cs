@@ -136,8 +136,11 @@ public static class Permissions
     /// </summary>
     public const string RecordsExport = "records.export";
     /// <summary>
-    /// Record or withdraw a victim's pseudonym on an incident (roadmap 1.19; Texas: Code of Criminal Procedure ch. 58).
-    /// A core permission: the pseudonym protects the victim whether or not the agency uses the release module.
+    /// Record or withdraw a victim's pseudonym on an incident (roadmap 1.19; Texas: Code of Criminal Procedure ch. 58),
+    /// and see the victim's true name where the agency's screens show the pseudonym in its place (roadmap 1.27), each view
+    /// of it named on the request's audit row. Held by default by those assisting the investigation (Investigator,
+    /// Supervisor) and the records unit (Records), and by the agency administrator. A core permission: the pseudonym
+    /// protects the victim whether or not the agency uses the release module.
     /// </summary>
     public const string RecordsPseudonym = "records.pseudonym";
 

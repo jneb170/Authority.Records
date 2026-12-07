@@ -227,6 +227,11 @@ export interface PersonForm {
   nameLabel: string | null;
   /** The link the form opened with: the save sends it, so a link someone moved meanwhile is refused (422). */
   openedNameId: string | null;
+  /**
+   * The segment is linked to a victim with a pseudonym whom the user may not see (roadmap 1.27): the server sent no name
+   * id and the pseudonym as the name, keeps the link when the save sends none, and refuses any other.
+   */
+  nameWithheld?: boolean;
   age: string;
   sex: string;
   race: string;
@@ -289,6 +294,7 @@ export function victimFormFrom(v: NibrsVictim): VictimForm {
     nameId: d.nameId ?? null,
     nameLabel: v.nameDisplay ?? null,
     openedNameId: d.nameId ?? null,
+    nameWithheld: !d.nameId && !!v.pseudonym,
     age: d.age ?? '',
     sex: d.sex ?? '',
     race: d.race ?? '',
@@ -406,6 +412,7 @@ export function offenderFormFrom(o: NibrsOffender): OffenderForm {
     nameId: d.nameId ?? null,
     nameLabel: o.nameDisplay ?? null,
     openedNameId: d.nameId ?? null,
+    nameWithheld: !d.nameId && !!o.pseudonym,
     age: d.age ?? '',
     sex: d.sex ?? '',
     race: d.race ?? '',

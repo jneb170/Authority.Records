@@ -1,3 +1,4 @@
+@using Modules.Records.Application.Release.Pseudonyms
 @inject IIncidentNibrsService NibrsService
 @inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
@@ -484,9 +485,14 @@
                                 <td class="text-muted">@v.SequenceLabel</td>
                                 <td>
                                     <div>@NibrsCodes.VictimType.MeaningOf(d.VictimType)@(v.NameDisplay is null ? "" : ": ")
-                                        @if (v.NameDisplay is not null)
+                                        @if (v.NameDisplay is not null && v.NameRecordNumber is { } victimNumber)
                                         {
-                                            <a href="/names/@v.NameRecordNumber">@v.NameDisplay</a>
+                                            <a href="/names/@victimNumber">@v.NameDisplay</a>
+                                        }
+                                        else if (v.NameDisplay is not null)
+                                        {
+                                            @* A victim with a pseudonym the user may not see (roadmap 1.27): its name, no record to open. *@
+                                            <span>@v.NameDisplay</span>
                                         }
                                     </div>
                                     @if (NibrsCodes.PersonVictimTypes.Contains(d.VictimType))
@@ -551,13 +557,22 @@
                 {
                     <div class="col-12">
                         <span class="form-label small mb-1 d-block">Person in the name index</span>
-                        @if (_victim.NameId is not null)
+                        @if (_victim.NameWithheld)
                         {
+                            @* Roadmap 1.27: a victim with a pseudonym the user may not see; the server keeps the link and refuses another. *@
                             <span class="me-2">@_victim.NameDisplay</span>
+                            <div class="form-text">@PseudonymScreens.LinkWithheldMessage</div>
                         }
-                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
-                            <i class="bi bi-search me-1"></i>@(_victim.NameId is null ? "Link a name" : "Change")
-                        </button>
+                        else
+                        {
+                            @if (_victim.NameId is not null)
+                            {
+                                <span class="me-2">@_victim.NameDisplay</span>
+                            }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
+                                <i class="bi bi-search me-1"></i>@(_victim.NameId is null ? "Link a name" : "Change")
+                            </button>
+                        }
                         <div class="form-text">Blank age, sex, race and ethnicity are copied from the name record when you save; the age is as of the incident date.</div>
                     </div>
                     @PersonFields(_victim, victim: true)
@@ -763,9 +778,13 @@
                                     }
                                     else
                                     {
-                                        @if (o.NameDisplay is not null)
+                                        @if (o.NameDisplay is not null && o.NameRecordNumber is { } offenderNumber)
                                         {
-                                            <a href="/names/@o.NameRecordNumber" class="me-2">@o.NameDisplay</a>
+                                            <a href="/names/@offenderNumber" class="me-2">@o.NameDisplay</a>
+                                        }
+                                        else if (o.NameDisplay is not null)
+                                        {
+                                            <span class="me-2">@o.NameDisplay</span>
                                         }
                                         <span class="small text-muted">@PersonSummary(o.Details.Age, o.Details.Sex, o.Details.Race, o.Details.Ethnicity)</span>
                                     }
@@ -799,13 +818,21 @@
             <div class="row g-2">
                 <div class="col-12">
                     <span class="form-label small mb-1 d-block">Person in the name index, once identified</span>
-                    @if (_offender.NameId is not null)
+                    @if (_offender.NameWithheld)
                     {
                         <span class="me-2">@_offender.NameDisplay</span>
+                        <div class="form-text">@PseudonymScreens.LinkWithheldMessage</div>
                     }
-                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
-                        <i class="bi bi-search me-1"></i>@(_offender.NameId is null ? "Link a name" : "Change")
-                    </button>
+                    else
+                    {
+                        @if (_offender.NameId is not null)
+                        {
+                            <span class="me-2">@_offender.NameDisplay</span>
+                        }
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showNameModal = true">
+                            <i class="bi bi-search me-1"></i>@(_offender.NameId is null ? "Link a name" : "Change")
+                        </button>
+                    }
                 </div>
                 @PersonFields(_offender, victim: false)
             </div>
@@ -1313,6 +1340,9 @@
         /// </summary>
         public Guid? OpenedNameId { get; init; }
         public string? NameDisplay { get; set; }
+
+        /// <summary>A victim with a pseudonym the user may not see (roadmap 1.27): no name id came, and none may be chosen.</summary>
+        public bool NameWithheld { get; init; }
         public string? Age { get; set; }
         public string? Sex { get; set; }
         public string? Race { get; set; }
@@ -1345,6 +1375,7 @@
                 NameId = d.NameId,
                 OpenedNameId = d.NameId,
                 NameDisplay = v.NameDisplay,
+                NameWithheld = d.NameId is null && v.Pseudonym is not null,
                 Age = d.Age,
                 Sex = d.Sex,
                 Race = d.Race,
@@ -1407,6 +1438,7 @@
             NameId = o.Details.NameId,
             OpenedNameId = o.Details.NameId,
             NameDisplay = o.NameDisplay,
+            NameWithheld = o.Details.NameId is null && o.Pseudonym is not null,
             Age = o.Details.Age,
             Sex = o.Details.Sex,
             Race = o.Details.Race,

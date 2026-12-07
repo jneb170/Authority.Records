@@ -31,7 +31,27 @@ public sealed record ReportPersonDto(
     int? EstimatedAgeHigh,
     string? DescriptionAtTime,
     bool NameRecordDiffers,
-    DateTime LinkedAtUtc);
+    DateTime LinkedAtUtc)
+{
+    /// <summary>
+    /// The victim pseudonym in force for this person on the report, where the agency's screens show pseudonyms (roadmap
+    /// 1.27): shown beside the true name to a user who may see it, or in its place (<see cref="NameWithheld"/>).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The person is a victim with a pseudonym in force and the caller may not see their name (roadmap 1.27): the copy's
+    /// name is the pseudonym, its date of birth, address, phone and record number are left out, <see cref="NameId"/> is
+    /// empty and <see cref="NameRecordNumber"/> null, so nothing on the row leads to the name record.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+
+    /// <summary>
+    /// <see cref="DescriptionAtTime"/> holds a pseudonym victim's name, phone, address or date of birth, replaced for a
+    /// caller who may not see it; only a caller who may can change it (roadmap 1.27).
+    /// </summary>
+    public bool DescriptionWithheld { get; init; }
+}
 
 /// <summary>The report's copy of a person, with picklist labels resolved.</summary>
 public sealed record ReportPersonSnapshotDto(
@@ -74,4 +94,11 @@ public sealed record LinkedArresteeDto(
     DateTime? DateOfBirth,
     int? AgeAtTime,
     string? Sex,
-    string? Race);
+    string? Race)
+{
+    /// <summary>The victim pseudonym in force for this person on the incident (roadmap 1.27), as on <see cref="ReportPersonDto.Pseudonym"/>.</summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>The caller may not see this victim's name: as <see cref="ReportPersonDto.NameWithheld"/>.</summary>
+    public bool NameWithheld { get; init; }
+}
