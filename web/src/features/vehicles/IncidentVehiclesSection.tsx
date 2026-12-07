@@ -12,6 +12,7 @@
 // vehicle.read: without it, the panel is withheld, never shown empty.
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Link } from '@tanstack/react-router';
 import { CalendarDays, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
@@ -40,6 +41,7 @@ import {
   refreshVehicleCopy,
   saveVehicleFacts,
   unlinkVehicle,
+  vehicleKeys,
   vehicleQuery,
   type PicklistItem,
   type ReportPropertyVehicle,
@@ -510,6 +512,25 @@ interface FactsValues {
 
 const noPlate = 'none';
 
+/**
+ * The facts as a form opened on them, with what the screen withheld (roadmap 1.27 follow-up): the save sends the
+ * incident version of a read whose entry is still this one.
+ */
+export function factsSnapshot(entry: ReportVehicle): string {
+  return JSON.stringify([
+    entry.plateId ?? null,
+    entry.driverNameId ?? null,
+    entry.ownerNameId ?? null,
+    entry.damage ?? null,
+    entry.isCommercial,
+    entry.carriesHazardousMaterial,
+    entry.remarks ?? null,
+    entry.driverWithheld ?? false,
+    entry.ownerWithheld ?? false,
+    entry.textWithheld ?? false,
+  ]);
+}
+
 function toFacts(v: FactsValues): ReportVehicleFacts {
   return {
     plateId: v.plate && v.plate !== noPlate ? v.plate : null,
@@ -849,16 +870,35 @@ function FactsDialog({
   });
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
+  // The facts the form opened on and the incident's version they were read with (roadmap 1.27 follow-up, as the
+  // property card does): the save reads the entry again and sends that read's version while the entry is still the one
+  // opened on, else this one, so a form opened while a victim's pseudonym was in force is refused (409 `concurrency`)
+  // once it is withdrawn, rather than saving the screened facts over the recorded ones, and the report's own save
+  // meanwhile does not refuse it.
+  const queryClient = useQueryClient();
+  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
     setProblem(undefined);
     setSending(true);
     try {
+      const now = (await queryClient.fetchQuery({ ...incidentVehiclesQuery(incidentId), staleTime: 0 })).vehicles.find(
+        (e) => e.involvementId === entry.involvementId,
+      );
       // A plate the report names that the dialog could not offer (one the user cannot see now) goes back as it is.
-      await saveVehicleFacts(incidentId, entry.involvementId, toFacts(facts));
+      await saveVehicleFacts(
+        incidentId,
+        entry.involvementId,
+        toFacts(facts),
+        now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
+      );
       await onSaved();
     } catch (e) {
+      // Refused as stale: the entries are read again, so Cancel and Edit open the facts with the newer version; this
+      // form keeps what was typed, and its version.
+      if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
+        void queryClient.invalidateQueries({ queryKey: vehicleKeys.onIncident(incidentId) });
       setProblem(e);
     } finally {
       setSending(false);

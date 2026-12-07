@@ -136,6 +136,7 @@ const entry = {
   remarks: null,
   textWithheld: false,
   copiedAtUtc: null,
+  incidentVersion: 'iv-1',
 } as unknown as ReportVehicle;
 
 function show(status = 'Open') {
@@ -232,7 +233,35 @@ describe('IncidentVehiclesSection', () => {
       'inc-1',
       'inv-1',
       expect.objectContaining({ driverNameId: null, plateId: 'p1', noPlateSeen: false, isCommercial: true }),
+      'iv-1',
     ]);
+  });
+
+  it('sends the version of a newer read whose entry is unchanged, and the opened one once the entry has changed', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    // The report was saved meanwhile (a new version), but not this entry: the newer version goes, so it is not refused.
+    answer = { vehicles: [{ ...entry, incidentVersion: 'iv-2' } as ReportVehicle], propertyVehicles: null };
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]?.[3]).toBe('iv-2');
+  });
+
+  it('sends the version the form opened with once a pseudonym was withdrawn, so the server refuses the stale save', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    // Withdrawn since: the driver is shown in full now, so the entry is not the one the form opened on.
+    answer = {
+      vehicles: [{ ...entry, driverWithheld: false, driverNameId: 'n1', incidentVersion: 'iv-3' } as ReportVehicle],
+      propertyVehicles: null,
+    };
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]?.[3]).toBe('iv-1');
   });
 
   async function chooseByNumber(u: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {

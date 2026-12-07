@@ -277,12 +277,21 @@ export const incidentVehiclesQuery = (incidentId: string) =>
 export const linkVehicle = (incidentId: string, body: LinkVehicleRequest) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/vehicles', { params: { path: { id: incidentId } }, body }));
 
-/** Saves what the incident says about the vehicle (every fact replaced). */
-export const saveVehicleFacts = (incidentId: string, involvementId: string, facts: ReportVehicleFacts) =>
+/**
+ * Saves what the incident says about the vehicle (every fact replaced). `expectedVersion` is the entry's
+ * `incidentVersion` when the form opened: a save over a newer version of the incident (a victim's pseudonym withdrawn
+ * since) is refused with `concurrency` (roadmap 1.27 follow-up), as the property card's is.
+ */
+export const saveVehicleFacts = (
+  incidentId: string,
+  involvementId: string,
+  facts: ReportVehicleFacts,
+  expectedVersion: string | null,
+) =>
   unwrap(() =>
     api.PUT('/api/v1/incidents/{id}/vehicles/{involvementId}', {
       params: { path: { id: incidentId, involvementId } },
-      body: { facts },
+      body: { facts, expectedVersion },
     }),
   );
 
