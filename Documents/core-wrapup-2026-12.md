@@ -203,6 +203,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).
+  - 1.4: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 (no incident in their payload) to their incident when the log is read, as it does a filing's; no migration (decided 7 December, about 18:30 UTC), Opus `xhigh`, queued;
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
   - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
@@ -257,6 +258,10 @@ The owner answered "All as recommended" on 7 December (about 07:05 CST).
 ## Owner decisions (7 December, about 15:30 UTC)
 
 The owner answered "All as recommended" on 7 December (about 09:30 CST) on #579's (1.27 PR 3's) two questions, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 15:30 UTC)"): saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) stay unrefused after a pseudonym withdrawal until the queued follow-up gives them the incident's version; release copies withhold dates of birth for every protected person, kept.
+
+## Owner decisions (7 December, about 18:30 UTC)
+
+The owner answered "All as recommended" on 7 December (12:30 CST) on #583's questions and #582's question 1, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions (6 December 2026)", last entry): a refused release request's log names the incidents the request named and neither row names the requester, and a refused change writes no `RestrictedRecordRefused` row and keeps its timing (any change is decided with #505), kept; #582's known limits are accepted (the deferred decision reads the restriction, grants and access lists when the drain runs, normally 2 to 8 s after the attempt, and a check is lost with its "not found" row if the audit store refuses that row). Queued: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 to their incident when the log is read, Opus `xhigh`.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
