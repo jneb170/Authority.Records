@@ -1,0 +1,84 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// Every minute (roadmap 1.5, D1, D6): ends the sessions past their absolute limit, whether or not their cookie comes
+/// back, with each one's <see cref="AuthenticationActions.SessionExpired"/> row, and removes the rows of sessions that
+/// ended more than <see cref="EndedRowsKept"/> ago. PR 3a adds the idle lock here.
+/// </summary>
+/// <remarks>
+/// A row it writes is the session's user's, with the origin of background work (<c>System</c>), in the agency chain the
+/// session's sign-in used: an exception to 1.4 D19, because the row is about a user's session and the agency's security
+/// officer must see it. Ending is a conditional update, so a request that finds the same session expired at the same moment,
+/// or a second process, writes no second row.
+/// </remarks>
+public sealed class UserSessionSweeper(
+    IServiceScopeFactory scopes,
+    ISessionStore sessions,
+    ISessionLimits limits,
+    TimeProvider time,
+    ILogger<UserSessionSweeper> logger) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long an ended session's row is kept (a technical bound, not an agency's choice).</summary>
+    public static readonly TimeSpan EndedRowsKept = TimeSpan.FromDays(30);
+
+    /// <summary>The most sessions one pass ends; the rest wait a minute.</summary>
+    private const int MaxPerPass = 500;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval, time);
+        do
+        {
+            try
+            {
+                await SweepAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "The session sweep failed; it runs again in a minute.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>One pass. Public for the tests.</summary>
+    public async Task SweepAsync(CancellationToken cancellationToken = default)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+
+        // No agency may set less than an hour, so only sessions signed in longer ago can have reached their limit.
+        var candidates = await sessions.OpenSignedInBeforeAsync(
+            now - TimeSpan.FromHours(ConfigurationKeys.MinSessionAbsoluteLimitHours), MaxPerPass, cancellationToken);
+        foreach (var sessionId in candidates)
+        {
+            var session = await sessions.FindAsync(sessionId, cancellationToken);
+            if (session is null || session.Ended)
+                continue;
+
+            var limit = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
+            if (now < session.SignedInUtc + limit || !await sessions.EndAsync(sessionId, SessionEndReasons.Expired, CancellationToken.None))
+                continue;
+
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>().RecordAsync(
+                AuthenticationActions.SessionExpired, nameof(UserSessionSweeper), session,
+                $"Session ended by the server: it reached its limit of {limit.TotalHours:0} hours after sign-in.");
+        }
+
+        var removed = await sessions.DeleteEndedBeforeAsync(now - EndedRowsKept, cancellationToken);
+        if (removed > 0)
+            logger.LogInformation("Removed {Count} session row(s) that ended more than 30 days ago.", removed);
+    }
+}

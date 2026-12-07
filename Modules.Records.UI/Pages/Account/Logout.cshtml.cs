@@ -5,18 +5,20 @@ using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
 
-public class LogoutModel : PageModel
+/// <summary>
+/// Signing out (roadmap 1.5, D23): the page shows a "Sign out" button, and its antiforgery-checked POST signs out. A GET
+/// never does, so a link or an image on another site cannot end a session nobody chose to end. Signing out ends the session
+/// on the server, so no copy of its cookie works afterwards (D2).
+/// </summary>
+public class LogoutModel(SignInManager<ApplicationUser> signInManager) : PageModel
 {
-    private readonly SignInManager<ApplicationUser> _signInManager;
+    public IActionResult OnGet() =>
+        User.Identity?.IsAuthenticated == true ? Page() : LocalRedirect("~/account/login");
 
-    public LogoutModel(SignInManager<ApplicationUser> signInManager)
+    public async Task<IActionResult> OnPostAsync()
     {
-        _signInManager = signInManager;
-    }
-
-    public async Task<IActionResult> OnGetAsync()
-    {
-        await _signInManager.SignOutAsync();
+        if (User.Identity?.IsAuthenticated == true)
+            await signInManager.SignOutAsync();
         return LocalRedirect("~/account/login");
     }
 }

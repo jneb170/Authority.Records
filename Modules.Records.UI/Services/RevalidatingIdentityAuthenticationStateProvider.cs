@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Identity;
+using Modules.Records.Application.Abstractions.Audit;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Services;
@@ -12,8 +13,9 @@ namespace Modules.Records.UI.Services;
 /// A circuit keeps the principal from the HTTP request that started it, so cookie
 /// validation alone would not end a live session. Every
 /// <see cref="ActiveUserSecurityStampValidator.ValidationInterval"/> this verifies the
-/// security stamp is unchanged and the user can still sign in (i.e. is active). On failure
-/// the circuit becomes anonymous and <c>AuthorizeRouteView</c> sends the user to login.
+/// security stamp is unchanged, the user can still sign in (i.e. is active), and the server still holds the session open
+/// (roadmap 1.5, D1: not signed out, revoked, replaced or past its absolute limit). On failure the circuit becomes
+/// anonymous and <c>AuthorizeRouteView</c> sends the user to login.
 /// </remarks>
 public sealed class RevalidatingIdentityAuthenticationStateProvider(
     ILoggerFactory loggerFactory,
@@ -28,9 +30,22 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         // Runs on a timer, concurrently with the circuit's own work, so use a fresh scope
         // (and therefore a fresh AuthDbContext) rather than the circuit's.
         await using var scope = scopeFactory.CreateAsyncScope();
-        var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionValidator>();
+        // A circuit's user came through SessionStateMiddleware, which refuses a cookie with no session id, so a user with
+        // none is not a browser's session: it is work the host runs as a user (the demo seeder sets one on its scope, and
+        // this provider re-checks it every minute too). Its stamp is checked as before; it has no session to check.
+        if (authenticationState.User.FindFirst(AuditClaims.SessionId) is not null
+            && !await sessions.IsOpenAsync(authenticationState.User, "CircuitRevalidation", cancellationToken))
+            return false;
 
+        var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
         var user = await signInManager.ValidateSecurityStampAsync(authenticationState.User);
-        return user is not null && await signInManager.CanSignInAsync(user);
+        if (user is not null && await signInManager.CanSignInAsync(user))
+            return true;
+
+        // The account changed or can no longer sign in: the session ends now, on the server too, not when its cookie next
+        // comes back (roadmap 1.5, D1).
+        await sessions.RevokeAsync(authenticationState.User, "CircuitRevalidation");
+        return false;
     }
 }

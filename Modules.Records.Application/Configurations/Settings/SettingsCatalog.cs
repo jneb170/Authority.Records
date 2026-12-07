@@ -1527,6 +1527,27 @@ public static class SettingsCatalog
             ResolveWith = (stored, _state) => MaintenanceNotice.TryParseAt(stored, out var at) ? MaintenanceNotice.Canonical(at) : null,
         },
 
+        // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
+        new()
+        {
+            Key = ConfigurationKeys.SessionAbsoluteLimitHours,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Session limit (hours)",
+            Description = "How many hours after signing in a session ends, however active the user is; they then sign in again with " +
+                          "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
+                          "A change reaches sessions already open within a minute.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
+            Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,
+            DefaultFor = _ => ConfigurationKeys.DefaultSessionAbsoluteLimitHours.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinSessionAbsoluteLimitHours, ConfigurationKeys.MaxSessionAbsoluteLimitHours,
+                $"SessionAbsoluteLimitHours must be a whole number of hours from {ConfigurationKeys.MinSessionAbsoluteLimitHours} " +
+                $"to {ConfigurationKeys.MaxSessionAbsoluteLimitHours}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5 j (10) and IA-5 o (2): a session is re-authenticated at least every 12 hours.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
+
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
         new()
         {

@@ -51,7 +51,27 @@ public sealed partial class SignInAuditRecorder(
         string action, string step, ApplicationUser user, string message, string? sessionId = null, bool issuesSession = false)
     {
         var attribution = await AttributionAsync(user);
-        await WriteAsync(Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId), issuesSession);
+        await RecordAsync(action, step, user, attribution, message, sessionId, issuesSession);
+    }
+
+    /// <summary>Records a row about <paramref name="user"/>, with the attribution <see cref="AttributionAsync"/> already gave.</summary>
+    public Task RecordAsync(
+        string action, string step, ApplicationUser user, (Guid Jurisdiction, Guid Agency)? attribution, string message,
+        string? sessionId, bool issuesSession) =>
+        WriteAsync(Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId), issuesSession);
+
+    /// <summary>
+    /// Records a row about a session the server ended with no request of its user behind it (the sweeper, roadmap 1.5): the
+    /// session's user's, in the agency chain its sign-in used (an exception to 1.4 D19's <c>access:system</c>, because the
+    /// agency's security officer must see it), with the origin of the work that ended it.
+    /// </summary>
+    public Task RecordAsync(string action, string step, SessionState session, string message)
+    {
+        var attribution = session is { AgencyId: { } agency, JurisdictionId: { } jurisdiction } && agency != Guid.Empty && jurisdiction != Guid.Empty
+            ? (jurisdiction, agency)
+            : ((Guid, Guid)?)null;
+        var userId = Guid.TryParse(session.UserId, out var id) ? id : (Guid?)null;
+        return WriteAsync(Entry(action, step, message, userId, attribution, session.Id), issuesSession: false);
     }
 
     /// <summary>Records a row about a signed-in principal (a sign-out), attributed to the agency its claims carry.</summary>
@@ -159,7 +179,11 @@ public sealed partial class SignInAuditRecorder(
         };
     }
 
-    private async Task<(Guid Jurisdiction, Guid Agency)?> AttributionAsync(ApplicationUser user)
+    /// <summary>
+    /// The agency a row about <paramref name="user"/> goes to: the account's own agency and its jurisdiction, or none for an
+    /// account in no agency or a Super account (D19).
+    /// </summary>
+    public async Task<(Guid Jurisdiction, Guid Agency)?> AttributionAsync(ApplicationUser user)
     {
         if (user.AgencyId == Guid.Empty || user.JurisdictionId == Guid.Empty)
             return null;

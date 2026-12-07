@@ -35,6 +35,14 @@ public sealed class SignInSecurityOptions
     /// </summary>
     public static readonly TimeSpan AdministratorReleaseLockout = TimeSpan.FromDays(365 * 100);
 
+    /// <summary>
+    /// When true, a request to <c>localhost</c> or a loopback address keeps the cookie names and flags from before roadmap
+    /// 1.5 (Secure only over HTTPS), for the local demo and CI, which run over plain HTTP. Ignored for every other host,
+    /// which always gets the <c>__Host-</c> cookies (D3, D18; <see cref="SessionCookies"/>). Off by default; the demo host
+    /// does not set it.
+    /// </summary>
+    public bool AllowInsecureCookies { get; set; }
+
     public TimeSpan LockoutDuration =>
         LockoutMinutes > 0 ? TimeSpan.FromMinutes(LockoutMinutes) : AdministratorReleaseLockout;
 

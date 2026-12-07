@@ -116,7 +116,9 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(PngBytes, await response.Content.ReadAsByteArrayAsync());
-        Assert.True(response.Headers.CacheControl?.Private);
+        // Not even the browser keeps it (roadmap 1.5, D24).
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Null(response.Headers.CacheControl?.MaxAge);
         Assert.Contains("nosniff", response.Headers.GetValues("X-Content-Type-Options"));
     }
 
