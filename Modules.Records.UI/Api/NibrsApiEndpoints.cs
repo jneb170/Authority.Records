@@ -163,7 +163,9 @@ public static class NibrsApiEndpoints
             .WithDescription("Needs incident.write. " + Locks + " Every field is replaced, blank descriptors refilled from a linked name as "
                 + "on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies "
                 + "nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 "
-                + "nibrs.name.changed. A victim that is not on the incident is a 404.");
+                + "nibrs.name.changed. expectedVersion is the victim's incidentVersion as you read it: a save over a newer version of "
+                + "the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency; left out, it is not "
+                + "checked. A victim that is not on the incident is a 404.");
         incident.MapDelete("/victims/{victimId:guid}", RemoveVictimAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove a victim")
             .WithDescription("Needs incident.write. " + Locks + " A victim that is not on the incident is a 404.");
@@ -179,7 +181,8 @@ public static class NibrsApiEndpoints
         incident.MapPut("/offenders/{offenderId:guid}", UpdateOffenderAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Replace an offender")
             .WithDescription("Needs incident.write. " + Locks + " As for a victim: blank descriptors refilled from a linked name, the "
-                + "name.read rule for moving the link and openedNameId. An offender that is not on the incident is a 404.");
+                + "name.read rule for moving the link, openedNameId and expectedVersion. An offender that is not on the incident is a "
+                + "404.");
         incident.MapDelete("/offenders/{offenderId:guid}", RemoveOffenderAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove an offender and every victim's relationship to them")
             .WithDescription("Needs incident.write. " + Locks + " An offender that is not on the incident is a 404.");
@@ -270,7 +273,7 @@ public static class NibrsApiEndpoints
 
     private static Task<IResult> UpdateVictimAsync(
         Guid id, Guid victimId, SaveIncidentVictimRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChildWriteAsync(id, victimId, c => sender.Send(new SaveIncidentVictimCommand(id, victimId, request.Details!, request.OpenedNameId), c),
+        ChildWriteAsync(id, victimId, c => sender.Send(new SaveIncidentVictimCommand(id, victimId, request.Details!, request.OpenedNameId, request.ExpectedVersion), c),
             sender, users, user, ct);
 
     private static Task<IResult> RemoveVictimAsync(Guid id, Guid victimId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -285,7 +288,7 @@ public static class NibrsApiEndpoints
 
     private static Task<IResult> UpdateOffenderAsync(
         Guid id, Guid offenderId, SaveIncidentOffenderRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChildWriteAsync(id, offenderId, c => sender.Send(new SaveIncidentOffenderCommand(id, offenderId, request.Details!, request.OpenedNameId), c),
+        ChildWriteAsync(id, offenderId, c => sender.Send(new SaveIncidentOffenderCommand(id, offenderId, request.Details!, request.OpenedNameId, request.ExpectedVersion), c),
             sender, users, user, ct);
 
     private static Task<IResult> RemoveOffenderAsync(Guid id, Guid offenderId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -489,12 +492,17 @@ public sealed record NibrsOffensesAddedResponse(IReadOnlyList<string> Added);
 /// <summary>A victim's replacement (the Victim Segment).</summary>
 /// <param name="Details">Every field of the victim, as on adding.</param>
 /// <param name="OpenedNameId">The <c>nameId</c> you were shown, optional: a link moved to another name since is refused (422 <c>nibrs.name.changed</c>).</param>
-public sealed record SaveIncidentVictimRequest(IncidentVictimDetails? Details, Guid? OpenedNameId = null);
+/// <param name="ExpectedVersion">
+/// The victim's <c>incidentVersion</c>, as you read it (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>, as after a victim's pseudonym is withdrawn: reload the victim and make the change again.
+/// </param>
+public sealed record SaveIncidentVictimRequest(IncidentVictimDetails? Details, Guid? OpenedNameId = null, Guid? ExpectedVersion = null);
 
 /// <summary>An offender's replacement (the Offender Segment).</summary>
 /// <param name="Details">Every field of the offender, as on adding.</param>
 /// <param name="OpenedNameId">As for a victim.</param>
-public sealed record SaveIncidentOffenderRequest(IncidentOffenderDetails? Details, Guid? OpenedNameId = null);
+/// <param name="ExpectedVersion">As for a victim: the offender's <c>incidentVersion</c>.</param>
+public sealed record SaveIncidentOffenderRequest(IncidentOffenderDetails? Details, Guid? OpenedNameId = null, Guid? ExpectedVersion = null);
 
 /// <summary>Whether an arrest or a citation is reported as a linked incident's arrestee.</summary>
 /// <param name="ReportAsArrestee">True reports it as the incident's arrestee, which clears the incident; false does not. Required.</param>

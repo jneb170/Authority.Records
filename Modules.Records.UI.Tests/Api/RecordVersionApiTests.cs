@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -57,6 +58,98 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         // A list carries the same version as a read.
         var listed = await ListedVersionAsync(officer, area, record);
         Assert.Equal(await VersionAsync(officer, path), listed);
+    }
+
+    [Fact]
+    public async Task AnIncidentsSegmentsAndEntries_AnswerItsVersion_AndASaveOfOneOverANewerVersionIs409()
+    {
+        // Roadmap 1.27 follow-up: a NIBRS victim or offender and a person's, vehicle's or property item's entry have no
+        // version of their own; each is read with the incident's, and a save that sends it back over a newer one is refused,
+        // as after a victim's pseudonym is withdrawn. Here the incident's own save moves it.
+        var agency = Guid.NewGuid();
+        var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "V", "Victim");
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        var involved = await host.AddPicklistItemAsync(agency, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateIncidentAsync(officer, "Entries carry the incident's version");
+        var path = $"/api/v1/incidents/{id}";
+        var nibrs = $"{path}/nibrs";
+        await JsonAsync(await officer.PostAsync($"{nibrs}/offenses", new
+        {
+            offenseCode = "120",
+            details = new
+            {
+                attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "13",
+                weapons = new[] { new { code = "12" } },
+            },
+        }), HttpStatusCode.Created);
+        var victim = (await JsonAsync(await officer.PostAsync($"{nibrs}/victims", new { victimType = "I", offenseCodes = new[] { "120" }, age = "41" }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var offender = (await JsonAsync(await officer.PostAsync($"{nibrs}/offenders", new { age = "30" }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var person = (await JsonAsync(await officer.PostAsync($"{path}/persons", new { nameId = await CreatePersonAsync(officer), roleId = victimRole }),
+            HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+        var property = (await JsonAsync(await officer.PostAsync($"{path}/property",
+                new { propertyItemId = await CreatePropertyItemAsync(officer), roleId = stolen }), HttpStatusCode.Created))
+            .GetProperty("involvementId").GetGuid();
+        var vehicle = (await JsonAsync(await officer.PostAsync($"{path}/vehicles",
+                new { vehicleId = await VehicleApiTests.CreateVehicleAsync(officer, VehicleApiTests.NewVin()), roleId = involved }),
+                HttpStatusCode.Created))
+            .GetProperty("involvementId").GetGuid();
+
+        // Every entry answers the incident's version as the incident read gives it.
+        var version = await VersionAsync(officer, path);
+        async Task<IReadOnlyList<Guid>> EntryVersionsAsync()
+        {
+            var view = await JsonAsync(await officer.GetAsync(nibrs));
+            return
+            [
+                view.GetProperty("victims")[0].GetProperty("incidentVersion").GetGuid(),
+                view.GetProperty("offenders")[0].GetProperty("incidentVersion").GetGuid(),
+                (await JsonAsync(await officer.GetAsync($"{path}/persons"))).GetProperty("people")[0].GetProperty("incidentVersion").GetGuid(),
+                (await JsonAsync(await officer.GetAsync($"{path}/property")))[0].GetProperty("incidentVersion").GetGuid(),
+                (await JsonAsync(await officer.GetAsync($"{path}/vehicles"))).GetProperty("vehicles")[0].GetProperty("incidentVersion").GetGuid(),
+            ];
+        }
+        Assert.All(await EntryVersionsAsync(), v => Assert.Equal(version, v));
+
+        // The incident's own save moves it.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{path}/lock")).StatusCode);
+        var incidentNum = (await JsonAsync(await officer.GetAsync(path))).GetProperty("details").GetProperty("incidentNum").GetString();
+        var newer = (await JsonAsync(await officer.PutAsync(path, new { incidentNum, description = "Saved meanwhile", expectedVersion = version })))
+            .GetProperty("version").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"{path}/lock")).StatusCode);
+        Assert.All(await EntryVersionsAsync(), v => Assert.Equal(newer, v));
+
+        // Each save sent with the version read before it is refused, and changes nothing.
+        var saves = new (string Url, Func<Guid?, object> Body)[]
+        {
+            ($"{nibrs}/victims/{victim}", v => new { details = new { victimType = "I", offenseCodes = new[] { "120" }, age = "42" }, expectedVersion = v }),
+            ($"{nibrs}/offenders/{offender}", v => new { details = new { age = "31" }, expectedVersion = v }),
+            ($"{path}/persons/{person}", v => new { roleId = victimRole, statementTaken = true, expectedVersion = v }),
+            ($"{path}/property/{property}", v => new { facts = new { value = 900 }, expectedVersion = v }),
+            ($"{path}/vehicles/{vehicle}", v => new { facts = new { noPlateSeen = true, damage = "Dented" }, expectedVersion = v }),
+        };
+        foreach (var (url, body) in saves)
+        {
+            var refused = await Problem.ReadAsync(await officer.PutAsync(url, body(version)), HttpStatusCode.Conflict);
+            Assert.True(Problem.Code(refused) == "concurrency", $"{url}: {refused.GetRawText()}");
+        }
+        var view = await JsonAsync(await officer.GetAsync(nibrs));
+        Assert.Equal("41", view.GetProperty("victims")[0].GetProperty("details").GetProperty("age").GetString());
+        Assert.Equal("30", view.GetProperty("offenders")[0].GetProperty("details").GetProperty("age").GetString());
+        Assert.Equal(JsonValueKind.Null,
+            (await JsonAsync(await officer.GetAsync($"{path}/property")))[0].GetProperty("value").ValueKind);
+
+        // With the newer version each is saved, and none moves the incident's version for the next; with none, unchecked.
+        foreach (var (url, body) in saves)
+        {
+            var response = await officer.PutAsync(url, body(newer));
+            Assert.True(response.IsSuccessStatusCode, $"{url}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+        Assert.Equal(newer, await VersionAsync(officer, path));
+        var unchecked_ = await officer.PutAsync(saves[0].Url, saves[0].Body(null));
+        Assert.True(unchecked_.IsSuccessStatusCode, await unchecked_.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -186,6 +279,11 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         foreach (var dto in new[] { "IncidentDto", "ArrestDto", "CitationDto", "NameDto", "LocationDto", "NarrativeDto", "PropertyItemDto" })
             Assert.True(schemas.GetProperty(dto).GetProperty("properties").TryGetProperty("version", out _), dto);
         foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateCitationRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest", "UpdatePropertyItemRequest" })
+            Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
+        // An incident's entries carry its version, and their saves send it back (roadmap 1.27 follow-up).
+        foreach (var dto in new[] { "IncidentVictimDto", "IncidentOffenderDto", "ReportPersonDto", "ReportPropertyDto", "ReportVehicleDto" })
+            Assert.True(schemas.GetProperty(dto).GetProperty("properties").TryGetProperty("incidentVersion", out _), dto);
+        foreach (var request in new[] { "SaveIncidentVictimRequest", "SaveIncidentOffenderRequest", "UpdateReportPersonRequest", "UpdateReportPropertyRequest", "UpdateReportVehicleRequest" })
             Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
     }
 

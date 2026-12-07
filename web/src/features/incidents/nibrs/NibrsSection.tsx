@@ -92,7 +92,8 @@ type Open =
   | { kind: 'victim'; key: string; base: string; form: VictimForm; typed?: VictimForm }
   | { kind: 'offender'; key: string; base: string; form: OffenderForm; typed?: OffenderForm };
 
-type Entry = { id: string; details: unknown; offenseCode?: string };
+/** A segment as the view lists it; a victim and an offender carry the incident's version they were read with. */
+type Entry = { id: string; details: unknown; offenseCode?: string; incidentVersion?: string | null };
 
 /** What an entry's save replaces: its code and details, not the labels the view adds (a name's display can change). */
 const entrySnapshot = (entry: Entry) => JSON.stringify([entry.offenseCode ?? null, entry.details]);
@@ -183,9 +184,13 @@ export function NibrsSection({
    * Before an entry's save replaces it: the entry as the server holds it now must be the one the editor opened on. An
    * editor keeps what was typed through a lapsed lock, so without this a save after Modify again could put the old
    * values over a change someone made meanwhile (frontend-conventions, "A save sends untouched fields from the newest
-   * read"). The segments carry no version of their own, so the saved fields are compared.
+   * read"). The segments carry no version of their own, so the saved fields are compared. Answers the entry as read now:
+   * a victim's or offender's save sends its `incidentVersion` (roadmap 1.27 follow-up), a version at which the entry was
+   * the one the editor opened on, so the server refuses the save if the incident moves on before it lands (a victim's
+   * pseudonym withdrawn, which also changes the entry this check compares: no name id while it hid the person, theirs
+   * after). The report's own save meanwhile leaves the entry as it was, so it does not refuse the editor.
    */
-  const ensureUnchanged = async (kind: Open['kind'], entryId: string, base: string) => {
+  const ensureUnchanged = async (kind: Open['kind'], entryId: string, base: string): Promise<Entry> => {
     const fresh = await queryClient.fetchQuery({ ...incidentNibrsQuery(id), staleTime: 0 });
     const entries: readonly Entry[] =
       kind === 'offense' ? fresh.offenses : kind === 'victim' ? fresh.victims : fresh.offenders;
@@ -198,6 +203,7 @@ export function NibrsSection({
       throw new ChangedMeanwhile(
         `Someone changed this ${kind} since you opened it. Copy what you typed, cancel, and edit it again to start from the newest version.`,
       );
+    return now;
   };
 
   // A failed refetch keeps the data on screen, and with it an open editor and what was typed in it.
@@ -338,9 +344,10 @@ export function NibrsSection({
             initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toVictimDetails(form, nibrs, codes);
-              if (form.id) await ensureUnchanged('victim', form.id, o.base);
-              if (form.id) await updateVictim(id, form.id, details, form.openedNameId);
-              else await addVictim(id, details);
+              if (form.id) {
+                const now = await ensureUnchanged('victim', form.id, o.base);
+                await updateVictim(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
+              } else await addVictim(id, details);
               await saved('Victim saved.');
             }}
           />
@@ -365,9 +372,10 @@ export function NibrsSection({
             initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toOffenderDetails(form);
-              if (form.id) await ensureUnchanged('offender', form.id, o.base);
-              if (form.id) await updateOffender(id, form.id, details, form.openedNameId);
-              else await addOffender(id, details);
+              if (form.id) {
+                const now = await ensureUnchanged('offender', form.id, o.base);
+                await updateOffender(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
+              } else await addOffender(id, details);
               await saved('Offender saved.');
             }}
           />

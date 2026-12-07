@@ -15,6 +15,7 @@ import { CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { locationQuery } from '../../api/lookups';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import type { components } from '../../api/schema.gen';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -55,6 +56,7 @@ import {
   factsLabels,
   factsOf,
   factsServerField,
+  factsSnapshot,
   formatValue,
   isRecoveredValue,
   summaryOfFactsErrors,
@@ -1024,6 +1026,13 @@ function FactsForm({
     shouldFocusError: false,
     defaultValues: factsOf(entry),
   });
+  // The facts the form opened on and the incident's version they were read with (roadmap 1.27 follow-up). The save reads
+  // the entry again and sends that read's version while the entry is still the one opened on, else this one: a form
+  // opened while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving
+  // the screened remarks, or the missing owner, over the ones recorded, and the report's save meanwhile, by this user or
+  // another, does not refuse it.
+  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  const queryClient = useQueryClient();
   const { control, handleSubmit, formState } = form;
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -1035,7 +1044,15 @@ function FactsForm({
       setProblem(undefined);
       setUnplaced([]);
       try {
-        await saveReportFacts(incidentId, entry.involvementId, toFacts(v, entry.propertyDescriptionCode));
+        const now = (await queryClient.fetchQuery({ ...incidentPropertyQuery(incidentId), staleTime: 0 })).find(
+          (e) => e.involvementId === entry.involvementId,
+        );
+        await saveReportFacts(
+          incidentId,
+          entry.involvementId,
+          toFacts(v, entry.propertyDescriptionCode),
+          now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
+        );
         await onSaved();
       } catch (e) {
         const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => {
@@ -1045,7 +1062,13 @@ function FactsForm({
         if (handled) {
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
-        } else setProblem(e);
+        } else {
+          // Refused as stale (roadmap 1.27 follow-up): the entries are read again, so Cancel and Edit open the facts with
+          // the incident's newer version rather than refusing again; this form keeps what was typed, and its version.
+          if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
+            void queryClient.invalidateQueries({ queryKey: propertyKeys.onIncident(incidentId) });
+          setProblem(e);
+        }
       }
     },
     () => setFailedSubmits((n) => n + 1),

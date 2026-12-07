@@ -39,6 +39,12 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
   typing). The hook's reset for a read equal to the screen keeps the fields (`formRefresh.race.test.tsx`).
 - **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
   `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
+  One exception: an entry with no version of its own that carries its record's (an incident's NIBRS victim and offender,
+  and its person, vehicle and property entries carry `incidentVersion`, roadmap 1.27 follow-up). Its save reads the
+  entry again and sends that read's version only while the entry is still exactly the one the editor opened on, else
+  the version it opened with (`ensureUnchanged` in `NibrsSection.tsx`, `personRowSnapshot`, `factsSnapshot`): the
+  record's own save leaves the entry as it was and must not refuse the editor, while a withdrawn victim pseudonym
+  changes the screened entry and must. Do not "fix" it to the opened version alone.
   A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
   read only and guarded, no Save or Modify, and **Show the newest version** reads the record again once the discard is
   confirmed).

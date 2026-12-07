@@ -79,9 +79,10 @@ public sealed class RestrictedJuvenileGrantTests
     }
 
     /// <summary>
-    /// What the account import of the 1.6D cutover relies on (<c>LegacyAuthImport</c>): once migrated, a new database
-    /// holds no row in any table of the model. The data step's INSERT copies from stored roles, and a new database has
-    /// none; <c>MigrationSetModelTests</c> lets that one INSERT through on the strength of this test.
+    /// What the audit epochs rely on (roadmap 1.4 PR 5, <c>AuditEpochService</c>): once migrated, a new records database
+    /// holds no row in any table of the model, so the start after the demo's nightly reset reads it as empty and moves the
+    /// chain heads to a new epoch. The data step's INSERT copies from stored roles, and a new database has none;
+    /// <c>MigrationSetModelTests</c> lets that one INSERT through on the strength of this test.
     /// </summary>
     [PostgresFact]
     public async Task A_new_database_holds_no_row_in_any_table_once_migrated()

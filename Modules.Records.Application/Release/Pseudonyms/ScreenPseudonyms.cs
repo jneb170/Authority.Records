@@ -340,11 +340,13 @@ internal sealed class ScreenPseudonyms
     /// the owner's ruling of 7 December 2026 on #569, question 3). A form loaded while a pseudonym was in force shows text
     /// screened by it, which <see cref="TextToSaveAsync"/> keeps as stored when it comes back unchanged; once the pseudonym
     /// is withdrawn nothing is screened, so that copy would replace the record's text. With the versions moved, a save from
-    /// such a form is refused as stale (409 <c>concurrency</c>), and its user reloads the record as it now is. Saves that
-    /// carry no version are not covered (a known limit, raised with the owner): a NIBRS victim or offender segment, a
-    /// vehicle's, property's or person's entry on the report, and the incident's details command no screen sends. A form of
-    /// one loaded while the pseudonym was in force can send back after it the screened text, which is then saved, or no
-    /// name id for the hidden person, which then unlinks them (<see cref="HidesPersonAsync"/> no longer hides anyone).
+    /// such a form is refused as stale (409 <c>concurrency</c>), and its user reloads the record as it now is. The saves with
+    /// no version of their own (a NIBRS victim or offender segment, a person's, vehicle's or property item's entry on the
+    /// report) carry the incident's, which this moves too (<see cref="IncidentEntryVersions"/>, the owner's ruling of
+    /// 7 December 2026 on #579, question 1): without it such a form could send back the screened text, which would then be
+    /// saved, or no name id for the hidden person, which would then unlink them (<see cref="HidesPersonAsync"/> no longer
+    /// hides anyone). A save that sends no version is not checked; the incident's details command, which no screen sends,
+    /// carries none.
     /// </summary>
     public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
     {

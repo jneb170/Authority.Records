@@ -1,24 +1,34 @@
 # Production stack on the AWS Lightsail instance (/opt/authority-records).
 #
 #   app    Blazor Server UI host (image built by .github/workflows/deploy.yml)
+#   db     PostgreSQL 16 (roadmap 1.6D, Documents/specs/1.6D-postgresql.md). Whether the app
+#          uses it or its SQLite files is fixed in the app image (DefaultDatabaseProvider);
+#          deploy/aws/deploy.sh reads it from there.
 #   caddy  Reverse proxy: automatic Let's Encrypt TLS, HTTP→HTTPS, WebSockets
 #
 # The deploy workflow copies this file and the Caddyfile to the server and writes
 # .env (APP_IMAGE, SITE_ADDRESS, ACME_EMAIL) next to them. Optional app settings
 # and secrets go in app.env on the server (see app.env.example); that file is
-# never overwritten by deploys.
+# never overwritten by deploys. deploy.sh creates postgres.env and postgres-init.env
+# (the database passwords) on the first deploy that needs them and never overwrites them.
 name: authority-records
 
 services:
   app:
     image: ${APP_IMAGE:?APP_IMAGE must be set in .env}
     restart: unless-stopped
+    # No depends_on: db. A rollback may start an image that keeps its records in SQLite, and
+    # that must work even when the database container is broken. An image that uses
+    # PostgreSQL waits for it at startup itself, and deploy.sh starts db first.
     environment:
       # Trust X-Forwarded-For/-Proto from Caddy so the app sees the original
       # scheme (HTTPS redirect, secure cookies) and client IP.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
     env_file:
       - path: app.env
+        required: false
+      # The app's PostgreSQL connection strings (its own role, not the superuser).
+      - path: postgres.env
         required: false
     volumes:
       - app-db:/data/db
@@ -27,8 +37,52 @@ services:
       # files); the same volume is now mounted outside the web root, so existing files
       # keep their relative paths under Mugshots__StoragePath (/data/uploads/mugshots).
       - app-uploads:/data/uploads
+    networks:
+      - default
+      - data
     expose:
       - "8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  db:
+    # The official image, pinned to one build by its digest (the same on ECR Public, Docker Hub
+    # and mirror.gcr.io): deploy.sh pulls on every deploy, and a new build arriving unannounced
+    # could bring a new ICU version under existing text indexes, or fail to start with nothing
+    # in the repository to roll back. Move to a newer build in a pull request of its own. The tag
+    # is kept for people reading this. Through ECR Public, as Caddy is, so Docker Hub's rate
+    # limits do not apply.
+    image: public.ecr.aws/docker/library/postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    restart: unless-stopped
+    # Sized for the 2 GB instance beside the app (specification, section 8, "Memory"); the app
+    # opens at most 15 connections per database.
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40"]
+    environment:
+      # Applied only when the data directory is empty. Databases created later inherit the
+      # ICU en-US collation, so names sort as people expect (decision 7).
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US"
+    env_file:
+      # POSTGRES_PASSWORD, needed by the image to initialise an empty data directory. deploy.sh
+      # removes the superuser's network password afterwards (see deploy.sh).
+      - path: postgres-init.env
+        required: false
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    # Only the app can reach it: Caddy is not on this network, and no port is published.
+    networks:
+      - data
+    healthcheck:
+      # Over TCP: the image's first-start initialisation runs a temporary server on the
+      # socket only.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    mem_limit: 512m
     logging:
       driver: json-file
       options:
@@ -57,9 +111,17 @@ services:
         max-size: "10m"
         max-file: "5"
 
+networks:
+  default:
+  # Between the app and the database only. Internal: nothing on it reaches outside the host.
+  data:
+    internal: true
+
 volumes:
   app-db:
   app-keys:
   app-uploads:
   caddy-data:
   caddy-config:
+  # PostgreSQL's data directory. New in 1.6D; no existing volume is renamed or removed.
+  pg-data:

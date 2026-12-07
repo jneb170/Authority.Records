@@ -1,0 +1,132 @@
+// The report's facts about a property item carry the incident's version the entry was read with when the form opened
+// (roadmap 1.27 follow-up): a form opened while a victim's pseudonym was in force shows the remarks screened, and once the
+// pseudonym is withdrawn the incident's version moves, so the server refuses the save rather than saving that copy.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { AgencySettings } from '../../api/agency';
+import { ApiProblem } from '../../api/problems';
+import type { Incident } from '../incidents/api';
+import type { ReportProperty } from './api';
+
+const state = vi.hoisted(() => ({ entries: [] as unknown[] }));
+const saveReportFacts = vi.fn();
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+}));
+vi.mock('../../auth/session', async (original) => ({
+  ...(await original<typeof import('../../auth/session')>()),
+  useCurrentUser: () => ({
+    userId: 'me',
+    permissions: ['records.read', 'records.write', 'property.read', 'picklist.read'],
+    roles: [],
+  }),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  incidentPropertyQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'property'],
+    queryFn: () => Promise.resolve(state.entries),
+  }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklist', type], queryFn: () => Promise.resolve([]) }),
+  saveReportFacts: (...a: unknown[]) => saveReportFacts(...a),
+}));
+
+const { IncidentPropertySection } = await import('./IncidentPropertySection');
+
+const settings = {
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
+} as AgencySettings;
+const incident = {
+  id: 'inc-1',
+  recordNumber: 41,
+  status: 'Open',
+  reviewStatus: 'NotRequired',
+  isDeleted: false,
+  isVoided: false,
+} as Incident;
+
+const entry = (over: Partial<ReportProperty> = {}) =>
+  ({
+    involvementId: 'inv-1',
+    propertyItemId: 'item-1',
+    itemRecordNumber: 7,
+    itemNumber: 1,
+    roleId: 'role-stolen',
+    roleValue: '7',
+    roleLabel: 'Stolen',
+    nibrsLossType: '7',
+    sequenceNumber: 1,
+    involvedOn: null,
+    propertyDescriptionCode: '13',
+    propertyDescriptionLabel: 'Firearms',
+    isIdentifiable: true,
+    serialNumberState: 'Unknown',
+    quantity: 1,
+    value: 400,
+    isValueUnknown: false,
+    valueSourceId: null,
+    locationId: null,
+    ownerNameId: null,
+    remarks: 'Taken from [A.B.]’s truck.',
+    remarksWithheld: true,
+    drugLines: [],
+    copiedAtUtc: '2026-12-01T10:00:00Z',
+    serialWithheld: false,
+    incidentVersion: 'ver-1',
+    ...over,
+  }) as unknown as ReportProperty;
+
+it('sends the version the facts form opened with once a newer read shows the entry changed, as a withdrawal does', async () => {
+  state.entries = [entry()];
+  saveReportFacts.mockRejectedValueOnce(
+    new ApiProblem(409, {
+      code: 'concurrency',
+      status: 409,
+      detail: 'This incident was changed after you opened it. Reload it to see the changes, then make yours again.',
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
+  // The pseudonym is withdrawn meanwhile: the entry is read again, in full, with the incident's newer version.
+  state.entries = [
+    entry({ remarks: 'Taken from Alma Pseudovictim’s truck.', remarksWithheld: false, incidentVersion: 'ver-2' }),
+  ];
+  await client.refetchQueries();
+  await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
+
+  expect(saveReportFacts).toHaveBeenCalledTimes(1);
+  const [incidentId, involvementId, facts, expectedVersion] = saveReportFacts.mock.calls[0] ?? [];
+  expect([incidentId, involvementId, expectedVersion]).toEqual(['inc-1', 'inv-1', 'ver-1']);
+  expect(facts).toMatchObject({ remarks: 'Taken from [A.B.]’s truck.' });
+  expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
+});
+
+it('reads the entry again on save and sends its newer incident version while it is as the form opened on it', async () => {
+  // Another user's save of the report moves the incident's version but leaves the entry as it was: the form, whose list
+  // has not been read again since, is not refused for it.
+  state.entries = [entry()];
+  saveReportFacts.mockReset().mockResolvedValueOnce(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
+  state.entries = [entry({ incidentVersion: 'ver-2' })];
+  await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
+
+  await waitFor(() => expect(saveReportFacts).toHaveBeenCalledTimes(1));
+  expect(saveReportFacts.mock.calls[0]?.[3]).toBe('ver-2');
+});

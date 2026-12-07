@@ -175,7 +175,9 @@ public static class VehicleApiEndpoints
             .WithSummary("Save what the incident says about the vehicle: the plate seen, driver, owner, damage, commercial and hazardous-material flags, remarks")
             .WithDescription("Replaces every fact in facts; a fact left out is cleared, and facts itself is required. A change of the "
                 + "plate seen replaces the report's copy of the plate, so a closed incident refuses it. The role and date change "
-                + "through PUT .../role.");
+                + "through PUT .../role. expectedVersion is the incidentVersion the entry was read with: a save over a newer version "
+                + "of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency. Left out, it is "
+                + "not checked.");
         incidents.MapPut("/{involvementId:guid}/role", ChangeRoleOnIncidentAsync).Produces<InvolvementIdResponse>()
             .WithSummary("Change the vehicle's role or date on the incident; 200 with the id of the entry that now holds it")
             .WithDescription("A role change moves the entry to a new entry in the new role (a new id); a date change alone keeps the id.");
@@ -718,9 +720,13 @@ public sealed record LinkVehicleRequest(
 /// A save of what a report says about a vehicle. Like every save it replaces all of <see cref="Facts"/>: a fact left out
 /// is cleared. <see cref="Facts"/> itself is required (a 400 keyed <c>Facts</c>).
 /// </summary>
-public sealed record UpdateReportVehicleRequest(ReportVehicleFactsInput? Facts)
+/// <param name="ExpectedVersion">
+/// The <c>incidentVersion</c> the entry was read with (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>, as after a victim's pseudonym is withdrawn: reload the entry and make the change again.
+/// </param>
+public sealed record UpdateReportVehicleRequest(ReportVehicleFactsInput? Facts, Guid? ExpectedVersion = null)
 {
-    public UpdateVehicleInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!);
+    public UpdateVehicleInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!, ExpectedVersion);
 
     public override string ToString() => nameof(UpdateReportVehicleRequest);
 }

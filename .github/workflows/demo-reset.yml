@@ -3,9 +3,9 @@ name: Demo reset
 # Returns the public demo to its seeded state every night (roadmap item 0.1), so the
 # next visitor sees the curated dataset instead of what earlier visitors changed, with
 # dates that stay relative to today. On the server, deploy/aws/deploy.sh reset sets the
-# records database (authority_app; app.db before the 1.6D cutover) and the uploaded mugshots
-# aside and restarts the app; migrations and the demo seeder then build the dataset again.
-# Accounts (authority_auth; auth.db before the cutover) are kept. If the app does not come
+# records database (authority_app) and the uploaded mugshots aside and restarts the app;
+# migrations and the demo seeder then build the dataset again. The accounts (authority_auth)
+# are kept. If the app does not come
 # back healthy, the script puts the earlier data back and this run fails.
 #
 # Afterwards the site is checked as a visitor, as after a deploy. If that check fails

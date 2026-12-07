@@ -11,7 +11,9 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 /// new role with the next number, taking the rest along; the new details are applied to that
 /// involvement in the same save, so either everything is saved or nothing is. Returns the id of
 /// the involvement that now holds the person. Like the other report links, it does not need the
-/// report's lock.
+/// report's lock. <paramref name="ExpectedIncidentVersion"/> is the incident's version the row was read with
+/// (<c>ReportPersonDto.IncidentVersion</c>): a save over a newer one is refused as stale, as after a victim's pseudonym is
+/// withdrawn (roadmap 1.27 follow-up, <c>IncidentEntryVersions</c>); null is not checked.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
@@ -21,7 +23,8 @@ public sealed record UpdateReportPersonCommand(
     bool? StatementTaken,
     int? EstimatedAgeLow,
     int? EstimatedAgeHigh,
-    string? DescriptionAtTime) : IRequest<Guid>, ITargetsRecords
+    string? DescriptionAtTime,
+    Guid? ExpectedIncidentVersion = null) : IRequest<Guid>, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];

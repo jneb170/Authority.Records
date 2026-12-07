@@ -17,7 +17,9 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// <paramref name="OpenedNameId"/> is the name the victim was linked to when the form was opened;
 /// when given, the save is refused if the link has since moved to someone else (see
 /// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>). Linking a name, or moving the link, needs
-/// name.read (<see cref="IncidentNibrsSupport.EnsureMayLinkAsync"/>).
+/// name.read (<see cref="IncidentNibrsSupport.EnsureMayLinkAsync"/>). <paramref name="ExpectedVersion"/> is the incident's
+/// version the victim was read with (<c>IncidentVictimDto.IncidentVersion</c>): a change to a victim saved over a newer
+/// one is refused as stale, as after a victim's pseudonym is withdrawn (roadmap 1.27 follow-up); null is not checked.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -25,7 +27,8 @@ public sealed record SaveIncidentVictimCommand(
     Guid IncidentId,
     Guid? VictimId,
     IncidentVictimDetails Details,
-    Guid? OpenedNameId = null) : IRequest<Guid>, ITargetsRecords
+    Guid? OpenedNameId = null,
+    Guid? ExpectedVersion = null) : IRequest<Guid>, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -67,6 +70,10 @@ public sealed class SaveIncidentVictimHandler(
         // then nibrs.victim.not-found) before any name is checked or read.
         if (request.VictimId is { } named && named != Guid.Empty && existing is null)
             incident.UpdateVictim(named, details, context);
+        // A form read before the incident moved on (a victim's pseudonym withdrawn) is refused before anything it sends is
+        // weighed: its screened copy and its missing name id would otherwise be saved over the victim (roadmap 1.27 follow-up).
+        if (existing is not null)
+            incident.EnsureSegmentVersion(request.ExpectedVersion, context);
         var stored = existing?.Details;
         // A victim with a pseudonym the screen hid from this caller came with no name id (roadmap 1.27): none sent back keeps
         // the link, and any other is refused alike, the right one included, so a guess is never confirmed.
@@ -131,7 +138,7 @@ public sealed class RemoveIncidentVictimHandler(
 /// <summary>
 /// Adds a numbered offender (<paramref name="OffenderId"/> null) or changes one. A linked name's
 /// age, sex, race and ethnicity fill blank fields, as for victims. Returns the offender id.
-/// <paramref name="OpenedNameId"/> works as for <see cref="SaveIncidentVictimCommand"/>.
+/// <paramref name="OpenedNameId"/> and <paramref name="ExpectedVersion"/> work as for <see cref="SaveIncidentVictimCommand"/>.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -139,7 +146,8 @@ public sealed record SaveIncidentOffenderCommand(
     Guid IncidentId,
     Guid? OffenderId,
     IncidentOffenderDetails Details,
-    Guid? OpenedNameId = null) : IRequest<Guid>, ITargetsRecords
+    Guid? OpenedNameId = null,
+    Guid? ExpectedVersion = null) : IRequest<Guid>, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -168,6 +176,9 @@ public sealed class SaveIncidentOffenderHandler(
         // As for a victim: an offender not on the incident is refused before any name is checked or read.
         if (request.OffenderId is { } named && named != Guid.Empty && existing is null)
             incident.UpdateOffender(named, details, context);
+        // As for a victim: a form read before the incident moved on is refused first (roadmap 1.27 follow-up).
+        if (existing is not null)
+            incident.EnsureSegmentVersion(request.ExpectedVersion, context);
         var stored = existing?.Details;
         // As for a victim (roadmap 1.27): no name id sent back for a person the screen hid keeps the link; any other is refused.
         var opened = request.OpenedNameId;

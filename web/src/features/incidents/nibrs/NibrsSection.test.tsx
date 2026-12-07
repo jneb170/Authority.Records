@@ -23,6 +23,7 @@ const calls = {
   addOffensesFromCharges: vi.fn(),
   addVictim: vi.fn(),
   updateVictim: vi.fn(),
+  updateOffender: vi.fn(),
   addUnknownOffender: vi.fn(),
   setCargoTheft: vi.fn(),
   setClearance: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('./api', async (original) => ({
   addOffensesFromCharges: (...a: unknown[]) => calls.addOffensesFromCharges(...a),
   addVictim: (...a: unknown[]) => calls.addVictim(...a),
   updateVictim: (...a: unknown[]) => calls.updateVictim(...a),
+  updateOffender: (...a: unknown[]) => calls.updateOffender(...a),
   addUnknownOffender: (...a: unknown[]) => calls.addUnknownOffender(...a),
   setCargoTheft: (...a: unknown[]) => calls.setCargoTheft(...a),
   setClearance: (...a: unknown[]) => calls.setClearance(...a),
@@ -537,6 +539,93 @@ describe('an open editor', () => {
     await userEvent.click(within(moved).getByRole('button', { name: 'Save' }));
     expect(await within(moved).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
     expect(calls.updateVictim).not.toHaveBeenCalled();
+  });
+
+  it('sends the incident version of a read whose victim or offender is the one the editor opened on', async () => {
+    // Roadmap 1.27 follow-up: an editor opened while a victim's pseudonym was in force shows the entry screened (no name
+    // id). The save sends the incident's version from the read it checks the entry against: the report's own save
+    // meanwhile leaves the entry as it was, so the newer version is sent; a withdrawal shows the person's name id, so
+    // the editor is refused before anything is sent, and the server refuses a save the withdrawal overtakes.
+    const victim = {
+      id: 'v-1',
+      sequenceNumber: 1,
+      sequenceLabel: '001',
+      nameDisplay: 'A.B.',
+      nameRecordNumber: null,
+      pseudonym: 'A.B.',
+      incidentVersion: 'ver-1',
+      details: { victimType: 'I', offenseCodes: ['13A'], age: '34' },
+    };
+    const offender = {
+      id: 'o-1',
+      sequenceNumber: 1,
+      sequenceLabel: '01',
+      isUnknown: false,
+      nameDisplay: null,
+      nameRecordNumber: null,
+      incidentVersion: 'ver-1',
+      details: { age: '25', sex: 'M' },
+    };
+    view = emptyNibrs({ offenses: [assault()], victims: [victim], offenders: [offender] });
+    const { reread } = show({ editing: true });
+    const typeAge = async (age: string) => {
+      const editor = screen.getByRole('region', { name: 'Edit victim' });
+      await userEvent.clear(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }));
+      await userEvent.type(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }), age);
+      return editor;
+    };
+
+    // The report saved meanwhile: the entries are as they were, with the incident's newer version.
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    await typeAge('35');
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [{ ...victim, incidentVersion: 'ver-2' }],
+      offenders: [{ ...offender, incidentVersion: 'ver-2' }],
+    });
+    await reread();
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Edit victim' })).getByRole('button', { name: 'Save' }),
+    );
+    await waitFor(() => expect(calls.updateVictim).toHaveBeenCalled());
+    expect(calls.updateVictim.mock.calls[0]?.[1]).toBe('v-1');
+    expect(calls.updateVictim.mock.calls[0]?.[4]).toBe('ver-2');
+
+    await userEvent.click(await screen.findByRole('button', { name: /Edit offender 01/ }));
+    await userEvent.click(
+      within(screen.getByRole('region', { name: 'Edit offender' })).getByRole('button', { name: 'Save' }),
+    );
+    await waitFor(() => expect(calls.updateOffender).toHaveBeenCalled());
+    expect(calls.updateOffender.mock.calls[0]?.[1]).toBe('o-1');
+    expect(calls.updateOffender.mock.calls[0]?.[4]).toBe('ver-2');
+
+    // The pseudonym withdrawn meanwhile: the victim now shows her name id, so the editor opened on the screened one
+    // is not saved.
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [{ ...victim, incidentVersion: 'ver-2', details: { ...victim.details, age: '35' } }],
+      offenders: [{ ...offender, incidentVersion: 'ver-2' }],
+    });
+    await reread();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = await typeAge('36');
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [
+        {
+          ...victim,
+          nameDisplay: 'Pseudovictim, Alma',
+          nameRecordNumber: 7,
+          pseudonym: null,
+          incidentVersion: 'ver-3',
+          details: { ...victim.details, age: '35', nameId: 'name-7' },
+        },
+      ],
+      offenders: [{ ...offender, incidentVersion: 'ver-3' }],
+    });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Someone changed this victim since you opened it/)).toBeInTheDocument();
+    expect(calls.updateVictim).toHaveBeenCalledTimes(1);
   });
 
   it('offers the officer victim type once an offense that allows it is ticked, and says so', async () => {

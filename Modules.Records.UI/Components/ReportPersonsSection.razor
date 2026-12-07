@@ -432,9 +432,16 @@
             return;
         try
         {
-            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again.
+            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again. The
+            // incident's version sent is the row's as read now while it is still the row Edit opened on (_editing, kept
+            // through reloads), else the one it was read with then (roadmap 1.27 follow-up): a row opened while a victim's
+            // pseudonym was in force is refused once it is withdrawn, which shows the row in full and moves the version,
+            // rather than saving the screened description; the page's own save meanwhile leaves the row and is no refusal.
+            var latest = (await PersonService.GetAsync(OwnerType, OwnerId)).People.FirstOrDefault(p => p.InvolvementId == _editing.InvolvementId);
+            var version = latest is not null && SameRow(latest, _editing) ? latest.IncidentVersion : _editing.IncidentVersion;
             bool? statement = _editStatement switch { "yes" => true, "no" => false, _ => null };
-            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription);
+            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription,
+                version);
 
             Show("Person updated.", isError: false);
             _editing = null;
@@ -443,9 +450,18 @@
         }
         catch (Exception ex)
         {
+            // A save refused as stale (roadmap 1.27 follow-up): the rows are read again, so Cancel and Edit open the row
+            // with the incident's newer version rather than refusing again; the open row keeps what was typed.
+            if (ex is Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException)
+                await LoadAsync();
             Show(ex.Message, isError: true);
         }
     }
+
+    /// <summary>The row as a save sends it, with what the screen withheld on it, is the same in both reads.</summary>
+    private static bool SameRow(ReportPersonDto a, ReportPersonDto b) =>
+        (a.RoleId, a.StatementTaken, a.EstimatedAgeLow, a.EstimatedAgeHigh, a.DescriptionAtTime, a.DescriptionWithheld, a.NameWithheld)
+        == (b.RoleId, b.StatementTaken, b.EstimatedAgeLow, b.EstimatedAgeHigh, b.DescriptionAtTime, b.DescriptionWithheld, b.NameWithheld);
 
     private async Task RefreshAsync(ReportPersonDto person)
     {
