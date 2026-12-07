@@ -25,12 +25,12 @@ namespace Modules.Records.UI.Services;
 /// </para>
 /// <para>
 /// An HTTP request's scope is closed the same way by <see cref="Middleware.RequestScopeDrainMiddleware"/>, before
-/// ASP.NET Core disposes it: the request's own scope, and the scope the status-code page is re-executed in. A
-/// prerendered page does not always wait for its components (the not-found page re-executed for a 404 did not),
-/// so a request a component sent, such as the layout's maintenance notice, could still be
-/// reading when that scope was disposed, and the connection went back to the pool under it. The next request to
-/// take that connection failed: on an <c>AgencyConfiguration</c> read, "another read operation is pending", or an
-/// index out of range inside Npgsql.
+/// ASP.NET Core disposes it: the request's own scope, and the scopes the status-code page and the error page are
+/// re-executed in. A prerendered page does not always wait for its components (the not-found page re-executed for a
+/// 404 did not), so a request a component sent, such as the layout's maintenance notice, could still be reading when
+/// that scope was disposed, and the connection went back to the pool under it. The next request to take that
+/// connection failed: on an <c>AgencyConfiguration</c> read, "another read operation is pending", or an index out of
+/// range inside Npgsql.
 /// </para>
 /// </remarks>
 public sealed class CircuitRequests
@@ -96,21 +96,12 @@ public sealed class CircuitRequests
     /// Refuses new requests and completes when the running ones have finished, or after <paramref name="timeout"/>
     /// (true when they finished).
     /// </summary>
-    public Task<bool> CloseAsync(TimeSpan timeout) => WaitAsync(timeout, close: true);
-
-    /// <summary>
-    /// Completes when the running requests have finished, or after <paramref name="timeout"/> (true when they
-    /// finished), and goes on taking new ones: for a scope that may still be used, such as a request the exception
-    /// handler re-executes in its own scope.
-    /// </summary>
-    public Task<bool> IdleAsync(TimeSpan timeout) => WaitAsync(timeout, close: false);
-
-    private async Task<bool> WaitAsync(TimeSpan timeout, bool close)
+    public async Task<bool> CloseAsync(TimeSpan timeout)
     {
         Task idle;
         lock (_gate)
         {
-            _closed |= close;
+            _closed = true;
             if (_running == 0)
                 return true;
             _idle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -134,11 +125,7 @@ public sealed class CircuitRequests
         lock (_gate)
         {
             if (--_running == 0)
-            {
-                // Taken, so a later wait (a scope waited on, then closed) waits for the requests running then.
                 idle = _idle;
-                _idle = null;
-            }
         }
 
         idle?.TrySetResult();

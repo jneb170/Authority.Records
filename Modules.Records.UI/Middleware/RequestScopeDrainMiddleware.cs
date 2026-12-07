@@ -19,11 +19,11 @@ namespace Modules.Records.UI.Middleware;
 /// query is slow.
 /// </para>
 /// <para>
-/// When the pipeline completes, the scope's <see cref="CircuitRequests"/> is closed: a request sent from it after this
-/// is refused as cancelled, which a component ignores. After an exception it is only waited on, not closed, because
-/// the exception handler re-executes the error page in the same scope. That scope may already be closed: a 404's first
-/// pass completed and closed it, and then the re-executed status page threw. The error page (<c>Pages/Error.cshtml</c>)
-/// sends no request, so nothing is refused there; one that did would be. The wait is bounded by
+/// When the pipeline completes or throws, the scope's <see cref="CircuitRequests"/> is closed: a request sent from it
+/// after this is refused as cancelled, which a component ignores. Closing it, not only waiting until nothing runs,
+/// matters because a component sends its requests one after another, and the next could start between the wait and
+/// the disposal. The exception handler therefore re-executes the error page in a scope of its own
+/// (<c>CreateScopeForErrors</c> in Program.cs), which this middleware drains in turn. The wait is bounded by
 /// <see cref="CircuitRequests.DrainTimeout"/>; it is not taken when nothing is running, which is every API request and
 /// almost every page.
 /// </para>
@@ -44,25 +44,16 @@ public sealed class RequestScopeDrainMiddleware(RequestDelegate next, ILogger<Re
         {
             await next(context);
         }
-        catch
+        finally
         {
-            await WaitAsync(requests, close: false);
-            throw;
-        }
-
-        await WaitAsync(requests, close: true);
-    }
-
-    private async Task WaitAsync(CircuitRequests requests, bool close)
-    {
-        var drained = close
-            ? await requests.CloseAsync(CircuitRequests.DrainTimeout)
-            : await requests.IdleAsync(CircuitRequests.DrainTimeout);
-        if (!drained)
-        {
-            logger.LogWarning(
-                "A finished HTTP request still had {Count} request(s) running in its scope after {Timeout}; the scope is disposed under them.",
-                requests.Running, CircuitRequests.DrainTimeout);
+            // Closed after an exception too: the exception handler re-executes the error page in a scope of its own
+            // (CreateScopeForErrors), which this middleware drains in turn.
+            if (!await requests.CloseAsync(CircuitRequests.DrainTimeout))
+            {
+                logger.LogWarning(
+                    "A finished HTTP request still had {Count} request(s) running in its scope after {Timeout}; the scope is disposed under them.",
+                    requests.Running, CircuitRequests.DrainTimeout);
+            }
         }
     }
 }

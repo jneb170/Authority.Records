@@ -181,7 +181,9 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 if (!app.Environment.IsDevelopment())
 {
     // Pages/Error.cshtml renders a friendly page with the request id (issue #94).
-    app.UseExceptionHandler("/Error");
+    // In a scope of its own, as the status pages below, so that RequestScopeDrainMiddleware can close the failed
+    // request's scope and still let the error page run.
+    app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandlingPath = "/Error", CreateScopeForErrors = true });
     app.UseHsts();
     app.UseMiddleware<CanonicalHostRedirectMiddleware>();
 }

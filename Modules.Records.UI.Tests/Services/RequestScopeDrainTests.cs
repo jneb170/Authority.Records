@@ -45,7 +45,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         // The order of Program.cs: the exception handler, the status pages (each re-execution in a scope of its own),
         // then the drain.
         _app = builder.Build();
-        _app.UseExceptionHandler("/Error");
+        _app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandlingPath = "/Error", CreateScopeForErrors = true });
         _app.UseStatusCodePagesWithReExecute("/Error/{0}", createScopeForStatusCodePages: true);
         _app.UseMiddleware<RequestScopeDrainMiddleware>();
 
@@ -70,7 +70,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
             abandoned.Start(requests, probe);
             throw new InvalidOperationException("kaboom");
         });
-        // The exception handler re-executes in the failed request's own scope: a request it sends there must still run.
+        // The exception handler re-executes in a scope of its own: a request the error page sends there runs.
         _app.MapGet("/Error", async (CircuitRequests requests) =>
             Results.Text(await requests.RunAsync(() => Task.FromResult("error page"))));
 
@@ -135,12 +135,13 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task After_an_exception_the_scope_is_waited_on_and_the_error_page_still_runs_in_it()
+    public async Task After_an_exception_the_scope_is_drained_and_closed_and_the_error_page_runs_in_a_scope_of_its_own()
     {
         var response = _client.GetAsync("/boom");
         var run = await _abandoned.EnteredAsync(0);
 
         await Task.Delay(200);
+        Assert.False(run.Probe.Disposed, "The failed request's scope was disposed while a request in it was still running.");
         Assert.False(response.IsCompleted, "The failed request went on to its error page without waiting for its scope's request.");
 
         run.Release();
@@ -148,6 +149,8 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         var answered = await response.WaitAsync(Wait);
         Assert.Equal(HttpStatusCode.InternalServerError, answered.StatusCode);
         Assert.Equal("error page", await answered.Content.ReadAsStringAsync());
+        // Closed, not only waited on: a request sent between the wait and the disposal would have read under it.
+        Assert.True(run.Requests.Closed);
     }
 
     [Fact]
@@ -183,6 +186,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
             $"The not-found page did not ask for the maintenance notice (answered {(response.IsCompleted ? response.Result.StatusCode : "nothing")}).");
 
         await Task.Delay(200);
+        Assert.False(response.IsCompleted, "The not-found page's request ended while the notice was still reading in its scope.");
         host.Notice.Release.SetResult();
 
         var answered = await response.WaitAsync(Wait);
