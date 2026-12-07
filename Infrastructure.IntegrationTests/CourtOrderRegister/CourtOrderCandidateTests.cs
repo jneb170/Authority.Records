@@ -777,6 +777,49 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_retained_line_that_came_to_need_the_advisers_instruction_holds_the_confirmation_whatever_its_clause()
+    {
+        // The order's subject matches no name, so anyone in an offender's role on the report decides D12. The report is
+        // found through an adult's arrest on the matter's day, and retained under the order's clause.
+        var adult = await CreateNameAsync("Brackenridge", "Ottoline", new DateTime(1960, 2, 2));
+        var incident = await CreateIncidentAsync();
+        await OccurredAsync(incident, DaysAgo(40));
+        var arrest = await ArrestOfAsync(adult, DaysAgo(30), incident);
+        var logged = await LogAsync(subject: "Zebedee Nobodyknows", birth: new DateOnly(1950, 1, 1), matterDay: DateOnly.FromDateTime(DaysAgo(30)));
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.DifferentPerson));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Retain, null,
+            "Paragraph 3: the agency may retain the report.", true));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
+        Assert.True((await Send(new GetCourtOrderQuery(logged.Id)))!.CanBeConfirmedByCaller);
+
+        // A juvenile suspect is added to the report: the line now needs the adviser's instruction (D12), and its clause
+        // does not stand for it (the owner, 6 December 2026).
+        ActAs(UserA, AgencyA);
+        await InvolveAsync(incident, await CreateNameAsync("Youngblood", "Kit", DateTime.UtcNow.Date.AddYears(-15)), "Suspect");
+        ActAs(Supervisor, AgencyA);
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.False(order.CanBeConfirmedByCaller);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
+        Assert.Equal("court-order.instruction", refused.Code);
+
+        ActAs(UserA, AgencyA);
+        await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        var declared = await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
+        Assert.Equal("court-order.instruction", declared.Code);
+        var lineId = Assert.Single(order.ScopeLines).Id;
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Retain, null,
+            "Paragraph 3: the agency may retain the report.", true, "Adviser: the order covers the adult's arrest; retain."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
+        order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.True(order.CanBeConfirmedByCaller);
+        await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion)));
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
     public async Task A_set_aside_is_shown_only_to_a_reader_of_name_records()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);

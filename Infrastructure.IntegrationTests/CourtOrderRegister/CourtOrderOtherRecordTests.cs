@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -173,6 +174,17 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
         Assert.Contains(order.SetAsides, a => a is { Readable: true, RecordType: CourtOrders.WarrantRecord, Reason: CourtOrders.HandledByHand });
         Assert.Equal(2, order.SetAsides.Count(a => a.RecordType == CourtOrders.ProtectionOrderRecord));
 
+        // The trail names neither record, nor the reason that would say a warrant or protection order is among them (D21).
+        await using (var db = CreateDb())
+        {
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.RecordType == "CourtOrder" || (a.RequestName != null && a.RequestName.Contains("CourtOrder")))
+                .ToListAsync();
+            Assert.Contains(rows, r => r.Message.Contains("candidates set aside"));
+            IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(rows),
+                [warrant.ToString(), restraining.ToString(), protecting.ToString(), CourtOrders.HandledByHand, "recall the warrant"]);
+        }
+
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         ActAs(Supervisor, AgencyA);
         order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
@@ -225,6 +237,22 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
             Send(new RemoveCourtOrderSetAsideCommand(logged.Id, null, hidden.Id)));
         Assert.Equal("Record not found.", takeBack.Message);
 
+        // Nor confirm a scope that holds it: a holder declares it, and the confirmer without the sealed read is refused.
+        ActWith(Clerk);
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.WarrantConfidential])));
+        order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.False(order.CanBeConfirmedByCaller);
+        var unconfirmable = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
+        Assert.Equal("court-order.scope.unreadable", unconfirmable.Code);
+        ActWith(Clerk);
+        await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion)));
+        ActAs(UserA, AgencyA);
+        await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.WarrantConfidential])));
+
         // Closing as no records, or declaring a scope with no line, turns on the reasons of the set-asides, so neither
         // answers by the reason of one they cannot open: the refusal is the same whatever it is (D25).
         async Task<(string Close, string Declare)> RefusalsAsync() =>
@@ -240,19 +268,25 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_deleted_warrant_is_still_the_persons_and_is_shown_by_its_number_alone()
+    public async Task A_deleted_warrant_or_protection_order_is_still_the_persons_and_is_shown_by_its_number_alone()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
         var warrant = await WarrantOnAsync(person);
         await Send(new SoftDeleteWarrantCommand(warrant, "Entered twice"));
         Assert.Null(await Send(new GetWarrantByIdQuery(warrant)));
+        var protectionOrder = await ProtectionOrderAsync(person, await CreateNameAsync("Pemberton", "Vale", new DateTime(1985, 6, 6)));
+        await Send(new SoftDeleteProtectionOrderCommand(protectionOrder, "Entered twice"));
 
         var logged = await LogAsync();
-        var item = Assert.Single((await CandidatesAsync(logged.Id)).OtherRecords);
-        Assert.Equal(warrant, item.RecordId);
-        Assert.NotNull(item.RecordNumber);
-        Assert.Null(item.On);
-        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.WarrantRecord, warrant)],
+        var found = (await CandidatesAsync(logged.Id)).OtherRecords;
+        Assert.Equal(new HashSet<Guid> { warrant, protectionOrder }, found.Select(o => o.RecordId).ToHashSet());
+        Assert.All(found, o =>
+        {
+            Assert.NotNull(o.RecordNumber);
+            Assert.Null(o.On);
+        });
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null,
+            [new(CourtOrders.WarrantRecord, warrant), new(CourtOrders.ProtectionOrderRecord, protectionOrder)],
             CourtOrders.HandledByHand, "Entered in error; the court is told no warrant was served."));
         Assert.Equal(0, (await CandidatesAsync(logged.Id)).UndecidedCount);
 

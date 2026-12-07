@@ -163,14 +163,17 @@ public sealed record CourtOrderCandidateRef(
 /// not found, as for a scope line. A record set aside before takes the new reason; one in the scope is refused until it is
 /// taken out. Like a change to the scope, it opens a scope that was declared or confirmed.
 /// </summary>
-/// <remarks>The records and the note are left out of the audit trail, as a scope line's are (D21).</remarks>
+/// <remarks>
+/// The records, the reason and the note are left out of the audit trail, as a scope line's are (D21): <c>HandledByHand</c> is
+/// open only to a warrant or a protection order, so the reason would tell the trail what kind of record the order reaches.
+/// </remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record SetAsideCourtOrderCandidatesCommand(
     Guid Id,
     Guid? ExpectedVersion,
     IReadOnlyList<CourtOrderCandidateRef> Records,
-    string Reason,
+    [property: AuditRedact(AuditMask.Omit)] string Reason,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest;
 
 /// <summary>Takes a set-aside back, so its record is a candidate to decide again. Needs the record readable by the caller, as a scope line does.</summary>

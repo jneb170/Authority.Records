@@ -512,10 +512,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     }
 
     /// <summary>
-    /// Records that the order does not cover these candidates, with one reason (D8): another person's records, or the
-    /// person's but not the matters the order reaches. A record already set aside takes the new reason. Like a change to
-    /// the scope, it opens a scope that was declared or confirmed: the confirmer confirms what was left out as well as
-    /// what is in.
+    /// Decides these candidates outside the scope, with one reason (D8): another person's records, or the person's but not
+    /// the matters the order reaches, or another reason; or, for the person's other records (a warrant, a protection
+    /// order), which no line can carry, that the order reaches them and the agency deals with them by hand (PR 3b). A
+    /// record already set aside takes the new reason. Like a change to the scope, it opens a scope that was declared or
+    /// confirmed: the confirmer confirms what was left out as well as what is in.
     /// </summary>
     /// <param name="records">Candidates the caller may open; a record on a scope line is refused (take it out first).</param>
     public void SetAside(IReadOnlyCollection<CourtOrderRecordRef> records, string reason, string? note, Guid byUserId, DateTime nowUtc)
