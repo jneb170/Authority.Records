@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 /// it and why. Its author can strike it; so can a supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseActivity, SubjectKey = nameof(ActivityId))]
 public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>

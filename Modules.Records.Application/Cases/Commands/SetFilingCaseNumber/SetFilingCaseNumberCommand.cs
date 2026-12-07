@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 
 /// <summary>Records or corrects the prosecutor's case or cause number on a filing that has gone to them.</summary>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record SetFilingCaseNumberCommand(Guid FilingId, string? ProsecutorCaseNumber) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>

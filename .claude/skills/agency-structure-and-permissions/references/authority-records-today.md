@@ -337,7 +337,8 @@ end sessions and circuits when a user is deactivated.
 log viewers. Since roadmap 1.4 every MediatR request is audited as well (`AuditBehavior`,
 outermost in the pipeline): views with the record viewed, searches with their redacted
 criteria and the records they returned, lists, prints, exports, administration, audit
-reads, and every refused or failed attempt. Each request declares its kind with
+reads, and every refused or failed attempt, a refused change naming the record it was about
+(#500's follow-up). Each request declares its kind with
 `[Audited]`, and `RequestAuditCoverageTests` fails without it. Sign-ins are audited too, each
 row of a session carrying its `sid` (PR 4a), and so are account changes and every call to the
 user, agency and jurisdiction management services (PR 4b). Since PR 4c a refusal decided before

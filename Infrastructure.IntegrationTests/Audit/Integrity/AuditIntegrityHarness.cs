@@ -190,9 +190,20 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
 
     public Task<AuditVerificationResult> VerifyAsync(bool full = false) => Verifier.VerifyAsync(full, CancellationToken.None);
 
-    /// <summary>An access row through the application's writer, in an agency's chain (or the system's with no agency).</summary>
+    /// <summary>When the last access row this harness wrote occurred: each is at least a millisecond after it.</summary>
+    private DateTime _lastAccessUtc;
+
+    /// <summary>
+    /// An access row through the application's writer, in an agency's chain (or the system's with no agency). Each occurs
+    /// at least a millisecond after the one before: the sealer orders a chain by the time, cut to the millisecond, and then
+    /// by the row's random id, so rows written within one millisecond would take their places at random.
+    /// </summary>
     public async Task<Guid> WriteAccessAsync(Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}")
     {
+        var occurredOnUtc = DateTime.UtcNow;
+        if (occurredOnUtc < _lastAccessUtc.AddMilliseconds(1))
+            occurredOnUtc = _lastAccessUtc.AddMilliseconds(1);
+        _lastAccessUtc = occurredOnUtc;
         var entry = new AuditAccessEntry
         {
             Category = AuditCategories.Of(AuditKind.View),
@@ -200,7 +211,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
             EventType = "ViewThing",
             Outcome = AuditOutcomes.Succeeded,
             Severity = "Information",
-            OccurredOnUtc = DateTime.UtcNow,
+            OccurredOnUtc = occurredOnUtc,
             JurisdictionId = agency is null ? null : Jurisdiction,
             AgencyId = agency,
             UserId = User,

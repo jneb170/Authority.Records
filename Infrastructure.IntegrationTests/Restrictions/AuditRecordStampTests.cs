@@ -1,15 +1,24 @@
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.CancelCaseTask;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -27,6 +36,18 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 public sealed class AuditRecordStampTests : MasterIndexHarness
 {
     private static readonly Guid Supervisor = Guid.NewGuid();
+
+    /// <summary>Anyone may be given a case task here: the harness's directory lists nobody.</summary>
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<ICaseAssigneeDirectory>(new AnyoneCanHoldCases());
+
+    private sealed class AnyoneCanHoldCases : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
 
     private void As(Guid user, string role)
     {
@@ -149,6 +170,97 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             r => r.AggregateId == mugshotId && r.RecordType == "Mugshot" && r.ActionType == "Created");
         Assert.True(created.RecordRestricted);
         Assert.DoesNotContain("informant-jones", created.Payload);
+    }
+
+    [Fact]
+    public async Task A_refused_change_to_a_case_task_or_activity_names_it_and_is_withheld_as_a_refused_view_of_its_report_is()
+    {
+        // The owner's ruling on #500: a refused change names its record, from the request alone. A task's or an activity
+        // entry's command carries only its own id, so its row names the task or the entry; the stamp ties the row to the
+        // report, so an audit reader who may not see the restricted report sees who tried what and when, and nothing more.
+        var (incidentId, _) = await ReportWithNarrativeAsync("Canvass");
+        ActWith(null);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var taskId = await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Canvass the street.", UserA,
+            DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7)));
+        var activityId = await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", TestAgencyTime.Now.AddHours(-1), "Spoke to the caller."));
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // A detective who may work cases but not see the report: each is not found, as any record out of reach is.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.CaseWork });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CancelCaseTaskCommand(taskId, "Done by phone")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StrikeCaseActivityCommand(activityId, "Wrong case")));
+
+        await using (var db = CreateDb())
+        {
+            var refused = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.RequestName == nameof(CancelCaseTaskCommand) || r.RequestName == nameof(StrikeCaseActivityCommand))
+                .ToListAsync();
+            Assert.Equal(2, refused.Count);
+            Assert.All(refused, r =>
+            {
+                Assert.Equal(AuditOutcomes.NotFound, r.Outcome);
+                Assert.Equal(incidentId, r.RestrictedRecordId);
+                Assert.Null(r.RecordNumber);
+            });
+            Assert.Contains(refused, r => r.RecordType == AuditSubjects.CaseTask && r.AggregateId == taskId);
+            Assert.Contains(refused, r => r.RecordType == AuditSubjects.CaseActivity && r.AggregateId == activityId);
+        }
+
+        // An administrator without restricted.sensitive keeps who, when, the type and the action, not the row's text.
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var withheld = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => (r.AggregateId == taskId || r.AggregateId == activityId) && r.ActionType == nameof(AuditKind.Change)).ToList();
+        Assert.Equal(2, withheld.Count);
+        Assert.All(withheld, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+            Assert.Equal(string.Empty, r.Payload);
+        });
+        As(Guid.NewGuid(), RoleNames.Command);
+        Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.AggregateId == taskId && !r.RecordRestricted && r.Message == "Not found: change to casetask (CancelCaseTask).");
+    }
+
+    [Fact]
+    public async Task A_refused_create_naming_a_restricted_report_by_number_is_withheld_as_a_refused_view_of_it_is()
+    {
+        // A refused citation names the incidents it was to be linked to, by the numbers sent (#500): the row is resolved by
+        // number in its agency when written, so a reader who may not see the report keeps who, when and the number only.
+        var (incidentId, _) = await ReportWithNarrativeAsync("Canvass");
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // Refused for want of the permission: the row still names what was sent.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.CitationRead });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [number])));
+
+        await using (var db = CreateDb())
+        {
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(r => r.RequestName == nameof(CreateCitationCommand));
+            Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+            Assert.Equal((AuditSubjects.Incident, number, Guid.Empty), (row.RecordType, row.RecordNumber!.Value, row.AggregateId));
+            Assert.Equal(incidentId, row.RestrictedRecordId);
+        }
+
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var withheld = Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.EventType == nameof(CreateCitationCommand));
+        Assert.True(withheld.RecordRestricted);
+        Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, withheld.Message);
+        As(Guid.NewGuid(), RoleNames.Command);
+        Assert.False(Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.EventType == nameof(CreateCitationCommand)).RecordRestricted);
     }
 
     [Fact]

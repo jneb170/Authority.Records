@@ -83,7 +83,7 @@ public sealed record SavedReportsDto(
 /// <param name="Name">Typed text others will read (1 to 100 characters): the screen asks the author not to name a person.</param>
 /// <param name="Description">Typed text, at most 500 characters.</param>
 [RequiresPermission(Permissions.ReportsBuild)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.SavedReport, SubjectKey = nameof(Id))]
 public sealed record SaveReportCommand(
     Guid? Id,
     Guid? ExpectedVersion,
@@ -108,7 +108,7 @@ public sealed class SaveReportCommandValidator : AbstractValidator<SaveReportCom
 /// owner shares it; a holder of <c>admin.config</c> may only unshare it (make it private).
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.SavedReport, SubjectKey = nameof(Id))]
 public sealed record ShareReportCommand(Guid Id, Guid? ExpectedVersion, ReportSharing Sharing, IReadOnlyList<Guid> UnitIds) : IRequest<SavedReportDto>;
 
 public sealed class ShareReportCommandValidator : AbstractValidator<ShareReportCommand>
@@ -123,7 +123,7 @@ public sealed class ShareReportCommandValidator : AbstractValidator<ShareReportC
 
 /// <summary>Deletes a saved report (soft: it no longer runs). Its owner, or a holder of <c>admin.config</c> (D25).</summary>
 [RequiresPermission(Permissions.ReportsRun)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.SavedReport, SubjectKey = nameof(Id))]
 public sealed record DeleteReportCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 public sealed class DeleteReportCommandValidator : AbstractValidator<DeleteReportCommand>

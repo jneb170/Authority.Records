@@ -104,7 +104,7 @@ The owner accepted all the conductor's recommendations.
 - **1.1 is done (#502):** the home-page queues suffice. The Report line of its spec is ticked.
 - **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Done (#576).
 - **A returned report's reason (#499):** shown to its author. Done with the arrest amendments (#576).
-- **Refused Change commands (#500):** name their record in the audit row. Queued.
+- **Refused Change commands (#500):** name their record in the audit row. Done (#583).
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
 - **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
 - **Deploy:** master, with no demo reset, once #519 merges.
@@ -204,7 +204,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
     list);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
-  - refused Change commands name their record in the audit row (#500);
+  - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
   - 1.27: give the saves that carry no version (NIBRS victim and offender segments; a vehicle's, property's or person's entry on a report) the incident's version through the API contracts and both front ends, so a form loaded while a pseudonym was in force is refused after its withdrawal (#579; decided 7 December, about 15:30 UTC), Opus `xhigh`, queued;
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked

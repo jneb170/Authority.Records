@@ -34,13 +34,17 @@ public sealed record LogReleaseRequestCommand(
     DateTime? ReceivedAtUtc = null,
     DateOnly? PostmarkedOn = null,
     IReadOnlyList<Guid>? IncidentIds = null,
-    DateOnly? DueOn = null) : IRequest<LoggedReleaseRequest>, IRateLimitedCommand;
+    DateOnly? DueOn = null) : IRequest<LoggedReleaseRequest>, IRateLimitedCommand, IAuditSubjectSource
+{
+    /// <summary>The request is new, so a refused one names the incidents it named (roadmap 1.4, #500), never the requester.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds(AuditSubjects.Incident, IncidentIds);
+}
 
 public sealed record LoggedReleaseRequest(Guid Id, string Number, DateOnly? DueOn);
 
 /// <summary>Corrects a request's details; a corrected received date recomputes its dates (decision D6).</summary>
 [RequiresPermission(Permissions.ReleaseWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(Id))]
 public sealed record UpdateReleaseRequestCommand(
     Guid Id,
     Guid? ExpectedVersion,
@@ -63,7 +67,7 @@ public sealed record UpdateReleaseRequestCommand(
 /// to (g)).
 /// </summary>
 [RequiresPermission(Permissions.ReleaseWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(Id))]
 public sealed record RecordReleaseRequestStepCommand(
     Guid Id,
     Guid? ExpectedVersion,
@@ -76,18 +80,18 @@ public sealed record RecordReleaseRequestStepCommand(
 
 /// <summary>Closes a request with its disposition and a summary of what was released.</summary>
 [RequiresPermission(Permissions.ReleaseWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(Id))]
 public sealed record CloseReleaseRequestCommand(
     Guid Id, Guid? ExpectedVersion, string Disposition, [property: AuditRedact(AuditMask.Omit)] string Summary) : IRequest;
 
 /// <summary>Reopens a request closed in error.</summary>
 [RequiresPermission(Permissions.ReleaseWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(Id))]
 public sealed record ReopenReleaseRequestCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
 
 /// <summary>Assigns a request to one of the agency's users, or clears the assignment.</summary>
 [RequiresPermission(Permissions.ReleaseWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(Id))]
 public sealed record AssignReleaseRequestCommand(Guid Id, Guid? ExpectedVersion, Guid? UserId) : IRequest;
 
 internal static class RequestRules
