@@ -288,6 +288,10 @@ The owner answered "As recommended" on 7 December (13:40 CST) on #588's question
 
 The owner answered "All as recommended" on 7 December (14:10 CST) on the nine open questions of spec 1.13 (`Documents/specs/1.13-organization-index.md`, "Owner decisions (7 December 2026)"): organizations stay in the name index; gangs are left out of 1.13 and a roadmap item 4.12, "Gang intelligence under CCP ch. 67 and 28 CFR Part 23", is added, built only if an agency asks; organization type and contact role labels are fixed; the unused organization picklists are retired; existing business names stay "type not recorded"; contacts are due for review after 12 months; religious, nonprofit, school and unclassified organizations allow building contacts only. 1.13 is re-sized from M to L.
 
+## Owner decisions (7 December, about 23:20 UTC)
+
+The owner answered "All as recommended" on 7 December (17:20 CST). **A.** 3.3 open questions 12 and 13 (#593, `Documents/specs/3.3-sealing-and-expunction.md`): a sealed warrant is counted for a court-order clerk without `warrant.confidential`, and the records of a switched-off module are counted for everyone and hold the order until the module is on again; both kept as built. **B.** #594's questions (`Documents/specs/1.9-vehicle-index.md`, "Owner decisions"): the incident page's Vehicles card mount accepted; the property item for a stolen or recovered vehicle stays agency-kept; a recovery on a second report makes a second item; no extra review round. Queued: **B(3)**, a way to pick an existing property item for a vehicle recovery, once 1.10N's recovery handling needs the original item.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
