@@ -137,6 +137,18 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task Two_different_reference_reads_are_two_rows_however_close_together()
+    {
+        var on = new ReferenceReads(true);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Sex"), _ => Task.FromResult(1), default);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Race"), _ => Task.FromResult(1), default);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Race"), _ => Task.FromResult(1), default);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.DoesNotContain("Race", e.Payload));
+    }
+
+    [Fact]
     public async Task A_successful_reference_read_writes_nothing_where_the_agency_did_not_ask_and_a_reference_command_never_does()
     {
         await Referencing<ReferenceThing, int>(new ReferenceReads(false)).Handle(new ReferenceThing(), _ => Task.FromResult(5), default);
@@ -1307,6 +1319,9 @@ public sealed record ReferenceThing : IRequest<int>;
 
 [Audited(AuditKind.Reference)]
 public sealed record RenewThingCommand : IRequest<Unit>;
+
+[Audited(AuditKind.Reference)]
+public sealed record ReferenceLookup(string Type) : IRequest<int>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record ChangeThing(Guid Id) : IRequest<Unit>;

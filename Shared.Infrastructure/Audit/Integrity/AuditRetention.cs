@@ -191,7 +191,7 @@ public sealed class AuditRetention(
                 removed, chainId, cutoff, days, through);
             await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionApplied, Writer, "Information",
                 jurisdictionId, agencyId,
-                $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {cutoff:yyyy-MM-dd} under a {days:N0}-day retention.",
+                $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {Day(cutoff)} under a {days:N0}-day retention.",
                 new { chainId, epoch, removed, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through },
                 cancellationToken);
         }
@@ -266,7 +266,7 @@ public sealed class AuditRetention(
                 AuditRetentionChange.Lengthened =>
                     $"Access entries are kept {decision.AppliedDays:N0} days from now on (they were kept {decision.PreviousDays:N0}).",
                 AuditRetentionChange.CutSaved =>
-                    $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {decision.PendingSinceUtc!.Value + CutDelay:yyyy-MM-dd}, 30 days on; until then they are kept {decision.AppliedDays:N0} days.",
+                    $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then they are kept {decision.AppliedDays:N0} days.",
                 AuditRetentionChange.CutApplied =>
                     $"Access entries are kept {decision.AppliedDays:N0} days from now on (they were kept {decision.PreviousDays:N0}): the shorter period has waited 30 days.",
                 _ => $"The shorter retention waiting to apply is no longer saved: access entries are still kept {decision.AppliedDays:N0} days.",
@@ -443,6 +443,9 @@ public sealed class AuditRetention(
     }
 
     private static bool SameOrBothNull(string? a, string? b) => a is null ? b is null : AuditCanonical.Same(a, b);
+
+    /// <summary>A UTC day as the rows write it, whatever the host's culture (its calendar included).</summary>
+    private static string Day(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>Runs audit retention daily: first some minutes after the host starts, after the verifier's first run, then every day.</summary>

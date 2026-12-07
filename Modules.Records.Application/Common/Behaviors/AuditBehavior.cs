@@ -456,7 +456,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     /// </summary>
     private string ComparableCriteria(AuditRequestRule rule, TRequest request)
     {
-        if (!rule.KeepsCriteria)
+        // A reference read keeps no criteria on its row and names no record, so only its values tell two apart (one picklist
+        // from another): compared here, never stored.
+        if (!rule.KeepsCriteria && !IsReferenceRead(rule))
             return "{}";
         try
         {
