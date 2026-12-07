@@ -213,7 +213,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
-| 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
+| 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Specified, not yet built (`Documents/specs/1.12-location-index.md`, ten build PRs; re-sizing to L is open question 9): location kinds with intersections, numeric coordinates with a source and the legacy text read in the background, a per-agency geofile of dated boundary versions, areas stamped on reports at their event date, premise hazard notes kept to the writing agency, duplicate detection and search by block, area and distance |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
@@ -715,7 +715,7 @@ destruction cannot be approved by the person who requested it.
 
 ### 1.12 Location index upgrade
 
-Effort M · Value 4 · Status: planned · See `Documents/master-indices-plan.md`, phase 3
+Effort M · Value 4 · Status: specified in `Documents/specs/1.12-location-index.md`, not yet built · See `Documents/master-indices-plan.md`, phase 3
 
 Intersections, numeric coordinates, a geofile of beats, districts and reporting areas copied
 onto reports at event time, premise information and hazard notes. Beats and districts are

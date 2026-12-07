@@ -578,6 +578,10 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
 
 ### Phase 3: Location index upgrade
 
+Status: specified 2026-12-07 as roadmap 1.12 in `Documents/specs/1.12-location-index.md`, which refines the
+list below (codes rather than picklist ids for the kind and coordinate source, areas held per agency, hazard notes
+owned by the writing agency, no PostGIS).
+
 - An intersection location type (two street references, no number) and multiple common
   place names stored as searchable aliases.
 - Replace the `Coordinates` string with latitude, longitude, elevation, source and
