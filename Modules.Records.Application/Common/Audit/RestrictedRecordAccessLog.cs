@@ -174,8 +174,10 @@ public sealed class RestrictedRecordAccessLog(
         if (access.AgencyId != agencyId || access.UserId != attempt.UserId)
             return null;
 
-        // Each subject resolved to the restrictable record its restriction is held on (a case's is its incident's).
-        var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber)>();
+        // Each subject resolved to the restrictable record its restriction is held on (a case's is its incident's), with, for a
+        // case or one of its filings, the unit the case is assigned to, which covers it as its incident's unit does (owner, 6
+        // December 2026, 15:41 UTC).
+        var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber, Guid? CaseUnit)>();
 
         foreach (var type in new[] { AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation })
         {
@@ -198,7 +200,7 @@ public sealed class RestrictedRecordAccessLog(
                     .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
             };
             foreach (var row in rows)
-                resolved.Add((new AuditSubject(type, row.Id, row.RecordNumber), row.Id, type, row.RecordNumber));
+                resolved.Add((new AuditSubject(type, row.Id, row.RecordNumber), row.Id, type, row.RecordNumber, null));
         }
 
         var caseIds = subjects.Where(s => s.RecordType == AuditSubjects.Case && s.RecordId is not null)
@@ -207,12 +209,12 @@ public sealed class RestrictedRecordAccessLog(
         {
             var cases = await db.Cases.ReadToDecide(access)
                 .Where(c => caseIds.Contains(c.Id))
-                .Select(c => new { c.Id, c.IncidentId })
+                .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId })
                 .ToListAsync(cancellationToken);
             // A case is named by its id, as its 1.4 row names it; the restriction is its incident's. Not by the incident's
             // number under the type Case: the audit viewer withholds a deleted incident's number by the row's record type.
             foreach (var c in cases)
-                resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null));
+                resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null, c.AssignedUnitId));
         }
 
         var filingIds = subjects.Where(s => s.RecordType == AuditSubjects.CaseFiling && s.RecordId is not null)
@@ -223,10 +225,17 @@ public sealed class RestrictedRecordAccessLog(
             // trail only, in the user's agency; it carries no restriction of its own.
             var filings = await db.CaseFilings.AsNoTracking()
                 .Where(f => f.AgencyId == agencyId && filingIds.Contains(f.Id))
-                .Select(f => new { f.Id, f.IncidentId })
+                .Select(f => new { f.Id, f.IncidentId, f.CaseId })
                 .ToListAsync(cancellationToken);
+            // Its case's unit, read to decide in the user's agency; a filing whose case is not found there has its incident's alone.
+            var filingCases = filings.Select(f => f.CaseId).Distinct().ToList();
+            var caseUnits = await db.Cases.ReadToDecide(access)
+                .Where(c => filingCases.Contains(c.Id))
+                .Select(c => new { c.Id, c.AssignedUnitId })
+                .ToDictionaryAsync(c => c.Id, c => c.AssignedUnitId, cancellationToken);
             foreach (var f in filings)
-                resolved.Add((AuditSubject.ById(AuditSubjects.CaseFiling, f.Id), f.IncidentId, AuditSubjects.Incident, null));
+                resolved.Add((AuditSubject.ById(AuditSubjects.CaseFiling, f.Id), f.IncidentId, AuditSubjects.Incident, null,
+                    caseUnits.GetValueOrDefault(f.CaseId)));
         }
 
         var copyIds = subjects.Where(s => s.RecordType == AuditSubjects.ReleaseCopy && s.RecordId is not null)
@@ -239,7 +248,7 @@ public sealed class RestrictedRecordAccessLog(
                 .Select(c => new { c.RecordType, c.RecordId, c.RecordNumber })
                 .ToListAsync(cancellationToken);
             foreach (var c in copies.Where(c => RestrictableRecordTypes.All.Contains(c.RecordType)))
-                resolved.Add((new AuditSubject(c.RecordType, c.RecordId, c.RecordNumber), c.RecordId, c.RecordType, c.RecordNumber));
+                resolved.Add((new AuditSubject(c.RecordType, c.RecordId, c.RecordNumber), c.RecordId, c.RecordType, c.RecordNumber, null));
         }
 
         if (resolved.Count == 0)
@@ -267,36 +276,33 @@ public sealed class RestrictedRecordAccessLog(
             .GroupBy(g => g.RecordId)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Reason).Distinct().OrderBy(r => r).ToList());
 
-        // A unit on the record's access list that covers the user qualifies them as a user on it does (PR 4c).
+        // A unit on the record's access list that covers the user qualifies them as a user on it does (PR 4c): each such entry's
+        // category limit, null for none.
         var units = access.CoveringUnitIds.ToList();
+        var listedOn = Array.Empty<Guid>().ToLookup(id => id, _ => (int?)null);
         if (units.Count > 0)
-        {
-            foreach (var listed in (await db.RecordAccessListEntries.AsNoTracking()
-                         .Where(l => l.AgencyId == agencyId && restrictedIds.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
-                         .Select(l => new { l.RecordId, l.LimitedTo })
-                         .ToListAsync(cancellationToken))
-                         // A unit's default lists the unit for its own category only (PR 4c, third part).
-                         .Where(l => l.LimitedTo is not { } only || (lackingOn[l.RecordId] & ~only) == 0)
-                         .Select(l => l.RecordId)
-                         .Distinct())
-            {
-                if (!grants.TryGetValue(listed, out var reasons))
-                    grants[listed] = reasons = [];
-                if (!reasons.Contains(RecordAccessReason.AccessList))
-                    reasons.Add(RecordAccessReason.AccessList);
-            }
-        }
+            listedOn = (await db.RecordAccessListEntries.AsNoTracking()
+                    .Where(l => l.AgencyId == agencyId && restrictedIds.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+                    .Select(l => new { l.RecordId, l.LimitedTo })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(l => l.RecordId, l => l.LimitedTo);
 
         var found = new List<Found>();
-        foreach (var (subject, recordId, _, _) in resolved.DistinctBy(r => (r.Subject.RecordType, r.Subject.RecordId)))
+        foreach (var (subject, recordId, _, _, caseUnit) in resolved.DistinctBy(r => (r.Subject.RecordType, r.Subject.RecordId)))
         {
             if (!restrictions.TryGetValue(recordId, out var flags))
                 continue;
+            // A case, or a filing of one, is covered by the unit it is assigned to as well as by its incident's.
+            var lacking = caseUnit is null ? lackingOn[recordId] : access.UnqualifiedOnCase((int)flags, lackingOn[recordId], caseUnit);
             var basis = new List<string>();
-            if (lackingOn[recordId] == 0)
+            if (lacking == 0)
                 basis.AddRange(QualifyingPermissions(flags, access));
-            if (grants.TryGetValue(recordId, out var reasons))
-                basis.AddRange(reasons.Select(r => r.ToString()));
+            var reasons = grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
+            // A unit's default lists the unit for its own category only (PR 4c, third part).
+            if (listedOn[recordId].Any(only => only is not { } limited || (lacking & ~limited) == 0)
+                && !reasons.Contains(RecordAccessReason.AccessList))
+                reasons.Add(RecordAccessReason.AccessList);
+            basis.AddRange(reasons.Select(r => r.ToString()));
             found.Add(new Found(subject, flags, basis));
         }
         return found;

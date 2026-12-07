@@ -121,6 +121,32 @@ public sealed class RestrictedAccessScopeTests
     }
 
     [Fact]
+    public void A_case_is_covered_by_the_unit_it_is_assigned_to_as_well_as_by_its_incidents()
+    {
+        // Owner, 6 December 2026 (15:41 UTC): a category lacking on the incident is still covered at the case's assigned unit.
+        var access = Holding(new Dictionary<string, PermissionScope>
+        {
+            [Permissions.RestrictedJuvenile] = PermissionScope.Division,
+            [Permissions.RestrictedSensitive] = PermissionScope.Unit,
+        });
+        var onVice = access.UnqualifiedOn(Juvenile | Sensitive, Vice);
+        Assert.Equal(Juvenile | Sensitive, onVice);
+
+        Assert.Equal(0, access.UnqualifiedOnCase(Juvenile | Sensitive, onVice, North));
+        Assert.Equal(Sensitive, access.UnqualifiedOnCase(Juvenile | Sensitive, onVice, South));
+        Assert.Equal(Juvenile | Sensitive, access.UnqualifiedOnCase(Juvenile | Sensitive, onVice, Vice));
+        // Unassigned adds nothing: never D9's "no unit", which every subtree covers.
+        Assert.Equal(Juvenile | Sensitive, access.UnqualifiedOnCase(Juvenile | Sensitive, onVice, null));
+        // A category covered on the incident stays covered whatever unit the case is assigned to.
+        Assert.Equal(0, access.UnqualifiedOnCase(Juvenile | Sensitive, access.UnqualifiedOn(Juvenile | Sensitive, North), Vice));
+        // An agency-wide holder lacks nothing; one holding nothing lacks everything whatever the units.
+        Assert.Equal(0, Holding(new Dictionary<string, PermissionScope> { [Permissions.RestrictedSensitive] = PermissionScope.Agency })
+            .UnqualifiedOnCase(Sensitive, 0, Vice));
+        var none = Holding(new Dictionary<string, PermissionScope>());
+        Assert.Equal(Sensitive, none.UnqualifiedOnCase(Sensitive, none.UnqualifiedOn(Sensitive, North), North));
+    }
+
+    [Fact]
     public void A_structure_that_cannot_be_read_covers_only_unowned_records()
     {
         // No answer about the agency's structure: a unit grant covers no unit (fails closed), only records owned by none.
