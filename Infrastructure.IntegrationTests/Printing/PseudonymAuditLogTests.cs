@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
@@ -170,6 +171,30 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         var after = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(ShowsTrueName(after[r.Id]), $"{r.RecordType} {r.ActionType}"));
         Assert.DoesNotContain(after.Values, r => r.VictimPseudonymWithheld);
+    }
+
+    [Fact]
+    public async Task An_agency_whose_screens_show_true_names_keeps_its_rows_in_full()
+    {
+        // Outside Texas the screens show pseudonyms only where the agency turns them on (off by default): the log follows.
+        // The pseudonym was recorded while the agency was in Texas, whose law it rests on.
+        await ReportAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var naming = await NamingRowsAsync();
+        Assert.NotEmpty(naming);
+
+        ActInRole(RoleNames.Command);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(ShowsTrueName(rows[r.Id]), $"{r.RecordType} {r.ActionType}"));
+        Assert.DoesNotContain(rows.Values, r => r.VictimPseudonymWithheld);
+        Assert.Contains(await RowsAsync(Surname), r => r.RecordType != "Name");
+
+        // Turned on, the rows are withheld as in Texas.
+        ActWith(Holder);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On));
+        ActInRole(RoleNames.Command);
+        rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, $"{r.RecordType} {r.ActionType}"));
     }
 
     [Fact]

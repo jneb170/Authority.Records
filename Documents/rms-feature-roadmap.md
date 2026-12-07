@@ -944,7 +944,8 @@ pseudonym victim's true name to a user without the permission, on the incident o
 record linked to it. As the owner ruled on 6 and 7 December 2026, the citation, the filing packet,
 an arrest's and a protection order's own screens and a name's own page and search keep the true
 name, and screens keep the incident's and a property's location; the Names search's and list's
-exclusion of a protected victim is 1.14 PR 3b's. Still open: the audit log's change rows.
+exclusion of a protected victim is 1.14 PR 3b's. The audit log's rows tied to such an incident are withheld from
+non-holders by PR 3.
 
 ### 1.28 Custom report builder
 
