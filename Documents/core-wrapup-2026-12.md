@@ -52,7 +52,7 @@ the two spec-progress sessions (#484, #485) all merged.
 |---|---|---|
 | 1. 1.4 PR 4c: prints, exports, refusals, settings, arrests | done | #489 |
 | 2. 1.9 PR 4: vehicles on reports | PR 4 done; PR 5 to 7 left | #490 |
-| 3. 1.6D PR 7: retire SQL Server | PR 7 done; PR 8 left | #491 |
+| 3. 1.6D PR 7: retire SQL Server | PR 7 done; PR 8 done later (1.6D closed) | #491, #591 |
 | 4. web-citations PR 3b | PR 3b done; PR 4, 5, 7, 8 left | #492 |
 | 5. web-incidents PR 6: NIBRS segments on the React incident | done; the arrestees, the Texas panels and recording the state's acceptance or deletion stay on the classic page, "a later slice" | #497 (on #494, 1.2 PR 6c) |
 | 6. 1.1 | PR 6b (case page supplement review), PR 7 (arrest review, off by default) and PR 8 (reopen on request) done; the spec's Report line is still unticked (see "Owner decisions waiting") | #499, #501, #502 |
@@ -310,7 +310,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 5. **1.9: PR 6, then PR 7.** PR 6 (the React screens) `high`; PR 7 (the citation's vehicle, with a
    backfill) `xhigh`. Model and effort as the spec gives them.
 6. **1.6D PR 8** (close out: remove the account import and the SQLite handling in `deploy.sh`, finish the
-   documents, mark 1.6D done). `xhigh`. After the same gate as PR 7.
+   documents, mark 1.6D done). `xhigh`. After the same gate as PR 7. Done: #591.
 7. **web-citations: PR 4 (in work, per the conductor), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
    folder; PR 7 (issue and delete) and PR 8 (narratives, print, export) are `xhigh` because a citation
    is a legal document.

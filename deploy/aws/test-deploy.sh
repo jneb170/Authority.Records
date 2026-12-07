@@ -237,6 +237,7 @@ pass "an undo-reset leaves the old script's reset (taken for p2) alone"
 workflow_rollback || fail "rollback to the image the old script started"
 check "$(revision)" p2 "back on p2"
 check_has "$(notes authority_app)" "before the upgrade" "with its records"
+check "$(stub_tables authority_app)" "schema_p2" "restored from the snapshot (p1's schema change is gone)"
 check "$(cmp -s "$host/docker-compose.yml" "$here/test/upgrade-from/docker-compose.yml" && echo same)" same "and the compose file it was started with"
 check_has "$(app_mounts)" "${project}_app-db" "which mounts app-db again"
 # A clean host for the scenarios below.
@@ -349,20 +350,24 @@ check "$(app_started)" "$started" "the running app was not stopped"
 check "$(notes authority_app)" "$app_notes" "the databases are untouched"
 rm -f "$host/prereset-complete"
 
-say "6c. A deploy over an app from before the cutover, left running by hand, returns to PostgreSQL"
+say "6c. An app from before the cutover, left running by hand: no reset, and a deploy returns to PostgreSQL"
 # As an old commit's workflow run would leave it: the SQLite image started with that commit's files.
-set_env_image_by_hand() { sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$1|" "$host/.env"; }
-set_env_image_by_hand "$app_repo:s1"
+check "$(cat "$host/previous-image")" "$app_repo:p2" "the rollback target before"
+sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$app_repo:s1|" "$host/.env"
 dc up -d --no-deps app >/dev/null 2>&1
 check "$(revision_when s1)" s1 "the SQLite image runs"
+if workflow_reset; then fail "reset a SQLite app"; fi
+check_has "$(cat "$host/deploy-reset.log")" "::error::$app_repo:s1 keeps its records in SQLite files" "the reset refuses it"
+check "$(revision)" s1 "and stops nothing"
 deploy p1 || fail "deploy over the SQLite app"
 check "$(revision)" p1 "p1 answers"
 check "$(notes authority_app)" "$app_notes" "on the PostgreSQL records as they were"
 check_has "$(cat "$host/deploy-deploy.log")" "::warning::$app_repo:s1, the running app, keeps its records in SQLite files" "it says what it replaced"
-check "$(cat "$host/previous-image")" "$app_repo:s1" "the SQLite image is the rollback target"
-if workflow_rollback; then fail "rolled back to the SQLite image"; fi
-check "$(revision)" p1 "p1 still answers"
-deploy p2 || fail "back to p2"
+check "$(cat "$host/previous-image")" "$app_repo:p2" "the SQLite image is not made the rollback target"
+workflow_rollback || fail "rollback after the deploy over the SQLite app"
+check "$(revision)" p2 "the rollback returns to the PostgreSQL image from before"
+check "$(databases)" "authority_app authority_auth" "on the databases restored from the snapshot"
+check "$(notes authority_app)" "$app_notes" "with the records as they were"
 
 # ── 4. Rollbacks ────────────────────────────────────────────────────────────────────────────
 

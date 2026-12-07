@@ -138,8 +138,9 @@ handle SQLite, and starts the old image on the files on `app-db`, bringing back 
 day (deleted ones included, with their old passwords and second factors). Do not deploy a commit from before the
 cutover; the hazard ends when the owner deletes the `app-db` volume (see "Back up"). If it happened, deploy `master`:
 the deploy replaces the SQLite app (with a `::warning::` saying so) and starts on the PostgreSQL databases, which the
-old image never touched; should that deploy fail, its rollback will not start the SQLite image again, and the demo
-stays down until the failure is fixed.
+old image never touched. It keeps the PostgreSQL image that ran before the SQLite one as its rollback target, so a
+failed deploy returns to that image on the databases restored from its snapshot; a reset refuses while the SQLite app
+runs.
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
@@ -471,7 +472,7 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 | On .NET or base-image security releases | Rebuild and redeploy; the image is only patched when rebuilt |
 | Certificate renewal | Automatic through Caddy; nothing to do unless logs show failures |
 
-Disk fills from SQLite growth, mugshots, the audit trail and outbox tables, and old images
+Disk fills from database growth, mugshots, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
 

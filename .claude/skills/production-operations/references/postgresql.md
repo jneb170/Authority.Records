@@ -64,8 +64,8 @@ it locally, and the `PostgreSQL smoke` job (in `a11y.yml`) crawls every page on 
 lives as long as a Blazor circuit takes a context per call from `IApplicationDbContextFactory`: on PostgreSQL two calls
 sharing one context throw (`ARCHITECTURE.md`).
 
-**PR 4.** `LegacyAuthImport` (called by `PostgresDatabaseStartup` after the accounts database is built) copies the
-accounts from the SQLite file named by `LegacyAuthImport:SqlitePath` (the `Dockerfile` sets `/data/db/auth.db`) into
+**PR 4.** `LegacyAuthImport` (called by `PostgresDatabaseStartup` after the accounts database was built) copied the
+accounts from the SQLite file named by `LegacyAuthImport:SqlitePath` (the `Dockerfile` set `/data/db/auth.db`) into
 PostgreSQL, keeping every id, in one transaction, then moved the identity sequences past the copied ids. It ran only
 when neither database held a row (the cutover, or a start after one whose import failed). PR 8 deleted it and its
 setting. The accounts readers (`UserLookupService` and the directories)
@@ -107,7 +107,8 @@ deadlock, now covers a PostgreSQL deadlock (`40P01`) or serialization failure (`
 **PR 8, the close-out.** `LegacyAuthImport`, its tests and `LegacyAuthImport__SqlitePath` in the `Dockerfile` are
 deleted. `deploy/aws/deploy.sh` handles PostgreSQL only: its snapshot, rollback, reset and undo no longer copy, restore
 or set aside SQLite files, and every command refuses, before it stops anything, an image whose `DefaultDatabaseProvider`
-is not PostgreSQL (one from before the cutover) and an undo of a SQLite reset. The compose file no longer mounts
+is not PostgreSQL (one from before the cutover) and an undo of a SQLite reset; a deploy over such an app found running
+replaces it, keeping the last PostgreSQL image as the rollback target. The compose file no longer mounts
 `app-db` in the app; the volume is kept, holding the SQLite files from before the cutover, until the owner deletes it
 (the runbook's "Back up"). `test-deploy.sh` rehearses the first deploy of this script over a host the previous one set
 up. One guard of the import stays for another reason: a records migration must insert no row
