@@ -15,6 +15,11 @@ using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
 using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetCasesPage;
@@ -378,6 +383,56 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             CaseDispositions.ClearedExceptionally, "Prosecution declined.",
             new CaseClearanceInput("D", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), true))));
         Assert.Contains("needs sight of the case's incident", refused.Message);
+        AsAdminA();
+    }
+
+    /// <summary>
+    /// A filing packet carries the incident's narratives and people, so a reader who sees the case only through the unit it
+    /// is assigned to is refused it, stored (the record of what was disclosed) as well as drafted, with the reason.
+    /// </summary>
+    [Fact]
+    public async Task A_filing_packet_stored_or_drafted_is_refused_to_a_reader_who_sees_only_the_case()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        // While the administrator may still see the incident: a suspect, a charge, the report narrative, a filing, and the
+        // case filed, which stores packet 1.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.FilingChecklistItem));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.NameInvolvementRole));
+        Guid defendantId, chargeId, officeId;
+        await using (var db = CreateDb())
+        {
+            var suspectRole = await db.PicklistItems.SingleAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Suspect");
+            officeId = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == "DistrictAttorney")
+                .Select(p => p.Id).SingleAsync();
+            var incident = await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == layout.ByA3);
+            var defendant = new Name(JurisdictionId, AgencyA, NameTypes.Person, "DOYLE", "MARTIN", "J", null, null,
+                new DateTime(1990, 4, 2), "12345678", null, 70, 180, null, null, null, null, null, null, null, true, null);
+            db.Names.Add(defendant);
+            db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+                defendant.Id, suspectRole.Id, incident.OccurredOn, 1, OfficerA3));
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            (defendantId, chargeId) = (defendant.Id, charge.Id);
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Original report", "Rear door pried."));
+        var filingId = await Send(new StartCaseFilingCommand(caseId, defendantId, null, officeId, CaseFilings.InCustody,
+            [new FilingChargeInput(chargeId, 1)]));
+        Assert.Equal(1, await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0500")));
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        foreach (var disclosure in new int?[] { 1, null })
+        {
+            var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportFilingPacketCommand(filingId, disclosure)));
+            Assert.Contains("needs sight of the case's incident", refused.Message);
+        }
         AsAdminA();
     }
 
