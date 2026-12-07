@@ -1,0 +1,271 @@
+// The vehicle page, with the record lock replaced by one the test drives (as the property page's tests do), the router,
+// the session and the API replaced: a save sends the version its edit began with and the fields the user did not edit
+// as the newest read has them; a new VIN with warnings is not sent without a reason; plates and person links are
+// offered only under the lock; the people section is withheld without name.read; the reports name what is withheld.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { axe } from 'vitest-axe';
+import { vi } from 'vitest';
+import type { LockMode } from '../../locks/useRecordLock';
+import type { Vehicle } from './api';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  agencyState: 'TX',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
+};
+const user = {
+  userId: 'me',
+  permissions: ['vehicle.read', 'vehicle.write', 'vehicle.delete', 'records.read', 'picklist.read', 'name.read'],
+  switchedOffModules: [] as { key: string; name: string }[],
+};
+
+const base = {
+  id: '11111111-2222-3333-4444-555555555555',
+  recordNumber: 42,
+  vinState: 'Known',
+  vin: '1HGCM82633A004352',
+  vinWarnings: [],
+  isIdentified: true,
+  modelYear: 2003,
+  makeCode: 'HOND',
+  makeLabel: 'Honda',
+  modelCode: null,
+  model: 'Accord',
+  styleCode: null,
+  styleLabel: null,
+  primaryColorCode: null,
+  primaryColorLabel: null,
+  secondaryColorCode: null,
+  secondaryColorLabel: null,
+  vehicleTypeCode: null,
+  vehicleTypeLabel: null,
+  ownerAppliedNumber: null,
+  features: 'Dent in the rear bumper',
+  plates: [
+    {
+      id: 'p1',
+      number: 'ABC1234',
+      stateCode: 'TX',
+      stateLabel: 'Texas',
+      expiryYear: 2027,
+      isNonExpiring: false,
+      plateTypeCode: 'PC',
+      plateTypeLabel: 'Passenger',
+      fromDate: null,
+      toDate: null,
+      isCurrent: true,
+      isRemoved: false,
+      recordedByYourAgency: true,
+      recordedByUserId: null,
+      recordedAtUtc: null,
+      sourceOwnerType: null,
+      sourceOwnerId: null,
+    },
+  ],
+  personLinks: [],
+  statusNotices: [],
+  isLocked: false,
+  lockedByUserId: null,
+  enteredByYourAgency: true,
+  createdBy: null,
+  createdAtUtc: null,
+  createdFromOwnerType: null,
+  createdFromOwnerId: null,
+  version: 'v1',
+} as unknown as Vehicle;
+let record: Vehicle = base;
+let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
+
+const saveVehicle = vi.fn();
+const navigate = vi.fn(() => Promise.resolve());
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/vehicles">{children}</a>,
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../pins/PinButton', () => ({ PinButton: () => null }));
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+}));
+vi.mock('../../locks/useRecordLock', async () => {
+  const { useState } = await import('react');
+  return {
+    useRecordLock: () => {
+      const [mode, setMode] = useState<LockMode>('view');
+      return {
+        mode,
+        takenOver: undefined,
+        takeOver: () => Promise.resolve('acquired'),
+        waitForNewestRead: () => Promise.resolve(),
+        secondsLeft: 600,
+        expiring: false,
+        problem: undefined,
+        startEditing: () => {
+          setMode('editing');
+          return Promise.resolve(true);
+        },
+        stopEditing: () => {
+          setMode('view');
+          return Promise.resolve();
+        },
+        noteActivity: () => {},
+        keepEditing: () => Promise.resolve(),
+        markReleased: () => setMode('view'),
+      };
+    },
+  };
+});
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  vehicleQuery: (id: string) => ({ queryKey: ['vehicles', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  crossReferencesQuery: (id: string) => ({
+    queryKey: ['vehicles', 'detail', id, 'cross-references'],
+    queryFn: () => Promise.resolve([]),
+  }),
+  vehicleReportsQuery: (id: string) => ({
+    queryKey: ['vehicles', 'detail', id, 'reports'],
+    queryFn: () => Promise.resolve(reports),
+  }),
+  vehicleStatusQuery: (id: string) => ({
+    queryKey: ['vehicles', 'detail', id, 'status'],
+    queryFn: () =>
+      Promise.resolve({
+        vehicleId: id,
+        recordNumber: 42,
+        entries: [],
+        notices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Arlington PD' }],
+      }),
+  }),
+  saveVehicle: (...args: unknown[]) => saveVehicle(...args) as unknown,
+}));
+
+const { VehicleScreen } = await import('./VehicleScreen');
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <VehicleScreen id={base.id} />
+    </QueryClientProvider>,
+  );
+  return { client, container: view.container };
+}
+
+describe('VehicleScreen', () => {
+  beforeEach(() => {
+    record = base;
+    reports = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
+    user.permissions = [
+      'vehicle.read',
+      'vehicle.write',
+      'vehicle.delete',
+      'records.read',
+      'picklist.read',
+      'name.read',
+    ];
+    saveVehicle.mockReset();
+  });
+
+  it('shows the vehicle, its plate, and another agency’s status notice, and passes axe', async () => {
+    const { container } = show();
+    expect(await screen.findByRole('heading', { level: 1, name: '2003 Honda Accord' })).toBeInTheDocument();
+    expect(screen.getByText('ABC1234 (Texas)')).toBeInTheDocument();
+    expect(await screen.findByText(/Stolen, Arlington PD/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('offers plates and person links only under the lock', async () => {
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: 'Record a plate' })).not.toBeInTheDocument();
+    expect(screen.getByText('Press Modify to record, end or remove a plate.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByRole('button', { name: 'Record a plate' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'End plate ABC1234' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Link a person' })).toBeInTheDocument();
+  });
+
+  it('sends the version the edit began with, and the untouched fields as the newest read has them', async () => {
+    const u = userEvent.setup();
+    const { client } = show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const model = await screen.findByRole('textbox', { name: /^Model$/ });
+    await u.clear(model);
+    await u.type(model, 'Accord EX');
+    // Someone else's save lands while this user edits: its features are kept, its version is not taken.
+    client.setQueryData(['vehicles', 'detail', base.id], { ...base, features: 'Dent repaired', version: 'v2' });
+    saveVehicle.mockResolvedValue({ changedFields: ['Model'], crossReferences: [] });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Features/ })).toHaveValue('Dent repaired'));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveVehicle).toHaveBeenCalledTimes(1));
+    const [, body] = saveVehicle.mock.calls[0] as [
+      string,
+      { details: Record<string, unknown>; expectedVersion: string },
+    ];
+    expect(body.expectedVersion).toBe('v1');
+    expect(body.details).toMatchObject({ model: 'Accord EX', features: 'Dent repaired', vin: '1HGCM82633A004352' });
+  });
+
+  it('asks why a new VIN with warnings is right before it sends the save', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const vin = await screen.findByRole('textbox', { name: /^VIN as read/ });
+    await u.clear(vin);
+    await u.type(vin, '1HGCM82623A004352');
+    expect(await screen.findByText(/is not the check digit/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findAllByText('Say why the VIN is right, or correct it.')).not.toHaveLength(0);
+    expect(saveVehicle).not.toHaveBeenCalled();
+    await u.type(screen.getByRole('textbox', { name: /^Why the VIN is right/ }), 'Read twice off the dash');
+    saveVehicle.mockResolvedValue({ changedFields: ['Vin'], crossReferences: [] });
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveVehicle).toHaveBeenCalledTimes(1));
+    const [, body] = saveVehicle.mock.calls[0] as [string, { vinOverrideReason: string }];
+    expect(body.vinOverrideReason).toBe('Read twice off the dash');
+  });
+
+  it('does not send the form on the Enter a VIN scanner types at the end', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const vin = await screen.findByRole('textbox', { name: /^VIN as read/ });
+    await u.clear(vin);
+    await u.type(vin, '1HGCM82633A004352{Enter}');
+    expect(saveVehicle).not.toHaveBeenCalled();
+  });
+
+  it('withholds the people linked to the vehicle without name.read, rather than show none', async () => {
+    record = { ...base, personLinks: null } as unknown as Vehicle;
+    user.permissions = user.permissions.filter((p) => p !== 'name.read');
+    show();
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('region', { name: 'Owners and people' })).not.toBeInTheDocument();
+  });
+
+  it('names the report types withheld, and the property entries withheld without property.read', async () => {
+    reports = { involvements: [], propertyInvolvements: null, withheldReportTypes: ['Arrest'] };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(await within(card).findByText('Not on any report you can open.')).toBeInTheDocument();
+    expect(within(card).getByText('Arrests are withheld: your roles cannot read them.')).toBeInTheDocument();
+    expect(within(card).getByText(/Property entries naming this vehicle are withheld/)).toBeInTheDocument();
+  });
+});
