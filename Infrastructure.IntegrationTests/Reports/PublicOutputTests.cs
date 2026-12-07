@@ -1128,6 +1128,34 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal((null, PublicSuppression.Complementary), (Cell(byRace.Table, "W").Value, Cell(byRace.Table, "W").Suppression));
     }
 
+    /// <summary>
+    /// The larger complement (spec 1.21, D43, the owner's decision of 7 December 2026): eight White, five Black, five American
+    /// Indian and four Asian victims. Withholding the Black 5 beside "fewer than 5" told a reader it was at most the American
+    /// Indian 5 printed after it, so 5, and the Asian figure 4: the race line was withheld whole, and by ruling 3 so was the
+    /// year's victim total in all four victim tables. The 8 is withheld in its place, and every victim table prints the total.
+    /// </summary>
+    [Fact]
+    public async Task A_larger_complement_keeps_the_years_victim_total_in_all_four_victim_tables()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        var number = 0;
+        foreach (var (race, count) in new[] { ("W", 8), ("B", 5), ("I", 5), ("A", 4) })
+            for (var i = 0; i < count; i++)
+                await VictimAsync($"26-97{number++:D4}", occurred, "M", race: race);
+
+        foreach (var table in PublicTables.VictimTables)
+        {
+            var prepared = await PrepareStatisticsAsync(table, PublicOutputs.Year, new DateOnly(year, 1, 1));
+            Assert.Equal((22, PublicSuppression.None), (prepared.Table.Total!.Cells.Single().Value, prepared.Table.Total.Cells.Single().Suppression));
+            if (table != PublicTables.VictimsByRace)
+                continue;
+            Assert.Equal((null, PublicSuppression.Complementary), (Cell(prepared.Table, "W").Value, Cell(prepared.Table, "W").Suppression));
+            Assert.Equal((5, 5), (Cell(prepared.Table, "B").Value, Cell(prepared.Table, "I").Value));
+            Assert.Equal((null, PublicSuppression.Small), (Cell(prepared.Table, "A").Value, Cell(prepared.Table, "A").Suppression));
+        }
+    }
+
     [Fact]
     public async Task A_correction_that_makes_a_figure_small_withholds_the_line_when_the_figures_the_earlier_issue_printed_would_give_it()
     {

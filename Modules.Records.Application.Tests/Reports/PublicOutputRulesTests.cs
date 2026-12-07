@@ -133,6 +133,61 @@ public sealed class PublicOutputRulesTests
         Assert.Equal([1], Enumerable.Range(1, 4).Where(x => OldNextSmallestEnough([x, 5, 106 - 5 - x], 5) == 2).ToList());
     }
 
+    /// <summary>
+    /// The larger complement (the owner's decision of 7 December 2026, D43): where the next-smallest complement fails the
+    /// reader's check, the smallest figure that stays at or above the minimum whatever the "fewer than" figures add up to is
+    /// withheld in its place, and the check runs again against a reader who knows that the first choice failed.
+    /// </summary>
+    [Fact]
+    public void Where_the_next_smallest_complement_fails_whatever_the_fewer_than_figure_a_larger_one_is_withheld()
+    {
+        // Male 100, female 5, unknown 5, not recorded 4. Withholding the female 5 told a reader it was at most the unknown 5
+        // printed after it (else that one would be the next-smallest), so 5, and the "fewer than" figure 4; the line was
+        // withheld whole. A figure of at least 8 (5, and 3 for what one "fewer than 5" may add) is withheld instead: the 100.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([100, 5, 5, 4], 5, null, null);
+        Assert.Equal([Complement, None, None, Small], cells);
+        Assert.False(withholdTotal);
+        // The first choice fails whatever the "fewer than" figure is, so every line that prints both 5s and adds up to 114
+        // takes the larger complement: the reader knows the first choice failed, and the "fewer than" figure is still 1 to 4.
+        Assert.All(Enumerable.Range(1, 4), x => Assert.Equal(cells, PublicSuppressionRules.Line([104 - x, 5, 5, x], 5, null, null).Cells));
+        // So does a line of seven races: 8, 5, 5, 4, 0, 0, 0 withholds the 8.
+        Assert.Equal([Complement, None, None, Small, None, None, None], PublicSuppressionRules.Line([8, 5, 5, 4, 0, 0, 0], 5, null, null).Cells);
+        // A first choice that fails at both ends of the "fewer than" figures' range: 1, 1 and 4, 4 beside a withheld 5 each
+        // make one sum only. Withholding the 17 or the 11 instead, each line prints like the other and like no other line
+        // adding up to 24 with a 5: each "fewer than" figure is 1 or 4, the same as the other.
+        cells = PublicSuppressionRules.Line([1, 1, 17, 5], 5, null, null).Cells;
+        Assert.Equal([Small, Small, Complement, None], cells);
+        var same = Lines(3, 19).Where(l => l.Sum() == 19).Select(l => new[] { l[0], l[1], l[2], 5 })
+            .Where(l => PublicSuppressionRules.Line(l, 5, null, null).Cells.SequenceEqual(cells)).ToList();
+        Assert.Equal([[1, 1, 17, 5], [4, 4, 11, 5]], same);
+    }
+
+    /// <summary>
+    /// The example of #561's notes: [176, 254, 1, 5]. Both choices fail the reader's check, so the line is withheld whole: the
+    /// next-smallest complement (the 5) fails only because the "fewer than" figure is 1, so a larger complement there would
+    /// tell a reader who knows the rules that it is 1, as the rules before #561 told it for [1, 5, 100].
+    /// </summary>
+    [Fact]
+    public void A_line_whose_larger_complement_would_say_why_the_next_smallest_failed_is_withheld_whole()
+    {
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([176, 254, 1, 5], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // Every other line that prints the 254 and the 5 and adds up to 436 keeps its next-smallest complement, the 5: "fewer
+        // than 5" and a withheld 5 to 7 make 7 to 9 more than one way. Withholding the 176 instead and printing the 5 would
+        // be this line alone.
+        Assert.All(Enumerable.Range(2, 3), x => Assert.Equal([None, None, Small, Complement], PublicSuppressionRules.Line([177 - x, 254, x, 5], 5, null, null).Cells));
+        // The larger complement, checked and refused: every figure is withheld, none as "fewer than".
+        (cells, withholdTotal) = PublicSuppressionRules.Line([1, 5, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+        // No larger complement to try: the next-smallest, 50, is already at least 8, and withholding it tells a reader it is
+        // at most the 50 printed after it, so 50, and the 4 is 4.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([4, 50, 50, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
+    }
+
     [Fact]
     public void A_line_under_the_minimum_in_all_shows_nothing()
     {
@@ -197,6 +252,33 @@ public sealed class PublicOutputRulesTests
         var printedBefore = new PublicLineHistory(new HashSet<int>(), (i, value) => (i == 0 && value == minimum) || (i == figures - 1 && value == 0));
         Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore), printedBefore));
     }
+
+    /// <summary>
+    /// The same reader, over lines with totals large enough for a larger complement (the owner's decision of 7 December
+    /// 2026): the lines include some that print one, and no withheld figure takes one value only.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 5, 30)]
+    [InlineData(4, 7, 32)]
+    [InlineData(5, 5, 20)]
+    public void A_reader_who_replays_the_rules_works_out_nothing_from_a_larger_complement(int figures, int minimum, int limit)
+    {
+        Assert.Contains(Lines(figures, limit), l => TookLarger(l, PublicSuppressionRules.Line(l, minimum, null, null).Cells));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: false, l => PublicSuppressionRules.Line(l, minimum, null, null)));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true,
+            l => PublicSuppressionRules.Line(l, minimum, new HashSet<int> { 0 }, null)));
+        var printedBefore = new PublicLineHistory(new HashSet<int>(), (i, value) => (i == 1 && value == minimum) || (i == figures - 1 && value == 0));
+        Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore), printedBefore));
+    }
+
+    /// <summary>
+    /// Whether a line with no earlier issue printed with a larger complement: a figure above zero prints that is smaller
+    /// than the one withheld, which the next-smallest complement never leaves.
+    /// </summary>
+    private static bool TookLarger(int[] line, IReadOnlyList<PublicSuppression> cells) =>
+        Enumerable.Range(0, line.Length).Any(i => cells[i] == Complement
+            && Enumerable.Range(0, line.Length).Any(j => cells[j] == None && line[j] > 0 && line[j] < line[i]));
 
     [Theory]
     [InlineData(5)]

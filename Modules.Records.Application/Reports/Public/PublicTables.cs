@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -171,6 +172,13 @@ public static class PublicSuppressionRules
     /// </summary>
     public const int ReaderCheckLimit = 100_000;
 
+    /// <summary>
+    /// The most lines the first choice's checks run by the check of a larger complement may try between them (each look-alike
+    /// is replayed through the first choice's check), besides the <see cref="ReaderCheckLimit"/> of the check itself. Once
+    /// past it, a look-alike not yet checked fails the check, so the line is withheld.
+    /// </summary>
+    public const int LargerCheckLimit = 10 * ReaderCheckLimit;
+
     /// <summary>How each figure of one line is shown (<see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/>).</summary>
     internal static IReadOnlyList<PublicSuppression> Apply(IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore = null) =>
         Line(values, minimum, PublicLineHistory.Of(values, suppressedBefore, knownBefore: null)).Cells;
@@ -196,6 +204,12 @@ public static class PublicSuppressionRules
     /// issue printed unchanged replays the rules on every line that adds up to the total and would print exactly as this one
     /// does. So the reader learns what the rules' own choices say, such as that a smaller figure was not enough to withhold.
     /// Where a withheld figure takes the same value in every such line, it could be worked out;</item>
+    /// <item>a larger complement (the owner's decision of 7 December 2026): where the next-smallest complement fails the
+    /// reader's check, the smallest figure that stays at or above the minimum whatever the "fewer than" figures add up to
+    /// (the minimum plus, for each, the minimum − 2) is withheld in its place, and the reader's check runs again. This time
+    /// the lines that print the same are the lines whose own next-smallest complement also failed (or whose next-smallest
+    /// is that figure and passes), so a reader learns that the first choice failed and the check holds against it. None is
+    /// tried where the next-smallest is already that large, or where the rules withheld no complement;</item>
     /// <item>the line is then withheld whole: every figure prints as withheld, none as "fewer than", and the total is
     /// withheld. So is a line whose total is under the minimum (four "fewer than" figures and a total under five give each
     /// back as 1); one where the rules find no figure left to withhold; and a few lines of each total, fixed by the total and
@@ -210,9 +224,15 @@ public static class PublicSuppressionRules
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(earlier);
         var rules = new LineRules(minimum, earlier);
-        var cells = rules.Choose(values);
-        if (cells is not null && (cells.All(c => c == PublicSuppression.None) || rules.ReaderCannotWorkOut(ReaderView.Of(values, cells, earlier))))
-            return (cells, false);
+        var line = values.ToArray();
+        var (first, added) = rules.First(line);
+        if (first is not null)
+        {
+            if (first.All(c => c == PublicSuppression.None) || rules.FirstChoiceHolds(ReaderView.Of(line, first, earlier)))
+                return (first, false);
+            if (rules.Larger(line, first, added) is { } larger && rules.LargerChoiceHolds(ReaderView.Of(line, larger, earlier)))
+                return (larger, false);
+        }
         return (Enumerable.Repeat(PublicSuppression.Complementary, values.Count).ToArray(), true);
     }
 
@@ -245,17 +265,23 @@ public static class PublicSuppressionRules
     private sealed record ReaderView(IReadOnlyList<PublicSuppression> Cells, IReadOnlyList<int?> Seen, int Total)
     {
         public static ReaderView Of(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> cells, PublicLineHistory earlier) =>
-            new(cells, values.Select((v, i) => cells[i] == PublicSuppression.None || earlier.Printed(i, v) ? v : (int?)null).ToList(), values.Sum());
+            new(cells.ToArray(), values.Select((v, i) => cells[i] == PublicSuppression.None || earlier.Printed(i, v) ? v : (int?)null).ToList(), values.Sum());
+
+        /// <summary>The view as text, so equal views share one answer of the reader's check.</summary>
+        public string Key => $"{Total}|{string.Join(",", Cells.Select((c, i) => $"{(int)c}:{Seen[i]?.ToString(CultureInfo.InvariantCulture) ?? "?"}"))}";
     }
 
     private sealed class LineRules(int minimum, PublicLineHistory earlier)
     {
         /// <summary>
-        /// The rules' own choice for a line, before the reader's check; null when the line is withheld whole. It reads the
-        /// "fewer than" figures through their sum, whether an earlier issue printed them, and whether the line is one of the
-        /// lines always withheld whole (Cover), so the check tries each of their possible values.
+        /// The rules' own first choice for a line, before the reader's check; null when the line is withheld whole. It reads
+        /// the "fewer than" figures through their sum, whether an earlier issue printed them, and whether the line is one of
+        /// the lines always withheld whole (Cover), so the check tries each of their possible values.
         /// </summary>
-        public PublicSuppression[]? Choose(IReadOnlyList<int> values)
+        public PublicSuppression[]? Choose(IReadOnlyList<int> values) => First(values).Cells;
+
+        /// <summary><see cref="Choose"/>, with the position of the complement it withholds (−1 when it withholds none).</summary>
+        public (PublicSuppression[]? Cells, int Added) First(IReadOnlyList<int> values)
         {
             var count = values.Count;
             var cells = new PublicSuppression[count];
@@ -264,22 +290,93 @@ public static class PublicSuppressionRules
                     : earlier.Withheld.Contains(i) ? PublicSuppression.Complementary
                     : PublicSuppression.None;
             if (cells.All(c => c == PublicSuppression.None))
-                return cells;
+                return (cells, -1);
             // A line under the minimum in all is withheld whole: with its figures marked, the total gives them back.
             if (values.Sum() < minimum)
-                return null;
+                return (null, -1);
             bool Known(int i) => earlier.Printed(i, values[i]);
             // So is a line of the few that cover lines withheld whole for their own reasons (Cover).
             if (Cover(Enumerable.Range(0, count).Where(i => !Known(i)).Select(i => values[i]).ToList()))
-                return null;
+                return (null, -1);
             if (Protected(values, cells, Known))
-                return cells;
+                return (cells, -1);
             var candidates = Enumerable.Range(0, count).Where(i => cells[i] == PublicSuppression.None && !Known(i)).ToList();
             if (candidates.Count == 0)
-                return null;
+                return (null, -1);
             var next = candidates.Where(i => values[i] > 0).OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault() ?? candidates[0];
             cells[next] = PublicSuppression.Complementary;
+            return (cells, next);
+        }
+
+        /// <summary>
+        /// The larger complement (the owner's decision of 7 December 2026), tried where the first choice's complement, at
+        /// <paramref name="added"/>, fails the reader's check: in its place, the smallest figure that stays at or above the
+        /// minimum whatever the "fewer than" figures the reader does not know add up to, that is at least the minimum plus,
+        /// for each of them, the minimum − 2 (ties to the first in the line's order). Null where the first choice withheld no
+        /// complement, where its complement is already that large, or where no figure is.
+        /// </summary>
+        public PublicSuppression[]? Larger(IReadOnlyList<int> values, PublicSuppression[] first, int added)
+        {
+            if (added < 0)
+                return null;
+            bool Known(int i) => earlier.Printed(i, values[i]);
+            var smalls = Enumerable.Range(0, values.Count).Count(i => first[i] == PublicSuppression.Small && !Known(i));
+            var bound = minimum + smalls * (minimum - 2);
+            if (values[added] >= bound)
+                return null;
+            var larger = Enumerable.Range(0, values.Count)
+                .Where(i => i != added && first[i] == PublicSuppression.None && !Known(i) && values[i] >= bound)
+                .OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault();
+            if (larger is null)
+                return null;
+            var cells = first.ToArray();
+            cells[added] = PublicSuppression.None;
+            cells[larger.Value] = PublicSuppression.Complementary;
             return cells;
+        }
+
+        /// <summary>The reader's check of the first choice: the lines that print the same are those whose first choice is the same.</summary>
+        public bool FirstChoiceHolds(ReaderView view) => FirstChoiceCheck(view).Holds;
+
+        private (bool Holds, int Tried) FirstChoiceCheck(ReaderView view) =>
+            ReaderCannotWorkOut(view, line => Choose(line) is { } again && again.SequenceEqual(view.Cells));
+
+        /// <summary>
+        /// The reader's check of a larger complement. A reader who sees it knows the rules took it, so the lines that print
+        /// the same are those whose first choice failed its own check and whose larger complement is this one, and those whose
+        /// first choice is this one and passes. Each line tried is replayed through its own first choice's check, as
+        /// <see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/> would check it; equal views share one answer, and
+        /// the check fails once those checks have tried <see cref="LargerCheckLimit"/> lines. What it tries, and so its answer,
+        /// still depend only on what the reader sees.
+        /// </summary>
+        public bool LargerChoiceHolds(ReaderView view)
+        {
+            var answers = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var spent = 0L;
+            bool? FirstHolds(int[] line, PublicSuppression[] first)
+            {
+                var seen = ReaderView.Of(line, first, earlier);
+                if (answers.TryGetValue(seen.Key, out var holds))
+                    return holds;
+                if (spent > LargerCheckLimit)
+                    return null;
+                var check = FirstChoiceCheck(seen);
+                spent += check.Tried;
+                answers[seen.Key] = check.Holds;
+                return check.Holds;
+            }
+            bool? PrintsTheSame(int[] line)
+            {
+                var (first, added) = First(line);
+                if (first is null || first.All(c => c == PublicSuppression.None))
+                    return false;
+                if (first.SequenceEqual(view.Cells))
+                    return FirstHolds(line, first);
+                if (Larger(line, first, added) is not { } larger || !larger.SequenceEqual(view.Cells))
+                    return false;
+                return FirstHolds(line, first) is { } holds ? !holds : null;
+            }
+            return ReaderCannotWorkOut(view, PrintsTheSame).Holds;
         }
 
         /// <summary>
@@ -341,22 +438,23 @@ public static class PublicSuppressionRules
 
         /// <summary>
         /// The reader's check: whether every withheld figure the reader does not know takes two values or more among the lines
-        /// that add up to the total, agree with every figure the reader knows, and that <see cref="Choose"/> prints exactly as
-        /// this one. The lines tried are each possible sum of the "fewer than" figures, split so that each figure takes each
-        /// of its possible values, with each split of the rest among the other withheld figures, the larger values only near
-        /// their bounds and near the figures printed. A value counts only from a line that prints the same. The lines tried, and so the
-        /// answer, depend on nothing the reader cannot see, so every line that prints the same gets the same answer: each line
-        /// the check finds is one the reader must still consider. A check that runs past <see cref="ReaderCheckLimit"/> fails.
+        /// that add up to the total, agree with every figure the reader knows, and that the rules print exactly as this one
+        /// (<paramref name="printsTheSame"/>: null when it cannot tell, and the check then fails). The lines tried are each
+        /// possible sum of the "fewer than" figures, split so that each figure takes each of its possible values, with each
+        /// split of the rest among the other withheld figures, the larger values only near their bounds and near the figures
+        /// printed. A value counts only from a line that prints the same. The lines tried, and so the answer, depend on nothing
+        /// the reader cannot see, so every line that prints the same gets the same answer: each line the check finds is one
+        /// the reader must still consider. A check that runs past <see cref="ReaderCheckLimit"/> fails.
         /// </summary>
-        public bool ReaderCannotWorkOut(ReaderView view)
+        public (bool Holds, int Tried) ReaderCannotWorkOut(ReaderView view, Func<int[], bool?> printsTheSame)
         {
             var count = view.Cells.Count;
             var smalls = Enumerable.Range(0, count).Where(i => view.Seen[i] is null && view.Cells[i] == PublicSuppression.Small).ToArray();
             var others = Enumerable.Range(0, count).Where(i => view.Seen[i] is null && view.Cells[i] != PublicSuppression.Small).ToArray();
             if (smalls.Length + others.Length == 0)
-                return true; // every withheld figure was printed before: the line tells nothing new
+                return (true, 0); // every withheld figure was printed before: the line tells nothing new
             if (smalls.Length + others.Length == 1)
-                return false; // a lone unknown figure is the total less the rest
+                return (false, 0); // a lone unknown figure is the total less the rest
 
             var hidden = view.Total - view.Seen.Sum(v => v ?? 0);
             var smallValues = smalls.Select(i => Enumerable.Range(1, minimum - 1).Where(x => !earlier.Printed(i, x)).ToArray()).ToArray();
@@ -388,21 +486,24 @@ public static class PublicSuppressionRules
                         foreach (var way in ways)
                         {
                             if (++tried > ReaderCheckLimit)
-                                return false;
+                                return (false, tried);
                             for (var k = 0; k < smalls.Length; k++)
                                 line[smalls[k]] = way[k];
-                            if (Choose(line) is not { } again || !again.SequenceEqual(view.Cells))
+                            var same = printsTheSame(line);
+                            if (same is null)
+                                return (false, tried); // its own checks ran past their limit: fail closed
+                            if (same == false)
                                 continue;
                             for (var k = 0; k < smalls.Length; k++)
                                 smallsFound[k].Add(way[k]);
                             for (var k = 0; k < others.Length; k++)
                                 othersFound[k].Add(figures[k]);
                             if (Enough())
-                                return true;
+                                return (true, tried);
                         }
                     }
                 }
-            return false;
+            return (false, tried);
         }
 
         /// <summary>
