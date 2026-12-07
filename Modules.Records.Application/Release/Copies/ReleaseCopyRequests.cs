@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -415,13 +416,28 @@ public sealed class GetReleaseCopyHandler(
         var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
         var elements = build.For(copy.Kind);
 
+        // Victim pseudonyms (roadmap 1.27): free text is shown to a preparer who may not see a victim's name with the
+        // victim's details masked character for character, so every span stays an offset into the record's text; the
+        // copy itself is built and fingerprinted from the record, whoever prepares it. A narrative is masked under every
+        // record it is on, as its own screen is.
+        var narrativeIds = elements.Where(e => e.IsFreeText && NarrativeOf(e.Key) is not null).Select(e => NarrativeOf(e.Key)!.Value).ToList();
+        var incidentsOf = await ScreenPseudonyms.IncidentsOfNarrativesAsync(db, narrativeIds, cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser,
+            incidentsOf.Values.SelectMany(x => x).Append(build.IncidentId), cancellationToken);
+        string? Shown(ReleaseElement e) =>
+            !e.IsFreeText || screens.IsEmpty
+                ? e.Value
+                : screens.For(NarrativeOf(e.Key) is { } narrative
+                    ? incidentsOf.GetValueOrDefault(narrative, []).Append(build.IncidentId)
+                    : [build.IncidentId]).Masked(e.Value);
+
         ReleaseCopyElementDto ToDto(ReleaseElement e)
         {
             var decision = decisions.GetValueOrDefault(e.Key);
             var facts = e.Facts;
             return new ReleaseCopyElementDto(
                 e.Key, e.Label,
-                e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : e.Value,
+                e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : Shown(e),
                 e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
                 decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
@@ -467,4 +483,8 @@ public sealed class GetReleaseCopyHandler(
             VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
             state.HasPublicInformationAct);
     }
+
+    /// <summary>The narrative a narrative element is (its key is <c>narrative.{id}</c>), or null.</summary>
+    private static Guid? NarrativeOf(string key) =>
+        key.StartsWith("narrative.", StringComparison.Ordinal) && Guid.TryParse(key.AsSpan("narrative.".Length), out var id) ? id : null;
 }

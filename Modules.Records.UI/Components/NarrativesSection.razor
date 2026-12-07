@@ -67,6 +67,18 @@
                 <div class="border-bottom py-2">
                     @if (_editingId == n.Id)
                     {
+                        @if (_editingCorrection is { } correction)
+                        {
+                            @* Roadmap 1.27: the server's correction of the text the edit began from, for a user who may see the victim's name. *@
+                            var changed = _draftTitle != correction.FromTitle || _draftContent != correction.FromContent;
+                            <div class="small text-muted d-flex flex-wrap align-items-center gap-2 mb-2">
+                                <span>@(changed
+                                    ? "This text names a victim who has a pseudonym. Undo your change, or save it, to replace their details with the pseudonym."
+                                    : "This text names a victim who has a pseudonym. Replace their name, phone, address and date of birth with it, then save.")</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@changed"
+                                        @onclick="() => { _draftTitle = correction.Title; _draftContent = correction.Content; }">Replace the victim's details with the pseudonym</button>
+                            </div>
+                        }
                         <input class="form-control mb-2" aria-label="Narrative title" @bind="_draftTitle" maxlength="200" />
                         <textarea class="form-control mb-2" rows="8" aria-label="Narrative text" @bind="_draftContent"></textarea>
                         <div class="d-flex gap-2">
@@ -86,6 +98,11 @@
                                     }
                                 </div>
                                 <div class="small text-muted" style="white-space: pre-wrap;">@n.Content</div>
+                                @if (n.ContentWithPseudonym is not null)
+                                {
+                                    @* Roadmap 1.27: for a user who may see the victim's name; editing offers the correction. *@
+                                    <div class="small text-muted fst-italic">Names a victim who has a pseudonym: edit it to replace their details with the pseudonym.</div>
+                                }
                                 <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, Clock.DateTimePattern, withZone: true)</div>
                                 @if (ReviewIncidentId is { } incidentId && n.IsSupplement && n.SupplementReviewStatus is { } status && status != ReviewStatuses.NotRequired)
                                 {
@@ -295,7 +312,15 @@
         _editingVersion = current.Version;
         _draftTitle = current.Title;
         _draftContent = current.Content;
+        _editingCorrection = current.TitleWithPseudonym is not null || current.ContentWithPseudonym is not null
+            ? new Correction(current.TitleWithPseudonym ?? current.Title, current.ContentWithPseudonym ?? current.Content, current.Title, current.Content)
+            : null;
     }
+
+    /// <summary>What the server corrected the text to (roadmap 1.27), and the text it was corrected from.</summary>
+    private sealed record Correction(string Title, string Content, string FromTitle, string FromContent);
+
+    private Correction? _editingCorrection;
 
     private async Task LockFreedAsync(string message)
     {

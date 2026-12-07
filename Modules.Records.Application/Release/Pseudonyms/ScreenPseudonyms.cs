@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
@@ -136,6 +137,57 @@ internal sealed class ScreenPseudonyms
     /// force, among those read.
     /// </summary>
     public IReadOnlySet<Guid> IncidentsProtecting(Guid nameId) => _pseudonyms.IncidentsProtecting(nameId);
+
+    /// <summary>
+    /// The incidents whose free text a search may not match or a list may not be ordered by for this caller (roadmap
+    /// 1.27): those with a pseudonym in force, where the agency's screens show pseudonyms, less those on which the caller
+    /// holds <see cref="Permissions.RecordsPseudonym"/> at a scope covering them (as <see cref="LoadAsync"/> decides). A
+    /// true name typed into a search would otherwise find the report whose text the caller is shown with it replaced, and
+    /// so tie the name to it; an order by that text would hint at it. A subquery, read to decide; null when nothing is
+    /// hidden (the screens show true names, or the caller holds the permission agency-wide).
+    /// </summary>
+    public static async Task<IQueryable<Guid>?> IncidentsHidingTextAsync(
+        IApplicationDbContext db, ICurrentUserContext user, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (!await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken))
+            return null;
+        var protecting = db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
+            .Where(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.WithdrawnAtUtc == null)
+            .Select(p => p.OwnerId);
+        if (!user.HasPermission(Permissions.RecordsPseudonym) || access.ScopeFor(Permissions.RecordsPseudonym) is not { } scope)
+            return protecting;
+        if (scope == PermissionScope.Agency)
+            return null;
+        // Through the filters, as the decision incident by incident reads them: one the caller cannot see is not covered.
+        var covered = db.Incidents.AsNoTracking()
+            .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
+            .Select(i => i.Id);
+        return protecting.Where(id => !covered.Contains(id));
+    }
+
+    /// <summary>
+    /// The incidents as a screen shows them (roadmap 1.27): each one's description, void reason and reopen reason with the
+    /// details of a victim with a pseudonym in force on it replaced, unless the caller may see them (audited).
+    /// </summary>
+    /// <param name="forEdit">
+    /// The incident's own page, which edits the description: a caller who sees the true name is also given the description
+    /// as corrected (<see cref="IncidentDto.DescriptionWithPseudonym"/>).
+    /// </param>
+    public static async Task<IReadOnlyList<IncidentDto>> IncidentsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<IncidentDto> incidents, CancellationToken cancellationToken,
+        bool forEdit = false)
+    {
+        if (incidents.Count == 0)
+            return incidents;
+        var screens = await LoadAsync(db, user, incidents.Select(i => (Guid?)i.Id), cancellationToken);
+        return screens.IsEmpty ? incidents : incidents.Select(i => i.Screened(screens.For(i.Id), forEdit)).ToList();
+    }
+
+    /// <inheritdoc cref="IncidentsAsync"/>
+    public static async Task<IncidentDto?> IncidentAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IncidentDto? incident, CancellationToken cancellationToken, bool forEdit = false) =>
+        incident is null ? null : (await IncidentsAsync(db, user, [incident], cancellationToken, forEdit))[0];
 
     /// <summary>
     /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
@@ -310,12 +362,61 @@ internal sealed class ScreenSubstitution
         var replaced = _substitution.Text(text);
         if (!SeesTrueName)
             return replaced;
-        // Only the victims whose own details the text holds were shown.
         if (!string.Equals(replaced, text, StringComparison.Ordinal))
-            foreach (var victim in _substitution.Victims)
-                if (!string.Equals(PseudonymText.Substitute(text, victim.Terms, victim.Kept), text, StringComparison.Ordinal))
-                    Record(victim);
+            RecordShownIn(text);
         return text;
+    }
+
+    /// <summary>
+    /// As <see cref="Text"/>, for text cut short at <paramref name="maxLength"/> when it was stored (a case's incident
+    /// summary): for a caller who may not see the true name, a word cut through at the end is dropped first, since part
+    /// of a name is not found.
+    /// </summary>
+    public string? Excerpt(string? text, int maxLength)
+    {
+        if (text is null || IsNothing || SeesTrueName || text.Length < maxLength)
+            return Text(text);
+        var cut = text.LastIndexOfAny([' ', '\n', '\r', '\t']);
+        return Text((cut > 0 ? text[..cut] : string.Empty) + "\u2026");
+    }
+
+    /// <summary>
+    /// As <see cref="Text"/>, but what it replaces is masked character for character (<see cref="PseudonymText.Mask"/>), so
+    /// every offset into the text stays an offset into the record's own (the release workbench's spans). A user who sees the
+    /// true name gets the text as written, recorded as <see cref="Text"/> records it.
+    /// </summary>
+    public string? Masked(string? text)
+    {
+        if (text is null || _substitution.IsNothing)
+            return text;
+        var masked = _substitution.Masked(text);
+        if (!SeesTrueName)
+            return masked;
+        if (!string.Equals(masked, text, StringComparison.Ordinal))
+            RecordShownIn(text);
+        return text;
+    }
+
+    /// <summary>
+    /// For a user who sees the true name, the text with the victims' details replaced by the pseudonym, as a user who may
+    /// not see them is shown it: what a holder of <see cref="Permissions.RecordsPseudonym"/> saves to correct text that
+    /// names a victim (roadmap 1.27, the correction of free text). Null when the text holds none of their details, and
+    /// always for anyone else (they are shown that text already). Nothing is recorded: it reveals nothing.
+    /// </summary>
+    public string? Corrected(string? text)
+    {
+        if (text is null || _substitution.IsNothing || !SeesTrueName)
+            return null;
+        var replaced = _substitution.Text(text);
+        return string.Equals(replaced, text, StringComparison.Ordinal) ? null : replaced;
+    }
+
+    /// <summary>Records each victim whose own details <paramref name="text"/> holds: only they were shown.</summary>
+    private void RecordShownIn(string text)
+    {
+        foreach (var victim in _substitution.Victims)
+            if (!string.Equals(PseudonymText.Substitute(text, victim.Terms, victim.Kept), text, StringComparison.Ordinal))
+                Record(victim);
     }
 
     /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>

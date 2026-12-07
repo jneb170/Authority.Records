@@ -577,4 +577,11 @@ internal sealed class PseudonymSubstitution
     /// <summary>The text with the victims' names, phones, street lines and dates of birth replaced; null stays null.</summary>
     public string? Text(string? text) =>
         text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
+
+    /// <summary>
+    /// The text with what <see cref="Text"/> replaces masked character for character (<see cref="PseudonymText.Mask"/>), so
+    /// offsets into it are offsets into the text; null stays null.
+    /// </summary>
+    public string? Masked(string? text) =>
+        text is null || _terms.Count == 0 ? text : PseudonymText.Mask(text, (IReadOnlyCollection<ProtectedTerm>)_terms, (IReadOnlyCollection<string>)_kept);
 }

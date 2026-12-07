@@ -39,12 +39,13 @@ public sealed class GetCasesPageQueryValidator : AbstractValidator<GetCasesPageQ
 public sealed class GetCasesPageHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IUserLookupService users) : IRequestHandler<GetCasesPageQuery, PagedResult<CaseListItemDto>>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetCasesPageQuery, PagedResult<CaseListItemDto>>
 {
     public async Task<PagedResult<CaseListItemDto>> Handle(GetCasesPageQuery request, CancellationToken cancellationToken)
     {
         var (items, total, page) = await CaseQueueReader.ReadPageAsync(
-            db, tenantProvider, users, request.Queue, request.InvestigatorUserId, request.Search,
+            db, tenantProvider, users, currentUser, request.Queue, request.InvestigatorUserId, request.Search,
             request.PageNumber, request.PageSize, cancellationToken);
         return new PagedResult<CaseListItemDto>(items, total, page, request.PageSize);
     }

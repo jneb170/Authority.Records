@@ -271,6 +271,8 @@ public sealed class GetIncidentReviewHandler(
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, incident.JurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
+        // Victim pseudonyms (roadmap 1.27): comments, amendment and reopen reasons as the caller may see them.
+        var screen = (await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, currentUser, [incident.Id], cancellationToken)).For(incident.Id);
         var history = incident.Reviews
             .OrderByDescending(r => r.SubmittedAtUtc)
             .Select(r => new IncidentReviewEntryDto(
@@ -278,7 +280,7 @@ public sealed class GetIncidentReviewHandler(
                 r.Outcome, ReviewOutcomes.Label(r.Outcome),
                 r.DecidedByUserId, NameOf(r.DecidedByUserId), r.DecidedAtUtc,
                 r.IsSelfApproval, r.NibrsErrorCount, r.NibrsWarningCount,
-                mayReadComments ? r.Comments : null,
+                mayReadComments ? screen.Text(r.Comments) : null,
                 CommentsHidden: !mayReadComments && r.Comments is not null))
             .ToList();
 
@@ -291,7 +293,7 @@ public sealed class GetIncidentReviewHandler(
             incident.Amendments
                 .OrderByDescending(x => x.StartedAtUtc)
                 .Select(x => new IncidentAmendmentDto(
-                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, x.Reason,
+                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, screen.Text(x.Reason) ?? x.Reason,
                     IsOpen: !x.IsEnded && incident.LockedByUserId == x.UserId))
                 .ToList(),
             pendingReopen?.Id,
@@ -302,10 +304,10 @@ public sealed class GetIncidentReviewHandler(
                     // A decline's reason is for the person who asked and for those who decide, as return comments are.
                     var mayRead = canReopen || x.RequestedByUserId == me;
                     return new IncidentReopenRequestDto(
-                        x.Id, x.RequestedByUserId, NameOf(x.RequestedByUserId), x.RequestedAtUtc, x.Reason,
+                        x.Id, x.RequestedByUserId, NameOf(x.RequestedByUserId), x.RequestedAtUtc, screen.Text(x.Reason) ?? x.Reason,
                         x.Outcome, ReopenRequestOutcomes.Label(x.Outcome),
                         x.DecidedByUserId, NameOf(x.DecidedByUserId), x.DecidedAtUtc,
-                        mayRead ? x.DeclineReason : null,
+                        mayRead ? screen.Text(x.DeclineReason) : null,
                         DeclineReasonHidden: !mayRead && x.DeclineReason is not null);
                 })
                 .ToList());

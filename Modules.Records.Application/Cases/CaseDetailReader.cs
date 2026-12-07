@@ -255,7 +255,7 @@ internal static class CaseDetailReader
     }
 
     /// <summary>
-    /// The case's free text as the screen shows it (roadmap 1.27): activity summaries and strike reasons, history details
+    /// The case's free text as the screen shows it (roadmap 1.27): the incident's summary, activity summaries and strike reasons, history details
     /// and reasons, task instructions and cancel reasons, closure reasons and notes, and the disposition reason, with the
     /// details of a victim with a pseudonym on its incident replaced for a caller who may not see them. None of these is
     /// edited after it is written, so no save sends the replaced text back.
@@ -268,6 +268,10 @@ internal static class CaseDetailReader
             r is null ? null : r with { Reason = screen.Text(r.Reason), DecisionNote = screen.Text(r.DecisionNote) };
         return dto with
         {
+            Summary = dto.Summary with
+            {
+                IncidentSummary = screen.Excerpt(dto.Summary.IncidentSummary, CaseReadModel.MaxSummaryLength) ?? dto.Summary.IncidentSummary,
+            },
             DispositionReason = screen.Text(dto.DispositionReason),
             History = dto.History.Select(h => h with { Detail = screen.Text(h.Detail), Reason = screen.Text(h.Reason) }).ToList(),
             Activities = dto.Activities.Select(a => a with { Summary = screen.Text(a.Summary) ?? a.Summary, StrikeReason = screen.Text(a.StrikeReason) }).ToList(),

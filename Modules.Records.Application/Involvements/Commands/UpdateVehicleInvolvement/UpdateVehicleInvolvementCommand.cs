@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
@@ -62,8 +63,34 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
         // The vehicle as the report's agency sees it; a vehicle on a report is never deleted (D19), and the report's
         // agency always sees one that was identified when it was linked (D1's last-identifier guard).
         var vehicle = await VehicleReportRules.FindVehicleAsync(_dbContext, involvement.VehicleId, cancellationToken);
+
+        // Victim pseudonyms (roadmap 1.27): a driver or owner the screen hid came with no id, so none sent back keeps them
+        // and any other is refused alike (a guess is never confirmed); damage and remarks shown with a victim's details
+        // replaced are kept as recorded, or refused if changed.
+        var submitted = request.Facts;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
+        if (involvement.DriverNameId is { } driver && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, driver, cancellationToken))
+        {
+            if (submitted.DriverNameId is not null)
+                throw LinkWithheld(nameof(submitted.DriverNameId));
+            submitted = submitted with { DriverNameId = driver };
+        }
+        if (involvement.OwnerNameId is { } owner && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
+        {
+            if (submitted.OwnerNameId is not null)
+                throw LinkWithheld(nameof(submitted.OwnerNameId));
+            submitted = submitted with { OwnerNameId = owner };
+        }
+        submitted = submitted with
+        {
+            Damage = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Damage, submitted.Damage,
+                $"{nameof(request.Facts)}.{nameof(submitted.Damage)}", cancellationToken),
+            Remarks = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Remarks, submitted.Remarks,
+                $"{nameof(request.Facts)}.{nameof(submitted.Remarks)}", cancellationToken),
+        };
+
         var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
-            _dbContext, vehicle, request.Facts, defaultPlate: false, cancellationToken, current: involvement);
+            _dbContext, vehicle, submitted, defaultPlate: false, cancellationToken, current: involvement);
         var plateChanges = facts.PlateId != involvement.PlateId;
         var userId = _tenantProvider.GetUserId();
         involvement.UpdateVehicleDetails(facts, plate, userId);
@@ -73,4 +100,7 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
                 other.ChangePlateSeen(plate, userId);
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
     }
+
+    private static ValidationException LinkWithheld(string property) =>
+        new([new FluentValidation.Results.ValidationFailure($"{nameof(UpdateVehicleInvolvementCommand.Facts)}.{property}", PseudonymScreens.LinkWithheldMessage)]);
 }

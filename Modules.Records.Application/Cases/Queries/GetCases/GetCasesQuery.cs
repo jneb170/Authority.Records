@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -53,19 +54,28 @@ public enum CaseQueue
 [RequiresPermission(Permissions.CaseRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCasesQuery(CaseQueue Queue, Guid? InvestigatorUserId = null, [property: AuditRedact(AuditMask.FreeText)] string? Search = null)
-    : IRequest<IReadOnlyList<CaseListItemDto>>;
+    : IRequest<IReadOnlyList<CaseListItemDto>>
+{
+    /// <summary>
+    /// For the cases export, which substitutes victim pseudonyms itself: the incident summaries as recorded (roadmap 1.27).
+    /// Which cases are listed are the caller's either way. Not settable from outside the application.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 public sealed class GetCasesHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IUserLookupService users) : IRequestHandler<GetCasesQuery, IReadOnlyList<CaseListItemDto>>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetCasesQuery, IReadOnlyList<CaseListItemDto>>
 {
     /// <summary>The most rows a queue returns; the cases export says so when it reaches it.</summary>
     internal const int MaxRows = 500;
 
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
         => (await CaseQueueReader.ReadPageAsync(
-            db, tenantProvider, users, request.Queue, request.InvestigatorUserId, request.Search, 1, MaxRows, cancellationToken)).Items;
+            db, tenantProvider, users, currentUser, request.Queue, request.InvestigatorUserId, request.Search, 1, MaxRows, cancellationToken,
+            request.AsRecorded)).Items;
 }
 
 /// <summary>
@@ -78,12 +88,14 @@ internal static class CaseQueueReader
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         IUserLookupService users,
+        ICurrentUserContext currentUser,
         CaseQueue queue,
         Guid? investigatorUserId,
         string? search,
         int pageNumber,
         int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool asRecorded = false)
     {
         CaseCommandSupport.EnsureCanReadCases(db.Access);
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
@@ -105,7 +117,14 @@ internal static class CaseQueueReader
 
         var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (term is not null)
-            query = query.Where(c => c.IncidentNum.Contains(term) || c.IncidentSummary.Contains(term));
+        {
+            // Victim pseudonyms (roadmap 1.27): a summary the caller is shown with a victim's details replaced is not
+            // searched, or a true name typed here would find the case and tie the name to it.
+            var hidingText = await ScreenPseudonyms.IncidentsHidingTextAsync(db, currentUser, cancellationToken);
+            query = hidingText is null
+                ? query.Where(c => c.IncidentNum.Contains(term) || c.IncidentSummary.Contains(term))
+                : query.Where(c => c.IncidentNum.Contains(term) || (c.IncidentSummary.Contains(term) && !hidingText.Contains(c.IncidentId)));
+        }
 
         // A typed term puts the incident whose number it is first, then numbers starting with it, ahead of the queue's
         // own order, so the number a person was given is not pushed off the first page by newer cases that merely
@@ -119,8 +138,11 @@ internal static class CaseQueueReader
             ? query.OrderBy(_ => 0)
             : query.OrderBy(c => c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2);
 
-        Task<IReadOnlyList<CaseListItemDto>> MapAsync(List<CaseReadModel> rows) =>
-            CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
+        async Task<IReadOnlyList<CaseListItemDto>> MapAsync(List<CaseReadModel> rows)
+        {
+            var mapped = await CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
+            return asRecorded ? mapped : await CaseListMapper.ScreenedAsync(db, currentUser, mapped, cancellationToken);
+        }
 
         // The Stalled, Overdue and Screening orders are computed from the agency's settings, so those queues are
         // sorted after loading, as the page has always sorted them; their filters keep them to the cases that need

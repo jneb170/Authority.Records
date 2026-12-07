@@ -1,4 +1,5 @@
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -67,7 +68,7 @@ public sealed class GetMyCaseTasksHandler(
                     t with { Instructions = screen.Text(t.Instructions) ?? t.Instructions, CancelReason = screen.Text(t.CancelReason) },
                     c.IncidentRecordNumber,
                     c.IncidentNum,
-                    screen.Text(c.IncidentSummary),
+                    screen.Excerpt(c.IncidentSummary, CaseReadModel.MaxSummaryLength),
                     c.Status,
                     c.PrimaryInvestigatorUserId is { } id ? investigators.GetValueOrDefault(id) : null);
             })

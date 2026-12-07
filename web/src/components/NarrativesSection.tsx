@@ -9,7 +9,7 @@
 // leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
-import { textWithheldHint } from './PseudonymNote';
+import { PseudonymCorrection, textWithheldHint } from './PseudonymNote';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import {
   useQuery,
@@ -339,6 +339,13 @@ function NarrativeView({
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
       {/* Roadmap 1.27: the server refuses a change to text it showed with a victim's details replaced. */}
       {narrative.textWithheld && <p className={styles.muted}>{textWithheldHint}</p>}
+      {/* For a user who may see the victim's name: the text names one, and editing it offers the correction. */}
+      <PseudonymCorrection
+        corrected={narrative.contentWithPseudonym}
+        editing={false}
+        changed={false}
+        onApply={() => {}}
+      />
       {owner.renderReview?.(narrative, editing)}
       {problem !== undefined && (
         <ProblemMessage
@@ -549,6 +556,9 @@ function NarrativeEditor({
   const [notYetSaved, setNotYetSaved] = useState(false);
   // The narrative's own read answered 404: deleted meanwhile, said here even before the owner's list shows it gone.
   const [deletedHere, setDeletedHere] = useState(false);
+  // Roadmap 1.27: for a user who may see a victim's name, the server's correction of the text the editor began from (the
+  // victim's details replaced by the pseudonym), and that text, so it is offered only while the text is unchanged.
+  const [correction, setCorrection] = useState<{ corrected: NarrativeValues; from: NarrativeValues }>();
   const dirty = values.title !== saved.title || values.content !== saved.content;
   // Whether the user has typed here: until then a fresh read may replace what the editor shows.
   const typed = useRef(false);
@@ -608,6 +618,17 @@ function NarrativeEditor({
   /** Starts the editor's text, and the version it goes with, from a read. */
   const startFrom = (fresh: Narrative) => {
     const latest = { title: fresh.title, content: fresh.content };
+    setCorrection(
+      fresh.titleWithPseudonym != null || fresh.contentWithPseudonym != null
+        ? {
+            corrected: {
+              title: fresh.titleWithPseudonym ?? fresh.title,
+              content: fresh.contentWithPseudonym ?? fresh.content,
+            },
+            from: latest,
+          }
+        : undefined,
+    );
     setValues(latest);
     setSaved(latest);
     baseVersion.current = fresh.version;
@@ -698,6 +719,8 @@ function NarrativeEditor({
       baseText.current = { title: values.title.trim(), content: values.content };
       setSaved(values);
       setNewer(undefined);
+      // The correction was made from the text this save replaced.
+      setCorrection(undefined);
       // The owner's list, and what it says an edit makes stale (the incident's readiness counts narratives with text).
       await refreshAfterChange(queryClient, owner);
       if (keepEditing) {
@@ -856,6 +879,23 @@ function NarrativeEditor({
           <StatusMessage kind="success" dismissible onDismiss={() => setKeptMessage(false)}>
             Saved. You are still editing.
           </StatusMessage>
+        )}
+        {editing && (
+          <PseudonymCorrection
+            corrected={correction?.corrected.content}
+            editing
+            changed={correction === undefined || !sameText(values, correction.from)}
+            onApply={() => {
+              if (!correction) return;
+              // As typing it would: the lock is kept, and the save sends it as the user's own text.
+              typed.current = true;
+              lock.noteActivity();
+              onActivity();
+              setValues(correction.corrected);
+              setErrors({});
+              setKeptMessage(false);
+            }}
+          />
         )}
         <NarrativeFields
           idPrefix={`narrative-${narrative.id}`}

@@ -7,6 +7,7 @@
 @implements IAsyncDisposable
 @using IncidentDetailsVo = Modules.Records.Domain.ValueObjects.IncidentDetails
 @using Modules.Records.Application.Abstractions
+@using Modules.Records.Application.Release.Pseudonyms
 @using Modules.Records.Domain.Abstractions
 @inject IIncidentService IncidentService
 @inject IIncidentReviewService Reviews
@@ -322,10 +323,34 @@ else if (_incident is not null)
                     </FormField>
                     <div class="record-field-span-2">
                         <FormField Label="Description" For="inc-desc">
-                            <InputText id="inc-desc" readonly="@(!_modifyMode)"
-                                       class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
+                            @* Roadmap 1.27: shown with a victim's details replaced, the description is kept as recorded; only a
+                               user who may see the victim's name can change it, so it is not offered for editing here. *@
+                            <InputText id="inc-desc" readonly="@(!_modifyMode || _incident?.DescriptionWithheld == true)"
+                                       class="@(_modifyMode && _incident?.DescriptionWithheld != true ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.Description" placeholder="—" />
                             <ValidationMessage For="() => _editVm.Description" />
+                            @if (_incident?.DescriptionWithheld == true)
+                            {
+                                <div class="small text-muted">@PseudonymScreens.TextWithheldMessage</div>
+                            }
+                            else if (_incident?.DescriptionWithPseudonym is { } corrected)
+                            {
+                                @if (_modifyMode)
+                                {
+                                    var changed = _editVm.Description != _incident.Details.Description;
+                                    <div class="small text-muted d-flex flex-wrap align-items-center gap-2 mt-1">
+                                        <span>@(changed
+                                            ? "This text names a victim who has a pseudonym. Undo your change, or save it, to replace their details with the pseudonym."
+                                            : "This text names a victim who has a pseudonym. Replace their name, phone, address and date of birth with it, then save.")</span>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@changed"
+                                                @onclick="() => _editVm.Description = corrected">Replace the victim's details with the pseudonym</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="small text-muted">This text names a victim who has a pseudonym. Edit it to replace their details with the pseudonym; until then, only users who may see the victim's name can change it.</div>
+                                }
+                            }
                         </FormField>
                     </div>
                     <FormField Label="CFS Number" For="inc-cfs">

@@ -82,8 +82,8 @@ public sealed class PrintIncidentReportHandler(
             throw new UnauthorizedAccessException("Printing an incident needs permission to read incidents.");
 
         var incident = request.Id is { } id
-            ? await sender.Send(new GetIncidentByIdQuery(id), cancellationToken)
-            : await sender.Send(new GetIncidentByRecordNumberQuery(request.RecordNumber!.Value), cancellationToken);
+            ? await sender.Send(new GetIncidentByIdQuery(id) { AsRecorded = true }, cancellationToken)
+            : await sender.Send(new GetIncidentByRecordNumberQuery(request.RecordNumber!.Value) { AsRecorded = true }, cancellationToken);
         // The read model keeps deleted incidents (only holders of incident.delete list them); a deleted record is not printable.
         if (incident is null || incident.IsDeleted)
             throw new InvalidOperationException("Incident record not found.");

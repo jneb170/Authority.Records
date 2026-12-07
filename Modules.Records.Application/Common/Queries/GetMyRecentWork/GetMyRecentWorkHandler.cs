@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -26,7 +27,8 @@ namespace Modules.Records.Application.Common.Queries.GetMyRecentWork;
 public sealed class GetMyRecentWorkHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IModificationContext modificationContext)
+    IModificationContext modificationContext,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetMyRecentWorkQuery, MyRecentWorkDto>
 {
     private const int Rows = GetMyRecentWorkQuery.RowsPerSection;
@@ -127,7 +129,13 @@ public sealed class GetMyRecentWorkHandler(
                 .Take(Rows).ToListAsync(cancellationToken))
             .Select(x => Name(x, me)));
 
-        return new MyRecentWorkDto(drafts, draftCount, Newest(recent).Take(Rows).ToList());
+        var shown = Newest(recent).Take(Rows).ToList();
+        // Victim pseudonyms (roadmap 1.27): an incident's description naming one, replaced for a caller who may not see the name.
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser,
+            drafts.Concat(shown).Where(x => x.RecordType == "Incident").Select(x => (Guid?)x.RecordId), cancellationToken);
+        MyWorkItemDto Screened(MyWorkItemDto x) =>
+            x.RecordType == "Incident" ? x with { Description = screens.For(x.RecordId).Text(x.Description) } : x;
+        return new MyRecentWorkDto(drafts.Select(Screened).ToList(), draftCount, shown.Select(Screened).ToList());
     }
 
     /// <summary>

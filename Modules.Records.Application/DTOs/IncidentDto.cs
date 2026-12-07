@@ -49,6 +49,36 @@ public sealed record IncidentDto(
     /// </summary>
     public Guid Version { get; init; }
 
+    /// <summary>
+    /// The description names a victim who has a pseudonym and was shown with their name, phone, address or date of birth
+    /// replaced, since the caller may not see them (roadmap 1.27). Only a user who may can change it; a save that sends it
+    /// back as shown keeps the description as recorded.
+    /// </summary>
+    public bool DescriptionWithheld { get; init; }
+
+    /// <summary>
+    /// For a caller who sees a victim's true name: the description with the details of each victim with a pseudonym on the
+    /// incident replaced by the pseudonym, as others are shown it, to save in its place (roadmap 1.27, the correction of
+    /// free text that names a victim). Null when the description holds none, or for anyone else.
+    /// </summary>
+    public string? DescriptionWithPseudonym { get; init; }
+
+    /// <summary>The incident as a screen shows it under <paramref name="screen"/> (roadmap 1.27).</summary>
+    internal IncidentDto Screened(Release.Pseudonyms.ScreenSubstitution screen, bool withCorrection)
+    {
+        if (screen.IsNothing)
+            return this;
+        var description = screen.Text(Details.Description) ?? Details.Description;
+        return this with
+        {
+            Details = Details with { Description = description },
+            VoidReason = screen.Text(VoidReason),
+            ReopenReason = screen.Text(ReopenReason),
+            DescriptionWithheld = !string.Equals(description, Details.Description, StringComparison.Ordinal),
+            DescriptionWithPseudonym = withCorrection ? screen.Corrected(Details.Description) : null,
+        };
+    }
+
     /// <summary>The incident, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, Id, RecordNumber);
 

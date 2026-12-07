@@ -21,7 +21,14 @@ public sealed record GetIncidentsPageQuery(
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)
-    : IRequest<IncidentsPage>;
+    : IRequest<IncidentsPage>
+{
+    /// <summary>
+    /// For the list export, which substitutes victim pseudonyms itself: the descriptions as recorded (roadmap 1.27). Which
+    /// incidents are listed, and their order, are the caller's either way. Not settable from outside the application.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 /// <summary>
 /// The same page over the agency's soft-deleted incidents, so a supervisor can find a deleted

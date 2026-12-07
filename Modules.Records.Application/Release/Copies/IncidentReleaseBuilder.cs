@@ -113,7 +113,7 @@ public sealed class IncidentReleaseBuilder(
     {
         if (!currentUser.HasPermission(Permissions.IncidentRead))
             throw new UnauthorizedAccessException("A release copy needs permission to read incidents.");
-        var incident = await sender.Send(new GetIncidentByIdQuery(incidentId), cancellationToken);
+        var incident = await sender.Send(new GetIncidentByIdQuery(incidentId) { AsRecorded = true }, cancellationToken);
         if (incident is null || incident.IsDeleted)
             throw new InvalidOperationException("Incident record not found.");
 

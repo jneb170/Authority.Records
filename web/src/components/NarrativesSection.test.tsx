@@ -130,6 +130,36 @@ describe('NarrativesSection and victim pseudonyms (roadmap 1.27)', () => {
     expect(screen.getByText(/Only a user who may see the victim’s name can change it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
   });
+
+  it('offers a user who sees the true name the server’s correction, saved as any edit is', async () => {
+    mock.list.mockResolvedValue([
+      narrative({
+        title: 'Statement of Pseudovictim',
+        content: 'Alma Pseudovictim called.',
+        titleWithPseudonym: 'Statement of [A.B.]',
+        contentWithPseudonym: '[A.B.] called.',
+      }),
+    ]);
+    show();
+    expect(await screen.findByText(/Edit it to replace their details with the pseudonym/)).toBeInTheDocument();
+    const { editor, text, title } = await openEditor();
+
+    await userEvent.click(
+      within(editor).getByRole('button', { name: /Replace the victim’s details with the pseudonym/ }),
+    );
+    expect(title).toHaveValue('Statement of [A.B.]');
+    expect(text).toHaveValue('[A.B.] called.');
+    // Offered from the text it was made from only: once applied, the text differs, so it is not offered again.
+    expect(within(editor).getByRole('button', { name: /Replace the victim’s details/ })).toBeDisabled();
+
+    await userEvent.click(within(editor).getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith(
+        'n1',
+        expect.objectContaining({ title: 'Statement of [A.B.]', content: '[A.B.] called.' }),
+      ),
+    );
+  });
 });
 
 describe('NarrativesSection keeps what was typed', () => {

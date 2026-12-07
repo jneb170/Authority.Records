@@ -1,3 +1,6 @@
+import { Button } from './Button';
+import { StatusMessage } from './StatusMessage';
+
 /**
  * A victim pseudonym on an internal screen (roadmap 1.27). Where the agency's screens show pseudonyms, the server puts the
  * pseudonym in place of a victim's name for a user who may not see it (`withheld`), and beside it for one who may, whose
@@ -25,3 +28,46 @@ export function PseudonymNote({
 /** What a form says about free text shown with a victim's details replaced, which only a user who may see them can change. */
 export const textWithheldHint =
   'This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim’s name can change it.';
+
+/**
+ * Text that names a victim who has a pseudonym, shown to a user who may see the true name (roadmap 1.27): the server sends
+ * the text with the victim's name, phone, address and date of birth replaced by the pseudonym (`corrected`), which this
+ * offers to put in the field, to be saved as any other change. Others cannot change the text until it is corrected.
+ */
+export function PseudonymCorrection({
+  corrected,
+  editing,
+  changed,
+  onApply,
+}: {
+  /** The text as corrected by the server; nothing is shown without it. */
+  corrected: string | null | undefined;
+  /** The record is being edited, so the correction can be put in the field. */
+  editing: boolean;
+  /** The field no longer holds the text the correction was made from: it would overwrite the change. */
+  changed: boolean;
+  onApply: () => void;
+}) {
+  if (!corrected) return null;
+  if (!editing)
+    return (
+      <StatusMessage kind="info">
+        This text names a victim who has a pseudonym. Edit it to replace their details with the pseudonym; until then,
+        only users who may see the victim’s name can change it.
+      </StatusMessage>
+    );
+  return (
+    <StatusMessage
+      kind="info"
+      actions={
+        <Button onPress={onApply} isDisabled={changed}>
+          Replace the victim’s details with the pseudonym
+        </Button>
+      }
+    >
+      {changed
+        ? 'This text names a victim who has a pseudonym. Undo your change, or save it, to replace their details with the pseudonym.'
+        : 'This text names a victim who has a pseudonym. Replace their name, phone, address and date of birth with it, then save.'}
+    </StatusMessage>
+  );
+}

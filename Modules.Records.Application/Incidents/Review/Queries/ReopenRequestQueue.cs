@@ -45,7 +45,8 @@ public sealed class GetReopenRequestsAwaitingDecisionHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     Domain.Abstractions.IModificationContext modificationContext,
-    IUserLookupService users)
+    IUserLookupService users,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetReopenRequestsAwaitingDecisionQuery, PagedResult<ReopenRequestQueueItemDto>>
 {
     public async Task<PagedResult<ReopenRequestQueueItemDto>> Handle(GetReopenRequestsAwaitingDecisionQuery request, CancellationToken cancellationToken)
@@ -84,10 +85,16 @@ public sealed class GetReopenRequestsAwaitingDecisionHandler(
         // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
         var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
 
-        var dtos = items.Select(x => new ReopenRequestQueueItemDto(
-            x.Incident.Id, x.Incident.RecordNumber, x.Incident.IncidentNum, x.Incident.Description, x.Incident.OccurredOn,
-            x.Request!.Id, x.Request.RequestedByUserId, names.GetValueOrDefault(x.Request.RequestedByUserId),
-            x.Request.RequestedAtUtc, x.Request.Reason)).ToList();
+        // Victim pseudonyms (roadmap 1.27): the description and the reason as the caller may see them.
+        var screens = await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, currentUser, items.Select(x => (Guid?)x.Incident.Id), cancellationToken);
+        var dtos = items.Select(x =>
+        {
+            var screen = screens.For(x.Incident.Id);
+            return new ReopenRequestQueueItemDto(
+                x.Incident.Id, x.Incident.RecordNumber, x.Incident.IncidentNum, screen.Text(x.Incident.Description) ?? x.Incident.Description,
+                x.Incident.OccurredOn, x.Request!.Id, x.Request.RequestedByUserId, names.GetValueOrDefault(x.Request.RequestedByUserId),
+                x.Request.RequestedAtUtc, screen.Text(x.Request.Reason) ?? x.Request.Reason);
+        }).ToList();
 
         return new PagedResult<ReopenRequestQueueItemDto>(dtos, total, page, request.PageSize);
     }

@@ -52,7 +52,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<NibrsReportState> NibrsReportStates => throw new NotImplementedException();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
     public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
-    public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+    // Read by every save of free text (roadmap 1.27): none is recorded here.
+    public DbSet<VictimPseudonym> VictimPseudonyms { get; set; } = null!;
     public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
     public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
@@ -149,6 +150,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         ConfigureEntity<CitationChargeLink>(modelBuilder);
         ConfigureEntity<PicklistItem>(modelBuilder);
         ConfigureEntity<LocationReadModel>(modelBuilder);
+        modelBuilder.Entity<VictimPseudonym>().Ignore(x => x.DutiesDone);
+        ConfigureEntity<VictimPseudonym>(modelBuilder);
     }
 
     private static void ConfigureEntity<TEntity>(ModelBuilder modelBuilder)

@@ -10,6 +10,9 @@ import type { ReleaseCopyElement, ReleaseReason, ReleaseSpanInput } from './api'
 import { findOccurrences, pieces, placeholderOf, spansOf } from './copyText';
 import styles from './release.module.css';
 
+/** What stands in, character for character, for a victim's details a preparer may not see (`PseudonymText.MaskCharacter`). */
+const victimMask = '\u2588';
+
 /** The record text with the copy's runs marked. `data-skip` marks what is not the record's text (for selection offsets). */
 export function MarkedText({
   element,
@@ -152,6 +155,13 @@ export function FreeTextReview({
         <li>
           <span className={styles.replacement}>[…]</span> what the copy prints instead
         </li>
+        {(element.value ?? '').includes(victimMask) && (
+          // Roadmap 1.27: the server masks, character for character, a victim's details you may not see.
+          <li>
+            <span aria-hidden="true">{victimMask.repeat(3)}</span> a victim’s details you may not see (a pseudonym is on
+            file)
+          </li>
+        )}
       </ul>
       <MarkedText element={element} reasons={reasons} clerkSpans={spans} textRef={textRef} id={textId} />
       {canDecide && (

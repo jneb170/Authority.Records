@@ -341,7 +341,7 @@ public sealed class ExportIncidentListHandler(ISender sender, IApplicationDbCont
             ("created from", f?.CreatedFrom), ("created to", f?.CreatedTo)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
         return await Exporter.ExportAsync(ExportShapes.Incidents(Context, withArrests: Db.Access.CanReadArrests, new ExportPseudonyms(Db)),
-            async (s, page, ct) => (await s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct)).Page,
+            async (s, page, ct) => (await s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize, AsRecorded = true }, ct)).Page,
             description, cancellationToken);
     }
 }
@@ -437,7 +437,7 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
         Cases.CaseCommandSupport.EnsureCanReadCases(Db.Access);
         await PrepareAsync(cancellationToken);
         var q = request.Query;
-        var rows = await _sender.Send(q, cancellationToken);
+        var rows = await _sender.Send(q with { AsRecorded = true }, cancellationToken);
         var description = ExportShapes.Describe(
             ("queue", q.Queue.ToString()), ("investigator", q.InvestigatorUserId), ("search", q.Search));
         IReadOnlyList<string>? notes = rows.Count >= CaseQueryLimit

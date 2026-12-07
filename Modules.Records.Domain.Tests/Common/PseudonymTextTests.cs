@@ -202,4 +202,28 @@ public sealed class PseudonymTextTests
         Assert.Equal("", PseudonymText.Substitute("", [Name("Alma")]));
         Assert.Equal("Alma", PseudonymText.Substitute("Alma", []));
     }
+
+    [Fact]
+    public void Mask_hides_what_Substitute_replaces_character_for_character_and_keeps_every_offset()
+    {
+        var terms = new ProtectedTerm[] { Name("Alma"), Name("Alma Pseudovictim"), new("512-555-0147", IsPhone: true, null) };
+        const string text = "Alma Pseudovictim called\nfrom 512-555-0147. Almanac Street.";
+
+        var masked = PseudonymText.Mask(text, terms);
+
+        Assert.Equal(text.Length, masked.Length);
+        var m = PseudonymText.MaskCharacter;
+        Assert.Equal($"{new string(m, 17)} called\nfrom {new string(m, 12)}. Almanac Street.", masked);
+    }
+
+    [Fact]
+    public void Mask_keeps_line_breaks_inside_a_masked_stretch_and_leaves_text_without_a_find_unchanged()
+    {
+        var terms = new[] { Name("Alma Pseudovictim") };
+
+        Assert.Equal($"{new string(PseudonymText.MaskCharacter, 4)}\n{new string(PseudonymText.MaskCharacter, 12)} left.",
+            PseudonymText.Mask("Alma\nPseudovictim left.", terms));
+        const string untouched = "Nobody named here.";
+        Assert.Same(untouched, PseudonymText.Mask(untouched, terms));
+    }
 }
