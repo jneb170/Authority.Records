@@ -132,10 +132,10 @@ between (1.25 PR 5).
   `IncidentEntryVersions`): each read answers it as `incidentVersion` on every entry, read
   before anything the pseudonym screens substitute, and each save takes it back as
   `expectedVersion`, a 409 `concurrency` once the incident has moved on (a withdrawn
-  victim pseudonym moves it). A client sends the version of the newest read whose entry is
-  still the one its editor opened on, else the one it opened with: a withdrawal changes a
-  screened entry (a name id, text), so it never carries an editor across one, and the
-  record's own save meanwhile does not refuse it. An arrest's or a citation's entry has no
+  victim pseudonym moves it). A client sends the version of a newer read (made as it saves)
+  whose entry is still the one its editor opened on, else the one it opened with: a
+  withdrawal changes a screened entry (a name id, text), so it never carries an editor
+  across one, and the record's own save meanwhile, by anyone, does not refuse it. An arrest's or a citation's entry has no
   incident version (no route saves one yet); a command that sends one for it is refused as
   invalid. A command that writes the record's own
   columns does move it: a description recorded in a name's profile panel changes the

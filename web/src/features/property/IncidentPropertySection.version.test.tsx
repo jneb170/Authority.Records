@@ -3,7 +3,7 @@
 // pseudonym is withdrawn the incident's version moves, so the server refuses the save rather than saving that copy.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { AgencySettings } from '../../api/agency';
@@ -112,8 +112,9 @@ it('sends the version the facts form opened with once a newer read shows the ent
   expect(await screen.findByText(/This incident was changed after you opened it/)).toBeInTheDocument();
 });
 
-it('sends a newer read’s incident version while that read shows the entry as the form opened on it', async () => {
-  // The report's own save moves the incident's version but leaves the entry as it was: the form is not refused for it.
+it('reads the entry again on save and sends its newer incident version while it is as the form opened on it', async () => {
+  // Another user's save of the report moves the incident's version but leaves the entry as it was: the form, whose list
+  // has not been read again since, is not refused for it.
   state.entries = [entry()];
   saveReportFacts.mockReset().mockResolvedValueOnce(undefined);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -124,9 +125,8 @@ it('sends a newer read’s incident version while that read shows the entry as t
   );
   await userEvent.click(await screen.findByRole('button', { name: /Edit the facts/ }));
   state.entries = [entry({ incidentVersion: 'ver-2' })];
-  await client.refetchQueries();
   await userEvent.click(screen.getByRole('button', { name: 'Save the facts' }));
 
-  expect(saveReportFacts).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(saveReportFacts).toHaveBeenCalledTimes(1));
   expect(saveReportFacts.mock.calls[0]?.[3]).toBe('ver-2');
 });

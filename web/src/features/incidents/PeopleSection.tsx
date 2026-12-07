@@ -476,10 +476,11 @@ function PersonRowForm({
   const queryClient = useQueryClient();
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
-  // The row the editor opened on and the incident's version it was read with (roadmap 1.27 follow-up). The save sends
-  // the version of the newest read whose row is still that one, else this one: a row opened while a victim's pseudonym
-  // was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the screened description over
-  // the recorded one, and the report's own save meanwhile, which leaves the row as it was, does not refuse it.
+  // The row the editor opened on and the incident's version it was read with (roadmap 1.27 follow-up). The save reads
+  // the row again and sends that read's version while the row is still the one opened on, else this one: a row opened
+  // while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the
+  // screened description over the recorded one, and the report's save meanwhile, by this user or another, which leaves
+  // the row as it was, does not refuse it.
   const [opened] = useState(() => ({ row: personRowSnapshot(p), version: p.incidentVersion ?? null }));
   const [issues, setIssues] = useState<Partial<Record<PersonRowField, string>>>({});
   // The server's validation messages that name no field of the row, listed in the summary.
@@ -517,9 +518,12 @@ function PersonRowForm({
     setProblem(undefined);
     setSending(true);
     try {
+      const now = (await queryClient.fetchQuery({ ...incidentPersonsQuery(incidentId), staleTime: 0 })).people.find(
+        (r) => r.involvementId === p.involvementId,
+      );
       const saved = await updatePerson(incidentId, p.involvementId, {
         ...toUpdateRequest(values, takesAge),
-        expectedVersion: personRowSnapshot(p) === opened.row ? (p.incidentVersion ?? null) : opened.version,
+        expectedVersion: now && personRowSnapshot(now) === opened.row ? (now.incidentVersion ?? null) : opened.version,
       });
       await onSaved(saved.involvementId);
     } catch (err) {

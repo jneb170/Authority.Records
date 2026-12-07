@@ -493,15 +493,14 @@ describe('changing the people', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 
-  it('sends a newer read’s incident version while that read shows the row as its editor opened on it', async () => {
-    // The report's own save (or anyone's) moves the incident's version but leaves the row as it was: the editor is not
-    // refused for it.
+  it('reads the row again on save and sends its newer incident version while the row is as its editor opened on it', async () => {
+    // Another user's save of the report moves the incident's version but leaves the row as it was: the editor, whose
+    // list has not been read again since, is not refused for it.
     persons = { people: [person()], arrestees: [] };
     updatePerson.mockResolvedValueOnce({ involvementId: 'inv-1' });
-    const { client } = show(all);
+    show(all);
     await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
     persons = { people: [person({ incidentVersion: 'ver-2' })], arrestees: [] };
-    await client.refetchQueries();
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(updatePerson).toHaveBeenLastCalledWith(
       'inc-1',
@@ -703,6 +702,8 @@ describe('changing the people', () => {
     const form = save.closest('form') as HTMLFormElement;
     form.requestSubmit();
     form.requestSubmit();
+    // The save reads the row again first (roadmap 1.27 follow-up), then sends it once.
+    await waitFor(() => expect(updatePerson).toHaveBeenCalled());
     expect(updatePerson).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(cancel).toBeDisabled());
     resolveSave({ involvementId: 'inv-1' });

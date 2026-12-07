@@ -1026,10 +1026,11 @@ function FactsForm({
     shouldFocusError: false,
     defaultValues: factsOf(entry),
   });
-  // The facts the form opened on and the incident's version they were read with (roadmap 1.27 follow-up). The save sends
-  // the version of the newest read whose entry is still that one, else this one: a form opened while a victim's
-  // pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the screened remarks,
-  // or the missing owner, over the ones recorded, and the report's own save meanwhile does not refuse it.
+  // The facts the form opened on and the incident's version they were read with (roadmap 1.27 follow-up). The save reads
+  // the entry again and sends that read's version while the entry is still the one opened on, else this one: a form
+  // opened while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving
+  // the screened remarks, or the missing owner, over the ones recorded, and the report's save meanwhile, by this user or
+  // another, does not refuse it.
   const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
   const queryClient = useQueryClient();
   const { control, handleSubmit, formState } = form;
@@ -1043,11 +1044,14 @@ function FactsForm({
       setProblem(undefined);
       setUnplaced([]);
       try {
+        const now = (await queryClient.fetchQuery({ ...incidentPropertyQuery(incidentId), staleTime: 0 })).find(
+          (e) => e.involvementId === entry.involvementId,
+        );
         await saveReportFacts(
           incidentId,
           entry.involvementId,
           toFacts(v, entry.propertyDescriptionCode),
-          factsSnapshot(entry) === opened.facts ? (entry.incidentVersion ?? null) : opened.version,
+          now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
         );
         await onSaved();
       } catch (e) {
