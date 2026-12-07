@@ -293,12 +293,15 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         await _cleanup();
     }
 
+    /// <summary>No user and no agency; background work sets the jurisdiction, as the host's providers let it.</summary>
     private sealed class NoTenant : ITenantProvider
     {
+        private Guid _jurisdictionId;
+
         public Guid GetAgencyId() => Guid.Empty;
-        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetJurisdictionId() => _jurisdictionId;
         public Guid GetUserId() => Guid.Empty;
-        public void SetJurisdictionId(Guid jurisdictionId) { }
+        public void SetJurisdictionId(Guid jurisdictionId) => _jurisdictionId = jurisdictionId;
     }
 }
 

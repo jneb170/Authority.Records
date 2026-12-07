@@ -188,7 +188,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 ## Queued from the 6 December decisions
 
 - **1.4 PR 5c follow-up:** `audit.manage` for each edited Admin role, through an owner-approved data step (above). Opus 5.5
-  `xhigh`, a PR of its own.
+  `xhigh`, a PR of its own. Done: a one-time start-up step, `EditedAdminAuditManageGrant` (the spec's Progress list).
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).

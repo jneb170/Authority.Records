@@ -46,8 +46,8 @@ public sealed class EditedRoleGrantTests
 
         // Every permission the Admin default holds today is one it held then, one this step gives, one a later step gives
         // edited roles (arrest.approve, roadmap 1.1 PR 7: ArrestReviewData, to every edited role that deletes arrests;
-        // records.route, roadmap 1.3 PR 5 third part, D38: 1.3 PR 6's data step for edited roles gives it), or a new power
-        // no step gives an edited role (audit.manage, roadmap 1.4 PR 5c: it guards nothing a role could do before).
+        // records.route, roadmap 1.3 PR 5 third part, D38: 1.3 PR 6's data step for edited roles gives it; audit.manage,
+        // roadmap 1.4 PR 5c: the start-up step EditedAdminAuditManageGrant gives it to edited Admin roles).
         Assert.Empty(admin.Except(AdminWhenEditable).Except(EditedRoleGrant.AdminPermissions)
             .Except([ArrestReviewData.Permission, Permissions.RecordsRoute, Permissions.AuditManage]));
 
