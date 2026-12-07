@@ -61,18 +61,21 @@ public sealed class PrintCaseReportHandler(
         if (!currentUser.HasPermission(Permissions.CaseRead))
             throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
 
-        // The case page reads a case by its incident; the API names the case itself. Either way through the incidents
-        // the user can see (roadmap 1.3), whose soft-delete filter applies: a deleted incident's case is not printable.
+        // The case page reads a case by its incident; the API names the case itself. Either way through the cases the user
+        // can see (roadmap 1.3) and their incidents' soft-delete filter: a deleted incident's case is not printable.
         var access = db.Access;
         if (!access.CanReadCases)
             throw new InvalidOperationException("Case record not found.");
+        // The case decides, by its own Visibility filter (which covers it by the unit it is assigned to as well as by its
+        // incident's: owner, 6 December 2026, 15:41 UTC); its incident is read to decide (past its own Visibility filter, which a
+        // reader of the case may not pass), only to find the case by its number; a deleted incident's case is not printable.
+        var cases = from c in db.Cases.AsNoTracking()
+                    join i in db.Incidents.AsNoTracking().ReadToDecide(access) on c.IncidentId equals i.Id
+                    where !i.IsDeleted
+                    select new { c.Id, i.RecordNumber };
         var incidentRecordNumber = request.IncidentRecordNumber is { } byNumber
-            ? await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => i.RecordNumber == byNumber)
-                .Select(i => (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken)
-            : await (from c in db.Cases.AsNoTracking()
-                     join i in db.Incidents.AsNoTracking().WhereVisibleTo(access) on c.IncidentId equals i.Id
-                     where c.Id == request.CaseId
-                     select (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken);
+            ? await cases.Where(x => x.RecordNumber == byNumber).Select(x => (long?)x.RecordNumber).FirstOrDefaultAsync(cancellationToken)
+            : await cases.Where(x => x.Id == request.CaseId).Select(x => (long?)x.RecordNumber).FirstOrDefaultAsync(cancellationToken);
         if (incidentRecordNumber is null)
             throw new InvalidOperationException("Case record not found.");
 

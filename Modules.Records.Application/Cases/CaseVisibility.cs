@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Cases;
 
@@ -8,13 +9,35 @@ namespace Modules.Records.Application.Cases;
 /// visible only to a user who may see deleted incidents (<see cref="RecordAccess.CanSeeDeletedIncidents"/>), and is not
 /// found for anyone else, by id, by the incident's number and by every command. Queues and counts leave it out for
 /// everyone already (<see cref="CaseReadModelQueries.Listed"/>).
+/// <para>
+/// A restricted case is covered by the unit it is assigned to as well as by its incident's (owner, 6 December 2026,
+/// 15:41 UTC), so a reader of the case may not see its incident: whether that incident is deleted is read to decide, and
+/// what prints or changes the incident itself refuses such a reader (<see cref="EnsureIncidentSeenAsync"/>).
+/// </para>
 /// </summary>
 internal static class CaseVisibility
 {
     /// <summary>True when the case's incident is deleted and the reader may not see deleted incidents.</summary>
     public static async Task<bool> IsHiddenAsDeletedAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
         => !db.Access.CanSeeDeletedIncidents
-           && await db.Incidents
-               .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+           // Read to decide: a reader of the case may not see its incident, and its deletion must still hide the case.
+           && await db.Incidents.ReadToDecide(db.Access)
                .AnyAsync(i => i.Id == incidentId && i.IsDeleted, cancellationToken);
+
+    /// <summary>
+    /// Refuses <paramref name="what"/> (a sentence's subject, such as "Filing this case") to a reader of the case who may not
+    /// see its incident, naming why, where the work prints the incident's facts or changes the incident: a reader covered
+    /// only by the unit the case is assigned to. Not a "not found": they see the case. Lets everything else through,
+    /// a missing incident included, for the caller's own checks.
+    /// </summary>
+    public static async Task EnsureIncidentSeenAsync(
+        IApplicationDbContext db, Guid incidentId, string what, CancellationToken cancellationToken)
+    {
+        if (await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AnyAsync(i => i.Id == incidentId, cancellationToken))
+            return;
+        if (await db.Incidents.ReadToDecide(db.Access).AnyAsync(i => i.Id == incidentId, cancellationToken))
+            throw new UnauthorizedAccessException(
+                $"{what} needs sight of the case's incident, which is restricted from you: you see the case through the unit it is "
+                + "assigned to. Ask the case's investigator, or someone who may see the incident.");
+    }
 }

@@ -194,8 +194,11 @@ public static class CaseFilingSupport
             .Where(c => ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, cancellationToken);
 
+        // Read to decide: a reader of the case may not see its incident (a case is covered by the unit it is assigned to as
+        // well as by its incident's), and the offense date must still decide which charges were in effect. Never shown.
         var occurredUtc = await db.Incidents.AsNoTracking()
-            .Where(i => i.Id == caseRecord.IncidentId)
+            .ReadToDecide(db.Access)
+            .Where(i => i.Id == caseRecord.IncidentId && !i.IsDeleted)
             .Select(i => i.OccurredOn)
             .FirstOrDefaultAsync(cancellationToken);
 

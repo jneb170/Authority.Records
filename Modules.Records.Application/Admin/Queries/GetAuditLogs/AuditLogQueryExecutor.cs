@@ -374,6 +374,24 @@ internal static class AuditLogQueryExecutor
             owners.AddRange(cases.Select(c => (c.Id, c.IncidentId)));
             foreach (var c in cases.Where(c => c.AssignedUnitId is not null))
                 caseOfPart[c.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
+
+            // A task's or an activity's row is typed Case with its own id (its incident is in its payload): its case decides it too.
+            var partIds = caseIds.Except(cases.Select(c => c.Id)).ToList();
+            if (partIds.Count > 0)
+            {
+                var caseOfTaskOrActivity = (await db.CaseTasks.AsNoTracking().Where(t => partIds.Contains(t.Id))
+                        .Select(t => new { t.Id, t.CaseId }).ToListAsync(cancellationToken))
+                    .Concat(await db.CaseActivities.AsNoTracking().Where(a => partIds.Contains(a.Id))
+                        .Select(a => new { a.Id, a.CaseId }).ToListAsync(cancellationToken))
+                    .ToList();
+                var ofTheirCases = caseOfTaskOrActivity.Select(p => p.CaseId).Distinct().ToList();
+                var assignedCases = ofTheirCases.Count == 0 ? [] : await db.Cases.ReadToDecide(access)
+                    .Where(c => ofTheirCases.Contains(c.Id) && c.AssignedUnitId != null)
+                    .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+                foreach (var part in caseOfTaskOrActivity)
+                    if (assignedCases.FirstOrDefault(c => c.Id == part.CaseId) is { } c)
+                        caseOfPart[part.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
+            }
         }
         if (filingIds.Count > 0)
         {

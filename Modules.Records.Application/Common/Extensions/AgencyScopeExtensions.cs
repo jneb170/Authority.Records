@@ -408,7 +408,7 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
-    /// A marker in <see cref="RecordAllows(RecordAccess, bool)"/>'s template, replaced before EF Core sees it: true when the
+    /// A marker in <see cref="RecordAllows(RecordAccess, UnitOf)"/>'s template, replaced before EF Core sees it: true when the
     /// restricted record <paramref name="record"/> carries a category of <paramref name="mask"/> the user does not qualify for
     /// on it by permission, its owning unit being <paramref name="owningUnit"/> (or looked up).
     /// </summary>

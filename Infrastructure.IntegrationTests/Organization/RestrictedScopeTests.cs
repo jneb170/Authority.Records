@@ -11,7 +11,10 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetCasesPage;
@@ -63,6 +66,18 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         // Another user's access (a lock holder's), from their role in this agency, as Identity would give it.
         services.AddScoped<IUserRecordAccess>(sp => new RoleRecordAccess(
             _roles, sp.GetRequiredService<IAgencyRolePermissions>(), sp.GetRequiredService<IUserOrganization>()));
+        // The prints read the agency's logo; none is stored here.
+        services.AddSingleton<IMugshotStorageService, NoFiles>();
+    }
+
+    private sealed class NoFiles : IMugshotStorageService
+    {
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) => Task.FromResult<Stream?>(null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     /// <summary>
@@ -304,12 +319,79 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.False(await CaseSeenAsync(OfficerA, caseId));
     }
 
+    /// <summary>
+    /// A case seen through the unit it is assigned to prints as it opens, by its own id and by its incident's number,
+    /// although its incident stays hidden from the reader (the print and the scope check find the case by its incident).
+    /// </summary>
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_prints_by_its_id_and_its_incidents_number()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
+
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId)));
+        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
+        AsAdminA();
+    }
+
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_is_not_found_once_its_hidden_incident_is_deleted()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsDeleted, true));
+
+        // D30: a case follows its incident; whether the incident is deleted is read past its Visibility filter, which the
+        // reader of the case does not pass.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Null(await Send(new GetCaseByIdQuery(caseId)));
+        AsAdminA();
+    }
+
+    [Fact]
+    public async Task Clearing_the_incident_of_a_case_seen_only_through_its_unit_is_refused_with_the_reason()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit,
+            Permissions.CaseWork, Permissions.CaseSupervise, Permissions.IncidentClear);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CloseCaseCommand(caseId,
+            CaseDispositions.ClearedExceptionally, "Prosecution declined.",
+            new CaseClearanceInput("D", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), true))));
+        Assert.Contains("needs sight of the case's incident", refused.Message);
+        AsAdminA();
+    }
+
     [Fact]
     public async Task A_case_seen_through_the_unit_it_is_assigned_to_is_logged_on_that_grant_and_its_audit_rows_are_shown()
     {
         var layout = await LayoutAsync();
         var covered = await OpenCaseAsync(layout.ByA3, layout.North);
         var outside = await OpenCaseAsync(layout.ByA2, layout.South);
+        // A task on each: its rows are typed Case with the task's own id, the incident in their payload.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        var coveredTask = await Send(new AssignCaseTaskCommand(covered, "WitnessInterview", "Canvass the street.", Investigator, due));
+        var outsideTask = await Send(new AssignCaseTaskCommand(outside, "WitnessInterview", "Canvass the street.", Investigator, due));
         await SensitiveAsync(layout.ByA3, layout.ByA2);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.AuditRead);
@@ -332,13 +414,19 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             Assert.Equal(outside, refused.AggregateId);
         }
 
-        // The rows about the covered case keep their text; those about the other are withheld.
+        // The rows about the covered case and its task keep their text; those about the other are withheld.
         var aboutCovered = rows.Where(r => r.AggregateId == covered && r.EventType != IRestrictedRecordAccessLog.Opened).ToList();
         Assert.NotEmpty(aboutCovered);
         Assert.All(aboutCovered, r => Assert.False(r.RecordRestricted));
         var aboutOutside = rows.Where(r => r.AggregateId == outside && r.EventType != IRestrictedRecordAccessLog.Refused).ToList();
         Assert.NotEmpty(aboutOutside);
         Assert.All(aboutOutside, r => Assert.True(r.RecordRestricted));
+        var aboutCoveredTask = rows.Where(r => r.AggregateId == coveredTask).ToList();
+        Assert.NotEmpty(aboutCoveredTask);
+        Assert.All(aboutCoveredTask, r => Assert.False(r.RecordRestricted));
+        var aboutOutsideTask = rows.Where(r => r.AggregateId == outsideTask).ToList();
+        Assert.NotEmpty(aboutOutsideTask);
+        Assert.All(aboutOutsideTask, r => Assert.True(r.RecordRestricted));
     }
 
     [Fact]
