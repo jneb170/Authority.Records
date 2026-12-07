@@ -637,6 +637,10 @@ picklist ids on the shared item, a local role picklist mapped to NIBRS loss type
 
 ### Phase 6: Organization index
 
+Status: specified 2026-12-07 as roadmap 1.13 in `Documents/specs/1.13-organization-index.md`, which refines the
+list below: organizations stay in the name index (open decision 1), with a fixed organization type and no gang type,
+contacts in place of member links, and no gang data, which is left to its own item under the legal process.
+
 - Organization type (gang, school, shopping centre, government body, other agency,
   business), aliases and trade names, tracked history of name and location changes,
   contacts, and dated member links to persons with a role and source.
@@ -668,7 +672,8 @@ picklist ids on the shared item, a local role picklist mapped to NIBRS loss type
 These were proposed to the project owner and not yet answered. Confirm before the phase
 that depends on each.
 
-1. **Organizations (phase 6).** Recommended: extend the name index with an organization
+1. **Organizations (phase 6).** Taken by `Documents/specs/1.13-organization-index.md` (D1) as recommended, subject
+   to its owner question 1. Recommended: extend the name index with an organization
    type instead of adding a new aggregate. The standard permits it, existing `Business`
    names and snapshots stay valid, and one search box finds both. A separate aggregate is
    the better choice only if gang intelligence needs its own retention rules.

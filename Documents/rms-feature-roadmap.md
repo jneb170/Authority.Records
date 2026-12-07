@@ -214,7 +214,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.12-location-index.md`, ten build PRs; re-sized from M to L by the owner on 7 December 2026): location kinds with intersections, numeric coordinates with a source and the legacy text read in the background, a per-agency geofile of dated boundary versions, areas stamped on reports at their event date, premise hazard notes kept to the writing agency, duplicate detection and search by block, area and distance |
-| 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
+| 1.13 | Organization index | 1 | M | 3 | Specified, not yet built (`Documents/specs/1.13-organization-index.md`, five build PRs; owner asked to re-size to L): organizations stay in the name index with a fixed type (no gang type, no membership), closed date, dated legal, trade and prior names, premises, business identifiers, dated and reviewed contacts, matching at the premises, a review list for existing business names, organizations at a location for 1.12, organizations as NIBRS victims |
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
@@ -724,7 +724,12 @@ district is built on request only, if an agency asks for it (owner, 7 December 2
 
 ### 1.13 Organization index
 
-Effort M · Value 3 · Status: planned · See `Documents/master-indices-plan.md`, phase 6
+Effort M · Value 3 · Status: specified in `Documents/specs/1.13-organization-index.md`, not yet built · See `Documents/master-indices-plan.md`, phase 6
+
+Businesses, schools, financial institutions, government bodies, other agencies, religious and nonprofit organizations,
+kept in the name index with a fixed type, dated names and premises, identifiers and key-holder contacts. Gangs are not
+recorded here: a gang designation needs its own legal process (Code Crim. Proc. ch. 67 in Texas) and would be its own
+item, built on request.
 
 ### 1.14 Search across all indices
 
