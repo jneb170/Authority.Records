@@ -29,6 +29,12 @@ public enum AuditRetentionChange
     /// <summary>A shorter period was saved (or a different one while another waited): it waits <see cref="AuditRetention.CutDelay"/>.</summary>
     CutSaved,
 
+    /// <summary>
+    /// The chain had no trusted state (its first run, or one lost or spoiled): it keeps everything, as before retention
+    /// existed, and the saved period waits <see cref="AuditRetention.CutDelay"/>, as a cut does.
+    /// </summary>
+    Began,
+
     /// <summary>A shorter period has waited <see cref="AuditRetention.CutDelay"/> and applies.</summary>
     CutApplied,
 
@@ -113,7 +119,8 @@ public sealed class AuditRetention(
                 ? new AuditRetentionDecision(stored, null, null, AuditRetentionChange.CutApplied, applied)
                 : new AuditRetentionDecision(applied, stored, since, AuditRetentionChange.None, applied);
         }
-        return new AuditRetentionDecision(applied, stored, nowUtc, AuditRetentionChange.CutSaved, applied);
+        return new AuditRetentionDecision(applied, stored, nowUtc,
+            state is null ? AuditRetentionChange.Began : AuditRetentionChange.CutSaved, applied);
     }
 
     private async Task<AuditRetentionResult> ApplyOnceAsync(CancellationToken cancellationToken)
@@ -177,25 +184,35 @@ public sealed class AuditRetention(
         var key = await keys.CurrentAsync(cancellationToken);
         long removed = 0;
         long through = 0;
-        while (true)
+        var finished = false;
+        try
         {
-            var step = await PurgePageAsync(chainId, epoch, cutoff, days, now, key, cancellationToken);
-            removed += step.Removed;
-            through = Math.Max(through, step.Through);
-            if (!step.More)
-                break;
+            while (true)
+            {
+                var step = await PurgePageAsync(chainId, epoch, cutoff, days, now, key, cancellationToken);
+                removed += step.Removed;
+                through = Math.Max(through, step.Through);
+                if (!step.More)
+                    break;
+            }
+            finished = true;
         }
-
-        if (removed > 0)
+        finally
         {
-            logger.LogInformation(
-                "Audit retention removed {Removed} entries of chain {ChainId} older than {Cutoff:u} ({Days}-day retention), through entry {Through}.",
-                removed, chainId, cutoff, days, through);
-            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionApplied, Writer, "Information",
-                jurisdictionId, agencyId,
-                $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {Day(cutoff)} under a {days:N0}-day retention.",
-                new { chainId, epoch, removed, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through },
-                cancellationToken);
+            // Whatever stops the run (an error, the host stopping), the pages already removed are recorded: each has its
+            // checkpoint, and the row says how many went (CJIS AU-2 c (5)). Not the run's token, which may be cancelled.
+            if (removed > 0)
+            {
+                logger.LogInformation(
+                    "Audit retention removed {Removed} entries of chain {ChainId} older than {Cutoff:u} ({Days}-day retention), through entry {Through}{Stopped}.",
+                    removed, chainId, cutoff, days, through, finished ? "" : "; the run stopped before it finished");
+                await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionApplied, Writer, "Information",
+                    jurisdictionId, agencyId,
+                    $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {Day(cutoff)} under a {days:N0}-day retention" +
+                    (finished ? "." : "; the run stopped before it finished, and the next takes up the rest."),
+                    new { chainId, epoch, removed, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through, finished },
+                    CancellationToken.None);
+            }
         }
         return (removed, false);
     }
@@ -271,18 +288,23 @@ public sealed class AuditRetention(
 
         if (decision.Change != AuditRetentionChange.None)
         {
+            var keptEverything = decision.PreviousDays >= ConfigurationKeys.MaxAuditAccessRetentionDays;
+            var before = keptEverything ? "until now none was removed" : $"they were kept {decision.PreviousDays:N0}";
             var message = decision.Change switch
             {
                 AuditRetentionChange.Lengthened =>
-                    $"Access entries are kept {decision.AppliedDays:N0} days from now on (they were kept {decision.PreviousDays:N0}).",
+                    $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}).",
+                AuditRetentionChange.Began =>
+                    $"Access entries are to be kept {decision.PendingDays:N0} days: the oldest are removed from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on. Until then none is removed.",
                 AuditRetentionChange.CutSaved =>
-                    $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then they are kept {decision.AppliedDays:N0} days.",
+                    $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then {(keptEverything ? "none is removed" : $"they are kept {decision.AppliedDays:N0} days")}.",
                 AuditRetentionChange.CutApplied =>
-                    $"Access entries are kept {decision.AppliedDays:N0} days from now on (they were kept {decision.PreviousDays:N0}): the shorter period has waited 30 days.",
+                    $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}): the period has waited 30 days.",
                 _ => $"The shorter retention waiting to apply is no longer saved: access entries are still kept {decision.AppliedDays:N0} days.",
             };
             logger.LogWarning("Audit retention of chain {ChainId}: {Message}", chainId, message);
-            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionChanged, Writer, "Warning",
+            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionChanged, Writer,
+                decision.Change == AuditRetentionChange.Began ? "Information" : "Warning",
                 jurisdictionId, agencyId, message,
                 new
                 {
@@ -355,7 +377,10 @@ public sealed class AuditRetention(
         var stopped = false;
         foreach (var (id, sequence, row) in page)
         {
+            // An entry the sealer flagged (written outside the application, or whose key could not be read when sealed) is a
+            // break's evidence: kept, with everything after it, until the break is dealt with.
             if (row is null
+                || row.SealFlag is AuditSealFlags.Unauthenticated or AuditSealFlags.Unverified
                 || sequence != expected
                 || sequence > head.Sequence
                 || row.OccurredOnUtc >= cutoff

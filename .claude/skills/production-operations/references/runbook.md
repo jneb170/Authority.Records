@@ -455,7 +455,8 @@ access log's under the default; change, account and integrity entries are never 
 `auth.AuditChainCheckpoints` before it removes anything, so the verifier continues each chain from there; a run that stops
 partway leaves entries the checkpoint covers, which the next run removes. Nothing is removed in the first 30 days after
 the version that brings it: a chain with no retention state yet keeps everything, and the saved period waits 30 days, as
-any cut does. It stops at the first entry that does not check out, so a break's evidence stays until the break is dealt with, and that agency's log then grows past its period; the
+any cut does. It stops at the first entry that does not check out or that the sealer flagged (an unauthenticated
+insert, as after a rollback to an image from before 1.4 PR 5a), so a break's evidence stays until the break is dealt with, and that agency's log then grows past its period; the
 verifier reports the break. A cut of the period waits 30 days from the first run that sees it (an Integrity
 `RetentionChanged` row says when it applies), a longer period applies at once, and `AuditPurgeSuspended` keeps
 everything (a hold for litigation or an investigation). Each run logs `Audit retention: N entries removed from M access

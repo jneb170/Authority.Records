@@ -112,6 +112,36 @@ public sealed class AuditSettingsTests : IDisposable
         Assert.Single(await ReferenceRowsAsync());
     }
 
+    /// <summary>
+    /// Retention is the only thing that removes audit entries (spec, "Retention"; PR 5d): the read-model rebuild and the outbox
+    /// cleanup, run over a trail that holds change and access rows, leave every one of them.
+    /// </summary>
+    [Fact]
+    public async Task The_read_model_rebuild_and_the_outbox_cleanup_leave_every_audit_entry()
+    {
+        await Send(_admin, new SetAuditSettingsCommand(AccessRetentionDays: 730, PurgeSuspended: true));
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        List<Guid> before;
+        await using (var db = Db())
+            before = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Id).ToListAsync();
+        Assert.NotEmpty(before);
+
+        await Send(_admin, new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand());
+        using (var scope = _admin.CreateScope())
+        {
+            await new Shared.Infrastructure.Outbox.OutboxCleanupProcessor(
+                    scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Shared.Infrastructure.Outbox.OutboxCleanupProcessor>.Instance)
+                .CleanupAsync(TimeSpan.Zero);
+        }
+
+        await using (var db = Db())
+        {
+            var after = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Id).ToListAsync();
+            Assert.All(before, id => Assert.Contains(id, after));
+        }
+    }
+
     private async Task<List<AuditLogReadModel>> ReferenceRowsAsync() =>
         (await RowsAsync(AuditCategories.Of(AuditKind.Reference))).Where(r => r.RequestName == nameof(GetPicklistItemsQuery)).ToList();
 
