@@ -1,4 +1,4 @@
-// Changing an approved report (roadmap 1.1 PR 3): Modify asks why before it takes the lock, and the reason opens an
+// Changing an approved report (roadmap 1.1 PR 3; an arrest report too, #501): Modify asks why before it takes the lock, and the reason opens an
 // amendment that records who, when and why, shown on the report and in the audit trail. Asked as TakeOverDialog asks its
 // reason: the field has the focus, Enter sends, Escape cancels, a missing or refused reason is said on the field and
 // focuses it, and focus stays in the dialog while it sends.
@@ -13,7 +13,7 @@ import styles from './TakeOverDialog.module.css';
 /** ReportReviewRules.MaxAmendmentReasonLength (Modules.Records.Domain/Common/ReportApproval.cs). */
 export const amendmentReasonMaxLength = 500;
 
-/** The validator's message for a missing reason (StartIncidentAmendmentValidator), so both say the same. */
+/** The validators' message for a missing reason (StartIncidentAmendmentValidator, StartArrestAmendmentValidator), so all say the same. */
 const reasonRequired = 'Say why you are changing this approved report.';
 
 export interface AmendmentReasonDialogProps {

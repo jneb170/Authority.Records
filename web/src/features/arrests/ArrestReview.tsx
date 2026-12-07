@@ -196,6 +196,9 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
       {review.reviewStatus === 'Approved' && review.approvedAtUtc && (
         <p className={styles.note}>
           Approved{review.approvedByName ? ` by ${review.approvedByName}` : ''} on {when(review.approvedAtUtc)}.
+          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>}
+          {/* Only for whoever may change it now (#501): not a reader, and not a closed arrest. */}
+          {review.actions.canAmend && ' Changing it asks why, and the change is recorded with the reason.'}
           {review.amendmentMode === 'RequiresReapproval' &&
             ' A change to it now sends it back for approval before it is closed or finalized.'}
         </p>
@@ -253,6 +256,22 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
             </Button>
           ))}
         </div>
+      )}
+      {review.amendments.length > 0 && (
+        <details className={styles.history}>
+          <summary>Amendments after approval ({review.amendments.length})</summary>
+          <ul className={styles.amendments}>
+            {review.amendments.map((a) => (
+              <li key={a.amendmentId}>
+                {when(a.startedAtUtc)}
+                {a.userName ? `, ${a.userName}` : ''}: <span className={styles.comments}>{a.reason}</span>{' '}
+                <span className={styles.note}>
+                  ({a.isOpen ? 'being changed now' : a.firstChangedAtUtc ? 'changed' : 'nothing changed'})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {review.history.length > 0 && (
         <details className={styles.history}>
