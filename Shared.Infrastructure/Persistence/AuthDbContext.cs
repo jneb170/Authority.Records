@@ -24,6 +24,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     public DbSet<AuditChainVerification> AuditChainVerifications => Set<AuditChainVerification>();
     public DbSet<AuditChainBreak> AuditChainBreaks => Set<AuditChainBreak>();
 
+    // Roadmap 1.5 (D1): the server's record of each signed-in session, keyed by the sid its cookie carries.
+    public DbSet<Identity.UserSession> UserSessions => Set<Identity.UserSession>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -103,6 +106,22 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
             // A break is reported once, however many runs find it again.
             e.HasIndex(x => new { x.ChainId, x.Epoch, x.Sequence, x.Kind }).IsUnique();
+        });
+
+        builder.Entity<Identity.UserSession>(e =>
+        {
+            e.ToTable("UserSessions");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasMaxLength(Identity.UserSession.IdLength);
+            e.Property(s => s.UserId).IsRequired();
+            e.Property(s => s.AuthenticationMethods).IsRequired().HasMaxLength(Identity.SessionMethods.MaxLength);
+            e.Property(s => s.EndReason).HasMaxLength(Identity.SessionEndReasons.MaxLength);
+            // The rows go with the account (D1). Deleting an account ends its sessions first from PR 8; until then a cookie
+            // whose row went with its account is refused as one the server does not know.
+            e.HasOne<Identity.ApplicationUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => s.UserId);
+            // The sweeper's reads: open sessions past their limit, idle ones (PR 3a), and ended rows past 30 days.
+            e.HasIndex(s => new { s.EndedUtc, s.LastActivityUtc });
         });
 
         // The accounts' own timestamps are DateTimeOffset, which carries its offset; the audit integrity tables' are

@@ -83,6 +83,9 @@ builder.Services.Configure<Shared.Infrastructure.Names.NameDuplicateScanOptions>
     builder.Configuration.GetSection(Shared.Infrastructure.Names.NameDuplicateScanOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanService>();
 
+// Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
+builder.Services.AddHostedService<UserSessionSweeper>();
+
 // #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
 // before those columns existed, in each agency's current zone. It runs in the background once the app has
 // started (after migrations and the demo seeder), so a large database never delays /health. No-op once filled.
@@ -213,6 +216,8 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 app.UseAuthentication();
+// Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
+app.UseMiddleware<SessionStateMiddleware>();
 app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();

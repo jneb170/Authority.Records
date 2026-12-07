@@ -29,7 +29,8 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
         await PostFormAsync(client, "/account/login-mfa", ("Input.Code", ""));
         Assert.Equal(HttpStatusCode.Redirect,
             (await PostFormAsync(client, "/account/login-mfa", ("Input.Code", Totp.Code(officer.AuthenticatorKey!)))).StatusCode);
-        await client.Http.GetAsync("/Account/Logout");
+        // Signing out is the page's POST (roadmap 1.5, D23).
+        await PostFormAsync(client, "/Account/Logout");
 
         // The page's own row, and nothing from the sign-in manager: the form never reached it.
         var form = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before), r => r.UserId is null);
@@ -95,10 +96,13 @@ public sealed class DemoSignInPageAuditTests(DemoSignInPageAuditTests.SharedDemo
         Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo")).StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo")).StatusCode);
 
+        // The second session replaces the first in this browser, which gets its one end row (roadmap 1.5, D21).
         var rows = (await host.AuthenticationRowsAsync()).Skip(before).Where(r => r.EventType == "SignInWithClaims").ToList();
-        Assert.Equal([AuthenticationActions.SignIn, AuthenticationActions.SignIn], rows.Select(r => r.ActionType));
-        Assert.All(rows, r => Assert.Equal("Signed in to the demo without a password.", r.Message));
+        Assert.Equal([AuthenticationActions.SignIn, AuthenticationActions.SignIn, AuthenticationActions.SessionReplaced],
+            rows.Select(r => r.ActionType));
+        Assert.All(rows.Take(2), r => Assert.Equal("Signed in to the demo without a password.", r.Message));
         Assert.NotEqual(rows[0].SessionId, rows[1].SessionId);
+        Assert.Equal(rows[0].SessionId, rows[2].SessionId);
     }
 
     /// <summary>The demo on, with visitor accounts off: every click signs in to the one demo account.</summary>

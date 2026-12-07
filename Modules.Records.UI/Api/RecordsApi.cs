@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.UI.Services;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Api;
 
@@ -171,8 +172,9 @@ public static class RecordsApi
     /// <summary>
     /// The Identity application cookie answers an API request with 401 or 403 rather than a redirect to the
     /// sign-in or access-denied page. The cookie's flags are set explicitly: HttpOnly, SameSite=Lax (a link from
-    /// another site still opens the app signed in; a cross-site POST does not carry it), and Secure whenever the
-    /// request is HTTPS, which in production it always is (Caddy terminates TLS and forwards the scheme).
+    /// another site still opens the app signed in; a cross-site POST does not carry it). Its name and Secure flag are
+    /// <see cref="SessionCookies"/>'s (roadmap 1.5, D3): a <c>__Host-</c> cookie, Secure on every host but a loopback
+    /// one that allows insecure cookies.
     /// </summary>
     private static void ConfigureCookieForApi(IServiceCollection services)
     {

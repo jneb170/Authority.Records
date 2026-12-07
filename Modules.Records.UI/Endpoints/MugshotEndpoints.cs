@@ -57,9 +57,9 @@ public static class MugshotEndpoints
         if (mugshot is null)
             return Results.NotFound();
 
-        // Browser-only caching: never stored by shared caches/proxies, and short-lived so
-        // a revoked user doesn't keep seeing images for long.
-        httpContext.Response.Headers.CacheControl = "private, max-age=300";
+        // Never cached, not even by the browser: nothing of a record stays on a shared computer after sign-out, and a
+        // revoked user sees no image again (roadmap 1.5, D24).
+        httpContext.Response.Headers.CacheControl = "no-store";
         httpContext.Response.Headers.XContentTypeOptions = "nosniff";
 
         // Results.File disposes the stream once the response is written.

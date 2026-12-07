@@ -242,6 +242,9 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
+  # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
+  # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.
+  export Authentication__AllowInsecureCookies=true
   if [[ -n "${DEMO_CREATE_LIMIT:-}" ]]; then export Demo__RateLimit__MaxCreatesPerWindow="$DEMO_CREATE_LIMIT"; fi
   # CI's end-to-end suite signs in more visitors than the hourly cap on new visitor accounts (120); past it every
   # sign-in shares one account and the tests that need two users fail. In CI, with no cap chosen, there is none.
