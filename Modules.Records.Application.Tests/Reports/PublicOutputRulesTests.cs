@@ -90,6 +90,14 @@ public sealed class PublicOutputRulesTests
     }
 
     [Fact]
+    public void The_check_finds_the_lines_that_print_the_same_even_where_some_splits_are_withheld_whole()
+    {
+        // Hispanic 1, not Hispanic 95, unknown 2, not recorded 2: the three small figures make 5, and the lines that print
+        // the same way split it 1, 2, 2 in any order (1, 1, 3 is one of the lines always withheld whole). Each is 1 or 2.
+        Assert.Equal([Small, None, Small, Small], PublicSuppressionRules.Apply([1, 95, 2, 2], 5));
+    }
+
+    [Fact]
     public void A_few_lines_of_each_total_are_withheld_whole_so_a_line_withheld_whole_never_stands_alone()
     {
         // A figure an earlier issue withheld, now 0, beside two of 5: withholding the first 5 leaves the reader one line
@@ -256,7 +264,8 @@ public sealed class PublicOutputRulesTests
     /// The owner's ruling of 6 December (ruling 3): a total another table prints (the year's arrests table) is known, so the
     /// line protects its figures without withholding it; and where that leaves a figure with one possible value, no figure is
     /// marked "fewer than". The rules now take every line's total as known, so this holds for every table; and a line of two
-    /// figures, such as juveniles and adults, is shown or withheld whole.
+    /// figures, such as juveniles and adults, with a figure from 1 to 3 is withheld whole (at the default minimum of 5, so is
+    /// every such line with a figure under it).
     /// </summary>
     [Fact]
     public void A_total_another_table_prints_protects_nothing_and_a_figure_it_would_give_back_is_not_marked_fewer_than()

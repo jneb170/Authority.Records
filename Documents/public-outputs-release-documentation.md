@@ -62,10 +62,10 @@ These are accepted, and an agency should know them before it publishes.
    ruling 3). An issued output cannot be recalled; a correction is a new issue. Where a correction's total and other
    figures are those an earlier issue printed, the changed figure can be worked out by assuming the rest unchanged,
    whatever is withheld.
-3. **Tables issued before 7 December 2026 may show a small line the reader can work out.** Until then a line whose
+3. **Tables issued before the change of #561 may show a small line the reader can work out.** Until then a line whose
    total was under `PublicMinimumCellCount` printed its "fewer than" marks (four "fewer than 5" figures and a "fewer
    than 5" total give each back as 1), and the rules did not check a reader who replays them. An issued table cannot be
-   recalled; an agency that issued demographic tables before then should look at them.
+   recalled; an agency that issued demographic tables with an earlier version should look at them.
 4. **The blotter and the arrests table differ by what the blotter withholds.** A month's arrests table less that month's
    blotter arrests gives a count of withheld apprehensions, mixed with the citations and summonses the table also counts
    (the owner's ruling of 4 December, ruling 1). The area table no longer has this residue: it counts only what the

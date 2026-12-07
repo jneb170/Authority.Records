@@ -252,7 +252,8 @@ public static class PublicSuppressionRules
     {
         /// <summary>
         /// The rules' own choice for a line, before the reader's check; null when the line is withheld whole. It reads the
-        /// "fewer than" figures only through their sum (and whether an earlier issue printed them), which the check relies on.
+        /// "fewer than" figures through their sum, whether an earlier issue printed them, and whether the line is one of the
+        /// lines always withheld whole (Cover), so the check tries each of their possible values.
         /// </summary>
         public PublicSuppression[]? Choose(IReadOnlyList<int> values)
         {
@@ -337,8 +338,8 @@ public static class PublicSuppressionRules
         /// <summary>
         /// The reader's check: whether every withheld figure the reader does not know takes two values or more among the lines
         /// that add up to the total, agree with every figure the reader knows, and that <see cref="Choose"/> prints exactly as
-        /// this one. The lines tried are each possible sum of the "fewer than" figures, split a few ways (each figure at its
-        /// smallest and its largest), with each split of the rest among the other withheld figures, the larger values only near
+        /// this one. The lines tried are each possible sum of the "fewer than" figures, split so that each figure takes each
+        /// of its possible values, with each split of the rest among the other withheld figures, the larger values only near
         /// their bounds and near the figures printed. A value counts only from a line that prints the same. The lines tried, and so the
         /// answer, depend on nothing the reader cannot see, so every line that prints the same gets the same answer: each line
         /// the check finds is one the reader must still consider. A check that runs past <see cref="ReaderCheckLimit"/> fails.
@@ -455,6 +456,8 @@ public static class PublicSuppressionRules
     {
         private readonly int[][] values;
         private readonly int max;
+        private readonly int[][] others; // others[k]: every figure but the k-th, in order
+        private readonly bool[][][] reachWithout; // reachWithout[k][j][s]: others[k] from the j-th on can make s
 
         public SmallSums(int[][] values)
         {
@@ -462,39 +465,41 @@ public static class PublicSuppressionRules
             max = values.Sum(v => v.Length == 0 ? 0 : v.Max());
             var all = Reach(Enumerable.Range(0, values.Length).ToArray());
             Reachable = Enumerable.Range(0, max + 1).Where(s => all[0][s]).ToArray();
+            others = Enumerable.Range(0, values.Length).Select(k => Enumerable.Range(0, values.Length).Where(j => j != k).ToArray()).ToArray();
+            reachWithout = others.Select(Reach).ToArray();
         }
 
         /// <summary>Every sum the figures can make, smallest first.</summary>
         public IReadOnlyList<int> Reachable { get; }
 
         /// <summary>
-        /// A few ways the figures make <paramref name="sum"/>: each figure at its smallest and at its largest possible value,
-        /// the others taking the rest, each as small as the ones after it allow.
+        /// Ways the figures make <paramref name="sum"/>: each figure at each of its possible values, the others sharing the
+        /// rest as evenly as they can (so few of them are 1s, the shape of the lines always withheld whole).
         /// </summary>
         public IReadOnlyList<int[]> Ways(int sum)
         {
             if (values.Length == 0)
                 return sum == 0 ? [[]] : [];
             var ways = new List<int[]>();
+            var seen = new HashSet<string>();
             for (var k = 0; k < values.Length; k++)
             {
-                var others = Enumerable.Range(0, values.Length).Where(j => j != k).ToArray();
-                var reach = Reach(others);
-                var possible = values[k].Where(x => x <= sum && reach[0][sum - x]).ToArray();
-                if (possible.Length == 0)
-                    return [];
-                foreach (var x in new[] { possible[0], possible[^1] })
+                var rest = others[k];
+                var reach = reachWithout[k];
+                foreach (var x in values[k].Where(x => x <= sum && reach[0][sum - x]))
                 {
                     var way = new int[values.Length];
                     way[k] = x;
                     var left = sum - x;
-                    for (var j = 0; j < others.Length; j++)
+                    for (var j = 0; j < rest.Length; j++)
                     {
-                        var value = values[others[j]].First(v => v <= left && reach[j + 1][left - v]);
-                        way[others[j]] = value;
+                        var target = (left + (rest.Length - j) / 2) / (rest.Length - j);
+                        var value = values[rest[j]].Where(v => v <= left && reach[j + 1][left - v])
+                            .OrderBy(v => Math.Abs(v - target)).ThenBy(v => v).First();
+                        way[rest[j]] = value;
                         left -= value;
                     }
-                    if (!ways.Any(w => w.SequenceEqual(way)))
+                    if (seen.Add(string.Join(',', way)))
                         ways.Add(way);
                 }
             }
