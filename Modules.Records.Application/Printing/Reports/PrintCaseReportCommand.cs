@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Domain.Abstractions;
@@ -62,20 +63,27 @@ public sealed class PrintCaseReportHandler(
         if (!currentUser.HasPermission(Permissions.CaseRead))
             throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
 
-        // The case page reads a case by its incident; the API names the case itself. Either way through the incidents
-        // the user can see (roadmap 1.3), whose soft-delete filter applies: a deleted incident's case is not printable.
+        // The case page reads a case by its incident; the API names the case itself. Either way through the cases the user
+        // can see (roadmap 1.3) and their incidents' soft-delete filter: a deleted incident's case is not printable.
         var access = db.Access;
         if (!access.CanReadCases)
             throw new InvalidOperationException("Case record not found.");
-        var incidentRecordNumber = request.IncidentRecordNumber is { } byNumber
-            ? await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => i.RecordNumber == byNumber)
-                .Select(i => (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken)
-            : await (from c in db.Cases.AsNoTracking()
-                     join i in db.Incidents.AsNoTracking().WhereVisibleTo(access) on c.IncidentId equals i.Id
-                     where c.Id == request.CaseId
-                     select (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken);
-        if (incidentRecordNumber is null)
+        // The case decides, by its own Visibility filter (which covers it by the unit it is assigned to as well as by its
+        // incident's: owner, 6 December 2026, 15:41 UTC); its incident is read to decide (past its own Visibility filter, which a
+        // reader of the case may not pass), only to find the case by its number; a deleted incident's case is not printable.
+        var cases = from c in db.Cases.AsNoTracking()
+                    join i in db.Incidents.AsNoTracking().ReadToDecide(access) on c.IncidentId equals i.Id
+                    where !i.IsDeleted
+                    select new { c.Id, c.IncidentId, i.RecordNumber };
+        var found = request.IncidentRecordNumber is { } byNumber
+            ? await cases.Where(x => x.RecordNumber == byNumber).FirstOrDefaultAsync(cancellationToken)
+            : await cases.Where(x => x.Id == request.CaseId).FirstOrDefaultAsync(cancellationToken);
+        // Addressed by its incident's number, the case is not found by a reader who may not see the incident (one who sees the
+        // case only through the unit it is assigned to): the request names the incident, as the case read by number does.
+        if (found is null
+            || (request.IncidentRecordNumber is not null && await CaseVisibility.IsIncidentHiddenAsync(db, found.IncidentId, cancellationToken)))
             throw new InvalidOperationException("Case record not found.");
+        long? incidentRecordNumber = found.RecordNumber;
 
         var detail = await sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber.Value) { AsRecorded = true }, cancellationToken)
             ?? throw new InvalidOperationException("Case record not found.");

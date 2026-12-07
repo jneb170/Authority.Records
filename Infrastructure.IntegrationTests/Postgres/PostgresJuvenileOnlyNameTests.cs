@@ -5,9 +5,14 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Domain.Warrants;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -17,7 +22,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// makes a juvenile's arrest writes the name's juvenile-only row under the stamper's locks (an advisory lock per name, the
 /// table in ROW EXCLUSIVE mode), and the Visibility filter on names and <c>WhereVisibleTo</c> on the name read model, with
 /// their record types as an array parameter and their correlated <c>EXISTS</c>, hide the name from a user who does not
-/// qualify and holds no part in its record, and show it to one who does.
+/// qualify and holds no part in its record, and show it to one who does. The warrant and order checks on a name look past
+/// D15 (roadmap 1.3, decision 6c): a hidden juvenile's warrant and order show on their duplicate as a restricted item.
 /// </summary>
 public sealed class PostgresJuvenileOnlyNameTests : IDisposable
 {
@@ -224,6 +230,94 @@ public sealed class PostgresJuvenileOnlyNameTests : IDisposable
         var secondKeys = Assert.IsType<int[]>(advisory[2].Parameters[1]);
         Assert.Contains(retiredId.GetHashCode(), secondKeys);
         Assert.DoesNotContain(youngId.GetHashCode(), secondKeys); // only the names not held already
+    }
+
+    [PostgresFact]
+    public async Task The_warrant_and_order_checks_on_a_hidden_juveniles_duplicate_look_past_d15_on_postgres()
+    {
+        var (juvenile, _) = await JuvenileArrestAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        Guid duplicate, warrantId, orderId;
+        await using (var app = Database.CreateAppContext())
+        {
+            Assert.True(await app.JuvenileOnlyNameRecords.AnyAsync(j => j.NameId == juvenile));
+            // The same person entered again by someone who could not find them: the same name and date of birth, on no record.
+            var again = new Name(Database.TenantId, Database.AgencyId, NameTypes.Person, "YOUNG", "SAM", null, null, null,
+                DateTime.UtcNow.Date.AddYears(-14), null, null, null, null, null, null, null, null, null, null, null, true, null);
+            var protectedPerson = new Name(Database.TenantId, Database.AgencyId, NameTypes.Person, "OLDER", "PAT", null, null, null,
+                DateTime.UtcNow.Date.AddYears(-40), null, null, null, null, null, null, null, null, null, null, null, true, null);
+            app.Names.AddRange(again, protectedPerson);
+            app.NameReadModels.AddRange(NameReadModel.From(again, null), NameReadModel.From(protectedPerson, null));
+            var warrant = new WarrantFactory().Create(Database.TenantId, Database.AgencyId, new WarrantDetails
+            {
+                TypeId = Guid.NewGuid(),
+                WarrantNumber = "CPF-JUVENILE",
+                IssuingCourtName = "Sample City Municipal Court",
+                IssuedOn = today.AddDays(-10),
+                ReceivedOn = today.AddDays(-9),
+                SubjectNameId = juvenile,
+                SubjectNameAsOnWarrant = "YOUNG, SAM",
+                Level = WarrantLevel.Misdemeanor,
+                Charges = [new(null, "Failure to appear")],
+                Extradition = ExtraditionLimit.InStatePickupOnly,
+                ExtraditionLimits = "In the county only",
+            }, today, Officer);
+            app.Warrants.Add(warrant);
+            var order = new ProtectionOrderFactory().Create(Database.TenantId, Database.AgencyId, new ProtectionOrderDetails
+            {
+                TypeId = Guid.NewGuid(),
+                IssuingCourtName = "Magistrate, Precinct 2",
+                CourtCaseNumber = "MAG-2026-0100",
+                IssuedOn = today.AddDays(-1),
+                ReceivedOn = today,
+                ReceivedFrom = ProtectionOrderSource.Magistrate,
+                Parties = [new(null, ProtectionOrderPartyRole.Restrained, juvenile), new(null, ProtectionOrderPartyRole.Protected, protectedPerson.Id)],
+                Conditions = [],
+                Places = [],
+            }, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, today.AddDays(75)), today, Officer);
+            app.ProtectionOrders.Add(order);
+            await app.SaveChangesAsync();
+            (duplicate, warrantId, orderId) = (again.Id, warrant.Id, order.Id);
+        }
+
+        string[] reads = [Permissions.NameRead, Permissions.ArrestRead, Permissions.WarrantRead, Permissions.ProtectionOrderRead];
+        await using (var outsider = ContextFor(Outsider, reads))
+        {
+            var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+            var warrants = new GetWarrantsForNameHandlers(outsider, tenant, new Holding(reads));
+            var item = Assert.Single((await warrants.Handle(new GetWarrantsForNameQuery(duplicate), CancellationToken.None))!);
+            Assert.True(item.Restricted);
+            Assert.Null(item.Id);
+            var marker = Assert.Single(await warrants.Handle(new GetActiveWarrantsForNamesQuery([duplicate]), CancellationToken.None));
+            Assert.Equal((0, true), (marker.ActiveCount, marker.Restricted));
+
+            var orders = new GetProtectionOrdersForNameHandler(outsider, tenant, new Holding(reads));
+            var notice = Assert.Single((await orders.Handle(new GetProtectionOrdersForNameQuery(duplicate), CancellationToken.None))!);
+            Assert.True(notice.Restricted);
+            Assert.Null(notice.Id);
+        }
+
+        // A holder of restricted.juvenile finds the juvenile itself, so the duplicate tells them nothing.
+        string[] holds = [.. reads, Permissions.RestrictedJuvenile];
+        await using (var holder = ContextFor(Outsider, holds))
+        {
+            var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+            Assert.Empty((await new GetWarrantsForNameHandlers(holder, tenant, new Holding(holds))
+                .Handle(new GetWarrantsForNameQuery(duplicate), CancellationToken.None))!);
+            Assert.Empty((await new GetProtectionOrdersForNameHandler(holder, tenant, new Holding(holds))
+                .Handle(new GetProtectionOrdersForNameQuery(duplicate), CancellationToken.None))!);
+            Assert.Equal(warrantId, Assert.Single((await new GetWarrantsForNameHandlers(holder, tenant, new Holding(holds))
+                .Handle(new GetWarrantsForNameQuery(juvenile), CancellationToken.None))!).Id);
+            Assert.Equal(orderId, Assert.Single((await new GetProtectionOrdersForNameHandler(holder, tenant, new Holding(holds))
+                .Handle(new GetProtectionOrdersForNameQuery(juvenile), CancellationToken.None))!).Id);
+        }
+    }
+
+    private sealed class Holding(string[] held) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => held.Contains(permission);
+        public bool IsDemoUser => false;
     }
 
     private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext

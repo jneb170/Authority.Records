@@ -229,6 +229,18 @@ public sealed class RecordAccess
     }
 
     /// <summary>
+    /// The categories the user does not qualify for by permission on a case, whose restrictions (<paramref name="restrictions"/>)
+    /// are its incident's: those lacking on the incident (<paramref name="lackingOnIncident"/>, as <see cref="UnqualifiedOn"/>
+    /// gave them for the incident's owning unit, or agency-wide grants alone where that unit could not be read), less those a
+    /// unit or division grant covers at the unit the case is assigned to (<paramref name="assignedUnit"/>; null, unassigned,
+    /// adds nothing) (owner, 6 December 2026, 15:41 UTC). A category is lacking only when neither unit's grants cover it.
+    /// </summary>
+    public int UnqualifiedOnCase(int restrictions, int lackingOnIncident, Guid? assignedUnit)
+        => lackingOnIncident == 0 || assignedUnit is not { } assigned
+            ? lackingOnIncident
+            : lackingOnIncident & UnqualifiedOn(restrictions, assigned);
+
+    /// <summary>
     /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
     /// or the context has no restriction tables (design time, hand-built test contexts). Sealed records do not exist
     /// before roadmap 1.20, which must close this short-cut before it applies one (see <see cref="QualifiesForEveryRestriction"/>).

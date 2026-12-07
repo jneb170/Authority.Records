@@ -15,9 +15,17 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// </summary>
 /// <param name="Of">Each row's records, by row id; a row naming none is absent.</param>
 /// <param name="Undecided">Rows naming a record that could not be worked out (another agency's, by number or a case).</param>
-internal sealed record AuditRowRecords(IReadOnlyDictionary<Guid, HashSet<Guid>> Of, IReadOnlySet<Guid> Undecided)
+/// <param name="CaseOf">
+/// For a row about a case, or a filing of one, of the reader's agency with an assigned unit: the case's incident and that unit,
+/// which covers the reader as the case itself is seen (the owner's ruling of 6 December 2026, 15:41 UTC).
+/// </param>
+internal sealed record AuditRowRecords(
+    IReadOnlyDictionary<Guid, HashSet<Guid>> Of,
+    IReadOnlySet<Guid> Undecided,
+    IReadOnlyDictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)> CaseOf)
 {
-    public static readonly AuditRowRecords None = new(new Dictionary<Guid, HashSet<Guid>>(), new HashSet<Guid>());
+    public static readonly AuditRowRecords None = new(
+        new Dictionary<Guid, HashSet<Guid>>(), new HashSet<Guid>(), new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>());
 }
 
 /// <summary>

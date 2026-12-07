@@ -15,7 +15,8 @@ public partial class AppDbContext
 {
     /// <summary>
     /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
-    /// qualify for, and that they took no part in, is not found; a case follows its incident. From PR 5 the user's read scope
+    /// qualify for, and that they took no part in, is not found; a case follows its incident's restrictions (a unit or division
+    /// grant covering it by its incident's unit or by the unit it is assigned to). From PR 5 the user's read scope
     /// for the type must also cover the record (<see cref="InReadScopeTemplate"/>), and a case needs both the user's incident
     /// scope to cover its incident and their case scope to cover the case. The same test as <c>WhereVisibleTo</c> applies on
     /// the read models. Off only in system mode (D19).
@@ -31,7 +32,9 @@ public partial class AppDbContext
 
         // A case shows its incident, so the user's incident scope must cover the incident (whose unit its read model holds), and
         // their case scope the case: by its assigned unit, else its incident's. Its own and assigned are its incident's grants,
-        // which the case's investigator and task assignees hold.
+        // which the case's investigator and task assignees hold. Its restrictions are its incident's, and a restricted-access
+        // grant held at unit or division scope covers it by its incident's unit or by the unit it is assigned to (owner, 6
+        // December 2026, 15:41 UTC).
         modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Case>(e => VisibilityOff
             || (InReadScopeById(RestrictableRecordTypes.Incident, e.IncidentId)
                 && (VisibilityCaseScope == (int)PermissionScope.Agency
@@ -44,7 +47,7 @@ public partial class AppDbContext
                             || (e.AssignedUnitId == null && Set<IncidentReadModel>().Any(i => i.Id == e.IncidentId
                                 && (i.OwningUnitId == null || VisibilityDivisionSubtree.Contains(i.OwningUnitId.Value))))))
                     || ScopeGrant(e.IncidentId, VisibilityCaseScope))
-                && RestrictionsAllow(e.IncidentId))));
+                && CaseRestrictionsAllow(e.IncidentId, e.AssignedUnitId))));
     }
 
     /// <summary>
@@ -160,6 +163,25 @@ public partial class AppDbContext
                     unit == null || VisibilityUnitSubtree.Contains(unit.Value), unit == null || VisibilityDivisionSubtree.Contains(unit.Value)))));
 
     /// <summary>
+    /// <see cref="RestrictionsAllowTemplate"/> on a case, whose restrictions, grants and access list are its incident's
+    /// (<c>incidentId</c>): a category held at unit or division scope covers it where its incident's owning unit, looked up in
+    /// the incident read model, is within the user's unit or division subtree (or it has none), or where the unit the case is
+    /// assigned to (<c>assignedUnit</c>) is (owner, 6 December 2026, 15:41 UTC). An unassigned case is covered by its
+    /// incident's unit alone. Only the case: its incident, and the incident's people and narratives, keep their own unit's test.
+    /// </summary>
+    private Expression<Func<Guid, Guid?, bool>> CaseRestrictionsAllowTemplate => (incidentId, assignedUnit) =>
+        VisibilityRestrictionsOff
+        || !Set<RestrictedRecord>().Any(r => r.RecordId == incidentId && Lacks(r, VisibilityUnqualified,
+            WithinUnits(r) || (assignedUnit != null && VisibilityUnitSubtree.Contains(assignedUnit.Value)),
+            WithinDivisions(r) || (assignedUnit != null && VisibilityDivisionSubtree.Contains(assignedUnit.Value))))
+        || Set<RecordAccessGrant>().Any(g => g.RecordId == incidentId && g.UserId == VisibilityUserId)
+        || Set<RecordAccessListEntry>().Any(l => l.RecordId == incidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+            && (l.LimitedTo == null
+                || !Set<RestrictedRecord>().Any(r => r.RecordId == incidentId && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value,
+                    WithinUnits(r) || (assignedUnit != null && VisibilityUnitSubtree.Contains(assignedUnit.Value)),
+                    WithinDivisions(r) || (assignedUnit != null && VisibilityDivisionSubtree.Contains(assignedUnit.Value))))));
+
+    /// <summary>
     /// True when the restricted record carries a category of <c>mask</c> the user does not qualify for on it by permission
     /// (PR 5, second part): it carries one, and neither the categories held at division scope (where the record is within the
     /// user's division subtree) nor those held at unit or division scope (within their unit subtree) take all of them away.
@@ -200,6 +222,7 @@ public partial class AppDbContext
     private static bool ScopeGrant(Guid recordId, int scope) => throw new InvalidOperationException("Replaced before translation.");
     private static bool RestrictionsAllow(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool RestrictionsAllowOwned(Guid recordId, Guid? unit) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool CaseRestrictionsAllow(Guid incidentId, Guid? assignedUnit) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Lacks(RestrictedRecord record, int mask, bool withinUnits, bool withinDivisions) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinUnits(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinDivisions(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
@@ -221,6 +244,7 @@ public partial class AppDbContext
                 nameof(ScopeGrant) => db.ScopeGrantTemplate,
                 nameof(RestrictionsAllow) => db.RestrictionsAllowTemplate,
                 nameof(RestrictionsAllowOwned) => db.RestrictionsAllowOwnedTemplate,
+                nameof(CaseRestrictionsAllow) => db.CaseRestrictionsAllowTemplate,
                 nameof(Lacks) => db.LacksTemplate,
                 nameof(WithinUnits) => db.WithinUnitsTemplate,
                 nameof(WithinDivisions) => db.WithinDivisionsTemplate,

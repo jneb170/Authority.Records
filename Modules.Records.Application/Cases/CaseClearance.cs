@@ -91,6 +91,9 @@ internal static class CaseClearance
     public static CaseExceptionalClearance? From(CaseClearanceInput? input) =>
         input is null ? null : CaseExceptionalClearance.Create(input.Code, input.Date);
 
+    /// <summary>What an exceptional clearance is called when a reader of the case who may not see its incident is refused it.</summary>
+    private const string ClearingTheIncident = "Clearing the incident by exceptional means";
+
     /// <summary>
     /// Whoever closes in one step or approves a closure that clears the incident needs
     /// <see cref="Permissions.IncidentClear"/>, as setting the clearance directly does. Under
@@ -99,6 +102,8 @@ internal static class CaseClearance
     public static async Task EnsureMayClearAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken)
     {
+        // The clearance changes the incident, which a reader of the case may not see (covered only by its assigned unit).
+        await CaseVisibility.EnsureIncidentSeenAsync(db, incidentId, ClearingTheIncident, cancellationToken);
         // At a scope that covers the incident it clears (roadmap 1.3, PR 5), as setting the clearance directly needs.
         if (!await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentClear, RecordTarget.Incident(incidentId), cancellationToken))
             throw new UnauthorizedAccessException(
@@ -118,6 +123,7 @@ internal static class CaseClearance
         CaseExceptionalClearance clearance,
         CancellationToken cancellationToken)
     {
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, ClearingTheIncident, cancellationToken);
         var incident = await db.Incidents.AsNoTracking().FirstOrDefaultAsync(i => i.Id == caseRecord.IncidentId, cancellationToken)
                        ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
         incident.EnsureClearanceMayChange();
@@ -170,6 +176,7 @@ internal static class CaseClearance
         CancellationToken cancellationToken,
         Guid? conditionsConfirmedByUserId = null)
     {
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, ClearingTheIncident, cancellationToken);
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == caseRecord.IncidentId, cancellationToken)
                        ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);

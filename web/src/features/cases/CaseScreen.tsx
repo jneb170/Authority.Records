@@ -93,7 +93,10 @@ function CaseView({
   const isSupervisor = hasPermission(user, Permissions.caseSupervise);
   // The report status, for the summary (and, in the work-log slice, whether a supplement may be written).
   // The incident is read, and linked, only for a reader who can read incidents: never a refusal on the case page.
-  const readsIncidents = hasPermission(user, Permissions.incidentRead);
+  // A reader who sees the case only through the unit it is assigned to may not see its incident (roadmap 1.3, the owner's
+  // ruling of 6 December 2026): the case says so (incidentHidden), and the incident is never asked for, since asking would
+  // be recorded as a refused attempt at a restricted record.
+  const readsIncidents = hasPermission(user, Permissions.incidentRead) && !detail.incidentHidden;
   const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
   const filings = useQuery(caseFilingsQuery(s.id));
   const queryClient = useQueryClient();
@@ -147,7 +150,7 @@ function CaseView({
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
             {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
-            <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>
+            {readsIncidents && <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>}
           </span>
         }
         actions={

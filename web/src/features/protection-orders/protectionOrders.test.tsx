@@ -194,6 +194,7 @@ describe('the name section', () => {
       {
         id: 'o1',
         recordNumber: 1042,
+        restricted: false,
         role: 'Restrained',
         typeLabel: 'Protective order',
         status: 'InEffect',
@@ -218,6 +219,41 @@ describe('the name section', () => {
     expect(screen.getByText('In effect, expiring soon')).toBeInTheDocument();
     expect(screen.getByText('Protects: Name #8')).toBeInTheDocument();
     expect(fetched).toEqual(['n1']);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('shows a restricted item as its sentence alone, first, with no number, side, status or link', async () => {
+    permissions = ['name.read', 'protection-order.read'];
+    const restrictedSentence =
+      'Restricted order on file: an order in force may name this person under a record you cannot see. Contact records staff; confirm before acting.';
+    onName = [
+      {
+        id: null,
+        recordNumber: null,
+        restricted: true,
+        role: null,
+        typeLabel: null,
+        status: null,
+        expiringSoon: false,
+        inForce: true,
+        statusSentence: restrictedSentence,
+        expiryKind: null,
+        expiresOn: null,
+        expiresAtTime: null,
+        otherParties: [],
+        conditions: [],
+        places: [],
+        advisories: [],
+        serviceState: null,
+        custody: null,
+      },
+    ];
+    const { container } = mount(<ProtectionOrdersOnName nameId="n1" />);
+
+    expect(await screen.findByText(restrictedSentence)).toBeInTheDocument();
+    expect(screen.getByText('Restricted order on file')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No protection orders on record/)).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
 

@@ -373,13 +373,51 @@ internal static class AuditLogQueryExecutor
         var involvementIds = PartIds(AuditSubjects.Involvement);
         var mugshotIds = PartIds(AuditSubjects.Mugshot);
         var owners = new List<(Guid Part, Guid Record)>();
+        // A case, or a filing of one, is covered by the unit the case is assigned to as well as by its incident's (owner, 6
+        // December 2026, 15:41 UTC): the part's case incident and assigned unit, for a case of the reader's agency only.
+        var caseOfPart = new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>();
         if (caseIds.Count > 0 && ownAgency)
-            owners.AddRange((await db.Cases.ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
-                .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.IncidentId)));
+        {
+            var cases = await db.Cases.ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+            owners.AddRange(cases.Select(c => (c.Id, c.IncidentId)));
+            foreach (var c in cases.Where(c => c.AssignedUnitId is not null))
+                caseOfPart[c.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
+
+            // A task's or an activity's row is typed Case with its own id (its incident is in its payload): its case decides it too.
+            var partIds = caseIds.Except(cases.Select(c => c.Id)).ToList();
+            if (partIds.Count > 0)
+            {
+                var caseOfTaskOrActivity = (await db.CaseTasks.AsNoTracking().Where(t => partIds.Contains(t.Id))
+                        .Select(t => new { t.Id, t.CaseId }).ToListAsync(cancellationToken))
+                    .Concat(await db.CaseActivities.AsNoTracking().Where(a => partIds.Contains(a.Id))
+                        .Select(a => new { a.Id, a.CaseId }).ToListAsync(cancellationToken))
+                    .ToList();
+                var ofTheirCases = caseOfTaskOrActivity.Select(p => p.CaseId).Distinct().ToList();
+                var assignedCases = ofTheirCases.Count == 0 ? [] : await db.Cases.ReadToDecide(access)
+                    .Where(c => ofTheirCases.Contains(c.Id) && c.AssignedUnitId != null)
+                    .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+                foreach (var part in caseOfTaskOrActivity)
+                    if (assignedCases.FirstOrDefault(c => c.Id == part.CaseId) is { } c)
+                        caseOfPart[part.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
+            }
+        }
         if (filingIds.Count > 0)
-            owners.AddRange((await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+        {
+            var filings = await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(f => filingIds.Contains(f.Id))
-                .Select(f => new { f.Id, f.IncidentId }).ToListAsync(cancellationToken)).Select(f => (f.Id, f.IncidentId)));
+                .Select(f => new { f.Id, f.IncidentId, f.CaseId }).ToListAsync(cancellationToken);
+            owners.AddRange(filings.Select(f => (f.Id, f.IncidentId)));
+            var filingCases = filings.Select(f => f.CaseId).Distinct().ToList();
+            if (ownAgency && filingCases.Count > 0)
+            {
+                var assigned = await db.Cases.ReadToDecide(access).Where(c => filingCases.Contains(c.Id) && c.AssignedUnitId != null)
+                    .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+                foreach (var f in filings)
+                    if (assigned.FirstOrDefault(c => c.Id == f.CaseId && c.IncidentId == f.IncidentId) is { } c)
+                        caseOfPart[f.Id] = (c.IncidentId, c.AssignedUnitId!.Value);
+            }
+        }
         if (narrativeIds.Count > 0)
             owners.AddRange((await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(l => narrativeIds.Contains(l.NarrativeId) && RestrictableTypes.Contains(l.OwnerType))
@@ -394,16 +432,20 @@ internal static class AuditLogQueryExecutor
                 .Select(l => new { l.Id, l.MugshotId, l.OwnerId }).ToListAsync(cancellationToken))
                 .SelectMany(l => new[] { (l.Id, l.OwnerId), (l.MugshotId, l.OwnerId) }));
         var ownerOf = owners.ToLookup(o => o.Part, o => o.Record);
+        var caseOfRow = new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>();
         foreach (var row in parts)
         {
             var found = ownerOf[row.AggregateId].ToList();
             foreach (var record in found)
                 Candidate(row.Id, record);
+            if ((row.RecordType == AuditSubjects.Case || row.RecordType == AuditSubjects.CaseFiling)
+                && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
+                caseOfRow[row.Id] = ofCase;
             if (found.Count == 0 && row.RecordType == AuditSubjects.Case && row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 undecided.Add(row.Id);
         }
 
-        return new AuditRowRecords(recordOf, undecided);
+        return new AuditRowRecords(recordOf, undecided, caseOfRow);
     }
 
     /// <summary>
@@ -416,6 +458,8 @@ internal static class AuditLogQueryExecutor
     /// before rows were stamped with their record). Every record the row names counts: the one stamped on it when it was
     /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now. A row about a name of the index
     /// that is only a juvenile subject the reader may not see (D15), or naming one in its payload, is withheld the same way.
+    /// A row about a case, or a filing of one, sees the case's incident where a unit or division grant covers the reader at
+    /// the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
     /// </summary>
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
@@ -425,6 +469,7 @@ internal static class AuditLogQueryExecutor
         // A row naming a record that cannot be worked out is withheld (closed).
         var withheld = new HashSet<Guid>(named.Undecided);
         var recordOf = named.Of;
+        var caseOfRow = named.CaseOf;
         var ids = recordOf.Values.SelectMany(v => v).Distinct().ToList();
         if (ids.Count == 0)
             return withheld;
@@ -457,16 +502,26 @@ internal static class AuditLogQueryExecutor
                 .ToListAsync(cancellationToken);
             var units = access.CoveringUnitIds.ToList();
             // A unit's default lists the unit for its own category only: it covers the reader when nothing else stands.
-            var listed = units.Count == 0 ? [] : (await db.RecordAccessListEntries.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
-                    .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
-                    .Select(l => new { l.RecordId, l.LimitedTo })
-                    .ToListAsync(cancellationToken))
-                .Where(l => l.LimitedTo is not { } only || (lackingOn[l.RecordId] & ~only) == 0)
-                .Select(l => l.RecordId)
-                .ToList();
-            var seen = granted.Concat(listed).ToHashSet();
+            var listedLimits = units.Count == 0 ? [] : await db.RecordAccessListEntries.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+                .Select(l => new { l.RecordId, l.LimitedTo })
+                .ToListAsync(cancellationToken);
+            bool Listed(Guid recordId, int lacking) =>
+                listedLimits.Any(l => l.RecordId == recordId && (l.LimitedTo is not { } only || (lacking & ~only) == 0));
+            var seen = granted.ToHashSet();
+            seen.UnionWith(hidden.Where(id => Listed(id, lackingOn[id])));
+            var restrictionsOf = restricted.GroupBy(r => r.RecordId).ToDictionary(g => g.Key, g => g.First().Restrictions);
+            // A row about a case, or a filing of one, whose assigned unit's grants cover the reader where its incident's do not
+            // (owner, 6 December 2026, 15:41 UTC): its case's incident is seen for that row only.
+            bool SeenAsCase(Guid rowId, Guid recordId)
+            {
+                if (!caseOfRow.TryGetValue(rowId, out var ofCase) || ofCase.IncidentId != recordId)
+                    return false;
+                var lacking = access.UnqualifiedOnCase(restrictionsOf[recordId], lackingOn[recordId], ofCase.AssignedUnitId);
+                return lacking == 0 || Listed(recordId, lacking);
+            }
             foreach (var (rowId, recordIds) in recordOf)
-                if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id)))
+                if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id) && !SeenAsCase(rowId, id)))
                     withheld.Add(rowId);
         }
         return withheld;

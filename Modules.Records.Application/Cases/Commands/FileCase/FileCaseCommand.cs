@@ -56,6 +56,8 @@ public sealed class FileCaseHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "file", cancellationToken);
+        // The packet carries the incident's narratives and people: refused, up front, to a reader who sees only the case.
+        await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Filing the case", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);

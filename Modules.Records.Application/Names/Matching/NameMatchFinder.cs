@@ -30,7 +30,8 @@ internal sealed class NameMatchFinder
     /// <param name="db">The caller's context.</param>
     /// <param name="wholeIndex">
     /// Match the whole index, names hidden from the caller by D15 included: only for a search that reads to decide and
-    /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification).
+    /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification; the
+    /// warrant and order checks on a name, <see cref="HiddenNameMatches"/>).
     /// </param>
     public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false)
     {
@@ -90,6 +91,43 @@ internal sealed class NameMatchFinder
     }
 
     /// <summary>
+    /// How each name of <paramref name="probeIds"/> scores against each of <paramref name="otherIds"/>, as the duplicate check
+    /// on create scores an entry against the index (with the probe's nicknames). A name not in the index as this finder reads
+    /// it, or retired by a merge (its survivor is matched), is left out, and no name is scored against itself.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid ProbeId, Guid OtherId, NameMatchResult Result)>> ScoreAsync(
+        Guid jurisdictionId,
+        IReadOnlyCollection<Guid> probeIds,
+        IReadOnlyCollection<Guid> otherIds,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<(Guid, Guid, NameMatchResult)>();
+        if (probeIds.Count == 0 || otherIds.Count == 0)
+            return results;
+        var ids = probeIds.Concat(otherIds).Distinct().ToList();
+        var names = await Names()
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
+            .ToListAsync(cancellationToken);
+        var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
+        var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
+        var probes = probeIds.Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
+
+        // One table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
+        // table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
+        var withNicknames = probes.Where(p => UsesNicknames(p.Profile)).ToList();
+        var nicknames = withNicknames.Count == 0
+            ? NicknameTable.Empty
+            : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
+                withNicknames.SelectMany(p => p.Profile.Aliases.Select(a => a.FirstName).Prepend(p.Profile.FirstName)), cancellationToken);
+
+        foreach (var (probeId, probe) in probes)
+            foreach (var otherId in otherIds.Distinct())
+                if (otherId != probeId && profiles.TryGetValue(otherId, out var other))
+                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
+        return results;
+    }
+
+    /// <summary>
     /// The name index as the caller may match against it (roadmap 1.3, D15): a name that is only a juvenile subject the
     /// reader may not see is no match for them, a duplicate being the smaller harm. In system mode (the duplicate scan, which
     /// keeps the jurisdiction's queue and has no user to ask for) the whole index.
@@ -99,8 +137,11 @@ internal sealed class NameMatchFinder
             ? _db.NameReadModels.AsNoTracking()
             : _db.NameReadModels.AsNoTracking().WhereNameAllows(_db.Access, n => n.Id);
 
+    /// <summary>Whether a probe's first name is compared by nickname: a person's who is identified.</summary>
+    private static bool UsesNicknames(NameMatchProfile probe) => probe.NameType == NameTypes.Person && !probe.IsUnidentified;
+
     private async Task<NicknameTable> NicknamesForAsync(Guid jurisdictionId, NameMatchProfile probe, CancellationToken cancellationToken) =>
-        probe.NameType == NameTypes.Person && !probe.IsUnidentified
+        UsesNicknames(probe)
             ? await NicknameLookup.LoadForAsync(
                 _db, jurisdictionId, probe.Aliases.Select(a => a.FirstName).Prepend(probe.FirstName), cancellationToken)
             : NicknameTable.Empty;

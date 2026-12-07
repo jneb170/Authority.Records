@@ -134,8 +134,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Common/Extensions/AgencyScopeExtensions.cs"] = 3,
         // The audit viewer resolves a record number to its rows' ids and names deleted incidents; audit readers see that an
         // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow. It also
-        // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it.
-        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 6,
+        // reads a filing's incident to decide whether to withhold the row's text (PR 4c), never to show it, and a case task's
+        // or activity's case, whose assigned unit may let the reader see the row (owner, 6 December 2026), never to show it.
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 8,
         // Links read only after AgencyRecordAccess.CanAccessOwnerAsync found the incident visible; the linked arrests or
         // citations are then read through WhereVisibleTo.
         ["Arrests/Queries/GetArrestsByIncident/GetArrestsByIncidentHandler.cs"] = 1,

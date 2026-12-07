@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -72,7 +73,9 @@ public static class WarrantSortFields
 /// The warrants of the caller's agency on a person, for their name record (D29): active first, cautions first on each.
 /// Needs <see cref="Permissions.NameRead"/> as well (checked in the handler). Follows the person's merges. Under the
 /// <c>RestrictedNotice</c> setting the sealed active warrants the caller may not read are one restricted item, first,
-/// however many there are (D21), so the answer counts none of them; the access row names each by its id. Null when the
+/// however many there are (D21), so the answer counts none of them; the access row names each by its id. The same item
+/// stands for the active warrants on a name hidden from the caller by D15 that matches this one as the duplicate check on
+/// create would stop on (roadmap 1.3, decision 6c: <see cref="HiddenNameMatches"/>), so it names neither. Null when the
 /// answer would be empty and the name is not in the jurisdiction (another's, deleted, or none): told apart here rather
 /// than by reading the name, which would add a View of it to the access trail. The HTTP route answers null with a 404;
 /// a classic page, which shows a name it has already read, says no warrant is shown.
@@ -83,7 +86,8 @@ public sealed record GetWarrantsForNameQuery(Guid NameId) : IRequest<IReadOnlyLi
 
 /// <summary>
 /// Which of up to 100 names have an active warrant the caller can see (the marker in a name list, D29). Needs
-/// <see cref="Permissions.NameRead"/> as well. Names with none are left out.
+/// <see cref="Permissions.NameRead"/> as well. Names with none are left out. A marker is restricted when a sealed warrant
+/// stands behind it (D21) or an active warrant on a name hidden from the caller that matches it (roadmap 1.3, decision 6c).
 /// </summary>
 [RequiresPermission(Permissions.WarrantRead)]
 [Audited(AuditKind.Search)]
@@ -339,12 +343,15 @@ public sealed class GetWarrantsForNameHandlers :
 
         var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var restricted = await RestrictedAsync(agency, nameIds, cancellationToken);
-        if (warrants.Count == 0 && restricted.Count == 0)
+        // Roadmap 1.3, decision 6c: the warrants on a name hidden from the caller (D15) that matches this one stand behind
+        // the same restricted item, so a duplicate created for a hidden juvenile still shows that a warrant is on file.
+        var pastD15 = await PastHiddenNamesAsync(agency, [request.NameId], cancellationToken);
+        if (warrants.Count == 0 && restricted.Count == 0 && pastD15.Count == 0)
             return await NameExistsAsync(request.NameId, cancellationToken) ? [] : null;
 
         var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
         // D21: one restricted item stands for every sealed warrant behind it, so the answer gives no count of them.
-        var sealedIds = restricted.Select(r => r.Id).Order().ToList();
+        var sealedIds = restricted.Select(r => r.Id).Concat(pastD15.Select(w => w.Id)).Distinct().Order().ToList();
         WarrantOnNameDto[] notice = sealedIds.Count == 0 ? [] : [WarrantPresenter.Restricted(sealedIds[0])];
         return new WarrantsOnName(
             notice.Concat(warrants
@@ -383,13 +390,16 @@ public sealed class GetWarrantsForNameHandlers :
 
         var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var restricted = await RestrictedAsync(agency, nameIds, cancellationToken);
+        // Roadmap 1.3, decision 6c: a warrant on a hidden name that matches the asked one makes its marker restricted.
+        var pastD15 = await PastHiddenNamesAsync(agency, request.NameIds.Distinct().ToList(), cancellationToken);
 
         return request.NameIds.Distinct()
             .Select(asked => new
             {
                 asked,
                 Count = active.Count(n => personOf[n] == asked),
-                Sealed = restricted.Where(r => personOf[r.NameId] == asked).Select(r => r.Id).ToList(),
+                Sealed = restricted.Where(r => personOf[r.NameId] == asked).Select(r => r.Id)
+                    .Concat(pastD15.Where(w => w.Probe == asked).Select(w => w.Id)).ToList(),
             })
             .Where(x => x.Count > 0 || x.Sealed.Count > 0)
             .Select(x => new ActiveWarrantMarkerDto(x.asked, x.Count, x.Sealed.Count > 0))
@@ -413,6 +423,38 @@ public sealed class GetWarrantsForNameHandlers :
                 .ToListAsync(cancellationToken))
             .Select(w => (w.Id, w.SubjectNameId))
             .ToList();
+    }
+
+    /// <summary>
+    /// Roadmap 1.3, decision 6c (<see cref="HiddenNameMatches"/>): the active warrants of the agency the caller would be told
+    /// of on a name they can see (one they may read, or a sealed one under D21's notice), on a name hidden from them by D15
+    /// that matches one of <paramref name="probes"/>, each with the probe it matches. Read to decide: only that each exists
+    /// leaves the handler, never a fact of the warrant or of the hidden name.
+    /// </summary>
+    private async Task<IReadOnlyList<(Guid Id, Guid Probe)>> PastHiddenNamesAsync(
+        WarrantAgency agency, IReadOnlyList<Guid> probes, CancellationToken cancellationToken)
+    {
+        var access = _db.Access;
+        if (probes.Count == 0 || access.SeesEveryName || !access.CanReadWarrants || access.AgencyId == Guid.Empty)
+            return [];
+        var agencyId = access.AgencyId;
+        var juvenileOnly = _db.JuvenileOnlyNameRecords.Select(j => j.NameId);
+        var told = agency.ShowsRestrictedNotice || access.CanReadSealedWarrants
+            ? _db.Warrants.AsNoTracking().Where(w => w.AgencyId == agencyId)
+            : _db.Warrants.AsNoTracking().Where(w => w.AgencyId == agencyId && !w.IsSealed);
+        var onHidden = await told
+            .Where(w => w.WarrantStatus == WarrantStatus.Active && juvenileOnly.Contains(w.SubjectNameId))
+            .Select(w => new { w.Id, w.SubjectNameId })
+            .ToListAsync(cancellationToken);
+        if (onHidden.Count == 0)
+            return [];
+
+        var matches = await HiddenNameMatches.FindAsync(
+            _db, _tenant.GetJurisdictionId(), probes, onHidden.Select(w => w.SubjectNameId).Distinct().ToList(), cancellationToken);
+        return [.. from match in matches
+                   from w in onHidden
+                   where match.Value.Contains(w.SubjectNameId)
+                   select (w.Id, match.Key)];
     }
 
     /// <summary>

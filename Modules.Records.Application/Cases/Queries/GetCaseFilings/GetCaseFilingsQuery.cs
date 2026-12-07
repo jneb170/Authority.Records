@@ -44,10 +44,17 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
         var (checklistBlocks, inCustodyDays) = await CaseFilingSupport.GetSettingsAsync(db, caseRecord.AgencyId, cancellationToken);
         var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, DateTime.UtcNow, cancellationToken);
+        // A reader who sees the case only through the unit it is assigned to may not see its incident (owner, 6 December 2026):
+        // the incident's narratives and the people on its report are the incident's, withheld from them; the case's own
+        // filings, activity log and the arrests they may see are not.
+        var incidentHidden = await CaseVisibility.IsIncidentHiddenAsync(db, caseRecord.IncidentId, cancellationToken);
         var disclosable = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
+        if (incidentHidden)
+            disclosable = new CaseDisclosableSet([], disclosable.Activities);
 
         // People on the report, and arrests linked to it with their charges.
         var involvements = await db.NameInvolvements.AsNoTracking()
+            .Where(i => !incidentHidden)
             .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == caseRecord.IncidentId && i.UnlinkedAtUtc == null)
             .OrderBy(i => i.SequenceNumber)
             .Select(i => new { i.NameId, i.RoleId, i.SequenceNumber })

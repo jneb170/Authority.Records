@@ -50,13 +50,14 @@ internal static class AgencyScopeExtensions
                 .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
 
     /// <summary>
-    /// The agency's cases the user can read; a case follows its incident's restrictions and grants, and the user's scopes for
-    /// cases and for incidents (roadmap 1.3, PR 5).
+    /// The agency's cases the user can read; a case follows its incident's restrictions and grants (a unit or division grant
+    /// covering it by its incident's unit or by the unit it is assigned to, <see cref="WhereCaseRestrictionsAllow{T}"/>), and
+    /// the user's scopes for cases and for incidents (roadmap 1.3, PR 5).
     /// </summary>
     public static IQueryable<CaseReadModel> WhereVisibleTo(this IQueryable<CaseReadModel> query, RecordAccess access)
         => !access.CanReadCases || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.IncidentId)
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereCaseRestrictionsAllow(access, x => x.IncidentId, x => x.AssignedUnitId)
                 .WhereCaseInReadScope(access, x => x.IncidentId, x => x.AssignedUnitId);
 
     /// <summary>
@@ -332,27 +333,59 @@ internal static class AgencyScopeExtensions
     /// </summary>
     internal static IQueryable<T> WhereRestrictionsAllow<T>(
         this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId, Expression<Func<T, Guid?>> owningUnit)
+        => query.WhereRestrictionsAllow(access, recordId, owningUnit, UnitOf.Owned);
+
+    /// <summary>
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> for cases, whose
+    /// restrictions, grants and access list are their incident's (<paramref name="incidentId"/>): a restricted-access grant
+    /// held at unit or division scope covers a case where its incident's owning unit, looked up in the incident read model, is
+    /// within the user's unit or division subtree (or it has none), or where the unit the case is assigned to
+    /// (<paramref name="assignedUnit"/>) is (owner, 6 December 2026, 15:41 UTC). An unassigned case is covered by its incident's
+    /// unit alone. The same test as the Visibility filter on cases.
+    /// </summary>
+    internal static IQueryable<T> WhereCaseRestrictionsAllow<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> incidentId, Expression<Func<T, Guid?>> assignedUnit)
+        => query.WhereRestrictionsAllow(access, incidentId, assignedUnit, UnitOf.LookedUpOrAssigned);
+
+    private static IQueryable<T> WhereRestrictionsAllow<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId, Expression<Func<T, Guid?>> unit, UnitOf unitOf)
     {
-        if (RecordAllows(access, owned: true) is not { } allows)
+        if (RecordAllows(access, unitOf) is not { } allows)
             return query;
         var parameter = recordId.Parameters[0];
-        var unit = new ReplaceParameter(owningUnit.Parameters[0], parameter).Visit(owningUnit.Body);
-        var body = new ReplaceParameter(allows.Parameters[1], unit).Visit(
+        var unitBody = new ReplaceParameter(unit.Parameters[0], parameter).Visit(unit.Body);
+        var body = new ReplaceParameter(allows.Parameters[1], unitBody).Visit(
             new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body));
         return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
     }
 
     /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>
     private static Expression<Func<Guid, bool>>? RecordAllows(RecordAccess access)
-        => RecordAllows(access, owned: false) is { } allows
+        => RecordAllows(access, UnitOf.LookedUp) is { } allows
             ? Expression.Lambda<Func<Guid, bool>>(allows.Body, allows.Parameters[0])
             : null;
 
+    /// <summary>Where a unit or division grant reads a restricted record's unit from (roadmap 1.3, PR 5, second part).</summary>
+    private enum UnitOf
+    {
+        /// <summary>Looked up in the record type's read model; the test's second parameter is unused.</summary>
+        LookedUp,
+
+        /// <summary>The second parameter is the record's own owning unit (null: none, which every subtree covers, D9).</summary>
+        Owned,
+
+        /// <summary>
+        /// A case: its incident's unit looked up, or the second parameter, the unit the case is assigned to (null: unassigned,
+        /// which adds nothing).
+        /// </summary>
+        LookedUpOrAssigned,
+    }
+
     /// <summary>
-    /// The records' test on a record id and, when <paramref name="owned"/>, the record's owning unit (otherwise looked up, and
-    /// the second parameter unused); null when it lets every record through.
+    /// The records' test on a record id and a unit the second parameter holds, read as <paramref name="unitOf"/> says; null
+    /// when it lets every record through.
     /// </summary>
-    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, bool owned)
+    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf)
     {
         if (access.SeesEveryRestriction || SystemAccess.IsActive)
             return null;
@@ -371,11 +404,11 @@ internal static class AgencyScopeExtensions
                             || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
                                               && (l.LimitedTo == null
                                                   || !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified & ~l.LimitedTo.Value, unit))));
-        return (Expression<Func<Guid, Guid?, bool>>)new InlineLacks(access, owned).Visit(template);
+        return (Expression<Func<Guid, Guid?, bool>>)new InlineLacks(access, unitOf).Visit(template);
     }
 
     /// <summary>
-    /// A marker in <see cref="RecordAllows(RecordAccess, bool)"/>'s template, replaced before EF Core sees it: true when the
+    /// A marker in <see cref="RecordAllows(RecordAccess, UnitOf)"/>'s template, replaced before EF Core sees it: true when the
     /// restricted record <paramref name="record"/> carries a category of <paramref name="mask"/> the user does not qualify for
     /// on it by permission, its owning unit being <paramref name="owningUnit"/> (or looked up).
     /// </summary>
@@ -386,7 +419,7 @@ internal static class AgencyScopeExtensions
     /// division scope; otherwise also not covered by those grants (PR 5, second part): the record's bits of the mask left once
     /// a covering grant's categories are taken away must still be some.
     /// </summary>
-    private sealed class InlineLacks(RecordAccess access, bool owned) : ExpressionVisitor
+    private sealed class InlineLacks(RecordAccess access, UnitOf unitOf) : ExpressionVisitor
     {
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
@@ -413,26 +446,36 @@ internal static class AgencyScopeExtensions
                 Within(record, unit, access.UnitSubtree), Bind(pastUnits, record, mask))));
         }
 
-        /// <summary>True when the record's owning unit is one of <paramref name="subtree"/>, or it has none (D9).</summary>
+        /// <summary>
+        /// True when the record's owning unit is one of <paramref name="subtree"/>, or it has none (D9); for a case, also when the
+        /// unit it is assigned to is one of them.
+        /// </summary>
         private Expression Within(Expression record, Expression unit, IReadOnlyList<Guid> subtree)
         {
             var ids = subtree.ToList();
-            if (owned)
+            if (unitOf == UnitOf.Owned)
             {
                 Expression<Func<Guid?, bool>> within = u => u == null || ids.Contains(u.Value);
                 return new ReplaceParameter(within.Parameters[0], unit).Visit(within.Body);
             }
             // Looked up in the record type's read model; a record with no row there is within nothing (fails closed).
-            if (access.RecordUnits is not { } sources)
-                return Expression.Constant(false);
-            Expression<Func<RestrictedRecord, bool>> lookedUp = r =>
-                (r.RecordType == RestrictableRecordTypes.Incident
-                 && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
-                || (r.RecordType == RestrictableRecordTypes.Arrest
-                    && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
-                || (r.RecordType == RestrictableRecordTypes.Citation
-                    && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))));
-            return new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
+            Expression lookedUpBody = Expression.Constant(false);
+            if (access.RecordUnits is { } sources)
+            {
+                Expression<Func<RestrictedRecord, bool>> lookedUp = r =>
+                    (r.RecordType == RestrictableRecordTypes.Incident
+                     && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
+                    || (r.RecordType == RestrictableRecordTypes.Arrest
+                        && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
+                    || (r.RecordType == RestrictableRecordTypes.Citation
+                        && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))));
+                lookedUpBody = new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
+            }
+            if (unitOf == UnitOf.LookedUp)
+                return lookedUpBody;
+            // A case assigned to a unit within the subtree; an unassigned one adds nothing (its incident's unit decides).
+            Expression<Func<Guid?, bool>> assigned = u => u != null && ids.Contains(u.Value);
+            return Expression.OrElse(lookedUpBody, new ReplaceParameter(assigned.Parameters[0], unit).Visit(assigned.Body));
         }
 
         private static Expression Bind(Expression<Func<RestrictedRecord, int, bool>> template, Expression record, Expression mask)

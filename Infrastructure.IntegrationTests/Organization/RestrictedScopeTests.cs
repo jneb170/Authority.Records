@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -10,7 +11,22 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Cases;
+using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.ChangeCaseTask;
+using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Cases.Commands.StartCaseFiling;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Cases.Queries.GetCasesPage;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -41,8 +57,9 @@ namespace Infrastructure.IntegrationTests.Organization;
 /// before. Unit and division reach agency-wide until the agency sets <c>OrganizationScope</c> to <c>Units</c> (D8), and every
 /// role stored before scopes, and every default role, holds each restricted permission agency-wide, so no existing agency's
 /// access changes. Checked through every check that decides record by record: the aggregates' Visibility filter and the
-/// read models' <c>WhereVisibleTo</c> (which must agree), a case through its incident, the juvenile-only name (D15), the audit
-/// viewer's redaction, the access log, the stamper's contributor grant and releasing a lock.
+/// read models' <c>WhereVisibleTo</c> (which must agree), a case through its incident or the unit it is assigned to (owner, 6
+/// December 2026), the juvenile-only name (D15), the audit viewer's redaction, the access log, the stamper's contributor grant
+/// and releasing a lock.
 /// </summary>
 public sealed class RestrictedScopeTests : OrganizationHarness
 {
@@ -58,6 +75,18 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         // Another user's access (a lock holder's), from their role in this agency, as Identity would give it.
         services.AddScoped<IUserRecordAccess>(sp => new RoleRecordAccess(
             _roles, sp.GetRequiredService<IAgencyRolePermissions>(), sp.GetRequiredService<IUserOrganization>()));
+        // The prints read the agency's logo; none is stored here.
+        services.AddSingleton<IMugshotStorageService, NoFiles>();
+    }
+
+    private sealed class NoFiles : IMugshotStorageService
+    {
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) => Task.FromResult<Stream?>(null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     /// <summary>
@@ -255,6 +284,324 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.False(await SeenAsync());
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division);
         Assert.True(await SeenAsync());
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December 2026 (15:41 UTC): a restricted case is covered by the unit it is assigned to as well as
+    /// by its incident's. Vice's incident (the Investigations division) is Sensitive; Officer A works North (Patrol). A unit
+    /// grant covers the case assigned to North, not to South; a division grant covers it assigned to South, not to Vice; an
+    /// unassigned case is covered by its incident's unit alone. Its incident keeps its own unit's test.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionScope.Unit, nameof(Layout.North), true)]
+    [InlineData(PermissionScope.Unit, nameof(Layout.South), false)]
+    [InlineData(PermissionScope.Unit, null, false)]
+    [InlineData(PermissionScope.Division, nameof(Layout.South), true)]
+    [InlineData(PermissionScope.Division, nameof(Layout.Vice), false)]
+    [InlineData(PermissionScope.Division, null, false)]
+    [InlineData(null, nameof(Layout.North), false)]
+    public async Task A_restricted_case_is_covered_by_the_unit_it_is_assigned_to_as_well_as_by_its_incidents(
+        PermissionScope? scope, string? assignedTo, bool seen)
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, UnitNamed(layout, assignedTo));
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+
+        Assert.Equal(seen, await CaseSeenAsync(OfficerA, caseId));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+    }
+
+    [Fact]
+    public async Task A_restricted_case_is_covered_by_its_incidents_unit_whatever_unit_it_is_assigned_to()
+    {
+        var layout = await LayoutAsync();
+        // South's incident, assigned to Vice: a division grant in Patrol covers it by its incident's unit.
+        var caseId = await OpenCaseAsync(layout.ByA2, layout.Vice);
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division);
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.False(await CaseSeenAsync(OfficerA, caseId));
+    }
+
+    /// <summary>
+    /// A case seen through the unit it is assigned to opens and prints by its own id, its incident staying hidden: the case
+    /// says so (IncidentHidden) and shows its activity log without the incident's supplements. Addressed by the incident's
+    /// number (the requests then name the incident), it is not found, and no open of the incident is recorded.
+    /// </summary>
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_opens_and_prints_by_its_own_id_only()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        // An entry on the case's log linked to a supplement on the incident, while the administrator may see it.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var supplementNumber = await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "SECRETTITLE lab", "Prints."));
+        Guid supplementId;
+        long number;
+        await using (var db = CreateDb())
+        {
+            supplementId = await db.Narratives.IgnoreQueryFilters().Where(n => n.RecordNumber == supplementNumber).Select(n => n.Id).SingleAsync();
+            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
+        }
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "Lab results in.", supplementId));
+        var asHolder = (await Send(new GetCaseByIdQuery(caseId)))!;
+        Assert.False(asHolder.IncidentHidden);
+        Assert.Equal("SECRETTITLE lab", Assert.Single(asHolder.Activities, a => a.Summary == "Lab results in.").NarrativeTitle);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
+
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        // Linking the incident's supplement to an entry is refused, with the reason.
+        var linking = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddMinutes(-5), "Called the lab.", supplementId)));
+        Assert.Contains("needs sight of the case's incident", linking.Message);
+        var asUnit = (await Send(new GetCaseByIdQuery(caseId)))!;
+        Assert.True(asUnit.IncidentHidden);
+        var entry = Assert.Single(asUnit.Activities, a => a.Summary == "Lab results in.");
+        Assert.Equal(((Guid?)null, (long?)null, (string?)null), (entry.NarrativeId, entry.NarrativeRecordNumber, entry.NarrativeTitle));
+        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId)));
+        Assert.Null(await Send(new GetCaseByIncidentQuery(number)));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
+        Assert.Equal("Case record not found.", refused.Message);
+        AsAdminA();
+
+        await using var check = CreateDb();
+        Assert.False(await check.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.UserId == OfficerA
+            && a.EventType == IRestrictedRecordAccessLog.Opened && a.RecordType == AuditSubjects.Incident));
+    }
+
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_is_not_found_once_its_hidden_incident_is_deleted()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).ExecuteUpdateAsync(u => u.SetProperty(i => i.IsDeleted, true));
+
+        // D30: a case follows its incident; whether the incident is deleted is read past its Visibility filter, which the
+        // reader of the case does not pass.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Null(await Send(new GetCaseByIdQuery(caseId)));
+        AsAdminA();
+    }
+
+    [Fact]
+    public async Task Clearing_the_incident_of_a_case_seen_only_through_its_unit_is_refused_with_the_reason()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit,
+            Permissions.CaseWork, Permissions.CaseSupervise, Permissions.IncidentClear);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CloseCaseCommand(caseId,
+            CaseDispositions.ClearedExceptionally, "Prosecution declined.",
+            new CaseClearanceInput("D", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), true))));
+        Assert.Contains("needs sight of the case's incident", refused.Message);
+        AsAdminA();
+    }
+
+    /// <summary>
+    /// A supervisor who sees a case only through the unit it is assigned to may not name themselves its investigator or a
+    /// task's assignee, which would write a grant that opens the incident to them (owner, 7 December 2026, on #572). Naming a
+    /// colleague is the unit's workflow and goes through, as does changing a task's due date alone.
+    /// </summary>
+    [Fact]
+    public async Task A_supervisor_who_sees_a_case_only_through_its_unit_may_not_assign_it_or_a_task_on_it_to_themselves()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        var taskId = await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Canvass the street.", Investigator, due));
+        var colleague = Guid.NewGuid();
+        _cases.Add(colleague, AgencyA);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        foreach (var naming in new Func<Task>[]
+                 {
+                     () => Send(new AssignCaseCommand(caseId, OfficerA, layout.North, null)),
+                     () => Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Interview the owner.", OfficerA, due)),
+                     () => Send(new ChangeCaseTaskCommand(taskId, OfficerA, due)),
+                 })
+            Assert.Contains("would open the case's incident to you", (await Assert.ThrowsAsync<UnauthorizedAccessException>(naming)).Message);
+        // A colleague, and the task's due date alone.
+        await Send(new ChangeCaseTaskCommand(taskId, Investigator, due.AddDays(1)));
+        await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Interview the owner.", colleague, due));
+        await Send(new AssignCaseCommand(caseId, colleague, layout.North, null));
+        AsAdminA();
+
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+        await using var db = CreateDb();
+        Assert.False(await db.CaseTasks.IgnoreQueryFilters().AnyAsync(t => t.CaseId == caseId && t.AssigneeUserId == OfficerA));
+        Assert.Equal(colleague, await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId).Select(c => c.PrimaryInvestigatorUserId).SingleAsync());
+    }
+
+    /// <summary>
+    /// A filing packet carries the incident's narratives and people, so a reader who sees the case only through the unit it
+    /// is assigned to is refused it, stored (the record of what was disclosed) as well as drafted, with the reason; the case's
+    /// filings show them the filing, without the incident's narratives (as items not yet disclosed, or in the count) or the
+    /// people on its report (as defendant choices).
+    /// </summary>
+    [Fact]
+    public async Task A_filing_packet_stored_or_drafted_is_refused_to_a_reader_who_sees_only_the_case()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        // While the administrator may still see the incident: a suspect, a charge, the report narrative, a filing, and the
+        // case filed, which stores packet 1.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.FilingChecklistItem));
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.NameInvolvementRole));
+        Guid defendantId, chargeId, officeId;
+        await using (var db = CreateDb())
+        {
+            var suspectRole = await db.PicklistItems.SingleAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Suspect");
+            officeId = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.ProsecutorOffice && p.Value == "DistrictAttorney")
+                .Select(p => p.Id).SingleAsync();
+            var incident = await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == layout.ByA3);
+            var defendant = new Name(JurisdictionId, AgencyA, NameTypes.Person, "DOYLE", "MARTIN", "J", null, null,
+                new DateTime(1990, 4, 2), "12345678", null, 70, 180, null, null, null, null, null, null, null, true, null);
+            db.Names.Add(defendant);
+            db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
+                defendant.Id, suspectRole.Id, incident.OccurredOn, 1, OfficerA3));
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            (defendantId, chargeId) = (defendant.Id, charge.Id);
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Original report", "Rear door pried."));
+        var filingId = await Send(new StartCaseFilingCommand(caseId, defendantId, null, officeId, CaseFilings.InCustody,
+            [new FilingChargeInput(chargeId, 1)]));
+        Assert.Equal(1, await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0500")));
+        // A supplement since, which the prosecutor has not received.
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Lab supplement", "SECRETTITLE prints."));
+        var asHolder = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
+        Assert.Contains(asHolder.Defendants!, d => d.NameId == defendantId);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        foreach (var disclosure in new int?[] { 1, null })
+        {
+            var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ExportFilingPacketCommand(filingId, disclosure)));
+            Assert.Contains("needs sight of the case's incident", refused.Message);
+        }
+        var asUnit = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Equal(filingId, Assert.Single(asUnit.Filings).Id);
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
+        Assert.Equal(asHolder.DisclosableCount - 2, asUnit.DisclosableCount);
+        Assert.Empty(asUnit.Defendants!);
+        // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
+        // refusal tells nothing of who is on the report.
+        foreach (var named in new[] { defendantId, Guid.NewGuid() })
+        {
+            var notOnCase = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+                caseId, named, null, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)])));
+            Assert.Equal("Choose the defendant from the people on the report or an arrest linked to it.", notOnCase.Message);
+        }
+        AsAdminA();
+    }
+
+    /// <summary>
+    /// Categories held at different scopes: Juvenile at division, Sensitive at unit. South's incident, Juvenile and Sensitive,
+    /// is covered by the division grant for Juvenile only; its case, assigned to North, is covered for both by the grants at
+    /// North, so the case is seen (by the filter, the read model and by id alike), logged on both grants at their reach, and
+    /// the incident is not.
+    /// </summary>
+    [Fact]
+    public async Task Categories_held_at_unit_and_division_cover_a_case_together_by_its_assigned_unit()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA2, layout.North);
+        await JuvenileSuspectOnAsync(layout.ByA2);
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit,
+            PermissionScopes.Grant(Permissions.RestrictedJuvenile, PermissionScope.Division));
+
+        Assert.True(await CaseSeenAsync(OfficerA, caseId));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA2));
+
+        await using var db = CreateDb();
+        var opened = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.EventType == IRestrictedRecordAccessLog.Opened && a.UserId == OfficerA && a.AggregateId == caseId)
+            .FirstAsync();
+        var record = Assert.Single(JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records").EnumerateArray());
+        Assert.Equal(["restricted.juvenile@division", "restricted.sensitive@unit"],
+            record.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()).Order());
+    }
+
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_is_logged_on_that_grant_and_its_audit_rows_are_shown()
+    {
+        var layout = await LayoutAsync();
+        var covered = await OpenCaseAsync(layout.ByA3, layout.North);
+        var outside = await OpenCaseAsync(layout.ByA2, layout.South);
+        // A task on each: its rows are typed Case with the task's own id, the incident in their payload.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        var coveredTask = await Send(new AssignCaseTaskCommand(covered, "WitnessInterview", "Canvass the street.", Investigator, due));
+        var outsideTask = await Send(new AssignCaseTaskCommand(outside, "WitnessInterview", "Canvass the street.", Investigator, due));
+        await SensitiveAsync(layout.ByA3, layout.ByA2);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.AuditRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.NotNull(await Send(new GetCaseByIdQuery(covered)));
+        Assert.Null(await Send(new GetCaseByIdQuery(outside)));
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.Case, PageSize: 200)))).Items;
+        AsAdminA();
+
+        await using (var db = CreateDb())
+        {
+            var opened = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Opened && a.UserId == OfficerA);
+            Assert.Equal(covered, opened.AggregateId);
+            var record = Assert.Single(JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records").EnumerateArray());
+            Assert.Equal(["restricted.sensitive@unit"], record.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()));
+            var refused = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Refused && a.UserId == OfficerA);
+            Assert.Equal(outside, refused.AggregateId);
+        }
+
+        // The rows about the covered case and its task keep their text; those about the other are withheld.
+        var aboutCovered = rows.Where(r => r.AggregateId == covered && r.EventType != IRestrictedRecordAccessLog.Opened).ToList();
+        Assert.NotEmpty(aboutCovered);
+        Assert.All(aboutCovered, r => Assert.False(r.RecordRestricted));
+        var aboutOutside = rows.Where(r => r.AggregateId == outside && r.EventType != IRestrictedRecordAccessLog.Refused).ToList();
+        Assert.NotEmpty(aboutOutside);
+        Assert.All(aboutOutside, r => Assert.True(r.RecordRestricted));
+        var aboutCoveredTask = rows.Where(r => r.AggregateId == coveredTask).ToList();
+        Assert.NotEmpty(aboutCoveredTask);
+        Assert.All(aboutCoveredTask, r => Assert.False(r.RecordRestricted));
+        var aboutOutsideTask = rows.Where(r => r.AggregateId == outsideTask).ToList();
+        Assert.NotEmpty(aboutOutsideTask);
+        Assert.All(aboutOutsideTask, r => Assert.True(r.RecordRestricted));
     }
 
     [Fact]
@@ -583,13 +930,49 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         return (nameId, number);
     }
 
-    private async Task<Guid> OpenCaseAsync(Guid incidentId)
+    /// <summary>An investigator outside the layout's units, so a case assigned to them gives Officer A no grant.</summary>
+    private static readonly Guid Investigator = Guid.NewGuid();
+
+    /// <summary>Opens the incident, which opens its case, and assigns the case to <paramref name="unit"/> when one is given.</summary>
+    private async Task<Guid> OpenCaseAsync(Guid incidentId, Guid? unit = null)
     {
         _cases.Add(OfficerA, AgencyA);
+        _cases.Add(Investigator, AgencyA);
         AsAdminA();
         await Send(new OpenIncidentCommand(incidentId));
-        await using var db = CreateDb();
-        return await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+        Guid caseId;
+        await using (var db = CreateDb())
+            caseId = await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+        if (unit is { } assigned)
+            await Send(new AssignCaseCommand(caseId, Investigator, assigned, null));
+        return caseId;
+    }
+
+    private static Guid? UnitNamed(Layout layout, string? name) => name switch
+    {
+        nameof(Layout.North) => layout.North,
+        nameof(Layout.South) => layout.South,
+        nameof(Layout.Vice) => layout.Vice,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="user"/> sees the case as an officer: by id, in the open queue (the read model's
+    /// <c>WhereVisibleTo</c>) and through the aggregate's Visibility filter (what every case command loads through), which
+    /// must all agree.
+    /// </summary>
+    private async Task<bool> CaseSeenAsync(Guid user, Guid caseId)
+    {
+        ActAs(user, AgencyA, RoleNames.Officer);
+        var byId = await Send(new GetCaseByIdQuery(caseId)) is not null;
+        var listed = (await Send(new GetCasesPageQuery(CaseQueue.Open, PageSize: 100))).Items.Any(c => c.Id == caseId);
+        bool loaded;
+        await using (var db = CreateDb())
+            loaded = await db.Cases.AnyAsync(c => c.Id == caseId);
+        AsAdminA();
+        Assert.Equal(byId, listed);
+        Assert.Equal(byId, loaded);
+        return byId;
     }
 
     /// <summary>A user's access from their role in the agency and their units, as <c>UserRecordAccess</c> gives it from Identity.</summary>
