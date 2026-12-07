@@ -18,6 +18,11 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 /// its entry was read with is refused as stale (409 <c>concurrency</c>) rather than saving the screened copy over the
 /// entry or unlinking the hidden person. Each entry read answers the version (<see cref="ReadAsync"/>), and each save
 /// checks the one sent back (<see cref="EnsureAsync"/>).
+/// <para>An arrest's person, vehicle and property entries are screened too, under the incidents the arrest is linked to
+/// (<see cref="ScreenPseudonyms.IncidentsOfAsync"/>), but carry no version: no route or screen saves them today. Before one
+/// does, give those saves a version a withdrawal moves (the arrest's, moved with the incident's in
+/// <see cref="ScreenPseudonyms.MoveScreenedVersionsAsync"/>, or the linked incidents'), or a form loaded while a pseudonym
+/// was in force could save its screened copy after the withdrawal.</para>
 /// </summary>
 public static class IncidentEntryVersions
 {
