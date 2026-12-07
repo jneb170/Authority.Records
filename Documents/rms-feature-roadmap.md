@@ -621,7 +621,7 @@ month in which it was destroyed between sessions is under about $10.
 
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
+Effort L · Value 5 · Status: single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
 asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency

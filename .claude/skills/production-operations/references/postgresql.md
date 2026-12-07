@@ -108,7 +108,7 @@ deadlock, now covers a PostgreSQL deadlock (`40P01`) or serialization failure (`
 deleted. `deploy/aws/deploy.sh` handles PostgreSQL only: its snapshot, rollback, reset and undo no longer copy, restore
 or set aside SQLite files, and every command refuses, before it stops anything, an image whose `DefaultDatabaseProvider`
 is not PostgreSQL (one from before the cutover) and an undo of a SQLite reset; a deploy over such an app found running
-replaces it, keeping the last PostgreSQL image as the rollback target. The compose file no longer mounts
+replaces it and keeps the rollback target it had (normally the PostgreSQL image that ran before). The compose file no longer mounts
 `app-db` in the app; the volume is kept, holding the SQLite files from before the cutover, until the owner deletes it
 (the runbook's "Back up"). `test-deploy.sh` rehearses the first deploy of this script over a host the previous one set
 up. One guard of the import stays for another reason: a records migration must insert no row

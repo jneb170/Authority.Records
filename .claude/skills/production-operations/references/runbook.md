@@ -138,9 +138,10 @@ handle SQLite, and starts the old image on the files on `app-db`, bringing back 
 day (deleted ones included, with their old passwords and second factors). Do not deploy a commit from before the
 cutover; the hazard ends when the owner deletes the `app-db` volume (see "Back up"). If it happened, deploy `master`:
 the deploy replaces the SQLite app (with a `::warning::` saying so) and starts on the PostgreSQL databases, which the
-old image never touched. It keeps the PostgreSQL image that ran before the SQLite one as its rollback target, so a
-failed deploy returns to that image on the databases restored from its snapshot; a reset refuses while the SQLite app
-runs.
+old image never touched. It keeps the rollback target it had (`previous-image`, normally the PostgreSQL image that ran
+before the SQLite one), so a failed deploy returns to that image on the databases restored from its snapshot; when
+there is none, or it is the image being deployed, a failed deploy is left running unrestored, to fix by hand. A reset
+refuses while the SQLite app runs.
 
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
