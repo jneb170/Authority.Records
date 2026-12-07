@@ -109,6 +109,24 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task Signing_out_from_a_page_whose_session_ended_meanwhile_goes_to_the_sign_in_page()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var page = await client.Http.GetStringAsync("/account/logout");
+        var token = System.Text.RegularExpressions.Regex.Match(page, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(token.Success);
+
+        // Another tab signs the session out while this page is open.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/sign-out")).StatusCode);
+
+        var late = await client.Http.PostAsync("/account/logout", new FormUrlEncodedContent(
+            [new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value))]));
+        Assert.Equal(HttpStatusCode.Redirect, late.StatusCode);
+        Assert.Contains("/account/login", late.Headers.Location!.OriginalString, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task An_antiforgery_token_from_another_session_of_the_same_user_is_refused()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);

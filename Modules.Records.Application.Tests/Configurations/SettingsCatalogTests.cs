@@ -644,6 +644,15 @@ public sealed class SettingsCatalogTests
     }
 
     [Fact]
+    public void Every_sign_in_and_session_setting_needs_admin_users()
+    {
+        // Roadmap 1.5 (D9): the area's rule, for each setting a later PR adds to it as well as this one.
+        var area = SettingsCatalog.All.Where(d => d.Area == SettingAreas.SignInAndSessions).ToList();
+        Assert.NotEmpty(area);
+        Assert.All(area, d => Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, d.Permission));
+    }
+
+    [Fact]
     public void The_session_limit_is_bounded_by_the_cjis_policy_and_needs_admin_users()
     {
         // Roadmap 1.5 (D6, D8, D9): IA-5 j (10) fixes the 12-hour maximum, and who stays signed in is user administration.

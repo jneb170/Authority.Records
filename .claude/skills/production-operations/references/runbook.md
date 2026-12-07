@@ -514,8 +514,9 @@ gives the incident reporting requirement. Operationally:
   ends their sessions through the security stamp check, and the server's record of each
   session, so no copy of a cookie works afterwards). To end every session at once, end the
   open rows: `UPDATE auth."UserSessions" SET "EndedUtc" = now(), "EndReason" = 'Revoked'
-  WHERE "EndedUtc" IS NULL;` (each cookie is refused within 10 seconds; the statement writes
-  no audit row, so record when it ran in the timeline).
+  WHERE "EndedUtc" IS NULL;` (each cookie is refused within 10 seconds, and a page left open
+  within about a minute more; the statement writes no audit row, so record when it ran in
+  the timeline).
 - Rotate what the host held: the deploy SSH key and its GitHub secret, anything in
   `app.env`, and the Data Protection keys (which signs every user out).
 - Preserve container logs and the audit trail for the period.

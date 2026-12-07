@@ -1535,7 +1535,7 @@ public static class SettingsCatalog
             Title = "Session limit (hours)",
             Description = "How many hours after signing in a session ends, however active the user is; they then sign in again with " +
                           "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
-                          "A change reaches sessions already open within a minute.",
+                          "A change reaches sessions already open within a minute or two.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
             Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,

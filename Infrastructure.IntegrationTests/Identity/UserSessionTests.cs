@@ -294,6 +294,31 @@ public sealed class UserSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Resetting_the_authenticator_keeps_the_session_and_drops_the_factor()
+    {
+        await CreateUserAsync("officer@example.com");
+        var key = await EnrollAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        Assert.True((await WithRequestAsync(null, s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        var signedIn = Cookie()!;
+        _clock.Now = Start.AddMinutes(5);
+
+        // What Pages/Account/Mfa does to reset the authenticator: the same user's cookie, issued again without a second factor.
+        await WithRequestAsync(signedIn, async s =>
+        {
+            await s.SignInAsync((await s.UserManager.FindByEmailAsync("officer@example.com"))!, isPersistent: false);
+            return 0;
+        });
+
+        Assert.Equal(SessionOf(signedIn), SessionOf(Cookie()));
+        var row = await RowAsync(SessionOf(signedIn)!);
+        Assert.Equal(SessionMethods.Password, row.AuthenticationMethods);
+        // Losing a factor is no re-authentication.
+        Assert.Equal(Start.UtcDateTime, row.LastAuthenticatedUtc);
+        Assert.Equal("Session issued again for the same sign-in, now without a second factor.", _audit.Entries[^1].Message);
+    }
+
+    [Fact]
     public async Task A_session_that_ended_is_not_issued_again()
     {
         await CreateUserAsync("officer@example.com");
