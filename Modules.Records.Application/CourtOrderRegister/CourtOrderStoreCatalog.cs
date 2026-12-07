@@ -84,6 +84,8 @@ public static class CourtOrderStoreCatalog
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         new("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments"),
         new("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests),
+        // Amendments of the approved arrest report (the owner's ruling on #501): who took it for editing and why.
+        new("ArrestAmendments", CourtOrderStoreClass.PartOf, Arrests, "Reason"),
 
         // ---- Part of a citation ----
         new("CitationNameSnapshots", CourtOrderStoreClass.PartOf, Citations),

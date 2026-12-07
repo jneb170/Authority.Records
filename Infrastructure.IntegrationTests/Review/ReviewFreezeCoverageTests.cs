@@ -68,6 +68,7 @@ public sealed class ReviewFreezeCoverageTests
     {
         [typeof(ArrestReview)] = "the review history itself, changed only by the review transition",
         [typeof(ArrestContributor)] = "written by the freeze, a record of who changed the arrest",
+        [typeof(ArrestAmendment)] = "who took the approved arrest for editing and why (#501), opened with its lock and noted by the freeze",
         [typeof(CaseFiling)] = "part of the case, which names the arrests it files, not the arrest report",
         [typeof(ProtectionOrder)] = "a court's order the agency received, its own record: naming a record it arose from never changes that record (roadmap 1.18)",
         [typeof(VictimPseudonym)] = "a victim protection recorded on an incident (CCP ch. 58, roadmap 1.19), never on an arrest",

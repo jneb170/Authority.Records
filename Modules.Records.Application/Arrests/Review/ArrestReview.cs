@@ -308,7 +308,23 @@ public sealed record ArrestReviewDto(
     bool ApprovalWasSelf,
     Guid? PendingReviewId,
     IReadOnlyList<ArrestReviewEntryDto> History,
-    ArrestReviewActionsDto Actions);
+    ArrestReviewActionsDto Actions,
+    /// <summary>A change was saved in an amendment since the last approval: "changed after approval" (#501).</summary>
+    bool ChangedAfterApproval,
+    /// <summary>Every amendment of the approved arrest report, newest first (#501).</summary>
+    IReadOnlyList<ArrestAmendmentDto> Amendments);
+
+/// <summary>An approved arrest report taken for editing (#501): who, when and why, and whether anything was changed in it.</summary>
+public sealed record ArrestAmendmentDto(
+    Guid AmendmentId,
+    Guid UserId,
+    string? UserName,
+    DateTime StartedAtUtc,
+    DateTime? EndedAtUtc,
+    DateTime? FirstChangedAtUtc,
+    string Reason,
+    /// <summary>Its user still holds the arrest's lock in it.</summary>
+    bool IsOpen);
 
 public sealed record ArrestReviewEntryDto(
     Guid ReviewId,
@@ -336,7 +352,14 @@ public sealed record ArrestReviewActionsDto(
     /// <summary>Only an approval opens this draft: offer Submit, not Open (Open is refused with arrest.review.required).</summary>
     bool OpenNeedsApproval,
     /// <summary>The arrest must be approved, or its pending review decided, before it is closed or finalized.</summary>
-    bool CloseNeedsApproval);
+    bool CloseNeedsApproval,
+    /// <summary>
+    /// The arrest report is approved, so Modify asks why and starts an amendment (<c>POST /arrests/{id}/amendments</c>);
+    /// a plain lock is refused (<c>arrest.amendment.required</c>). False while this user holds it in an open amendment,
+    /// whose lock they may simply take again.
+    /// </summary>
+    bool ModifyNeedsAmendment,
+    bool CanAmend, string? CannotAmendReason);
 
 /// <summary>
 /// An arrest report's review (1.1 PR 7): where it stands, its history, and what the current user may do. Return comments
@@ -412,6 +435,14 @@ public sealed class GetArrestReviewHandler(
                             await reviewerScope.MayReviewAsync(me, arrest.AgencyId, authors.Append(me).ToHashSet(), arrest.CreatedAt, cancellationToken) &&
                             await RecordScopeCheck.CoversAsync(db, Permissions.ArrestApprove, RecordTarget.Arrest(arrest.Id), cancellationToken);
 
+        var amending = arrest.OpenAmendmentOf(me) is not null;
+        string? cannotAmend =
+            !arrest.EditingNeedsAmendment ? "Only an approved arrest report is amended."
+            : !canWrite ? "You can't change arrests."
+            : arrest.IsDeleted || arrest.Status != RecordStatus.Open ? "Only an open arrest can be changed."
+            : amending ? "You are already changing this arrest report in an amendment."
+            : null;
+
         var actions = new ArrestReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
             CanApproveNow: canApproveNow,
@@ -420,11 +451,14 @@ public sealed class GetArrestReviewHandler(
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
             IsAuthor: isAuthor,
             OpenNeedsApproval: arrest.OpenNeedsApproval(policy.ApprovalRequired),
-            CloseNeedsApproval: arrest.CloseNeedsApproval(policy.ApprovalRequired));
+            CloseNeedsApproval: arrest.CloseNeedsApproval(policy.ApprovalRequired),
+            ModifyNeedsAmendment: arrest.EditingNeedsAmendment && !amending,
+            CanAmend: cannotAmend is null, CannotAmendReason: cannotAmend);
 
         var userIds = arrest.Reviews.Select(r => r.SubmittedByUserId)
             .Concat(arrest.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
             .Concat(arrest.ApprovedByUserId is { } a ? [a] : [])
+            .Concat(arrest.Amendments.Select(x => x.UserId))
             .Distinct().ToList();
         // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, arrest.JurisdictionId, cancellationToken);
@@ -444,7 +478,14 @@ public sealed class GetArrestReviewHandler(
             arrest.Id, arrest.ReviewStatus, ReviewStatuses.Label(arrest.ReviewStatus),
             policy.ApprovalRequired, policy.Mode, policy.AmendmentMode,
             arrest.ApprovedAtUtc, arrest.ApprovedByUserId, NameOf(arrest.ApprovedByUserId), arrest.ApprovalWasSelf,
-            pending?.Id, history, actions);
+            pending?.Id, history, actions,
+            arrest.ChangedAfterApproval,
+            arrest.Amendments
+                .OrderByDescending(x => x.StartedAtUtc)
+                .Select(x => new ArrestAmendmentDto(
+                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, x.Reason,
+                    IsOpen: !x.IsEnded && arrest.LockedByUserId == x.UserId))
+                .ToList());
     }
 }
 
