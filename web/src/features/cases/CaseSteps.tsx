@@ -146,7 +146,7 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
     case 'assignTask':
       return {
         label: 'Assign task',
-        help: 'Give yourself or a colleague a piece of work with a due date. It is overdue from the day after.',
+        help: `Give ${detail.incidentHidden ? 'a colleague' : 'yourself or a colleague'} a piece of work with a due date. It is overdue from the day after.`,
         submit: 'Assign task',
         fields: ['type', 'investigator', 'due', 'text'],
         required: {
