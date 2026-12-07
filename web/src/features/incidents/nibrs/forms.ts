@@ -149,12 +149,15 @@ export const offenseLabel = (lists: NibrsCodeLists, code: string) => {
   return name ? `${code} ${name}` : code;
 };
 
-/** A new offense: the first linked charge's code not reported yet, as the classic page starts it. */
-export function newOffenseForm(nibrs: IncidentNibrs): OffenseForm {
+/**
+ * A new offense, as the classic page starts it: the first linked charge's code not reported yet, and DE 7 at the server's
+ * default (Completed, the owner's ruling on #497). An offense read back keeps what was saved (offenseFormFrom).
+ */
+export function newOffenseForm(nibrs: IncidentNibrs, lists: NibrsCodeLists): OffenseForm {
   return {
     id: undefined,
     code: nibrs.unreportedChargeCodes?.[0] ?? '',
-    attemptedCompleted: '',
+    attemptedCompleted: lists.attemptedCompleted.default ?? '',
     using: [],
     bias: [],
     locationType: '',

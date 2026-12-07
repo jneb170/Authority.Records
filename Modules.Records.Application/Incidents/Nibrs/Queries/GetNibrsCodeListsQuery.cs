@@ -87,13 +87,18 @@ public sealed record NibrsCodeListsDto(
 /// ticking one clears the rest.
 /// </param>
 /// <param name="Exclusions">Values that cannot be entered with certain others although each may stand with the rest (DE 12's N with J or G).</param>
+/// <param name="Default">
+/// The value a new entry starts with, or null when it starts blank (<see cref="NibrsCodeList.Default"/>: DE 7's C =
+/// Completed only). A form's starting value, never written into a saved record the user did not save with it.
+/// </param>
 public sealed record NibrsCodeListDto(
     string DataElement,
     string Name,
     IReadOnlyList<NibrsCode> Codes,
     int MaxValues,
     IReadOnlyList<string> StandAlone,
-    IReadOnlyList<NibrsCodeExclusionDto> Exclusions)
+    IReadOnlyList<NibrsCodeExclusionDto> Exclusions,
+    string? Default)
 {
     internal static NibrsCodeListDto From(NibrsCodeList list, int maxValues = 1) => new(
         list.DataElement,
@@ -103,7 +108,8 @@ public sealed record NibrsCodeListDto(
         maxValues == 1 ? [] : list.Codes.Select(c => c.Code).Where(code => NibrsCodeRules.StandsAlone(list, code)).ToList(),
         ReferenceEquals(list, NibrsCodes.CriminalActivity)
             ? NibrsCodeRules.CriminalActivityExclusions.Select(e => new NibrsCodeExclusionDto(e.Key, e.Value.Order(StringComparer.Ordinal).ToList())).ToList()
-            : []);
+            : [],
+        list.Default);
 }
 
 /// <summary>A value that cannot be entered with the values in <paramref name="NotWith"/>.</summary>
