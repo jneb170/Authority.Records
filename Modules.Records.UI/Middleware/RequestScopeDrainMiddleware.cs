@@ -21,7 +21,9 @@ namespace Modules.Records.UI.Middleware;
 /// <para>
 /// When the pipeline completes, the scope's <see cref="CircuitRequests"/> is closed: a request sent from it after this
 /// is refused as cancelled, which a component ignores. After an exception it is only waited on, not closed, because
-/// the exception handler re-executes the error page in the same scope. The wait is bounded by
+/// the exception handler re-executes the error page in the same scope. That scope may already be closed: a 404's first
+/// pass completed and closed it, and then the re-executed status page threw. The error page (<c>Pages/Error.cshtml</c>)
+/// sends no request, so nothing is refused there; one that did would be. The wait is bounded by
 /// <see cref="CircuitRequests.DrainTimeout"/>; it is not taken when nothing is running, which is every API request and
 /// almost every page.
 /// </para>

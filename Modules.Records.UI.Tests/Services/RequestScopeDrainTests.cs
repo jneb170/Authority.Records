@@ -2,10 +2,15 @@ using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using MediatR;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.UI.Middleware;
+using Modules.Records.Application.Abstractions;
+using Shared.Infrastructure.Persistence;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Api;
 
@@ -162,6 +167,29 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await response.WaitAsync(Wait)).StatusCode);
     }
 
+    [Fact]
+    public async Task The_real_not_found_page_s_scope_outlives_the_maintenance_notice_it_is_still_reading()
+    {
+        // What the crawl hit: an unknown address, the not-found page re-executed in a scope of its own by Program.cs's
+        // status pages, and the layout's maintenance notice still reading the agency's settings when that render
+        // returned. The notice is held here until the test lets it read through its records context.
+        await using var host = new DrainHost();
+        await host.InitializeAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+
+        var response = client.Http.GetAsync("/drain-test/no-such-page");
+        var entered = await Task.WhenAny(host.Notice.Entered.Task, response).WaitAsync(Wait);
+        Assert.True(entered == host.Notice.Entered.Task,
+            $"The not-found page did not ask for the maintenance notice (answered {(response.IsCompleted ? response.Result.StatusCode : "nothing")}).");
+
+        await Task.Delay(200);
+        host.Notice.Release.SetResult();
+
+        var answered = await response.WaitAsync(Wait);
+        Assert.Equal(HttpStatusCode.NotFound, answered.StatusCode);
+        Assert.Equal("read", await host.Notice.Outcome.Task.WaitAsync(Wait));
+    }
+
     /// <summary>Scoped; records that its scope was disposed.</summary>
     public sealed class ScopeProbe : IAsyncDisposable
     {
@@ -229,6 +257,8 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
     {
         public Abandoned Abandoned { get; } = new();
 
+        public NoticeGate Notice { get; } = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
@@ -236,12 +266,15 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
             {
                 services.AddScoped<ScopeProbe>();
                 services.AddSingleton<IStartupFilter>(new AppendPage(Abandoned));
+                services.AddSingleton(Notice);
+                services.AddTransient<IRequestHandler<GetMaintenanceNoticeQuery, MaintenanceNoticeDto?>, HeldNoticeHandler>();
             });
         }
 
         public override async ValueTask DisposeAsync()
         {
             Abandoned.ReleaseAll();
+            Notice.Release.TrySetResult();
             await base.DisposeAsync();
         }
 
@@ -263,6 +296,36 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
                     await context.Response.WriteAsync("rendered");
                 });
             };
+        }
+    }
+
+    /// <summary>Holds the first maintenance notice read until released, and says how its read through the context went.</summary>
+    public sealed class NoticeGate
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string> Outcome { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>Stands in for the notice's handler: waits, then reads through its records context as the real one does.</summary>
+    public sealed class HeldNoticeHandler(AppDbContext db, NoticeGate gate) : IRequestHandler<GetMaintenanceNoticeQuery, MaintenanceNoticeDto?>
+    {
+        public async Task<MaintenanceNoticeDto?> Handle(GetMaintenanceNoticeQuery request, CancellationToken cancellationToken)
+        {
+            if (!gate.Entered.TrySetResult())
+                return null; // only the first read is held
+            await gate.Release.Task;
+            try
+            {
+                await db.Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\"").SingleAsync(CancellationToken.None);
+                gate.Outcome.TrySetResult("read");
+            }
+            catch (ObjectDisposedException)
+            {
+                gate.Outcome.TrySetResult("disposed under it");
+                throw;
+            }
+            return null;
         }
     }
 }
