@@ -513,7 +513,9 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActAs(Holder, AgencyA);
         ActWith(RolePermissions.For(RoleNames.Records));
         var options = await Send(new GetProtectionOrderOptionsQuery());
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // A day back: the agency (US Central) is still on the previous date for six hours after UTC midnight, and a
+        // received date after the agency's today is refused.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1));
         var details = new ProtectionOrderDetails
         {
             TypeId = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.EmergencyProtection).Id,
