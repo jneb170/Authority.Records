@@ -34,7 +34,10 @@ internal sealed class AuditReferenceReads(IApplicationDbContextFactory contexts,
         bool value;
         await using (var lease = contexts.Create())
         {
-            var rows = await lease.Context.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()
+            // Past the tenant and deleted-row filters only, with the agency named and deleted rows left out by hand.
+            var rows = await lease.Context.AgencyConfigurations
+                .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .AsNoTracking()
                 .Where(c => c.AgencyId == agencyId && !c.IsDeleted && keys.Contains(c.Key))
                 .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
                 .ToListAsync(cancellationToken);

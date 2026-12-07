@@ -78,6 +78,16 @@ public sealed class AuditRetentionTests : IAsyncLifetime
 
     private Task<AuditRetentionResult> RetainAsync() => _h.Retention.ApplyAsync(CancellationToken.None);
 
+    /// <summary>
+    /// The first run: with no state yet a chain keeps everything, as before retention existed, so the saved period waits
+    /// 30 days; the clock then moves past them, and the next run applies it.
+    /// </summary>
+    private async Task ArmAsync()
+    {
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        _h.Clock.Now += TimeSpan.FromDays(31);
+    }
+
     [Fact]
     public async Task Old_access_entries_are_removed_from_the_chains_start_behind_a_checkpoint_and_every_chain_still_verifies()
     {
@@ -87,6 +97,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         var newB = await WriteNewAsync(AgencyB, 2);
         await _h.SealAllAsync();
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+        await ArmAsync();
 
         var result = await RetainAsync();
 
@@ -125,6 +136,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         await WriteOldAsync(AgencyA, 4);
         await _h.SealAllAsync();
         await _h.VerifyAsync(full: true);
+        await ArmAsync();
 
         Assert.Equal(4, (await RetainAsync()).Removed);
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
@@ -148,6 +160,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         await WriteOldAsync(AgencyA, 3);
         await WriteNewAsync(AgencyA, 3);
         await _h.SealAllAsync();
+        await ArmAsync();
         await RetainAsync();
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
 
@@ -170,6 +183,51 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         await _h.VerifyAsync(full: true);
         var breaks = await _h.BreaksAsync();
         Assert.Contains(breaks, b => b.ChainId == ChainA && b.Sequence == 9 && b.Kind == AuditBreakKinds.AlteredHead);
+        Assert.Contains(breaks, b => b.ChainId == ChainA && b.Sequence == 1 && b.Kind == AuditBreakKinds.MissingRows);
+    }
+
+    [Fact]
+    public async Task A_checkpoint_on_a_chain_retention_never_touches_covers_nothing_even_with_a_valid_MAC()
+    {
+        var changes = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+            changes.Add(await _h.WriteChangeAsync());
+        await _h.SealAllAsync();
+        var third = await _h.RowAsync(changes[2]);
+
+        // Someone who could MAC it still cannot make change rows removable: retention never writes one there.
+        await using (var auth = _h.RawAccounts())
+        {
+            auth.AuditChainCheckpoints.Add(AuditChainCheckpoint.Create(RecordsChain, 1, third.ChainSequence!.Value, third.Hash!, 3,
+                DateTime.UtcNow, 1095, DateTime.UtcNow, await _h.Keys.CurrentAsync()));
+            await auth.SaveChangesAsync();
+        }
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => changes.Take(3).Contains(r.Id)).ExecuteDeleteAsync();
+
+        await _h.VerifyAsync(full: true);
+        var breaks = await _h.BreaksAsync();
+        Assert.Contains(breaks, b => b.ChainId == RecordsChain && b.Kind == AuditBreakKinds.AlteredHead && b.Detail!.Contains("never removes"));
+        Assert.Contains(breaks, b => b.ChainId == RecordsChain && b.Sequence == 1 && b.Kind == AuditBreakKinds.MissingRows);
+    }
+
+    [Fact]
+    public async Task A_checkpoint_whose_key_was_lost_is_not_taken_on_trust_and_its_entries_count_as_missing()
+    {
+        await WriteOldAsync(AgencyA, 3);
+        await WriteNewAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        await ArmAsync();
+        Assert.Equal(3, (await RetainAsync()).Removed);
+
+        // The Data Protection keys are lost: a new key and epoch. The old checkpoint cannot be checked any more, so it is
+        // reported and the entries it covered are missing rows, never quietly accepted (security review).
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        await _h.VerifyAsync(full: true);
+
+        var breaks = await _h.BreaksAsync();
+        Assert.Contains(breaks, b => b.ChainId == ChainA && b.Sequence == 3 && b.Kind == AuditBreakKinds.KeyUnavailable && b.Detail!.Contains("checkpoint"));
         Assert.Contains(breaks, b => b.ChainId == ChainA && b.Sequence == 1 && b.Kind == AuditBreakKinds.MissingRows);
     }
 
@@ -198,6 +256,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
             await db.AuditLogReadModels.Where(r => r.Id == old[3]).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Nothing."));
         await _h.VerifyAsync(full: true);
         Assert.Contains(await _h.BreaksAsync(), b => b.Sequence == 4 && b.Kind == AuditBreakKinds.AlteredContent);
+        await ArmAsync();
 
         var result = await RetainAsync();
         Assert.Equal(0, result.Removed);
@@ -216,6 +275,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         var unsealed = await _h.WriteAccessAsync(AgencyA, at: Old.AddHours(1));
         await using (var db = _h.RawRecords())
             await db.AuditLogReadModels.Where(r => r.Id == old[3]).ExecuteUpdateAsync(s => s.SetProperty(r => r.UserDisplayName, "Someone else"));
+        await ArmAsync();
 
         var result = await RetainAsync();
 
@@ -246,7 +306,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
 
         _h.Clock.Now += TimeSpan.FromDays(2);
         Assert.Equal(3, (await RetainAsync()).Removed);
-        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("kept 400 days from now on"));
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("kept 400 days from now on (they were kept 36,500)"));
         Assert.Contains("400-day retention", Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.RetentionApplied)).Message);
 
         await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "2000");
@@ -262,9 +322,11 @@ public sealed class AuditRetentionTests : IAsyncLifetime
     [Fact]
     public async Task A_cut_changed_while_it_waits_starts_its_wait_again_and_one_withdrawn_is_recorded()
     {
-        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "700");
         await WriteNewAsync(AgencyA, 1);
         await _h.SealAllAsync();
+        await ArmAsync();
+        await RetainAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "700");
         await RetainAsync();
 
         _h.Clock.Now += TimeSpan.FromDays(20);
@@ -283,6 +345,35 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("no longer saved"));
         await using (var auth = _h.RawAccounts())
             Assert.Null((await auth.AuditRetentionStates.AsNoTracking().SingleAsync(s => s.ChainId == ChainA)).PendingDays);
+    }
+
+    [Fact]
+    public async Task A_retention_state_deleted_by_hand_is_reported_and_a_waiting_cut_never_applies_early()
+    {
+        // Kept ten years, entries older than that already removed (so the chain has a checkpoint), and a cut to the
+        // default waiting: someone with the accounts database deletes the state to skip the wait (security review).
+        var ancient = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-4000));
+        var older = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-2000));
+        await _h.SealAllAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "3650");
+        await ArmAsync();
+        Assert.Equal(2, (await RetainAsync()).Removed);
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "1095");
+        Assert.Equal(0, (await RetainAsync()).Removed);
+
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditRetentionStates.Where(x => x.ChainId == ChainA).ExecuteDeleteAsync();
+
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(older, id => Assert.Contains(id, left));
+        Assert.All(ancient, id => Assert.DoesNotContain(id, left));
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == ChainA && b.Sequence == 0 && b.Kind == AuditBreakKinds.AlteredHead);
+        await using (var auth = _h.RawAccounts())
+        {
+            var state = await auth.AuditRetentionStates.AsNoTracking().SingleAsync(x => x.ChainId == ChainA);
+            Assert.Equal((ConfigurationKeys.MaxAuditAccessRetentionDays, (int?)1095), (state.AppliedDays, state.PendingDays));
+        }
     }
 
     [Fact]
@@ -308,6 +399,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         await WriteOldAsync(AgencyA, 3);
         await _h.SealAllAsync();
         await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "true");
+        await ArmAsync();
 
         var held = await RetainAsync();
         Assert.Equal((0L, 1), (held.Removed, held.Suspended));
@@ -323,6 +415,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         var system = await WriteOldAsync(agency: null, 2, DateTime.UtcNow.AddDays(-1100));
         var change = await _h.WriteChangeAsync(DateTime.UtcNow.AddDays(-5000));
         await _h.SealAllAsync();
+        await ArmAsync();
 
         Assert.Equal(2, (await RetainAsync()).Removed);
         var left = await RowIdsAsync();
@@ -338,6 +431,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
     {
         await WriteOldAsync(AgencyA, 3);
         await _h.SealAllAsync();
+        await ArmAsync();
         await RetainAsync();
         Assert.Single(await CheckpointsAsync());
 
@@ -387,9 +481,9 @@ public sealed class AuditRetentionTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null, 400, 1095, 400, AuditRetentionChange.CutSaved)]
-    [InlineData(null, 2000, 2000, null, AuditRetentionChange.None)]
-    [InlineData(null, 1095, 1095, null, AuditRetentionChange.None)]
+    [InlineData(null, 400, 36500, 400, AuditRetentionChange.CutSaved)]
+    [InlineData(null, 2000, 36500, 2000, AuditRetentionChange.CutSaved)]
+    [InlineData(null, 36500, 36500, null, AuditRetentionChange.None)]
     [InlineData(1095, 3000, 3000, null, AuditRetentionChange.Lengthened)]
     [InlineData(1095, 100, 1095, 365, AuditRetentionChange.CutSaved)]
     public void A_shorter_period_waits_and_a_longer_one_applies_at_once(int? applied, int stored, int expectedApplied, int? expectedPending, AuditRetentionChange change)

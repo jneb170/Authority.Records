@@ -175,12 +175,10 @@ public sealed class AuditChainVerifier(
             .ToListAsync(cancellationToken);
 
         // Where retention removed the chain's start (PR 5d): entries up to the checkpoint may be gone, and the first left
-        // continues from the hash it names. One that fails its MAC is reported and passed over, so the rows it would cover
-        // are missing rows.
+        // continues from the hash it names. One that cannot be trusted is reported and passed over, so the rows it would
+        // cover are missing rows.
         var checkpoint = await AuditCheckpoints.TrustedAsync(auth, keys, chainId, run.Epoch, lineageStart,
-            untrusted => FoundAsync(run, chainId, untrusted.PurgedThroughSequence,
-                $"A retention checkpoint at entry {untrusted.PurgedThroughSequence} in the accounts database does not match its MAC.",
-                AuditBreakKinds.AlteredHead, cancellationToken),
+            untrusted => FoundAsync(run, chainId, untrusted.Checkpoint.PurgedThroughSequence, untrusted.Detail, untrusted.Kind, cancellationToken),
             cancellationToken);
         var purgedThrough = checkpoint?.PurgedThroughSequence ?? 0;
         var purgedHash = checkpoint?.HashAtSequence;

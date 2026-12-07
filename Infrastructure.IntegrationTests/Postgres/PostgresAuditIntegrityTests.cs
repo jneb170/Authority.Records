@@ -127,6 +127,9 @@ public sealed class PostgresAuditIntegrityTests
         var kept = await h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, subjects: 2);
         await h.SealAllAsync();
         Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+        // The first run keeps everything and starts the saved period's 30 days; the run after them applies it.
+        Assert.Equal(0, (await h.Retention.ApplyAsync(CancellationToken.None)).Removed);
+        h.Clock.Now += TimeSpan.FromDays(31);
 
         var result = await h.Retention.ApplyAsync(CancellationToken.None);
 

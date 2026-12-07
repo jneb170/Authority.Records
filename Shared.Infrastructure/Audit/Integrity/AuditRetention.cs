@@ -88,16 +88,17 @@ public sealed class AuditRetention(
 
     /// <summary>
     /// The retention a chain is kept under, from what its state says it applied and what the agency has saved now
-    /// (<paramref name="storedDays"/>). With no trusted state, what it applied is taken as the longer of the saved period and
-    /// the default, so a period under the default saved before retention first ran (or in a state that failed its MAC)
-    /// still waits <see cref="CutDelay"/> from the run that first sees it.
+    /// (<paramref name="storedDays"/>). With no trusted state, the chain is taken to keep everything (the longest period
+    /// there is), as it did before retention existed: so whatever is saved is a cut that waits <see cref="CutDelay"/> from
+    /// the run that first sees it, and removing or spoiling the state in the accounts database never lets a cut apply early
+    /// (security review).
     /// </summary>
     public static AuditRetentionDecision Decide(AuditRetentionState? state, int storedDays, DateTime nowUtc)
     {
-        var stored = Math.Max(storedDays, ConfigurationKeys.MinAuditAccessRetentionDays);
-        var applied = Math.Max(
-            state?.AppliedDays ?? Math.Max(stored, ConfigurationKeys.DefaultAuditAccessRetentionDays),
-            ConfigurationKeys.MinAuditAccessRetentionDays);
+        var stored = Math.Clamp(storedDays, ConfigurationKeys.MinAuditAccessRetentionDays, ConfigurationKeys.MaxAuditAccessRetentionDays);
+        var applied = Math.Clamp(
+            state?.AppliedDays ?? ConfigurationKeys.MaxAuditAccessRetentionDays,
+            ConfigurationKeys.MinAuditAccessRetentionDays, ConfigurationKeys.MaxAuditAccessRetentionDays);
         if (stored >= applied)
         {
             var change = stored > applied ? AuditRetentionChange.Lengthened
@@ -226,6 +227,14 @@ public sealed class AuditRetention(
             var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             var state = await auth.AuditRetentionStates.FirstOrDefaultAsync(s => s.ChainId == chainId, cancellationToken);
             var trusted = state;
+            if (state is null
+                && await AuditCheckpoints.AnyAsync(auth, chainId, epoch, await AuditChainSealer.LineageStartAsync(auth, epoch, cancellationToken), cancellationToken))
+            {
+                // Retention has removed from this chain, so it had a state: it was deleted from the accounts database.
+                await breaks.ReportAsync(chainId, epoch, 0, AuditBreakKinds.AlteredHead,
+                    "Its retention state is missing from the accounts database, though retention has removed entries from it. Retention starts again keeping everything, and the saved period waits 30 days.",
+                    cancellationToken);
+            }
             if (state is not null)
             {
                 var (keyState, stateKey) = await keys.FindAsync(state.KeyId, cancellationToken);
@@ -237,7 +246,7 @@ public sealed class AuditRetention(
                     if (keyState != AuditKeyState.Unavailable)
                     {
                         await breaks.ReportAsync(chainId, epoch, 0, AuditBreakKinds.AlteredHead,
-                            "Its retention state in the accounts database does not match its MAC. Retention starts again from the longer of the saved period and the default, and a shorter period waits 30 days.",
+                            "Its retention state in the accounts database does not match its MAC. Retention starts again keeping everything, and the saved period waits 30 days.",
                             cancellationToken);
                     }
                 }
