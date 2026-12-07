@@ -280,6 +280,10 @@ The owner answered "All as recommended" on 7 December (12:30 CST) on #583's ques
 
 The owner answered "All as recommended" on 7 December (13:00 CST) on #584's (decision 17's) two questions, recorded in `Documents/specs/1.21-reports.md` and `Documents/specs/1.2-nibrs-completion.md` (Progress lists): the officer and investigator name lookup's keys stay untied to a saved report (a reader with `reports.officer` and `citation.read` but not `reports.build` can learn a badge-only officer's label on a citation they may open, as "Citations by officer" already shows), and "Add from charges" still adds offenses with DE 7 blank, the Completed default applying only where the officer sees the field. Both kept as built.
 
+## Owner decisions (7 December, about 19:40 UTC)
+
+The owner answered "As recommended" on 7 December (13:40 CST) on #588's question, recorded in `Documents/specs/1.19-records-release.md` ("Owner decisions (7 December 2026, about 19:40 UTC)"): the versionless-save check reads the incident's version when the save is read, not in the save's own write, so a pseudonym withdrawal committed in that same instant is not caught; accepted as a known limit, as the same gap is for a child write beside a submission for review (roadmap 1.1).
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
