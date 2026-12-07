@@ -35,9 +35,12 @@ blotters have all closed.
   month gives the totals the agency submits.
 - Demographic tables (victims or arrests by one demographic) are for a calendar year only. A figure under
   `PublicMinimumCellCount` prints as "fewer than" it, and other figures, or the total, are withheld so it cannot be
-  worked out, against earlier issues of the table and the other tables of the year that print the same total. The
-  arrest tables' total is the arrests table's, which prints it; where it would still give a figure back, every figure of
-  the line prints as "withheld", none as "fewer than".
+  worked out, against earlier issues of the table and the other tables of the year that print the same total. Each line
+  is checked against a reader who knows these rules and has the line's total from anywhere (the arrest tables' total is
+  the arrests table's, which prints it), and who replays the rules to see what their choices say. Where that reader
+  could still give a figure back, or the line's total is under `PublicMinimumCellCount`, every figure of the line prints
+  as "withheld", none as "fewer than"; and a few fixed shapes of line are always withheld whole, so that a line withheld
+  whole never stands alone.
 
 Every output is prepared by one person and, by default, issued by another (`PublicOutputIssueSeparation`). The issued
 copy is stored as it left, with every record a blotter printed and every figure a table printed.
@@ -59,21 +62,26 @@ These are accepted, and an agency should know them before it publishes.
    ruling 3). An issued output cannot be recalled; a correction is a new issue. Where a correction's total and other
    figures are those an earlier issue printed, the changed figure can be worked out by assuming the rest unchanged,
    whatever is withheld.
-3. **The blotter and the arrests table differ by what the blotter withholds.** A month's arrests table less that month's
+3. **Tables issued by an earlier version may show a small line the reader can work out.** Before the version that
+   checks each line against a reader who knows the rules (Authority.Records pull request 561, December 2026), a line whose
+   total was under `PublicMinimumCellCount` printed its "fewer than" marks (four "fewer than 5" figures and a "fewer
+   than 5" total give each back as 1), and the rules did not check a reader who replays them. An issued table cannot be
+   recalled; an agency that issued demographic tables with an earlier version should look at them.
+4. **The blotter and the arrests table differ by what the blotter withholds.** A month's arrests table less that month's
    blotter arrests gives a count of withheld apprehensions, mixed with the citations and summonses the table also counts
    (the owner's ruling of 4 December, ruling 1). The area table no longer has this residue: it counts only what the
    blotter places (ruling 1 of 6 December).
-4. **The area table follows the issued blotters.** For a day whose blotter was issued, it counts exactly the reports the
+5. **The area table follows the issued blotters.** For a day whose blotter was issued, it counts exactly the reports the
    blotter in force for that day (the last issued, a correction included) printed in full with a place, whatever happened
    to them since. For a day whose blotter was never issued, it
    follows the rules as they stand when the table is prepared, so a blotter issued for that day only later can differ
    from it where a report's protections changed in between. An offense later reclassified as sexual, or a report later
    found to have a child victim, leaves the areas of a later table, as it always has.
-5. **The offenses table less the area table** gives, by kind of crime and with no area, the offenses of every report the
+6. **The offenses table less the area table** gives, by kind of crime and with no area, the offenses of every report the
    blotter does not place: the sexual, family violence, hate crime and child-victim offenses, and the reports it leaves
    out, drops or reduces. The offense totals stay in the offenses table so that they match the NIBRS submission (the
    owner's ruling of 6 December, ruling 1).
-6. **What a refusal tells the preparer.** A table is not prepared while its period is still being blottered. Of a record
+7. **What a refusal tells the preparer.** A table is not prepared while its period is still being blottered. Of a record
    the preparer cannot open, the refusal says only that a record of the period is not finished yet (the owner's ruling of
    6 December, ruling 5). Trying again the next day still tells a record approved that day (it clears by itself) from a
    draft (it does not).

@@ -134,150 +134,398 @@ public sealed record PublicEarlierIssues(
 }
 
 /// <summary>
-/// The small-number rules for one line of a public table, its figures and the total printed with them (D43).
+/// What earlier issues of the same table and period showed of one line (D43, across issues): the figures they withheld, by
+/// position, and whether they printed a figure with a given value. Anyone may hold the earlier issues, so a figure printed
+/// then and unchanged now is known.
+/// </summary>
+public sealed class PublicLineHistory(IReadOnlySet<int> withheld, Func<int, int, bool> printed)
+{
+    /// <summary>The positions of the figures an earlier issue withheld.</summary>
+    public IReadOnlySet<int> Withheld { get; } = withheld;
+
+    /// <summary>Whether an earlier issue printed <paramref name="value"/> for the figure at <paramref name="index"/>.</summary>
+    public bool Printed(int index, int value) => printed(index, value);
+
+    /// <summary>
+    /// An earlier issue that withheld the figures at <paramref name="withheldBefore"/> and printed those at
+    /// <paramref name="knownBefore"/> as they are in <paramref name="values"/>.
+    /// </summary>
+    internal static PublicLineHistory Of(IReadOnlyList<int> values, IReadOnlySet<int>? withheldBefore, IReadOnlySet<int>? knownBefore)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var figures = values.ToArray();
+        var known = knownBefore ?? new HashSet<int>();
+        return new PublicLineHistory(withheldBefore ?? new HashSet<int>(), (i, value) => known.Contains(i) && figures[i] == value);
+    }
+}
+
+/// <summary>
+/// The small-number rules for one line of a public table, its figures and the total printed with them (D43), held against a
+/// reader who knows them.
 /// </summary>
 public static class PublicSuppressionRules
 {
     /// <summary>
-    /// How each figure of one line is shown, the line's total printed with it (<see cref="Line"/> with no earlier issue's
-    /// printed figures).
+    /// The most lines the reader's check (<see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/>) tries for one line.
+    /// A check that does not finish within it passes nothing, so the line is withheld.
     /// </summary>
-    public static IReadOnlyList<PublicSuppression> Apply(IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore = null) =>
-        Line(values, minimum, suppressedBefore, knownBefore: null, totalKnownBefore: false).Cells;
+    public const int ReaderCheckLimit = 100_000;
+
+    /// <summary>How each figure of one line is shown (<see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/>).</summary>
+    internal static IReadOnlyList<PublicSuppression> Apply(IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore = null) =>
+        Line(values, minimum, PublicLineHistory.Of(values, suppressedBefore, knownBefore: null)).Cells;
+
+    /// <summary>
+    /// <see cref="Line(IReadOnlyList{int}, int, PublicLineHistory)"/> after an earlier issue that withheld the figures at
+    /// <paramref name="suppressedBefore"/> and printed those at <paramref name="knownBefore"/> as they are now.
+    /// </summary>
+    internal static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(
+        IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore) =>
+        Line(values, minimum, PublicLineHistory.Of(values, suppressedBefore, knownBefore));
 
     /// <summary>
     /// How each figure of one line, and its total, are shown:
     /// <list type="number">
     /// <item>a figure from 1 to <paramref name="minimum"/> − 1 prints "fewer than" the minimum; zeros print as 0;</item>
-    /// <item>a line whose total is itself under the minimum shows nothing: every figure and the total are withheld;</item>
-    /// <item>across issues: a figure an earlier issue of the same table and period withheld stays withheld
-    /// (<paramref name="suppressedBefore"/>), and a figure it printed that is unchanged (<paramref name="knownBefore"/>), or
-    /// a total it printed that is unchanged (<paramref name="totalKnownBefore"/>), counts as known to anyone;</item>
-    /// <item>complementary: more figures are withheld until no withheld figure can be worked out from the total and the
-    /// figures known. A reader knows that each "fewer than" figure is from 1 to the minimum − 1 and each other withheld
-    /// figure is 0 or at least the minimum. A lone withheld figure is the total less the rest; two small figures whose sum
-    /// leaves only one possibility ([1, 1, 100] with its total) are worked out as well. The figure withheld is the smallest
-    /// above zero that is enough, else the largest, again until it is enough; failing those, the unknown zeros; then the
-    /// total; then every figure.</item>
+    /// <item>across issues: a figure an earlier issue of the same table and period withheld stays withheld, and a figure it
+    /// printed that is unchanged counts as known to anyone (<paramref name="earlier"/>);</item>
+    /// <item>complementary: when the "fewer than" figures could be worked out from the total and the figures known, the
+    /// next-smallest figure above zero that no earlier issue printed unchanged is withheld too (a zero when none is above
+    /// zero);</item>
+    /// <item>the reader's check: a reader who knows these rules, the total, every figure printed and every figure an earlier
+    /// issue printed unchanged replays the rules on every line that adds up to the total and would print exactly as this one
+    /// does. So the reader learns what the rules' own choices say, such as that a smaller figure was not enough to withhold.
+    /// Where a withheld figure takes the same value in every such line, it could be worked out;</item>
+    /// <item>the line is then withheld whole: every figure prints as withheld, none as "fewer than", and the total is
+    /// withheld. So is a line whose total is under the minimum (four "fewer than" figures and a total under five give each
+    /// back as 1); one where the rules find no figure left to withhold; and a few lines of each total, fixed by the total and
+    /// the figures known, so that no line withheld whole is the only one of its total that is (four juveniles and four adults
+    /// among eight apprehensions would otherwise be), among them every line of two figures with one under the minimum.</item>
     /// </list>
+    /// The check takes the total as known even where the line's total is withheld for another reason (another table of the
+    /// year, an earlier issue), so it holds against a reader who has the total from elsewhere, such as the arrests table.
     /// </summary>
-    /// <param name="totalPrintedElsewhere">
-    /// The total is printed by another public table (the owner's ruling of 6 December, ruling 3), so withholding it here hides
-    /// nothing; and where even every figure withheld leaves a "fewer than" figure with one possible value, the line's figures
-    /// all print as withheld, none as "fewer than", so the line says no more than its total, which is already public.
-    /// </param>
-    public static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(
-        IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore, bool totalKnownBefore,
-        bool totalPrintedElsewhere = false)
+    public static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(IReadOnlyList<int> values, int minimum, PublicLineHistory earlier)
     {
-        var (cells, withholdTotal) = Suppress(values, minimum, suppressedBefore, knownBefore, totalKnownBefore || totalPrintedElsewhere);
-        if (totalPrintedElsewhere && !Protected(values, cells, knownBefore ?? new HashSet<int>(), minimum, totalKnown: true))
-            cells = cells.Select(c => c == PublicSuppression.None ? c : PublicSuppression.Complementary).ToArray();
-        return (cells, withholdTotal);
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(earlier);
+        var rules = new LineRules(minimum, earlier);
+        var cells = rules.Choose(values);
+        if (cells is not null && (cells.All(c => c == PublicSuppression.None) || rules.ReaderCannotWorkOut(ReaderView.Of(values, cells, earlier))))
+            return (cells, false);
+        return (Enumerable.Repeat(PublicSuppression.Complementary, values.Count).ToArray(), true);
     }
 
     /// <summary>
     /// When a line's total is withheld for a reason of another line (an earlier issue, or another table of the year that
-    /// withholds the same total), withholds one more figure if needed so the line's figures do not add up to it: the
-    /// smallest above zero that no earlier issue printed unchanged, else such a zero. A withheld figure is 0 or at least
-    /// the minimum to a reader, so the total is then not one number.
+    /// withholds the same total), withholds one more figure if needed so the line's figures do not add up to it: the first,
+    /// in the line's order, that no earlier issue printed unchanged. The figure is chosen by its place, not its value, so a
+    /// reader who knows this rule learns nothing of its value from the choice; to a reader it is 0 or at least the minimum,
+    /// so the total is then not one number.
     /// </summary>
-    public static IReadOnlyList<PublicSuppression> HideTotal(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> cells, IReadOnlySet<int>? knownBefore)
+    public static IReadOnlyList<PublicSuppression> HideTotal(IReadOnlyList<PublicSuppression> cells, IReadOnlySet<int>? knownBefore)
     {
+        ArgumentNullException.ThrowIfNull(cells);
         var known = knownBefore ?? new HashSet<int>();
         if (Enumerable.Range(0, cells.Count).Any(i => cells[i] != PublicSuppression.None && !known.Contains(i)))
             return cells;
-        var candidates = Enumerable.Range(0, cells.Count).Where(i => cells[i] == PublicSuppression.None && !known.Contains(i)).ToList();
-        if (candidates.Count == 0)
+        var first = Enumerable.Range(0, cells.Count).Where(i => cells[i] == PublicSuppression.None && !known.Contains(i)).Cast<int?>().FirstOrDefault();
+        if (first is null)
             return cells; // every figure is known, so is their sum: nothing here can hide it
-        var chosen = candidates.Where(i => values[i] > 0).OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault() ?? candidates[0];
         var result = cells.ToArray();
-        result[chosen] = PublicSuppression.Complementary;
+        result[first.Value] = PublicSuppression.Complementary;
         return result;
     }
 
-    private static (PublicSuppression[] Cells, bool WithholdTotal) Suppress(
-        IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore, bool totalKnownBefore)
+    /// <summary>
+    /// What a reader of a printed line knows, at most: its total (printed here, or by another table), every figure printed,
+    /// every withheld figure an earlier issue printed unchanged, and how each figure is marked. Built first, so the check
+    /// never reads a withheld figure.
+    /// </summary>
+    private sealed record ReaderView(IReadOnlyList<PublicSuppression> Cells, IReadOnlyList<int?> Seen, int Total)
     {
-        ArgumentNullException.ThrowIfNull(values);
-        var known = knownBefore ?? new HashSet<int>();
-        var shown = values.Select(v => v >= 1 && v < minimum ? PublicSuppression.Small : PublicSuppression.None).ToArray();
-        foreach (var index in suppressedBefore ?? new HashSet<int>())
-        {
-            if (index >= 0 && index < shown.Length && shown[index] == PublicSuppression.None)
-                shown[index] = PublicSuppression.Complementary;
-        }
-        if (shown.All(s => s == PublicSuppression.None))
-            return (shown, false);
-
-        // A line under the minimum in all shows nothing: any figure of it is a small count.
-        var total = values.Sum();
-        if (total < minimum)
-        {
-            for (var i = 0; i < shown.Length; i++)
-                if (shown[i] == PublicSuppression.None)
-                    shown[i] = PublicSuppression.Complementary;
-            return (shown, true);
-        }
-
-        var withholdTotal = false;
-        bool Safe() => Protected(values, shown, known, minimum, totalKnown: !withholdTotal || totalKnownBefore);
-        bool Candidate(int i) => shown[i] == PublicSuppression.None && !known.Contains(i);
-
-        // Figures above zero: the smallest that is enough by itself, else the largest, until it is enough.
-        while (!Safe())
-        {
-            var candidates = Enumerable.Range(0, shown.Length).Where(i => Candidate(i) && values[i] > 0)
-                .OrderBy(i => values[i]).ThenBy(i => i).ToList();
-            if (candidates.Count == 0)
-                break;
-            var enough = candidates.Cast<int?>().FirstOrDefault(i =>
-            {
-                shown[i!.Value] = PublicSuppression.Complementary;
-                var safe = Safe();
-                shown[i.Value] = PublicSuppression.None;
-                return safe;
-            });
-            shown[enough ?? candidates[^1]] = PublicSuppression.Complementary;
-        }
-        // Then the zeros no earlier issue printed, then the total, then every figure.
-        if (!Safe())
-            foreach (var i in Enumerable.Range(0, shown.Length).Where(Candidate))
-                shown[i] = PublicSuppression.Complementary;
-        if (!Safe())
-            withholdTotal = true;
-        if (!Safe())
-            for (var i = 0; i < shown.Length; i++)
-                if (shown[i] == PublicSuppression.None)
-                    shown[i] = PublicSuppression.Complementary;
-        return (shown, withholdTotal);
+        public static ReaderView Of(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> cells, PublicLineHistory earlier) =>
+            new(cells, values.Select((v, i) => cells[i] == PublicSuppression.None || earlier.Printed(i, v) ? v : (int?)null).ToList(), values.Sum());
     }
 
-    /// <summary>
-    /// Whether no withheld figure of the line can be worked out by someone who reads its total (when it is known), every
-    /// figure it prints, and the earlier issues' figures (<paramref name="known"/>).
-    /// </summary>
-    private static bool Protected(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> shown, IReadOnlySet<int> known, int minimum, bool totalKnown)
+    private sealed class LineRules(int minimum, PublicLineHistory earlier)
     {
-        if (!totalKnown)
-            return true;
-        var unknown = Enumerable.Range(0, values.Count).Where(i => shown[i] != PublicSuppression.None && !known.Contains(i)).ToList();
-        if (unknown.Count == 0)
-            return true;
-        if (unknown.Count == 1)
+        /// <summary>
+        /// The rules' own choice for a line, before the reader's check; null when the line is withheld whole. It reads the
+        /// "fewer than" figures through their sum, whether an earlier issue printed them, and whether the line is one of the
+        /// lines always withheld whole (Cover), so the check tries each of their possible values.
+        /// </summary>
+        public PublicSuppression[]? Choose(IReadOnlyList<int> values)
+        {
+            var count = values.Count;
+            var cells = new PublicSuppression[count];
+            for (var i = 0; i < count; i++)
+                cells[i] = values[i] >= 1 && values[i] < minimum ? PublicSuppression.Small
+                    : earlier.Withheld.Contains(i) ? PublicSuppression.Complementary
+                    : PublicSuppression.None;
+            if (cells.All(c => c == PublicSuppression.None))
+                return cells;
+            // A line under the minimum in all is withheld whole: with its figures marked, the total gives them back.
+            if (values.Sum() < minimum)
+                return null;
+            bool Known(int i) => earlier.Printed(i, values[i]);
+            // So is a line of the few that cover lines withheld whole for their own reasons (Cover).
+            if (Cover(Enumerable.Range(0, count).Where(i => !Known(i)).Select(i => values[i]).ToList()))
+                return null;
+            if (Protected(values, cells, Known))
+                return cells;
+            var candidates = Enumerable.Range(0, count).Where(i => cells[i] == PublicSuppression.None && !Known(i)).ToList();
+            if (candidates.Count == 0)
+                return null;
+            var next = candidates.Where(i => values[i] > 0).OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault() ?? candidates[0];
+            cells[next] = PublicSuppression.Complementary;
+            return cells;
+        }
+
+        /// <summary>
+        /// Whether a line is one of the few, fixed by its total and the figures known, that are always withheld whole, so that
+        /// every line withheld whole for its own reasons is among lines that differ in every figure the reader does not know:
+        /// those figures are 1 but for one of 1 to 3 and one that takes the rest (or, when they add up to fewer than there are
+        /// figures, 1s and 0s). Without them, a line withheld whole could be the only one of its total that is (two figures of 5
+        /// beside a figure an earlier issue withheld, now 0, among ten, say), and withholding it would give it back. With only
+        /// two such figures the one beside the rest runs to the minimum − 1, so a line of two (juveniles and adults) with a
+        /// figure under the minimum is always withheld whole and its "fewer than" never narrows to 4 or more.
+        /// </summary>
+        private bool Cover(IReadOnlyList<int> unknown)
+        {
+            var count = unknown.Count;
+            if (count < 2)
+                return false; // a lone figure the reader does not know is the total less the rest, whatever prints
+            var sum = unknown.Sum();
+            var sorted = unknown.Order().ToArray();
+            if (sum < count)
+                return sorted.All(v => v <= 1);
+            var rest = sum - count + 1;
+            var largest = count == 2 ? minimum - 1 : 3;
+            for (var second = 1; second <= largest && rest - second + 1 >= 0; second++)
+            {
+                int[] shape = [.. Enumerable.Repeat(1, count - 2), second, rest - second + 1];
+                if (sorted.SequenceEqual(shape.Order()))
+                    return true;
+            }
             return false;
-        var small = unknown.Count(i => shown[i] == PublicSuppression.Small);
-        if (small == 0)
-            return true;
-        var others = unknown.Count - small;
-        // What the withheld figures add up to, which the total less every known figure gives.
-        var sum = unknown.Sum(i => values[i]);
-        // The sums the other withheld figures can make: the other small ones from (small − 1) to (small − 1)(minimum − 1), plus
-        // any withheld figure that is 0 or at least the minimum.
-        var low = small - 1;
-        var high = (small - 1) * (minimum - 1);
-        bool Possible(int rest) => (rest >= low && rest <= high) || (others > 0 && rest >= low + minimum);
-        var feasible = Enumerable.Range(1, minimum - 1).Count(x => Possible(sum - x));
-        return feasible >= 2;
+        }
+
+        /// <summary>
+        /// Whether no "fewer than" figure can be worked out by someone who reads the total, every figure printed and the
+        /// figures earlier issues printed, and takes each "fewer than" figure as 1 to the minimum − 1 and each other withheld
+        /// figure as 0 or at least the minimum. A lone withheld figure is the total less the rest; two small ones whose sum
+        /// leaves one possibility ([1, 1, 100] with its total) are worked out too. The reader's check decides; this only says
+        /// when to withhold a complement.
+        /// </summary>
+        private bool Protected(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> shown, Func<int, bool> known)
+        {
+            var unknown = Enumerable.Range(0, values.Count).Where(i => shown[i] != PublicSuppression.None && !known(i)).ToList();
+            if (unknown.Count == 0)
+                return true;
+            if (unknown.Count == 1)
+                return false;
+            var small = unknown.Count(i => shown[i] == PublicSuppression.Small);
+            if (small == 0)
+                return true;
+            var others = unknown.Count - small;
+            // What the withheld figures add up to, which the total less every known figure gives.
+            var sum = unknown.Sum(i => values[i]);
+            // The sums the other withheld figures can make: the other small ones from (small − 1) to (small − 1)(minimum − 1),
+            // plus any withheld figure that is 0 or at least the minimum.
+            var low = small - 1;
+            var high = (small - 1) * (minimum - 1);
+            bool Possible(int rest) => (rest >= low && rest <= high) || (others > 0 && rest >= low + minimum);
+            return Enumerable.Range(1, minimum - 1).Count(x => Possible(sum - x)) >= 2;
+        }
+
+        /// <summary>
+        /// The reader's check: whether every withheld figure the reader does not know takes two values or more among the lines
+        /// that add up to the total, agree with every figure the reader knows, and that <see cref="Choose"/> prints exactly as
+        /// this one. The lines tried are each possible sum of the "fewer than" figures, split so that each figure takes each
+        /// of its possible values, with each split of the rest among the other withheld figures, the larger values only near
+        /// their bounds and near the figures printed. A value counts only from a line that prints the same. The lines tried, and so the
+        /// answer, depend on nothing the reader cannot see, so every line that prints the same gets the same answer: each line
+        /// the check finds is one the reader must still consider. A check that runs past <see cref="ReaderCheckLimit"/> fails.
+        /// </summary>
+        public bool ReaderCannotWorkOut(ReaderView view)
+        {
+            var count = view.Cells.Count;
+            var smalls = Enumerable.Range(0, count).Where(i => view.Seen[i] is null && view.Cells[i] == PublicSuppression.Small).ToArray();
+            var others = Enumerable.Range(0, count).Where(i => view.Seen[i] is null && view.Cells[i] != PublicSuppression.Small).ToArray();
+            if (smalls.Length + others.Length == 0)
+                return true; // every withheld figure was printed before: the line tells nothing new
+            if (smalls.Length + others.Length == 1)
+                return false; // a lone unknown figure is the total less the rest
+
+            var hidden = view.Total - view.Seen.Sum(v => v ?? 0);
+            var smallValues = smalls.Select(i => Enumerable.Range(1, minimum - 1).Where(x => !earlier.Printed(i, x)).ToArray()).ToArray();
+            var sums = new SmallSums(smallValues);
+            var marks = view.Seen.OfType<int>().Distinct().ToArray();
+            var span = (count + 2) * minimum;
+
+            var smallsFound = smalls.Select(_ => new HashSet<int>()).ToArray();
+            var othersFound = others.Select(_ => new HashSet<int>()).ToArray();
+            bool Enough() => smallsFound.All(found => found.Count >= 2) && othersFound.All(found => found.Count >= 2);
+
+            var line = view.Seen.Select(v => v ?? 0).ToArray();
+            var tried = 0;
+            // With three or more other withheld figures the full search tries every split of the first sum before the
+            // next, so it can run past the limit before a "fewer than" figure takes a second value: narrow passes first
+            // try a few values of each figure for every sum. Each pass depends on nothing the reader cannot see.
+            int[] breadths = others.Length > 2 ? [2, 8, int.MaxValue] : [int.MaxValue];
+            foreach (var breadth in breadths)
+                foreach (var sum in sums.Reachable)
+                {
+                    var rest = hidden - sum;
+                    if (rest < 0)
+                        break;
+                    var ways = sums.Ways(sum);
+                    foreach (var figures in Splits(others, rest, marks, span, breadth))
+                    {
+                        for (var k = 0; k < others.Length; k++)
+                            line[others[k]] = figures[k];
+                        foreach (var way in ways)
+                        {
+                            if (++tried > ReaderCheckLimit)
+                                return false;
+                            for (var k = 0; k < smalls.Length; k++)
+                                line[smalls[k]] = way[k];
+                            if (Choose(line) is not { } again || !again.SequenceEqual(view.Cells))
+                                continue;
+                            for (var k = 0; k < smalls.Length; k++)
+                                smallsFound[k].Add(way[k]);
+                            for (var k = 0; k < others.Length; k++)
+                                othersFound[k].Add(figures[k]);
+                            if (Enough())
+                                return true;
+                        }
+                    }
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// Splits of <paramref name="rest"/> among the withheld figures at <paramref name="others"/>: each 0 or at least the
+        /// minimum (a figure under it would print "fewer than"), and not a value an earlier issue printed for it (it would then
+        /// be known). Every figure but the last is tried near 0 and the
+        /// minimum, near <paramref name="rest"/> and next to each printed figure (at most <paramref name="breadth"/> of them,
+        /// smallest first); the last takes what is left.
+        /// </summary>
+        private IEnumerable<int[]> Splits(int[] others, int rest, int[] marks, int span, int breadth)
+        {
+            var figures = new int[others.Length];
+            bool Allowed(int k, int value) => (value == 0 || value >= minimum) && !earlier.Printed(others[k], value);
+
+            IEnumerable<int[]> From(int k, int left)
+            {
+                if (k == others.Length)
+                {
+                    if (left == 0)
+                        yield return figures;
+                    yield break;
+                }
+                if (k == others.Length - 1)
+                {
+                    if (Allowed(k, left))
+                    {
+                        figures[k] = left;
+                        yield return figures;
+                    }
+                    yield break;
+                }
+                var values = new SortedSet<int>();
+                for (var v = 0; v <= Math.Min(left, minimum + span); v++)
+                    values.Add(v);
+                for (var v = Math.Max(0, left - span); v <= left; v++)
+                    values.Add(v);
+                foreach (var mark in marks)
+                    for (var v = mark - 1; v <= mark + 1; v++)
+                        if (v >= 0 && v <= left)
+                            values.Add(v);
+                foreach (var value in values.Where(v => Allowed(k, v)).Take(breadth))
+                {
+                    figures[k] = value;
+                    foreach (var split in From(k + 1, left - value))
+                        yield return split;
+                }
+            }
+
+            return From(0, rest);
+        }
+    }
+
+    /// <summary>The sums the unknown "fewer than" figures of a line can make, each from its own possible values, and ways to make them.</summary>
+    private sealed class SmallSums
+    {
+        private readonly int[][] values;
+        private readonly int max;
+        private readonly int[][] others; // others[k]: every figure but the k-th, in order
+        private readonly bool[][][] reachWithout; // reachWithout[k][j][s]: others[k] from the j-th on can make s
+
+        public SmallSums(int[][] values)
+        {
+            this.values = values;
+            max = values.Sum(v => v.Length == 0 ? 0 : v.Max());
+            var all = Reach(Enumerable.Range(0, values.Length).ToArray());
+            Reachable = Enumerable.Range(0, max + 1).Where(s => all[0][s]).ToArray();
+            others = Enumerable.Range(0, values.Length).Select(k => Enumerable.Range(0, values.Length).Where(j => j != k).ToArray()).ToArray();
+            reachWithout = others.Select(Reach).ToArray();
+        }
+
+        /// <summary>Every sum the figures can make, smallest first.</summary>
+        public IReadOnlyList<int> Reachable { get; }
+
+        /// <summary>
+        /// Ways the figures make <paramref name="sum"/>: each figure at each of its possible values, the others sharing the
+        /// rest as evenly as they can (so few of them are 1s, the shape of the lines always withheld whole).
+        /// </summary>
+        public IReadOnlyList<int[]> Ways(int sum)
+        {
+            if (values.Length == 0)
+                return sum == 0 ? [[]] : [];
+            var ways = new List<int[]>();
+            var seen = new HashSet<string>();
+            for (var k = 0; k < values.Length; k++)
+            {
+                var rest = others[k];
+                var reach = reachWithout[k];
+                foreach (var x in values[k].Where(x => x <= sum && reach[0][sum - x]))
+                {
+                    var way = new int[values.Length];
+                    way[k] = x;
+                    var left = sum - x;
+                    for (var j = 0; j < rest.Length; j++)
+                    {
+                        var target = (left + (rest.Length - j) / 2) / (rest.Length - j);
+                        var value = values[rest[j]].Where(v => v <= left && reach[j + 1][left - v])
+                            .OrderBy(v => Math.Abs(v - target)).ThenBy(v => v).First();
+                        way[rest[j]] = value;
+                        left -= value;
+                    }
+                    if (seen.Add(string.Join(',', way)))
+                        ways.Add(way);
+                }
+            }
+            return ways;
+        }
+
+        /// <summary>reach[j][s]: the figures at <paramref name="cells"/> from the j-th on can make s.</summary>
+        private bool[][] Reach(int[] cells)
+        {
+            var reach = new bool[cells.Length + 1][];
+            reach[cells.Length] = new bool[max + 1];
+            reach[cells.Length][0] = true;
+            for (var j = cells.Length - 1; j >= 0; j--)
+            {
+                reach[j] = new bool[max + 1];
+                for (var s = 0; s <= max; s++)
+                    if (reach[j + 1][s])
+                        foreach (var x in values[cells[j]])
+                            if (s + x <= max)
+                                reach[j][s + x] = true;
+            }
+            return reach;
+        }
     }
 }
