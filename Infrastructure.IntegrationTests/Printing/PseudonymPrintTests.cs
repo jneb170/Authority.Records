@@ -337,6 +337,35 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
 
     }
 
+    [Fact]
+    public async Task The_daily_activity_report_withholds_an_incidents_address_that_is_its_pseudonymous_victims_home()
+    {
+        var report = await ReportAsync();
+        var home = await CreateLocationAsync("Larkspur Ln", "Austin");
+        await using (var db = CreateDb())
+        {
+            var victim = await db.Names.SingleAsync(n => n.Id == report.VictimNameId);
+            db.Entry(victim).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await PseudonymAsync(report);
+        var other = await CreateIncidentAsync(number: $"26-PSO{Random.Shared.Next(10000, 99999)}");
+
+        static DailyIncidentRow Row(Guid incidentId, long recordNumber, string address) =>
+            new(incidentId, recordNumber, "26-" + recordNumber, DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+                null, false, [], address, null, "Open", "Approved");
+        var day = new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false,
+            [Row(report.IncidentId, 1, "100 Larkspur Ln., Austin"), Row(other, 2, "100 Larkspur Ln, Austin")],
+            [], [], null, null, [], [], []);
+        DailyActivityDto given;
+        await using (var db = CreateDb())
+            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+
+        // The victim's home is withheld on the incident whose victim has the pseudonym; another incident at that address,
+        // with no pseudonym in force, keeps it.
+        Assert.Equal([PseudonymSubstitution.WithheldCell, "100 Larkspur Ln, Austin"], given.Incidents!.Select(i => i.Address));
+    }
+
     private async Task<List<Guid>> ArrestIdsAsync(Guid nameId)
     {
         await using var db = CreateDb();

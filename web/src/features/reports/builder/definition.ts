@@ -349,6 +349,16 @@ export const withoutFilter = (d: Definition, field: string): Definition => ({
 });
 
 /**
+ * Text in capitals as .NET's ToUpperInvariant writes it: letter by letter, leaving a letter whose capital is more than one
+ * letter (JavaScript writes "ß" as "SS", .NET leaves it), so a badge the server matches is spelt the same here.
+ */
+const upperInvariant = (text: string): string =>
+  Array.from(text, (c) => {
+    const upper = c.toUpperCase();
+    return Array.from(upper).length === 1 ? upper : c;
+  }).join('');
+
+/**
  * A charge, officer or investigator value as the server spells it (BuilderRuns.Canonical) and as its lists key it: an id in
  * lower case, a badge trimmed and in capitals with the key separator written as "/". A saved report keeps the spelling it
  * was saved with (a client of the API may send "badge:ab12" or an id in capitals), so the screen matches by this.
@@ -359,7 +369,7 @@ export function canonicalValue(field: string, value: string): string {
   if (chargeFields.has(field) || field === 'investigator') return text.toLowerCase();
   if (field === 'officer') {
     if (text.startsWith('name:')) return `name:${text.slice(5).toLowerCase()}`;
-    if (text.startsWith('badge:')) return `badge:${text.slice(6).trim().toUpperCase().replaceAll('|', '/')}`;
+    if (text.startsWith('badge:')) return `badge:${upperInvariant(text.slice(6).trim()).replaceAll('|', '/')}`;
   }
   return value;
 }
