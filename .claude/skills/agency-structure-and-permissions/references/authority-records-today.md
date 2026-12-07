@@ -61,9 +61,22 @@ and `super.jurisdictions` for the Super role, and
 `jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
-`RolePermissions` is the default role set. For the six roles that predate permissions it reproduces
-exactly the access the old role lists gave (migration step 2); `Command` (the reads and `audit.read`) and
-`Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
+`RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
+Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor, EvidenceTechnician, InternalAffairs,
+Analyst, Auditor), each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
+(`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents `@assigned`, Supervisor's acts on records
+`@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
+investigations supervisor, not the patrol supervisor; a dispatcher reads the indices but no report; internal affairs holds
+both `record.restrict` and `restricted.internal`, so it can lift Internal, while Command sees Internal records and marks
+nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
+audit log only; the evidence technician reads until 1.11 adds custody. An agency that had data before PR 6 keeps each of
+its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
+start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
+agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
+held only with what it requires (`PermissionCatalog.Requires`, D34): every write, delete and act on a record needs its
+area's read, and the roles requests and the import refuse a role without. Before PR 6: for the six roles that predate
+permissions it reproduced exactly the access the old role lists gave (migration step 2); `Command` (the reads and
+`audit.read`) and `Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
 `case.read` or `name.read` (its data step was folded away when the 1.6D cutover replaced the SQLite and SQL Server
@@ -74,7 +87,10 @@ role the permissions its default gained since roles became editable (`reports.ru
 none the agency's audit trail shows it removed from that role, so an edited Admin can still give every default role; and
 every edited Command role `reports.public`. `audit.manage` (1.4 PR 5c) reaches edited Admin roles by a one-time start-up
 step instead, `EditedAdminAuditManageGrant` (the owner's ruling of 6 December 2026), on the same rule (not to a role the
-trail shows it removed from), writing each role's change row through the application so the row is MAC'd. From 1.7 PR 4 the
+trail shows it removed from), writing each role's change row through the application so the row is MAC'd. 1.3 PR 6's
+`EditedRoleDefaultsGrant`, on the same pattern, gives edited Command roles `restricted.internal`, edited Supervisor roles
+`record.restrict`, and edited Supervisor, Admin and Records roles that hold `records.write` the `records.route` of D38; and
+`StrayContributorGrantCleanup` ends, once, the contributor grants that only opening a narrative had written (#512). From 1.7 PR 4 the
 name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a
@@ -112,7 +128,8 @@ be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/u
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
 
 **Reports (1.21 and 1.28, PR 2 of the spec).** The switchable module `reports` holds four permissions (spec D27):
-`reports.run` (every default role but Dispatcher), `reports.build` (Admin, Command, Supervisor, Records, Analyst),
+`reports.run` (every default role that reads records: all but Dispatcher and Auditor), `reports.build` (Admin, Command,
+Supervisor, Records, the records supervisor, Analyst),
 `reports.officer` (figures per officer or investigator; Command and Supervisor) and `reports.public` (the media blotter
 and public statistics; Command). The last two are restricted access. None of them widens what a user can open: a run
 counts only the records its reader may open, through the lists' `WhereVisibleTo` (D10). Roles an agency edited got

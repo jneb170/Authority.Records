@@ -367,7 +367,18 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.False(answer.TryGetProperty("lockedBy", out var by) && by.GetProperty("displayName").ValueKind != JsonValueKind.Null,
                 answer.GetRawText());
         }
-        NamesNoOneAndOffersNothing(await Problem.ReadAsync(await supervisor.PostAsync($"{path}/lock"), HttpStatusCode.Conflict));
+        var acquire = await supervisor.PostAsync($"{path}/lock");
+        if (area == "narratives")
+        {
+            // Without records.read the role holds no records.write either (D34, roadmap 1.3 PR 6): refused before any lock is
+            // read, naming no one.
+            Assert.Equal(HttpStatusCode.Forbidden, acquire.StatusCode);
+            Assert.DoesNotContain(holderAccount.UserId.ToString(), await acquire.Content.ReadAsStringAsync());
+        }
+        else
+        {
+            NamesNoOneAndOffersNothing(await Problem.ReadAsync(acquire, HttpStatusCode.Conflict));
+        }
         var lockRead = await supervisor.GetAsync($"{path}/lock");
         if (area == "narratives")
             Assert.Equal(HttpStatusCode.Forbidden, lockRead.StatusCode);

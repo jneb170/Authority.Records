@@ -87,7 +87,9 @@ public sealed class RolesPageScopeTests : IDisposable
             LockedPermissions: [],
             IsCustomized: true,
             Version: Version,
-            Grants: [new RoleGrantDto(Permissions.IncidentRead, "own"), new RoleGrantDto(Permissions.IncidentWrite, "agency")]);
+            Grants: [new RoleGrantDto(Permissions.IncidentRead, "own"), new RoleGrantDto(Permissions.IncidentWrite, "agency")],
+            DisplayName: "Patrol officer",
+            Basis: null);
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {

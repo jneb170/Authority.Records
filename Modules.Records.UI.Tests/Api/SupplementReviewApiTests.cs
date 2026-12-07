@@ -27,6 +27,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task A_supplement_is_submitted_found_in_the_queue_approved_and_then_fixed()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -69,6 +71,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task Submitting_a_locked_supplement_returns_a_lock_conflict_with_the_holder_and_takeover_flag()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var lieutenantAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
@@ -87,6 +91,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task Switching_incidents_off_refuses_supplement_submit_and_withdraw_with_module_switched_off()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -107,6 +113,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task A_return_needs_comments_and_a_pending_supplement_holds_the_close()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -129,6 +137,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task Another_agency_cannot_read_or_decide_a_supplement()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -149,6 +159,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task A_supplement_review_step_without_the_antiforgery_token_is_refused()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -165,6 +177,8 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     public async Task Non_supplement_narratives_return_404_and_approving_without_incident_read_returns_204()
     {
         var agency = Guid.NewGuid();
+        // An agency from before the default role set (1.3 PR 6): its supervisors still work cases.
+        await host.KeepRolesOnLegacyBasisAsync(agency);
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst, [Permissions.IncidentApprove]);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -179,14 +193,13 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
         Assert.Equal(HttpStatusCode.NotFound, (await sergeant.GetAsync(nonSupplementRoute)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await sergeant.PostAsync($"{nonSupplementRoute}/submit")).StatusCode);
 
-        // A role with incident.approve but without incident.read approves with 204 No Content (no read-back).
+        // A role stored with incident.approve but without incident.read holds no incident.approve (D34, roadmap 1.3 PR 6).
         var route = $"/api/v1/incidents/{id}/supplements/{narrativeId}/review";
         var reviewId = (await JsonAsync(await sergeant.PostAsync($"{route}/submit"))).GetProperty("pendingReviewId").GetGuid();
 
-        var approved = await approverOnly.PostAsync($"{route}/approve", new { reviewId });
-        Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await approverOnly.PostAsync($"{route}/approve", new { reviewId })).StatusCode);
         var after = await JsonAsync(await officer.GetAsync(route));
-        Assert.Equal("Approved", after.GetProperty("reviewStatus").GetString());
+        Assert.Equal("Pending", after.GetProperty("reviewStatus").GetString());
     }
 
     [Fact]

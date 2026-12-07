@@ -25,10 +25,11 @@ public sealed class ArrestReviewDataTests
     {
         Assert.Equal(Permissions.ArrestApprove, ArrestReviewData.Permission);
         Assert.Contains($"% {ArrestReviewData.Permission} %", ArrestReviewData.Audit);
-        // The defaults that gain arrest.approve are exactly those that delete arrests, as the step chooses.
+        // The defaults of the time (frozen as the legacy sets, 1.3 PR 6) that gained arrest.approve are exactly those that
+        // deleted arrests, as the step chooses. (The records supervisor of PR 6 deletes arrests and approves none.)
         Assert.Equal(
-            RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.ArrestDelete)).Order(StringComparer.Ordinal),
-            RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.ArrestApprove)).Order(StringComparer.Ordinal));
+            RoleNames.BeforeDefaultRoleSet.Where(r => RolePermissions.Legacy(r).Contains(Permissions.ArrestDelete)).Order(StringComparer.Ordinal),
+            RoleNames.BeforeDefaultRoleSet.Where(r => RolePermissions.Legacy(r).Contains(Permissions.ArrestApprove)).Order(StringComparer.Ordinal));
         // The status is compared by its stored number.
         Assert.Equal(0, (int)RecordStatus.Draft);
     }

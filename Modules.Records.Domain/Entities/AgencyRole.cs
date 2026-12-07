@@ -8,7 +8,8 @@ namespace Modules.Records.Domain.Entities;
 /// One agency's version of a role: the permissions its members hold in that agency (roadmap 1.3, migration
 /// step 4). A role the agency has never changed has no row and holds the default bundle from code; a row whose
 /// <see cref="Permissions"/> is null has been reset and follows the default again, including permissions later
-/// added to it.
+/// added to it. A row on the legacy basis (<see cref="Basis"/>, 1.3 PR 6, D26) follows the default too, together with what
+/// the role held by default before the default role set, so an agency that had data then keeps the access it had.
 /// </summary>
 /// <remarks>
 /// The domain stores permission names as data and does not know the catalogue; the application layer checks
@@ -30,6 +31,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <summary>The longest stored permission list; every permission in the catalogue fits several times over.</summary>
     public const int PermissionsMaxLength = 4000;
 
+    /// <summary>
+    /// The basis of a role kept on what it held before the default role set (roadmap 1.3 PR 6, D26): it holds its legacy
+    /// set (frozen in the application) together with its current default.
+    /// </summary>
+    public const string LegacyBasis = "Legacy";
+
+    /// <summary>The longest stored basis.</summary>
+    public const int BasisMaxLength = 16;
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
 
@@ -41,6 +51,14 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// (<see cref="ScopeSeparator"/>); null to follow the default.
     /// </summary>
     public string? Permissions { get; private set; }
+
+    /// <summary>
+    /// What a role that follows its default falls back to beside it: null for the default alone, <see cref="LegacyBasis"/>
+    /// for the default together with the role's legacy set (D26). Set once, by the upgrade, on a role an agency with data
+    /// had not changed; any change the agency makes to the role (a list of its own, or a reset to the default) ends it.
+    /// Meaningless while <see cref="Permissions"/> holds a list of its own.
+    /// </summary>
+    public string? Basis { get; private set; }
 
     private AgencyRole() { } // EF
 
@@ -68,6 +86,26 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <summary>True when the agency changed this role and it no longer follows the default.</summary>
     public bool IsCustomized => Permissions is not null;
 
+    /// <summary>True when the role follows its default together with its legacy set (<see cref="Basis"/>, D26).</summary>
+    public bool IsLegacy => Permissions is null && Basis == LegacyBasis;
+
+    /// <summary>
+    /// Keeps a role that follows its default on its legacy basis (roadmap 1.3 PR 6, D26): from then on it holds its legacy
+    /// set together with its default. <paramref name="kept"/> names, as stored grants, what that gives beyond the default
+    /// now, for the change row. Only a role that follows its default; a role already on it, or with a list of its own,
+    /// is left as it is (false).
+    /// </summary>
+    public bool KeepOnLegacyBasis(IReadOnlyCollection<string> kept)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        if (Permissions is not null || Basis is not null)
+            return false;
+        Basis = LegacyBasis;
+        AddDomainEvent(new AgencyRoleKeptOnLegacyBasisDomainEvent(
+            Id, JurisdictionId, AgencyId, RoleName, kept.Order(StringComparer.Ordinal).ToArray()));
+        return true;
+    }
+
     /// <summary>The grants the role holds (a permission, with its scope where narrower than agency), given the default it falls back to.</summary>
     public IReadOnlySet<string> EffectiveGrants(IReadOnlyCollection<string> defaults)
         => Permissions is null ? Normalize(defaults) : Parse(Permissions);
@@ -89,25 +127,37 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// added and removed (a scope changed is the old grant removed and the new one added); a choice that changes nothing
     /// records nothing. Refuses two grants of one permission.
     /// </summary>
-    public void SetPermissions(IReadOnlyCollection<string> permissions, IReadOnlyCollection<string> defaults)
+    /// <param name="defaults">The role's default grants now.</param>
+    /// <param name="fallback">
+    /// What the role holds now while it follows its default: its default together with its legacy set for a role on the
+    /// legacy basis (D26); <paramref name="defaults"/> when null. Any choice ends the legacy basis, apart from one that
+    /// changes nothing.
+    /// </param>
+    public void SetPermissions(IReadOnlyCollection<string> permissions, IReadOnlyCollection<string> defaults, IReadOnlyCollection<string>? fallback = null)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
 
         var chosen = Normalize(permissions);
         var defaultSet = Normalize(defaults);
-        var previous = EffectiveGrants(defaults);
+        var previous = EffectiveGrants(IsLegacy && fallback is not null ? fallback : defaults);
         var wasCustomized = IsCustomized;
+        var wasLegacy = IsLegacy;
+
+        // Saving a legacy role exactly as it stands (the Roles page's Save with nothing changed) keeps it on its basis.
+        if (wasLegacy && chosen.SetEquals(previous))
+            return;
 
         var stored = chosen.SetEquals(defaultSet) ? null : Join(chosen);
         if (stored is not null && stored.Length > PermissionsMaxLength)
             throw new ArgumentException("Too many permissions for one role.", nameof(permissions));
 
         Permissions = stored;
+        Basis = null;
 
         var added = chosen.Except(previous, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var removed = previous.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        if (added.Length == 0 && removed.Length == 0 && wasCustomized == IsCustomized)
+        if (added.Length == 0 && removed.Length == 0 && wasCustomized == IsCustomized && !wasLegacy)
             return;
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(

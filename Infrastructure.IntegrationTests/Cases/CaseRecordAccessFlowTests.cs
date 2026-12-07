@@ -40,7 +40,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Withheld = [Permissions.ArrestRead];
         var withNone = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedByArrest, "Arrested")));
@@ -86,7 +86,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedByArrest, "Arrested on a warrant."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Withheld = [Permissions.ArrestRead];
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ApproveCaseClosureCommand(caseId)));
         Assert.Contains("cannot approve a closure as \"Cleared by arrest\"", refused.Message);
@@ -102,7 +102,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var (incident, _) = await AssignedToDetectiveAAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single(await Send(new GetCasesQuery(CaseQueue.Open))); // the arrangement: there is a case to withhold
 
         _actor.Withheld = [Permissions.IncidentRead];
@@ -157,7 +157,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task An_activity_entry_on_a_case_the_user_may_not_see_is_not_found_as_one_that_does_not_exist_is()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems.SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var entryId = await Send(new Modules.Records.Application.Cases.Commands.LogCaseActivity.LogCaseActivityCommand(
@@ -168,7 +168,7 @@ public sealed partial class CaseManagementFlowTests
             await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident.Id)
                 .ExecuteUpdateAsync(u => u.SetProperty(i => i.IsDeleted, true));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Withheld = [Permissions.IncidentDelete];
         var hidden = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
             new Modules.Records.Application.Cases.Commands.StrikeCaseActivity.StrikeCaseActivityCommand(entryId, "Entered on the wrong case")));

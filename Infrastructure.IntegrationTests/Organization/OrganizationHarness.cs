@@ -75,7 +75,20 @@ public abstract class OrganizationHarness : IDisposable
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+
+        // Agency A had data before the default role set (roadmap 1.3 PR 6, D26): its eight older roles are kept on their
+        // legacy basis, as the upgrade keeps an existing agency's, so these tests of scopes start from every grant
+        // agency-wide. Agency B is a new agency, on the new defaults. No change rows: the upgrade's are its own test's.
+        foreach (var role in RoleNames.BeforeDefaultRoleSet)
+        {
+            var row = AgencyRole.Create(JurisdictionId, AgencyA, role);
+            row.KeepOnLegacyBasis([]);
+            row.ClearDomainEvents();
+            db.AgencyRoles.Add(row);
+        }
+        db.SaveChanges();
 
         Directory.Add(AdminA, AgencyA, "Alice Admin", RoleNames.Admin);
         Directory.Add(OfficerA, AgencyA, "Oscar Officer", RoleNames.Officer);
@@ -223,7 +236,10 @@ public abstract class OrganizationHarness : IDisposable
             row = AgencyRole.Create(JurisdictionId, agencyId, role);
             db.AgencyRoles.Add(row);
         }
-        row.SetPermissions(permissions, RolePermissions.For(role));
+        // Against the default grants as stored (1.3 PR 6 narrows some), and what a legacy role holds: a list of names is the
+        // role held agency-wide.
+        row.SetPermissions(permissions, Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role),
+            Modules.Records.Application.Roles.RoleGrants.StoredFallback(row));
         await db.SaveChangesAsync();
 
         // The roles command drops the agency's cached roles; this arrangement goes around it, so it does the same.

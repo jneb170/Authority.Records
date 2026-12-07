@@ -36,7 +36,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(listed ? 1 : 0, (await Send(new GetCasesQuery(CaseQueue.Mine))).Count);
         Assert.Equal(listed ? 1 : 0, (await Send(new GetMyCaseTasksQuery())).Count);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal(listed ? 1 : 0, (await Send(new GetCasesQuery(CaseQueue.All))).Count);
         Assert.Equal(listed ? 1 : 0, (await Send(new GetCasesQuery(CaseQueue.Overdue))).Count);
         Assert.Equal(listed ? 1 : 0, (await Send(new GetCaseloadQuery())).Sum(r => r.Total));
@@ -55,7 +55,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, _) = await CaseWithTaskForDetectiveAAsync();
         await AssertCaseListedAsync(listed: true);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new VoidIncidentCommand(incident.Id, "Duplicate of another report"));
         await AssertCaseListedAsync(listed: false);
 
@@ -110,7 +110,7 @@ public sealed partial class CaseManagementFlowTests
             CFSNum = "",
         }));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.All)));
         Assert.Equal(("26-EDITED", "Burglary of a business, rear door pried"), (row.IncidentNum, row.IncidentSummary));
     }
@@ -121,7 +121,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.Unfounded, "Victim recanted."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ReturnCaseClosureCommand(caseId, "Get the recantation in writing."));
 
         // Reassigned: the new investigator sees no returned request, badge or pre-filled reason.
@@ -133,7 +133,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Null((await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!.Approval!.Returned);
 
         // Back with the detective who asked, the supervisor's note is there again.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, null));
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         Assert.Equal("Get the recantation in writing.",

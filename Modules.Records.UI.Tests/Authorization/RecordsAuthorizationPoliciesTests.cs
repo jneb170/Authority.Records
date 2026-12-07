@@ -69,10 +69,13 @@ public sealed class RecordsAuthorizationPoliciesTests
     }
 
     [Fact]
-    public async Task Dispatcher_reads_but_does_not_write()
+    public async Task Dispatcher_reads_the_indices_but_no_report_and_writes_nothing()
     {
-        Assert.True(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentRead));
+        // The default role set (1.3 PR 6): a dispatcher looks up names and the like, and reads no incident.
+        Assert.True(await Authorize(User(RoleNames.Dispatcher), Permissions.NameRead));
+        Assert.False(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentRead));
         Assert.False(await Authorize(User(RoleNames.Dispatcher), Permissions.IncidentWrite));
+        Assert.False(await Authorize(User(RoleNames.Dispatcher), Permissions.NameWrite));
     }
 
     private static ClaimsPrincipal User(string role) =>

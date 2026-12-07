@@ -110,16 +110,83 @@ public static class PermissionCatalog
         new(Permissions.DemoTestData, "Administration", "Generate test records (demo only)"),
     ];
 
+    /// <summary>
+    /// The actions that act on a record of their area besides the area's writes and deletes (D34): each needs the area's read,
+    /// as approving a report one cannot read, or working a case one cannot open, would be given something one cannot use.
+    /// </summary>
+    private static readonly HashSet<string> ActsOnTheArea = new(StringComparer.Ordinal)
+    {
+        Permissions.IncidentApprove, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
+        // Approving an arrest report (1.1, after D34 was written) is incident.approve's counterpart.
+        Permissions.ArrestApprove,
+        Permissions.CaseWork, Permissions.CaseSupervise,
+    };
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> RequiresByPermission = BuildRequires();
+
+    /// <summary>
+    /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
+    /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>arrest.approve</c>,
+    /// <c>case.work</c> and <c>case.supervise</c> require their area's <c>*.read</c>. A permission is held only together with
+    /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
+    /// saved only with them; empty for a permission that requires nothing.
+    /// </summary>
+    public static IReadOnlySet<string> Requires(string permission)
+        => RequiresByPermission.TryGetValue(permission, out var required) ? required : NothingRequired;
+
+    /// <summary>
+    /// The refusal for a role holding <paramref name="permissions"/> (names, at any scope) without what one of them requires:
+    /// each such permission named with what it lacks; null when every requirement is there.
+    /// </summary>
+    public static string? MissingRequirements(IEnumerable<string> permissions)
+    {
+        var held = permissions.ToHashSet(StringComparer.Ordinal);
+        var missing = held.Order(StringComparer.Ordinal)
+            .Select(p => (Permission: p, Lacks: Requires(p).Where(r => !held.Contains(r)).Order(StringComparer.Ordinal).ToList()))
+            .Where(x => x.Lacks.Count > 0)
+            .Select(x => $"{x.Permission} needs {string.Join(" and ", x.Lacks)}")
+            .ToList();
+        return missing.Count == 0
+            ? null
+            : $"A role holds a permission only together with what it needs: {string.Join("; ", missing)}. Give the role both, or neither.";
+    }
+
+    private static readonly IReadOnlySet<string> NothingRequired = new HashSet<string>();
+
+    private static IReadOnlyDictionary<string, IReadOnlySet<string>> BuildRequires()
+    {
+        var agency = new HashSet<string>(Permissions.Agency, StringComparer.Ordinal);
+        var requires = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        foreach (var permission in Permissions.Agency)
+        {
+            var dot = permission.IndexOf('.');
+            if (dot <= 0)
+                continue;
+            var action = permission[(dot + 1)..];
+            if (action is not ("write" or "delete") && !ActsOnTheArea.Contains(permission))
+                continue;
+            var read = permission[..dot] + ".read";
+            if (agency.Contains(read))
+                requires[permission] = new HashSet<string>([read], StringComparer.Ordinal);
+        }
+        return requires;
+    }
+
     private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
-        [RoleNames.Command] = "Command staff: view agency-wide, run reports and read the audit log.",
-        [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on records and cases.",
-        [RoleNames.Officer] = "Patrol officer: create and edit reports, arrests and citations, and work assigned cases.",
-        [RoleNames.Investigator] = "Investigator: works the cases assigned to them, with an officer's record access.",
-        [RoleNames.Dispatcher] = "Dispatcher: view only.",
-        [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges.",
+        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log.",
+        [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on their unit's records and marking records Sensitive or Internal.",
+        [RoleNames.Officer] = "Patrol officer: create reports, arrests and citations, edit their own, and work the cases assigned to them.",
+        [RoleNames.Investigator] = "Investigator: works the cases assigned to them and edits their incidents, with an officer's record access.",
+        [RoleNames.InvestigationsSupervisor] = "Investigations supervisor: screens, assigns and supervises their unit's cases, and works them.",
+        [RoleNames.Dispatcher] = "Dispatcher: looks up names, locations, property, vehicles, warrants and orders, and records a court's recall; no reports.",
+        [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges, state reporting, releases and court orders.",
+        [RoleNames.RecordsSupervisor] = "Records supervisor: a records clerk's work, plus deleting and restoring reports, and the sensitive and internal records a court order reaches.",
+        [RoleNames.EvidenceTechnician] = "Evidence technician: view records; evidence custody comes with the evidence module.",
+        [RoleNames.InternalAffairs] = "Internal affairs investigator: sees and writes Internal records, and marks or lifts Sensitive and Internal.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
+        [RoleNames.Auditor] = "Auditor: reads the audit log, with no access to records.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

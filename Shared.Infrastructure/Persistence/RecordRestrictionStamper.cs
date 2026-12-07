@@ -336,6 +336,29 @@ internal static class RecordRestrictionStamper
         }
     }
 
+    /// <summary>
+    /// One change row per agency for the contributor grants the one-time clean-up ends (roadmap 1.3 PR 6,
+    /// <see cref="StrayContributorGrantCleanup"/>): grants that only opening a narrative for editing had written, which
+    /// nothing recorded explains. By the system; the row counts them and names neither the records nor the users, as the
+    /// rebuild's row does.
+    /// </summary>
+    internal static void AuditStrayContributorGrantsEnded(AppDbContext db, IReadOnlyCollection<RecordAccessGrant> ended, DateTime now)
+    {
+        foreach (var agency in ended.GroupBy(g => (g.JurisdictionId, g.AgencyId)))
+            db.AuditLogReadModels.Add(GrantRow(
+                agency.Key.JurisdictionId, agency.Key.AgencyId, userId: null, now,
+                "StrayContributorGrantsEnded",
+                $"Contributor grants that only opening a narrative for editing had written were ended: {agency.Count()}.",
+                new
+                {
+                    ended = agency.Count(),
+                    byRecordType = agency.GroupBy(g => g.RecordType).ToDictionary(g => g.Key, g => g.Count()),
+                    reason = "A save that only took or released a narrative's lock wrote a contributor grant (roadmap 1.3, fixed in #512); "
+                             + "nothing recorded explains these, so the one-time clean-up of 1.3 PR 6 ended them.",
+                },
+                subjects: []));
+    }
+
     private static string GrantPart(RecordAccessReason reason) => reason switch
     {
         RecordAccessReason.Author => "author",

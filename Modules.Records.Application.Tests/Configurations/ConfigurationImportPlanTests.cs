@@ -286,11 +286,12 @@ public sealed class ConfigurationImportPlanTests
             [.. picklists is null ? Array.Empty<string>() : [ConfigurationSections.Picklists], .. roles is null ? Array.Empty<string>() : [ConfigurationSections.Roles]],
             null, picklists, roles);
 
+    /// <summary>The role's default grants as stored (scopes included, 1.3 PR 6), with a permission taken off (<c>-name</c>, at any scope) or added.</summary>
     private static IReadOnlySet<string> Perms(string role, params string[] change)
     {
-        var set = RolePermissions.For(role).ToHashSet(StringComparer.Ordinal);
+        var set = Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role).ToHashSet(StringComparer.Ordinal);
         foreach (var c in change)
-            if (c.StartsWith('-')) set.Remove(c[1..]); else set.Add(c);
+            if (c.StartsWith('-')) set.RemoveWhere(g => PermissionScopes.PermissionOf(g) == c[1..]); else set.Add(c);
         return set;
     }
 
@@ -324,7 +325,7 @@ public sealed class ConfigurationImportPlanTests
         var preview = Plan(WithSections(roles:
             [
                 new ExportedRole("Officer", [.. Perms(RoleNames.Officer, "admin.users")]),
-                new ExportedRole("Dispatcher", [.. Perms(RoleNames.Dispatcher, "-incident.read")]),
+                new ExportedRole("Dispatcher", [.. Perms(RoleNames.Dispatcher, "-property.read")]),
             ]), Target(Stored()), importer);
 
         var officer = Row(preview, "Officer");

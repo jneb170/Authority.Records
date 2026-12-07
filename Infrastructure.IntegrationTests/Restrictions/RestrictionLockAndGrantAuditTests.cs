@@ -53,7 +53,10 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
     private void As(Guid user, string role)
     {
         ActAs(user, AgencyA);
-        ActWith(RolePermissions.For(role));
+        // A supervisor here also supervises cases, which the default role set (1.3 PR 6) gave the investigations supervisor.
+        ActWith(role == RoleNames.Supervisor
+            ? RolePermissions.For(role).Union(RolePermissions.For(RoleNames.InvestigationsSupervisor)).ToHashSet(StringComparer.Ordinal)
+            : RolePermissions.For(role));
     }
 
     /// <summary>UserA's open incident; UserA is its author.</summary>

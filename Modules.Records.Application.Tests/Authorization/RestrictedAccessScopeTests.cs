@@ -9,9 +9,11 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// Roadmap 1.3, PR 5 (second part): the restricted-access permissions at a scope, as <see cref="RecordAccess"/> resolves them.
 /// Held at agency scope, a category qualifies on every record of the agency (<see cref="RecordAccess.Qualifies"/>); held at
 /// unit or division scope, only on the records owned within the user's unit or division subtree, or by no unit, and only once
-/// the agency organises access by unit (D8). Every default role, and every role stored before scopes, holds each restricted
-/// permission agency-wide: existing agencies and roles keep exactly the restricted access they have, and the agency's
-/// structure is not even read for them.
+/// the agency organises access by unit (D8). Every role an existing agency kept on its legacy basis (1.3 PR 6, D26), and every
+/// role stored before scopes, holds each restricted permission agency-wide: existing agencies and roles keep exactly the
+/// restricted access they have, and the agency's structure is not even read for them. The default role set narrows the
+/// patrol and investigations supervisors' to their unit (PR 6), which reaches as far as agency until the agency organises
+/// access by unit.
 /// </summary>
 public sealed class RestrictedAccessScopeTests
 {
@@ -43,16 +45,27 @@ public sealed class RestrictedAccessScopeTests
     }
 
     [Fact]
-    public void Every_default_role_and_every_role_stored_before_scopes_qualifies_agency_wide_as_before()
+    public void Every_legacy_role_and_every_role_stored_before_scopes_qualifies_agency_wide_as_before()
     {
         foreach (var role in RoleNames.All)
         {
-            // Its default, and as an agency saved it on the Roles page before PR 5 (bare permission names).
-            var asStored = new List<IReadOnlyDictionary<string, PermissionScope>> { RoleGrants.Defaults(role) };
+            // On its legacy basis (D26), and as an agency saved it on the Roles page before PR 5 (bare permission names).
+            var asStored = new List<IReadOnlyDictionary<string, PermissionScope>>();
+            if (RoleNames.BeforeDefaultRoleSet.Contains(role))
+            {
+                var legacy = AgencyRole.Create(Guid.NewGuid(), Agency, role);
+                legacy.KeepOnLegacyBasis([]);
+                asStored.Add(RoleGrants.Held(legacy));
+            }
+            else if (RoleNames.Agency.Contains(role)
+                     && !RoleGrants.Defaults(role).Any(g => PermissionScopes.AppliedByVisibility.Contains(g.Key) && g.Value != PermissionScope.Agency))
+            {
+                asStored.Add(RoleGrants.Defaults(role));
+            }
             if (RoleNames.Agency.Contains(role))
             {
                 var row = AgencyRole.Create(Guid.NewGuid(), Agency, role);
-                row.SetPermissions([.. RolePermissions.For(role)], RolePermissions.For(role));
+                row.SetPermissions([.. RolePermissions.For(role)], RoleGrants.StoredDefaults(role));
                 asStored.Add(RoleGrants.Held(row));
             }
             foreach (var grants in asStored)
@@ -71,6 +84,38 @@ public sealed class RestrictedAccessScopeTests
                 Assert.False(structureRead, $"{role}: the agency's structure was read for a role holding nothing narrower than agency.");
             }
         }
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Supervisor, RecordRestrictions.Juvenile | RecordRestrictions.Sensitive)]
+    [InlineData(RoleNames.InvestigationsSupervisor, RecordRestrictions.Juvenile)]
+    public void The_default_supervisors_qualify_in_their_unit_once_the_agency_organises_access_by_unit(string role, RecordRestrictions categories)
+    {
+        // 1.3 PR 6: the default role set holds these at unit scope; agency-wide while the agency does not organise by unit (D8).
+        var grants = RoleGrants.Defaults(role);
+
+        var byUnit = Holding(grants);
+        Assert.Equal(RecordRestrictions.None, byUnit.Qualifies);
+        Assert.Equal(categories, byUnit.QualifiesInUnitSubtree);
+        Assert.Equal(0, byUnit.UnqualifiedOn((int)categories, North));
+        Assert.Equal((int)categories, byUnit.UnqualifiedOn((int)categories, Vice));
+
+        var agencyWide = Holding(grants, () => InNorth(byUnit: false));
+        Assert.Equal(categories, agencyWide.Qualifies);
+        Assert.Equal(0, agencyWide.UnqualifiedOn((int)categories, Vice));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Command)]
+    [InlineData(RoleNames.Records)]
+    [InlineData(RoleNames.RecordsSupervisor)]
+    [InlineData(RoleNames.InternalAffairs)]
+    public void The_other_default_roles_with_restricted_access_qualify_agency_wide(string role)
+    {
+        var grants = RoleGrants.Defaults(role);
+        var access = Holding(grants);
+        Assert.Equal(Categories(grants.Keys), access.Qualifies);
+        Assert.NotEqual(RecordRestrictions.None, access.Qualifies);
     }
 
     [Theory]

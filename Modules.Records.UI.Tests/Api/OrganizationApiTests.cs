@@ -65,6 +65,7 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
     private async Task<(Guid Agency, ApiClient Admin)> NewAgencyAsync()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         var admin = await host.CreateUserAsync(RoleNames.Admin, agency);
         return (agency, await host.SignedInAsync(admin));
     }

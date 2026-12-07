@@ -9,7 +9,9 @@ namespace Modules.Records.Application.Roles;
 /// What a stored role holds is always limited to the agency permissions and always includes the role's locked
 /// permissions, whatever the row says, so a hand-edited or out-of-date row cannot grant a Super power or lock the
 /// agency out of its own administration. <see cref="IsGranted"/> also asks <see cref="IAgencyModules"/>: a permission
-/// of a module the agency switched off is held by nobody.
+/// of a module the agency switched off is held by nobody. And a permission is held only together with what it requires
+/// (roadmap 1.3, D34, <see cref="PermissionCatalog.Requires"/>): a stored role that breaks the rule loses only the dependent
+/// permission until it is fixed.
 /// </summary>
 internal sealed class AgencyRolePermissions(
     IApplicationDbContextFactory contexts,
@@ -82,7 +84,13 @@ internal sealed class AgencyRolePermissions(
     public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
         => RolesGrant(agencyId, permission, isInRole) && modules.Allows(agencyId, userId, permission);
 
+    // Held through the user's roles, with what it requires (D34): requirements are in the same area, so in the same module,
+    // and the module check above answers for them too.
     private bool RolesGrant(Guid agencyId, string permission, Func<string, bool> isInRole)
+        => HeldByRoles(agencyId, permission, isInRole)
+           && PermissionCatalog.Requires(permission).All(required => HeldByRoles(agencyId, required, isInRole));
+
+    private bool HeldByRoles(Guid agencyId, string permission, Func<string, bool> isInRole)
         => RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
@@ -96,7 +104,8 @@ internal sealed class AgencyRolePermissions(
         var rows = lease.Context.AgencyRoles
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && !r.IsDeleted && r.Permissions != null)
+            // A role with a list of its own, or kept on its legacy basis (1.3 PR 6, D26); any other follows its default.
+            .Where(r => r.AgencyId == agencyId && !r.IsDeleted && (r.Permissions != null || r.Basis != null))
             .ToList();
 
         var roles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
@@ -114,7 +123,8 @@ internal sealed class AgencyRolePermissions(
 
 /// <summary>
 /// One agency's stored roles: the permissions each holds, and those it holds at a scope narrower than agency (roadmap 1.3,
-/// PR 5). A role with no row is absent from both and holds its default, agency-wide.
+/// PR 5). A role with no row, or one that follows its default, is absent from both and holds its default, at its default
+/// scopes (PR 6).
 /// </summary>
 internal sealed record StoredRoles(
     IReadOnlyDictionary<string, IReadOnlySet<string>> Permissions,

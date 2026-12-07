@@ -56,9 +56,23 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var roles = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"));
 
         Assert.Equal(RoleNames.Agency, roles.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("name").GetString()));
-        // Every default grant, and every role an agency stored before scopes, is agency-wide (D24).
-        Assert.All(roles.GetProperty("roles").EnumerateArray().SelectMany(r => r.GetProperty("grants").EnumerateArray()),
-            g => Assert.Equal("agency", g.GetProperty("scope").GetString()));
+        Assert.Equal(RoleNames.Agency.Select(RoleNames.DisplayName),
+            roles.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("displayName").GetString()));
+        // The test agency had data before the default role set (1.3 PR 6, D26): its eight older roles are kept on their legacy
+        // basis, shown as changed, with every grant agency-wide, as every role stored before scopes is (D24).
+        foreach (var role in roles.GetProperty("roles").EnumerateArray()
+                     .Where(r => RoleNames.BeforeDefaultRoleSet.Contains(r.GetProperty("name").GetString()!)))
+        {
+            Assert.Equal("Legacy", role.GetProperty("basis").GetString());
+            Assert.True(role.GetProperty("isCustomized").GetBoolean());
+            Assert.All(role.GetProperty("grants").EnumerateArray(), g => Assert.Equal("agency", g.GetProperty("scope").GetString()));
+        }
+        // The roles PR 6 added follow their defaults, scopes included.
+        var internalAffairs = roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == RoleNames.InternalAffairs);
+        Assert.Equal(JsonValueKind.Null, internalAffairs.GetProperty("basis").ValueKind);
+        Assert.False(internalAffairs.GetProperty("isCustomized").GetBoolean());
+        Assert.Contains(internalAffairs.GetProperty("grants").EnumerateArray(), g =>
+            g.GetProperty("permission").GetString() == Permissions.IncidentWrite && g.GetProperty("scope").GetString() == "own");
         var scopes = roles.GetProperty("scopes").EnumerateArray()
             .ToDictionary(s => s.GetProperty("permission").GetString()!, s => s.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).ToList());
         Assert.Equal(["own", "assigned", "unit", "division", "agency"], scopes[Permissions.IncidentRead]);
@@ -71,6 +85,24 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedJuvenile]);
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedInternal]);
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RecordRestrict]);
+    }
+
+    [Fact]
+    public async Task A_new_agency_lists_the_default_role_set_with_its_scopes()
+    {
+        // Roadmap 1.3 PR 6: an agency with no stored roles holds the new defaults.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, ApiTestHost.NewAgency);
+        using var client = await host.SignedInAsync(admin);
+
+        var roles = (await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray().ToList();
+
+        Assert.All(roles, r => Assert.False(r.GetProperty("isCustomized").GetBoolean()));
+        Assert.All(roles, r => Assert.Equal(JsonValueKind.Null, r.GetProperty("basis").ValueKind));
+        var officer = roles.Single(r => r.GetProperty("name").GetString() == RoleNames.Officer);
+        Assert.Contains(officer.GetProperty("grants").EnumerateArray(), g =>
+            g.GetProperty("permission").GetString() == Permissions.IncidentWrite && g.GetProperty("scope").GetString() == "own");
+        var dispatcher = roles.Single(r => r.GetProperty("name").GetString() == RoleNames.Dispatcher);
+        Assert.DoesNotContain(dispatcher.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.IncidentRead);
     }
 
     [Fact]
@@ -149,7 +181,7 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             HttpStatusCode.BadRequest);
 
         Assert.Contains(scope == "nearby" ? "is not a scope" : permission, refused.ToString());
-        Assert.False((await RoleAsync(client, RoleNames.Officer)).GetProperty("isCustomized").GetBoolean());
+        Assert.Equal(officer.GetProperty("version").GetInt64(), (await RoleAsync(client, RoleNames.Officer)).GetProperty("version").GetInt64());
     }
 
     [Fact]
@@ -162,7 +194,7 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await Problem.ReadAsync(
             await PutGrantsAsync(client, RoleNames.Officer, GrantsWith(officer).Append(null!).ToArray(), officer.GetProperty("version").GetInt64()),
             HttpStatusCode.BadRequest);
-        Assert.False((await RoleAsync(client, RoleNames.Officer)).GetProperty("isCustomized").GetBoolean());
+        Assert.Equal(officer.GetProperty("version").GetInt64(), (await RoleAsync(client, RoleNames.Officer)).GetProperty("version").GetInt64());
     }
 
     [Fact]

@@ -75,6 +75,12 @@ internal static partial class ConfigurationImportPlan
                     $"The {name} role always keeps {string.Join(", ", locked)}, so that someone can always manage users and roles."));
                 continue;
             }
+            // A permission only with what it requires (roadmap 1.3, D34), as the Roles page saves a role.
+            if (PermissionCatalog.MissingRequirements(chosen.Select(PermissionScopes.PermissionOf)) is { } lacks)
+            {
+                rows.Add(Row(ImportRowKind.Refused, null, lacks));
+                continue;
+            }
             rows.Add(PlanRole(name, chosen, target, currentUser, planned, Row));
         }
 
@@ -83,7 +89,8 @@ internal static partial class ConfigurationImportPlan
         {
             ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
                 new(ConfigurationSections.Roles, name, name, kind == ImportRowKind.Change ? ImportRowKind.ResetToDefault : kind, current, incoming, reason);
-            rows.Add(PlanRole(name, RolePermissions.For(name), target, currentUser, planned, Row));
+            // The default grants as stored, scopes included (1.3 PR 6 narrows some).
+            rows.Add(PlanRole(name, Roles.RoleGrants.StoredDefaults(name), target, currentUser, planned, Row));
         }
         return rows;
     }

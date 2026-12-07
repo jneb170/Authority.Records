@@ -69,6 +69,12 @@ public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRo
                 $"The {c.RoleName} role always keeps {string.Join(" and ", RolePermissions.LockedFor(c.RoleName).Order(StringComparer.Ordinal))}, " +
                 "agency-wide, so someone in the agency can always manage users and roles.");
 
+        // A permission only with what it requires (roadmap 1.3, D34), at any scope, naming both.
+        RuleFor(c => c.Grants)
+            .Must(grants => PermissionCatalog.MissingRequirements(grants.Select(g => g.Permission)) is null)
+            .When(c => c.Grants is not null && c.Grants.All(g => g?.Permission is not null))
+            .WithMessage(c => PermissionCatalog.MissingRequirements(c.Grants.Select(g => g.Permission))!);
+
         RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }

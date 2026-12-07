@@ -117,7 +117,7 @@ public sealed class DemoVisitorAccounts(
 
             var roles = await userManager.GetRolesAsync(template);
             if (roles.Count == 0)
-                roles = [DemoUserDefaults.Role];
+                roles = [DemoUserDefaults.Role, DemoUserDefaults.CaseRole];
             // Never hand a visitor more than the demo account has, and never platform-wide rights.
             var grant = roles.Where(r => !string.Equals(r, RoleNames.Super, StringComparison.OrdinalIgnoreCase)).ToList();
             if (grant.Count > 0)

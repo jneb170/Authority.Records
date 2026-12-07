@@ -107,13 +107,13 @@ public sealed partial class CaseManagementFlowTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CompleteCaseTaskCommand(taskId, DateTime.UtcNow, "Done")));
 
         // Another agency doesn't see it at all.
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CancelCaseTaskCommand(taskId, "Not ours")));
 
         // The investigator moves it; a supervisor cancels it.
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new ChangeCaseTaskCommand(taskId, ReportingOfficer, today.AddDays(5)));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CancelCaseTaskCommand(taskId, "Clerk interviewed by patrol on scene."));
 
         await using var db = CreateDb();
@@ -138,7 +138,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new AssignCaseTaskCommand(onTimeId, "PawnCheck", "Check pawn shops", DetectiveA, AgencyToday().AddDays(3)));
         await MakeOverdueAsync(lateTask, days: 3);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var overdue = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Overdue)));
         Assert.Equal(caseId, overdue.Id);
         Assert.True(overdue.HasOverdueTask);
@@ -156,7 +156,7 @@ public sealed partial class CaseManagementFlowTests
 
         await Send(new CompleteCaseTaskCommand(lateTask, DateTime.UtcNow, "Swabs submitted to the DPS lab."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Overdue)));
         Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).Overdue);
     }
@@ -169,7 +169,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var taskId = await Send(new AssignCaseTaskCommand(caseId, "VictimContact", "Tell the victim the outcome", DetectiveA, AgencyToday()));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal("case.open-tasks", (await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SuspendCaseCommand(caseId, CaseDispositions.LeadsExhausted, "No leads.")))).Code);
         Assert.Equal("case.open-tasks", (await Assert.ThrowsAsync<DomainException>(() =>
@@ -194,7 +194,7 @@ public sealed partial class CaseManagementFlowTests
         var done = await Send(new AssignCaseTaskCommand(caseId, "PawnCheck", "Check pawn", DetectiveA, due));
         await Send(new CompleteCaseTaskCommand(done, DateTime.UtcNow, "No hits."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveB, null, "Detective A transferred to Narcotics."));
 
         var tasks = (await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!.Tasks.ToDictionary(t => t.Id);
@@ -210,7 +210,7 @@ public sealed partial class CaseManagementFlowTests
         await SetConfigAsync(ConfigurationKeys.CaseSupplementIntervalDays, "10");
         await BackdateCaseAsync(caseId, days: 15);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Overdue)));
         Assert.True(row.IsSupplementOverdue);
         Assert.False(row.HasOverdueTask);
@@ -220,14 +220,14 @@ public sealed partial class CaseManagementFlowTests
         // Waiting on the lab stops the clock.
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new ChangeCaseStatusCommand(caseId, CaseStatus.PendingLab, "Swabs at the lab."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Overdue)));
         Assert.Null((await Send(new GetCasesQuery(CaseQueue.Open))).Single().SupplementDueOn);
 
         // Back to Active starts it again from today.
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new ChangeCaseStatusCommand(caseId, CaseStatus.Active, "Lab result back."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Overdue)));
         Assert.Equal(AgencyToday().AddDays(10), (await Send(new GetCasesQuery(CaseQueue.Open))).Single().SupplementDueOn);
 
@@ -237,7 +237,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Contains(await Send(new GetCasesQuery(CaseQueue.Overdue)), r => r.Id == otherId);
         ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, other.Id, "Progress supplement", "Still working leads."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.DoesNotContain(await Send(new GetCasesQuery(CaseQueue.Overdue)), r => r.Id == otherId);
 
         // 0 turns the requirement off.
@@ -262,7 +262,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new CancelCaseTaskCommand(cancelled, "No cameras."));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Progress."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var before = (await Send(new GetCasesQuery(CaseQueue.All))).OrderBy(r => r.Id).ToList();
         var mine = before.Single(r => r.Id == caseId);
         Assert.Equal((2, today.AddDays(2)), (mine.OpenTaskCount, mine.NextTaskDueOn));

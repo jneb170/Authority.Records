@@ -695,33 +695,25 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
-    public async Task ARoleThatMayWriteButNotReadProperty_GetsNoIndexDataBack()
+    public async Task ARoleWithoutPropertyRead_HoldsNoPropertyWrite_AndGetsNoIndexDataBack()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var serial = Serial();
         var existing = await CreateItemAsync(officer, Unique("Garmin"), serial);
 
+        // D34 (roadmap 1.3 PR 6): a role stored with property.write and property.delete but not property.read holds neither,
+        // so it neither creates, changes nor deletes an item, nor learns of a match.
         var noRead = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(noRead, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.PropertyRead).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, noRead));
 
-        // A match is still a 409, with no candidates: the caller cannot review them, so cannot create past them.
-        var duplicate = await Problem.ReadAsync(await writer.PostAsync("/api/v1/property", Item("Garmin", serial)), HttpStatusCode.Conflict);
-        Assert.Equal("property.possible-duplicate", Problem.Code(duplicate));
-        Assert.Empty(duplicate.GetProperty("matches").EnumerateArray());
-        Assert.DoesNotContain(existing.ToString(), duplicate.GetRawText());
-
-        var create = await writer.PostAsync("/api/v1/property", Item(Unique("Sony"), Serial()));
-        var created = await JsonAsync(create, HttpStatusCode.Created);
-        Assert.Null(create.Headers.Location);
-        Assert.True(created.GetProperty("recordNumber").GetInt64() > 0);
-        Assert.False(created.TryGetProperty("crossReferences", out _), created.GetRawText());
-
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/property/{existing}", Item("Garmin", serial, model: "Edge"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.DeleteAsync($"/api/v1/property/{existing}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/property/{existing}/restore")).StatusCode);
-        Assert.Equal("Edge", (await JsonAsync(await officer.GetAsync($"/api/v1/property/{existing}"))).GetProperty("model").GetString());
+        var duplicate = await writer.PostAsync("/api/v1/property", Item("Garmin", serial));
+        Assert.Equal(HttpStatusCode.Forbidden, duplicate.StatusCode);
+        Assert.DoesNotContain(existing.ToString(), await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.PutAsync($"/api/v1/property/{existing}", Item("Garmin", serial, model: "Edge"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.DeleteAsync($"/api/v1/property/{existing}")).StatusCode);
+        Assert.NotEqual("Edge", (await JsonAsync(await officer.GetAsync($"/api/v1/property/{existing}"))).GetProperty("model").GetString());
     }
 
     [Fact]

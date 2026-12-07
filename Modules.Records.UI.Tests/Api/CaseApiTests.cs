@@ -33,6 +33,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     private async Task<Guid> NewAgencyAsync()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
         return agency;
     }
@@ -394,6 +395,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     public async Task ARoleWithoutTheCasePermissions_IsRefused_AndOnlyTheCasesInvestigatorOrASupervisorWorksIt()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.CaseRead or Permissions.CaseWork)).ToArray());
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -588,7 +590,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var agency = await NewAgencyAsync();
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Manual);
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
-            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead).ToArray());
+            RolePermissions.Legacy(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead).ToArray());
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var incidentBlind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var incident = await CreateCompleteIncidentAsync(admin);

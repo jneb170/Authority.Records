@@ -173,8 +173,9 @@ public sealed class PrintPermissionDefaultsTests
     public void Every_role_that_reads_records_may_print()
     {
         Assert.Equal(
-            new[] { RoleNames.Admin, RoleNames.Analyst, RoleNames.Command, RoleNames.Dispatcher, RoleNames.Investigator,
-                    RoleNames.Officer, RoleNames.Records, RoleNames.Supervisor }.Order(),
+            new[] { RoleNames.Admin, RoleNames.Analyst, RoleNames.Command, RoleNames.Dispatcher, RoleNames.EvidenceTechnician,
+                    RoleNames.InternalAffairs, RoleNames.Investigator, RoleNames.InvestigationsSupervisor, RoleNames.Officer,
+                    RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.Supervisor }.Order(),
             RolePermissions.RolesWith(Permissions.RecordsPrint).Order());
         Assert.All(RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.IncidentRead)),
             r => Assert.Contains(Permissions.RecordsPrint, RolePermissions.For(r)));
@@ -184,7 +185,7 @@ public sealed class PrintPermissionDefaultsTests
     public void Export_goes_to_supervisors_command_records_analysts_and_administrators()
     {
         Assert.Equal(
-            new[] { RoleNames.Admin, RoleNames.Analyst, RoleNames.Command, RoleNames.Records, RoleNames.Supervisor }.Order(),
+            new[] { RoleNames.Admin, RoleNames.Analyst, RoleNames.Command, RoleNames.Records, RoleNames.RecordsSupervisor, RoleNames.Supervisor }.Order(),
             RolePermissions.RolesWith(Permissions.RecordsExport).Order());
     }
 

@@ -296,6 +296,12 @@
       },
       "AgencyRoleDto": {
         "properties": {
+          "basis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "defaultPermissions": {
             "items": {
               "type": "string"
@@ -303,6 +309,9 @@
             "type": "array"
           },
           "description": {
+            "type": "string"
+          },
+          "displayName": {
             "type": "string"
           },
           "grants": {
@@ -342,7 +351,9 @@
           "lockedPermissions",
           "isCustomized",
           "version",
-          "grants"
+          "grants",
+          "displayName",
+          "basis"
         ],
         "type": "object"
       },

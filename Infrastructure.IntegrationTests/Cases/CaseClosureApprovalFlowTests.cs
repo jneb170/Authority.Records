@@ -26,7 +26,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, null));
         return (incident, caseId);
     }
@@ -47,7 +47,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.True(mine.AwaitingApproval);
         Assert.Equal(nameof(CaseStatus.Active), mine.Status);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var waiting = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Approvals)));
         Assert.Equal((CaseClosureRequests.Suspend, CaseDispositions.LeadsExhausted, DetectiveA),
             (waiting.PendingRequestKind, waiting.PendingRequestDisposition, waiting.PendingRequestedByUserId));
@@ -88,7 +88,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.Unfounded, "Victim recanted."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new ReturnCaseClosureCommand(caseId, " ")));
         await Send(new ReturnCaseClosureCommand(caseId, "Get the recantation in a written statement first."));
 
@@ -122,7 +122,7 @@ public sealed partial class CaseManagementFlowTests
         _directory.Add(Sergeant, AgencyA);
 
         // The sergeant works the case themselves.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, Sergeant, null, null));
         var ownCase = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.NonCriminal, "Civil dispute.")));
@@ -133,7 +133,7 @@ public sealed partial class CaseManagementFlowTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new RequestCaseClosureCommand(caseId, CaseDispositions.NonCriminal, "Civil dispute.")));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.NonCriminal, "Civil dispute."));
         var ownRequest = await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveCaseClosureCommand(caseId)));
         Assert.Equal("case.approve.own-case", ownRequest.Code);
@@ -142,7 +142,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ApproveCaseClosureCommand(caseId)));
 
-        ActAs(SecondSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(SecondSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveCaseClosureCommand(caseId));
         Assert.Single(await Send(new GetCasesQuery(CaseQueue.Closed)));
     }
@@ -160,7 +160,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.NonCriminal, "Civil dispute over a fence line."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var closed = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Closed)));
         Assert.Equal(CaseDispositions.NonCriminal, closed.Disposition);
 
@@ -178,7 +178,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseSuspensionCommand(waiting, CaseDispositions.VictimUnreachable, "Three calls, letter sent."));
         await Send(new RequestCaseSuspensionCommand(returned, CaseDispositions.LeadsExhausted, "No leads."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ReturnCaseClosureCommand(returned, "Check the pawn database."));
 
         var before = (await Send(new GetCasesQuery(CaseQueue.All))).OrderBy(r => r.Id).ToList();

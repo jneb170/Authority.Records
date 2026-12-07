@@ -148,7 +148,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal("incident.review.self-approval", ex.Code);
 
         // Another supervisor, who didn't touch it, can.
-        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
         Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
     }
@@ -189,7 +189,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     public async Task Another_agencys_supervisor_cannot_see_or_decide_the_report()
     {
         var (incident, reviewId) = await SubmittedAsync();
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
         Assert.Empty((await Send(new GetReportsAwaitingReviewQuery())).Items);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ApproveIncidentReportCommand(incident.Id, reviewId)));
@@ -269,7 +269,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal("Add the victim's statement.", asAuthor.History.Single().Comments);
         Assert.True(asAuthor.Actions.CanSubmit);
 
-        ActAs(Dispatcher, AgencyA, RoleNames.Dispatcher);
+        ActAs(Dispatcher, AgencyA, RoleNames.Analyst); // A reader who neither wrote nor reviews it (since 1.3 PR 6 a default dispatcher reads no report).
         var asReader = await Send(new GetIncidentReviewQuery(incident.Id));
         Assert.Null(asReader.History.Single().Comments);
         Assert.True(asReader.History.Single().CommentsHidden);
@@ -357,7 +357,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal("incident.review.submitter-approval", twoStep.Code);
 
         // Another supervisor approves it, and it is not a self-approval.
-        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
         await using var db = CreateDb();
         Assert.False((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ApprovalWasSelf);
@@ -376,7 +376,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         ActAsOfficer();
         await Send(new SubmitIncidentForReviewCommand(incident.Id));
 
-        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single((await Send(new GetReportsAwaitingReviewQuery())).Items);
         await Send(new Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand(incident.Id, "Duplicate report"));
 
@@ -497,7 +497,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         var mine = (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId).ToList();
         Assert.Equal([untouched.Id], mine);
 
-        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var theirs = (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId).ToHashSet();
         Assert.Equal(new HashSet<Guid> { own.Id, changed.Id, untouched.Id }, theirs);
     }
@@ -720,7 +720,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     };
 
     private void ActAsOfficer() => ActAs(Officer, AgencyA, RoleNames.Officer);
-    private void ActAsSergeant() => ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+    private void ActAsSergeant() => ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
     private void ActAs(Guid userId, Guid agencyId, params string[] roles)
     {

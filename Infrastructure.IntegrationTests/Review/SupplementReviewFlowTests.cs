@@ -30,7 +30,7 @@ public sealed partial class IncidentReviewFlowTests
 {
     private static readonly Guid Lieutenant = Guid.NewGuid();
 
-    private void ActAsLieutenant() => ActAs(Lieutenant, AgencyA, RoleNames.Supervisor);
+    private void ActAsLieutenant() => ActAs(Lieutenant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
     /// <summary>An approved, open report with a supplement the sergeant wrote on its case; the supplement's narrative id.</summary>
     private async Task<(Incident Incident, Guid NarrativeId)> ApprovedWithSupplementAsync(string text = "Spoke to the witness again.")

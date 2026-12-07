@@ -20,14 +20,39 @@ public static class RoleGrants
     public static IReadOnlySet<string> StoredDefaults(string role) => Stored(Defaults(role));
 
     /// <summary>
-    /// What a stored role holds: its own grants, or its default where it follows the default. Only agency permissions, each
+    /// What <paramref name="role"/> holds on its legacy basis (roadmap 1.3 PR 6, D26): its default together with what it held
+    /// by default before the default role set (<see cref="RolePermissions.Legacy"/>, every grant agency-wide), each permission
+    /// at the wider of the two scopes.
+    /// </summary>
+    public static IReadOnlyDictionary<string, PermissionScope> LegacyDefaults(string role)
+    {
+        var grants = new Dictionary<string, PermissionScope>(Defaults(role), StringComparer.Ordinal);
+        foreach (var permission in RolePermissions.Legacy(role))
+            grants[permission] = PermissionScope.Agency;
+        return grants;
+    }
+
+    /// <summary>
+    /// What a stored role falls back to while it follows its default, as stored: its default, or on the legacy basis its
+    /// default together with its legacy set (D26).
+    /// </summary>
+    public static IReadOnlySet<string> StoredFallback(AgencyRole row)
+        => row.IsLegacy ? Stored(LegacyDefaults(row.RoleName)) : StoredDefaults(row.RoleName);
+
+    /// <summary>What keeping <paramref name="role"/> on its legacy basis gives beyond its default now, as stored grants.</summary>
+    public static IReadOnlyList<string> KeptByLegacyBasis(string role)
+        => PermissionScopes.Write(Widened(Defaults(role), LegacyDefaults(role)).ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal));
+
+    /// <summary>
+    /// What a stored role holds: its own grants, or its default where it follows the default (with its legacy set on the
+    /// legacy basis, D26). Only agency permissions, each
     /// at a scope it may be held at (a grant whose scope cannot be read, or that a release no longer allows on that
     /// permission, is not held: a hand-edited or out-of-date row fails closed rather than reaching further than it says),
     /// and always the role's locked permissions, agency-wide.
     /// </summary>
     public static IReadOnlyDictionary<string, PermissionScope> Held(AgencyRole row)
     {
-        var grants = PermissionScopes.Read(row.EffectiveGrants(StoredDefaults(row.RoleName).ToArray()))
+        var grants = PermissionScopes.Read(row.EffectiveGrants(StoredFallback(row).ToArray()))
             .Where(g => AgencyPermissions.Contains(g.Key) && PermissionScopes.AllowedFor(g.Key).Contains(g.Value))
             .ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
         foreach (var locked in RolePermissions.LockedFor(row.RoleName))

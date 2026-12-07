@@ -20,7 +20,7 @@ public sealed partial class CaseManagementFlowTests
         for (var i = 0; i < 3; i++)
             incidents.Add(await CreateOpenIncidentAsync(author: ReportingOfficer));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         // The database orders (Unassigned, Open, All) and the one sorted after loading (Screening) page the same way.
         foreach (var queue in new[] { CaseQueue.Unassigned, CaseQueue.Open, CaseQueue.All, CaseQueue.Screening })
         {
@@ -47,7 +47,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateOpenIncidentAsync(author: ReportingOfficer);
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var byIncident = await Send(new GetCaseByIncidentQuery(incident.RecordNumber));
         var byId = await Send(new GetCaseByIdQuery(caseId));
         Assert.NotNull(byId);
@@ -56,7 +56,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(JsonSerializer.Serialize(byIncident), JsonSerializer.Serialize(byId));
 
         Assert.Null(await Send(new GetCaseByIdQuery(Guid.NewGuid())));
-        ActAs(Guid.NewGuid(), AgencyB, RoleNames.Supervisor);
+        ActAs(Guid.NewGuid(), AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Null(await Send(new GetCaseByIdQuery(caseId)));
     }
 }

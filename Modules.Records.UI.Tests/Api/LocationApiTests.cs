@@ -158,31 +158,17 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
-    public async Task RoleThatMayWriteButNotRead_StillGetsSuccessForItsWrites_NotA403()
+    public async Task RoleThatHoldsWriteWithoutRead_HoldsNeither_AndItsWritesAre403()
     {
+        // D34 (roadmap 1.3 PR 6): location.write is held only with location.read.
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.LocationRead).ToArray());
         var writer = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var client = await host.SignedInAsync(writer);
-        var street = Unique("Writeonly");
 
-        var created = await client.PostAsync("/api/v1/locations", new { streetAddress = street, city = "Plano" });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        Assert.Null(created.Headers.Location);
-        var body = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.True(body.GetProperty("recordNumber").GetInt64() > 0);
-        Assert.False(body.TryGetProperty("streetAddress", out _), body.GetRawText());
-
-        // The id comes from someone who may read; the write-only role saves it and gets 204.
-        var reader = await host.CreateUserAsync(RoleNames.Officer);
-        using var readerClient = await host.SignedInAsync(reader);
-        var page = await (await readerClient.GetAsync($"/api/v1/locations?addressContains={Uri.EscapeDataString(street)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        var id = Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/v1/locations/{id}", new { streetAddress = street, city = "Allen" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/locations/{id}")).StatusCode);
-        var saved = await (await readerClient.GetAsync($"/api/v1/locations/{id}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.Equal("Allen", saved.GetProperty("city").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsync("/api/v1/locations", new { streetAddress = Unique("Writeonly"), city = "Plano" })).StatusCode);
     }
 
     [Fact]

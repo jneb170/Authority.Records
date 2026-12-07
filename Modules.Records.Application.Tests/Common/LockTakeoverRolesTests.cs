@@ -50,7 +50,7 @@ public sealed class LockTakeoverRolesTests
     {
         Assert.Equal(RoleNames.Agency, LockTakeoverRoles.Eligible);
         Assert.Equal(
-            [RoleNames.Command, RoleNames.Dispatcher, RoleNames.Analyst],
+            [RoleNames.Command, RoleNames.Dispatcher, RoleNames.EvidenceTechnician, RoleNames.Analyst, RoleNames.Auditor],
             LockTakeoverRoles.NotEditingRecords(RoleNames.Agency, new Infrastructure.DefaultAgencyRoles(), Guid.NewGuid()));
     }
 

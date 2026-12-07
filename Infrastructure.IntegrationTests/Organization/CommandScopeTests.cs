@@ -126,9 +126,12 @@ public sealed class CommandScopeTests : OrganizationHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.OrganizationScope, OrganizationScopes.Units));
     }
 
-    /// <summary>The role as stored, <paramref name="permissions"/> at <paramref name="scope"/> and everything else as by default.</summary>
+    /// <summary>
+    /// The role as stored, <paramref name="permissions"/> at <paramref name="scope"/> and everything else as agency A holds it:
+    /// its legacy set with its default (1.3 PR 6, D26), agency-wide.
+    /// </summary>
     private Task RoleHoldsAtAsync(string role, PermissionScope scope, params string[] permissions)
-        => SetRolePermissionsAsync(AgencyA, role, RolePermissions.For(role)
+        => SetRolePermissionsAsync(AgencyA, role, RolePermissions.For(role).Union(RolePermissions.Legacy(role))
             .Select(p => permissions.Contains(p) ? PermissionScopes.Grant(p, scope) : p).ToList());
 
     /// <summary>The incidents among <paramref name="ids"/> whose lock <paramref name="user"/>, as an officer, may take: a command on each.</summary>
@@ -151,6 +154,33 @@ public sealed class CommandScopeTests : OrganizationHarness
         }
         AsAdminA();
         return locked;
+    }
+
+    [Fact]
+    public async Task In_a_new_agency_the_default_officer_changes_only_the_reports_they_wrote()
+    {
+        // Roadmap 1.3 PR 6: agency B never had data before the default role set, so its officers hold incident.write at own
+        // scope, whatever OrganizationScope says; agency A's legacy roles still reach every report (D26).
+        var otherOfficerB = Guid.NewGuid();
+        Directory.Add(otherOfficerB, AgencyB, "Bo Officer", RoleNames.Officer);
+        ActAs(OfficerB, AgencyB, RoleNames.Officer);
+        var hers = (await CreateIncidentAsync()).Id;
+        await Send(new AcquireIncidentLockCommand(hers));
+        await Send(new ReleaseIncidentLockCommand(hers));
+
+        ActAs(otherOfficerB, AgencyB, RoleNames.Officer);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new AcquireIncidentLockCommand(hers)));
+        Assert.Contains(Permissions.IncidentWrite, refused.Message);
+        Assert.Contains("you wrote", refused.Message);
+
+        // A supervisor of the new agency acts on it: unit scope reaches as far as agency until the agency organises by unit.
+        ActAs(Guid.NewGuid(), AgencyB, RoleNames.Supervisor);
+        await Send(new AcquireIncidentLockCommand(hers));
+        await Send(new ReleaseIncidentLockCommand(hers));
+
+        // In agency A, kept on its legacy basis, another officer still may.
+        var layout = await LayoutAsync();
+        Assert.Equal(4, (await IncidentsLockedAsync(OfficerA, layout.ByA, layout.ByA2, layout.ByA3, layout.Unowned)).Count);
     }
 
     [Theory]

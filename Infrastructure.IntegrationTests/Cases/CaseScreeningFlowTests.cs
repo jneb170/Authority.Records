@@ -24,7 +24,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateOpenIncidentAsync(author: ReportingOfficer);
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var waiting = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Screening)));
         Assert.True(waiting.AwaitingScreening);
         Assert.Null(waiting.SolvabilityFactors);
@@ -35,7 +35,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         await Send(new AssessCaseSolvabilityCommand(caseId, [SolvabilityFactors.WitnessExists, SolvabilityFactors.PhysicalEvidence]));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var detail = (await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!;
         Assert.Equal([SolvabilityFactors.WitnessExists, SolvabilityFactors.PhysicalEvidence], detail.Solvability!.Current!.Factors);
         Assert.Equal((2, ReportingOfficer), (detail.Solvability.Current.Score, detail.Solvability.Current.AssessedByUserId));
@@ -76,7 +76,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await using (var db = CreateDb())
         {
             // Cases are routed to the agency's units (roadmap 1.3).
@@ -101,7 +101,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
 
         // "Closed at intake" is no longer a free choice on the close form.
@@ -157,7 +157,7 @@ public sealed partial class CaseManagementFlowTests
             Send(new ScreenOutCaseCommand(caseId, CaseScreening.HandledByPatrol, "I handled it.")));
 
         // Another agency's sergeant cannot see the case at all.
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Screening)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ScreenInCaseCommand(caseId, null, null)));
     }
@@ -169,7 +169,7 @@ public sealed partial class CaseManagementFlowTests
         var strong = await CaseIdAsync((await CreateOpenIncidentAsync()).Id);
         var unscored = await CaseIdAsync((await CreateOpenIncidentAsync()).Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssessCaseSolvabilityCommand(weak, [SolvabilityFactors.ModusOperandi, SolvabilityFactors.LimitedOpportunity]));
         await Send(new AssessCaseSolvabilityCommand(strong, [SolvabilityFactors.SuspectNamed]));
 
@@ -197,7 +197,7 @@ public sealed partial class CaseManagementFlowTests
         // A live arrest: a link to a deleted (or missing) arrest suggests nothing (roadmap 1.3, D30).
         await LinkArrestAsync(incident);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var detail = (await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!;
         Assert.Equal([SolvabilityFactors.SuspectNamed, SolvabilityFactors.SuspectLocated], detail.Solvability!.Suggested);
         Assert.Contains("arrest", Assert.Single(detail.Solvability.SuggestionReasons));
@@ -210,7 +210,7 @@ public sealed partial class CaseManagementFlowTests
         await SetIntakeModeAsync(CaseIntakeModes.ReportingOfficer);
         await CreateOpenIncidentAsync(author: ReportingOfficer);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Screening)));
         Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).ToScreen);
     }
@@ -221,7 +221,7 @@ public sealed partial class CaseManagementFlowTests
         var screened = await CaseIdAsync((await CreateOpenIncidentAsync()).Id);
         var waiting = await CaseIdAsync((await CreateOpenIncidentAsync()).Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssessCaseSolvabilityCommand(waiting, [SolvabilityFactors.TraceableProperty]));
         await Send(new AssessCaseSolvabilityCommand(waiting, [SolvabilityFactors.TraceableProperty, SolvabilityFactors.WitnessExists]));
         await Send(new ScreenInCaseCommand(screened, null, null));

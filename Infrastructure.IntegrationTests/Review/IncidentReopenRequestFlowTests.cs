@@ -54,7 +54,7 @@ public sealed partial class IncidentReviewFlowTests
             Send(new RequestIncidentReopenCommand(incident.Id, "Reason.")))).Code);
 
         // Someone who can't change incident reports at all.
-        ActAs(Dispatcher, AgencyA, RoleNames.Dispatcher);
+        ActAs(Dispatcher, AgencyA, RoleNames.Analyst); // A reader who neither wrote nor reviews it (since 1.3 PR 6 a default dispatcher reads no report).
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RequestIncidentReopenCommand(incident.Id, "Reason.")));
 
         // Another agency's report is not found.
@@ -76,7 +76,7 @@ public sealed partial class IncidentReviewFlowTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DeclineIncidentReopenRequestCommand(incident.Id, requestId, "No.")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReopenRequestsAwaitingDecisionQuery()));
 
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ApproveIncidentReopenRequestCommand(incident.Id, requestId)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DeclineIncidentReopenRequestCommand(incident.Id, requestId, "No.")));
         Assert.Equal(0, (await Send(new GetReopenRequestsAwaitingDecisionQuery())).TotalCount);
@@ -171,7 +171,7 @@ public sealed partial class IncidentReviewFlowTests
         Assert.True(forOfficer.Actions.CanRequestReopen);
 
         // Another reader sees that it was declined, by whom and when, not why; the request's own reason is the report's.
-        ActAs(Dispatcher, AgencyA, RoleNames.Dispatcher);
+        ActAs(Dispatcher, AgencyA, RoleNames.Analyst); // A reader who neither wrote nor reviews it (since 1.3 PR 6 a default dispatcher reads no report).
         var forReader = Assert.Single((await Send(new GetIncidentReviewQuery(incident.Id))).ReopenRequests);
         Assert.Null(forReader.DeclineReason);
         Assert.True(forReader.DeclineReasonHidden);
