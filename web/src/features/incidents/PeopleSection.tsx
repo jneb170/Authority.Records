@@ -5,6 +5,7 @@
 // estimated age, description at the time), refreshes the report's copy from the name record, and takes a person off.
 // Each change is saved at once and takes no lock on the report (the involvement commands take none, as for property);
 // what is offered is decided by peopleRules (people.ts), which follows the server, and a refusal is shown as it comes.
+import { PseudonymNote, textWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -283,11 +284,13 @@ function PersonCard({
           {who}
         </h3>
         {s?.isUnidentified && <span className={styles.tag}>Unidentified</span>}
+        {p.pseudonym && <span className={`${styles.tag} ${styles.tagWarning}`}>Pseudonym</span>}
         {p.nameRecordDeleted && <span className={`${styles.tag} ${styles.tagDanger}`}>Name record deleted</span>}
         {p.nameRecordDiffers && !p.nameRecordDeleted && (
           <span className={`${styles.tag} ${styles.tagWarning}`}>Name record changed</span>
         )}
       </div>
+      <PseudonymNote pseudonym={p.pseudonym} withheld={p.nameWithheld} className={styles.muted} />
       {p.nameRecordDeleted && (
         <p className={styles.muted}>The name record was deleted. The report keeps its own copy of the person.</p>
       )}
@@ -621,6 +624,8 @@ function PersonRowForm({
           onChange={set('description')}
           error={issues.description}
           maxLength={personLimits.description}
+          isReadOnly={p.descriptionWithheld}
+          description={p.descriptionWithheld ? textWithheldHint : undefined}
           placeholder="For example: red hooded sweatshirt, dark jeans, white sneakers; fled north on foot."
         />
         <div className={styles.formActions}>
@@ -813,6 +818,7 @@ function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
           a.displayName
         )}
       </p>
+      <PseudonymNote pseudonym={a.pseudonym} withheld={a.nameWithheld} className={styles.muted} />
       <dl className={styles.facts}>
         <Fact label="Date of birth (age)">{dateAndAge(a.dateOfBirth, a.ageAtTime)}</Fact>
         <Fact label="Sex / race">{joinParts(a.sex, a.race)}</Fact>

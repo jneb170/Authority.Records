@@ -122,6 +122,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe('NarrativesSection and victim pseudonyms (roadmap 1.27)', () => {
+  it('offers no Edit for text the server showed with a victim’s details replaced, and says why', async () => {
+    mock.list.mockResolvedValue([narrative({ content: 'Officers spoke to [A.B.].', textWithheld: true })]);
+    show();
+    expect(await screen.findByText('Officers spoke to [A.B.].')).toBeInTheDocument();
+    expect(screen.getByText(/Only a user who may see the victim’s name can change it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('NarrativesSection keeps what was typed', () => {
   it('keeps the add form and its text when a refresh of the list fails', async () => {
     const client = show();

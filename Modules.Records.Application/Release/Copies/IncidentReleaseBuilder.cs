@@ -160,7 +160,7 @@ public sealed class IncidentReleaseBuilder(
         // ---- Narratives ----
         if (p.Can(Permissions.RecordsRead))
         {
-            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id), cancellationToken);
+            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
             var names = await StaffNamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
@@ -236,7 +236,7 @@ public sealed class IncidentReleaseBuilder(
     {
         if (!p.Can(Permissions.ChargeRead))
             return Unreadable("incident.offenses", OffenseReport, "Offenses", basic: true);
-        var nibrs = await sender.Send(new GetIncidentNibrsQuery(incidentId), cancellationToken);
+        var nibrs = await sender.Send(new GetIncidentNibrsQuery(incidentId) { AsRecorded = true }, cancellationToken);
         var charges = await sender.Send(new GetChargesByIncidentQuery(incidentId), cancellationToken);
         var lines = nibrs.Offenses.Select(o => o.OffenseName)
             .Concat(charges.Select(c => string.IsNullOrWhiteSpace(c.StatuteLabel) ? c.OffenseName : $"{c.OffenseName} ({c.StatuteLabel})"))
@@ -248,7 +248,7 @@ public sealed class IncidentReleaseBuilder(
 
     private async Task<IEnumerable<ReleaseElement>> PersonsAsync(Guid incidentId, ReleaseProtections protections, CancellationToken cancellationToken)
     {
-        var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId), cancellationToken);
+        var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId) { AsRecorded = true }, cancellationToken);
         var complainant = persons.People.FirstOrDefault(x => x.RoleValue == "ReportingParty")
                           ?? persons.People.FirstOrDefault(x => x.RoleValue == "Victim");
         var elements = new List<ReleaseElement>();
@@ -285,7 +285,7 @@ public sealed class IncidentReleaseBuilder(
 
     private async Task<IEnumerable<ReleaseElement>> ArrestsAsync(Guid incidentId, ReleaseProtections protections, ReportPrinter p, CancellationToken cancellationToken)
     {
-        var arrests = await sender.Send(new GetArrestsByIncidentQuery(incidentId), cancellationToken);
+        var arrests = await sender.Send(new GetArrestsByIncidentQuery(incidentId) { AsRecorded = true }, cancellationToken);
         var labels = await PicklistLabelsAsync(arrests.SelectMany(a => new[] { a.AtTimeOfName?.SexId, a.AtTimeOfName?.RaceId }), cancellationToken);
         var elements = new List<ReleaseElement>();
         var n = 0;

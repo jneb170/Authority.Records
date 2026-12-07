@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,12 @@ public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IR
 {
     /// <summary>The record whose property is shown (roadmap 1.4); its type is in the request.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+
+    /// <summary>
+    /// The property as recorded, with no victim pseudonym honoured (roadmap 1.27): for the incident print, which
+    /// substitutes pseudonyms itself. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
 }
 
 /// <summary>One property item in one role on a report.</summary>
@@ -55,7 +62,26 @@ public sealed record ReportPropertyDto(
     string? Remarks,
     IReadOnlyList<ReportPropertyDrugLineDto> DrugLines,
     DateTime? CopiedAtUtc,
-    bool VehicleWithheld = false);
+    bool VehicleWithheld = false)
+{
+    /// <summary>
+    /// The owner is a victim with a pseudonym in force on the report (roadmap 1.27): the pseudonym, shown beside the owner's
+    /// name, or in its place for a caller who may not see it (<see cref="OwnerWithheld"/>).
+    /// </summary>
+    public string? OwnerPseudonym { get; init; }
+
+    /// <summary>
+    /// The caller may not see the owner's name (roadmap 1.27): <see cref="OwnerNameId"/> is null, and a save that sends
+    /// none keeps the owner.
+    /// </summary>
+    public bool OwnerWithheld { get; init; }
+
+    /// <summary>
+    /// <see cref="Remarks"/> holds a pseudonym victim's name, phone, address or date of birth, replaced for a caller who may
+    /// not see it; only a caller who may can change it (roadmap 1.27).
+    /// </summary>
+    public bool RemarksWithheld { get; init; }
+}
 
 public sealed record ReportPropertyDrugLineDto(
     Guid DrugTypeId, string DrugTypeCode, decimal? Quantity, Guid MeasurementId, string MeasurementCode);
@@ -103,7 +129,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
             .Where(p => roleIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => new { p.Value, p.Label }, cancellationToken);
 
-        return involvements
+        var rows = involvements
             .OrderBy(x => x.ItemNumber).ThenBy(x => roles.GetValueOrDefault(x.RoleId)?.Label).ThenBy(x => x.SequenceNumber)
             .Select(x =>
             {
@@ -129,5 +155,26 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                     withheld);
             })
             .ToList();
+        if (request.AsRecorded || rows.Count == 0)
+            return rows;
+
+        // Victim pseudonyms (roadmap 1.27): an owner who is a victim with one in force, and their details in the text.
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        return rows.Select(r =>
+        {
+            var remarks = screen.Text(r.Remarks);
+            var screened = r with
+            {
+                Description = screen.Text(r.Description),
+                Remarks = remarks,
+                RemarksWithheld = !string.Equals(remarks, r.Remarks, StringComparison.Ordinal),
+            };
+            if (screen.Person(r.OwnerNameId) is not { } owner)
+                return screened;
+            return owner.Hide
+                ? screened with { OwnerNameId = null, OwnerPseudonym = owner.Pseudonym, OwnerWithheld = true }
+                : screened with { OwnerPseudonym = owner.Pseudonym };
+        }).ToList();
     }
 }

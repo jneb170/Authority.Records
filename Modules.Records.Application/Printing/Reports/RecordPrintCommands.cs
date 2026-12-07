@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -24,7 +25,20 @@ public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<Record
 }
 
 /// <summary>A print the browser draws: its output number, the handling line, and who printed it, to print with it.</summary>
-public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy);
+public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy)
+{
+    /// <summary>
+    /// The name print of a victim with a pseudonym in force (roadmap 1.27), for a printer who may see the true name: the
+    /// pseudonym, printed in place of the name. Null for anyone else, and for a person with no pseudonym.
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The person is a victim with a pseudonym in force: the print withholds the name, date and place of birth,
+    /// identifiers, phones and the record number, whoever prints it, as every other print does.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+}
 
 /// <summary>
 /// Records a print of a state citation form (1.7), the copy handed to the defendant. Printing the form is part of
@@ -69,7 +83,16 @@ public sealed class RecordNamePrintHandler(
         await db.SaveChangesAsync(cancellationToken);
         var (_, marking) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy);
+        // Victim pseudonyms (roadmap 1.27, the owner's ruling of 6 December 2026): like every other print, the name print
+        // of a victim with a pseudonym in force carries no true name, for anyone. It names the pseudonym in its place for a
+        // printer who may see the true name; anyone else gets neither, since the pseudonym beside a record they opened by
+        // the true name would tie the two.
+        var shown = await ScreenPseudonyms.ForNameAsync(db, currentUser, nameId, cancellationToken);
+        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy)
+        {
+            Pseudonym = shown is { Hide: false } ? shown.Pseudonym : null,
+            NameWithheld = shown is not null,
+        };
     }
 }
 

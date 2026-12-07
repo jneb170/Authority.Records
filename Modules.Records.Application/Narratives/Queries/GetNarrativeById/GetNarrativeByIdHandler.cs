@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Queries.GetNarrativeById;
@@ -11,11 +12,13 @@ public sealed class GetNarrativeByIdHandler : IRequestHandler<GetNarrativeByIdQu
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNarrativeByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetNarrativeByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<NarrativeDto?> Handle(GetNarrativeByIdQuery request, CancellationToken cancellationToken)
@@ -30,6 +33,9 @@ public sealed class GetNarrativeByIdHandler : IRequestHandler<GetNarrativeByIdQu
         if (rm is null || !await AgencyRecordAccess.CanAccessNarrativeAsync(_dbContext, rm.Id, cancellationToken))
             return null;
 
-        return rm.ToDto();
+        // Victim pseudonyms (roadmap 1.27): the text as the caller may see it, on every record the narrative is on.
+        var incidents = await ScreenPseudonyms.IncidentsOfNarrativeAsync(_dbContext, rm.Id, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        return rm.ToDto().Screened(screen);
     }
 }

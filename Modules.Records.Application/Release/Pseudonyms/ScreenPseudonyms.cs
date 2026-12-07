@@ -1,0 +1,362 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Printing;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Release.Pseudonyms;
+
+/// <summary>The values of <see cref="ConfigurationKeys.PseudonymOnScreens"/> (roadmap 1.27).</summary>
+public static class PseudonymScreens
+{
+    public const string On = "On";
+    public const string Off = "Off";
+
+    /// <summary>The value in its stored form, any case; null when it is neither.</summary>
+    public static string? Parse(string? value) => value?.Trim() switch
+    {
+        { } v when v.Equals(On, StringComparison.OrdinalIgnoreCase) => On,
+        { } v when v.Equals(Off, StringComparison.OrdinalIgnoreCase) => Off,
+        _ => null,
+    };
+
+    /// <summary>
+    /// What the application uses: the stored value, unless it is unreadable or turns off what the state's law requires
+    /// (<see cref="StateProfile.RequiresPseudonymOnInternalRecords"/>), when it is the default.
+    /// </summary>
+    public static string Resolve(string? stored, StateProfile state)
+    {
+        var parsed = Parse(stored);
+        if (state.RequiresPseudonymOnInternalRecords)
+            return On;
+        return parsed ?? Off;
+    }
+
+    /// <summary>Why a change to text shown with a victim's details replaced is refused (roadmap 1.27).</summary>
+    public const string TextWithheldMessage =
+        "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
+
+    /// <summary>
+    /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
+    /// (roadmap 1.27): the same answer whoever is named, so a guess at the hidden person is never confirmed.
+    /// </summary>
+    public const string LinkWithheldMessage =
+        "This person is a victim who has a pseudonym. Only a user who may see the victim's name can change who is linked here.";
+
+    /// <summary>Whether the agency's internal screens show victim pseudonyms in place of the names.</summary>
+    public static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.PseudonymOnScreens) == On;
+}
+
+/// <summary>
+/// The victim pseudonyms an internal screen honours (roadmap 1.27; Texas: Code Crim. Proc. arts. 58.103(d)(1),
+/// 58.153(c)(1), 58.253(c)(1)). Where the agency's screens show pseudonyms (<see cref="PseudonymScreens"/>), a query that
+/// ties a person to an incident on which they have a pseudonym in force, in any role, shows the pseudonym in place of
+/// their name, withholds their date of birth, address and phone, gives no id that leads to their name record, and has
+/// their name replaced in free text, all as the internal prints do (<see cref="PrintPseudonyms"/>, which finds them). A
+/// user holding <see cref="Permissions.RecordsPseudonym"/> (by default those assisting the investigation and the records
+/// unit) sees the true name with the pseudonym beside it, and each pseudonym whose victim's true name a request showed
+/// them is named on that request's audit row (<see cref="AuditScope.RecordProtectedShown"/>).
+/// </summary>
+/// <remarks>
+/// Enforced in the queries, so the Blazor pages, the React screens and the HTTP API show the same. Unlike a print, a screen
+/// keeps the incident's own location even where it is the victim's home: it is the scene, which those working the incident
+/// need; another person's copy of the victim's address or phone is withheld as on the print. Read to decide, as the
+/// prints are: what decides is never shown, only the pseudonym. The citation form and the prosecutor's filing packet keep
+/// the true name (the owner's ruling of 6 December 2026): they do not use this.
+/// </remarks>
+internal sealed class ScreenPseudonyms
+{
+    /// <summary>Nothing to honour: the screens show true names, or no incident given has a pseudonym in force.</summary>
+    public static readonly ScreenPseudonyms None = new(PrintPseudonyms.None, new HashSet<Guid>(), new HashSet<Guid>());
+
+    private readonly PrintPseudonyms _pseudonyms;
+    private readonly IReadOnlySet<Guid> _protecting;
+    private readonly IReadOnlySet<Guid> _seenOn;
+
+    /// <param name="protecting">The incidents read that have a pseudonym in force.</param>
+    /// <param name="seenOn">Those on which the caller holds <see cref="Permissions.RecordsPseudonym"/> at a scope covering them.</param>
+    private ScreenPseudonyms(PrintPseudonyms pseudonyms, IReadOnlySet<Guid> protecting, IReadOnlySet<Guid> seenOn)
+    {
+        _pseudonyms = pseudonyms;
+        _protecting = protecting;
+        _seenOn = seenOn;
+    }
+
+    /// <summary>No incident read has a pseudonym in force, or the agency's screens show true names.</summary>
+    public bool IsEmpty => _pseudonyms.IsEmpty;
+
+    /// <summary>The pseudonyms in force on <paramref name="incidentIds"/>, where the agency's screens show them.</summary>
+    public static async Task<ScreenPseudonyms> LoadAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+    {
+        var ids = incidentIds.OfType<Guid>().Distinct().ToList();
+        if (ids.Count == 0)
+            return None;
+        // Most records have none: one read decides that before the agency's setting is read.
+        var protecting = (await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
+                .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
+                .Select(x => x.OwnerId).Distinct().ToListAsync(cancellationToken))
+            .ToHashSet();
+        if (protecting.Count == 0 || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
+            return None;
+        var pseudonyms = await PrintPseudonyms.LoadAsync(db, protecting.Cast<Guid?>(), cancellationToken);
+        if (pseudonyms.IsEmpty)
+            return None;
+        // The permission at the scope a role holds it (own, assigned, unit, division or agency), incident by incident: a
+        // grant the agency narrowed shows the true name only on the incidents it covers.
+        var seenOn = new HashSet<Guid>();
+        if (user.HasPermission(Permissions.RecordsPseudonym))
+            foreach (var incident in protecting)
+                if (await RecordScopeCheck.HoldsForAsync(db, user, Permissions.RecordsPseudonym, RecordTarget.Incident(incident), cancellationToken))
+                    seenOn.Add(incident);
+        return new ScreenPseudonyms(pseudonyms, protecting, seenOn);
+    }
+
+    /// <summary>
+    /// What a screen about <paramref name="incidentIds"/> shows: every victim with a pseudonym on any of them. The caller
+    /// sees the true names only when their permission covers every one of those incidents that has a pseudonym in force.
+    /// </summary>
+    public ScreenSubstitution For(IEnumerable<Guid?> incidentIds)
+    {
+        if (IsEmpty)
+            return ScreenSubstitution.Nothing;
+        var ids = incidentIds.OfType<Guid>().Distinct().ToList();
+        return new ScreenSubstitution(_pseudonyms.For(ids.Cast<Guid?>()), ids.Where(_protecting.Contains).All(_seenOn.Contains));
+    }
+
+    /// <inheritdoc cref="For(IEnumerable{Guid?})"/>
+    public ScreenSubstitution For(Guid? incidentId) => For([incidentId]);
+
+    /// <summary>
+    /// The incidents on which the person <paramref name="nameId"/> names (resolved through merges) has a pseudonym in
+    /// force, among those read.
+    /// </summary>
+    public IReadOnlySet<Guid> IncidentsProtecting(Guid nameId) => _pseudonyms.IncidentsProtecting(nameId);
+
+    /// <summary>
+    /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
+    /// arrest is linked to, whatever the caller can see (the prints read them the same way). A citation's own screens keep
+    /// the true name (the owner's ruling of 6 December 2026), so a citation gives none.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid?>> IncidentsOfAsync(
+        IApplicationDbContext db, string? ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
+    {
+        InvolvementOwnerTypes.Incident => [ownerId],
+        InvolvementOwnerTypes.Arrest => (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
+        _ => [],
+    };
+
+    /// <summary>The incidents whose pseudonyms a narrative is shown under: those of every record it is written on.</summary>
+    public static async Task<IReadOnlyList<Guid?>> IncidentsOfNarrativeAsync(
+        IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken) =>
+        (await IncidentsOfNarrativesAsync(db, [narrativeId], cancellationToken)).GetValueOrDefault(narrativeId, []);
+
+    /// <summary>
+    /// The person a name record stands for as the name print shows them (roadmap 1.27, the owner's ruling of 6 December
+    /// 2026): null when they have no pseudonym in force on any incident; otherwise the pseudonym, and whether this caller
+    /// may see the true name on every such incident (<see cref="ScreenSubstitution.Shown.Hide"/> false). The print shows
+    /// no true name to anyone, so nothing is recorded. The record is matched with every name merged into it.
+    /// </summary>
+    public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var names = new HashSet<Guid> { nameId };
+        var frontier = new List<Guid> { nameId };
+        for (var round = 0; round < 10 && frontier.Count > 0; round++)
+        {
+            var batch = frontier;
+            frontier = (await db.Names.AsNoTracking().ReadToDecide(access)
+                    .Where(n => n.MergedIntoNameId != null && batch.Contains(n.MergedIntoNameId.Value))
+                    .Select(n => n.Id).ToListAsync(cancellationToken))
+                .Where(names.Add).ToList();
+        }
+        var ids = names.ToList();
+        var incidents = (await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
+                .Where(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.WithdrawnAtUtc == null && ids.Contains(p.NameId))
+                .Select(p => p.OwnerId).ToListAsync(cancellationToken))
+            .Concat(await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(i.NameId))
+                .Select(i => i.OwnerId).ToListAsync(cancellationToken))
+            .Distinct().Cast<Guid?>().ToList();
+        var screens = await LoadAsync(db, user, incidents, cancellationToken);
+        var protecting = screens.IncidentsProtecting(nameId);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(nameId);
+    }
+
+    /// <summary>
+    /// Narrative titles as a screen shows them (roadmap 1.27), by narrative id: each with the details of the victims with a
+    /// pseudonym on any record it is on replaced, unless the caller may see them (audited).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyDictionary<Guid, string> titles, CancellationToken cancellationToken)
+    {
+        if (titles.Count == 0)
+            return titles;
+        var incidentsOf = await IncidentsOfNarrativesAsync(db, titles.Keys.ToList(), cancellationToken);
+        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+        return screens.IsEmpty
+            ? titles
+            : titles.ToDictionary(t => t.Key, t => screens.For(incidentsOf.GetValueOrDefault(t.Key, [])).Text(t.Value) ?? t.Value);
+    }
+
+    /// <summary>
+    /// <see cref="IncidentsOfNarrativeAsync"/> for several narratives at once, so a list screens each by every record it
+    /// is on, as its save does.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid?>>> IncidentsOfNarrativesAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken)
+    {
+        var links = narrativeIds.Count == 0
+            ? []
+            : await db.NarrativeLinks.AsNoTracking()
+                .Where(l => narrativeIds.Contains(l.NarrativeId))
+                .Select(l => new { l.NarrativeId, l.OwnerType, l.OwnerId })
+                .ToListAsync(cancellationToken);
+        var byOwner = new Dictionary<(string, Guid), IReadOnlyList<Guid?>>();
+        foreach (var owner in links.Select(l => (l.OwnerType, l.OwnerId)).Distinct())
+            byOwner[owner] = await IncidentsOfAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+        return narrativeIds.Distinct().ToDictionary(id => id, id => (IReadOnlyList<Guid?>)links.Where(l => l.NarrativeId == id)
+            .SelectMany(l => byOwner[(l.OwnerType, l.OwnerId)]).Distinct().ToList());
+    }
+
+    /// <summary>
+    /// The text to save in place of <paramref name="stored"/> when a user sends <paramref name="submitted"/> (roadmap
+    /// 1.27). A screen shows a caller who may not see a victim's name the text with it replaced, so what they send back is
+    /// that copy: unchanged, the stored text is kept; changed, it is refused, since saving it would put the replacements
+    /// into the record and lose what they hid. Anyone else's text is saved as sent.
+    /// </summary>
+    /// <param name="field">The request property named in the refusal, so the form shows it on the field.</param>
+    public static async Task<string?> TextToSaveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid?> incidentIds, string? stored, string? submitted,
+        string field, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(stored))
+            return submitted;
+        var screen = (await LoadAsync(db, user, incidentIds, cancellationToken)).For(incidentIds);
+        if (screen.SeesTrueName)
+            return submitted;
+        var shown = screen.Text(stored);
+        if (string.Equals(shown, stored, StringComparison.Ordinal))
+            return submitted;
+        // From here the caller was shown a copy: only that copy, sent back, is accepted (it keeps the stored text).
+        // Anything else is refused alike, the stored text included, so a guess at it is never confirmed.
+        // What the form sends back may differ from what it was shown by line endings or surrounding spaces only.
+        static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
+        if (Plain(shown) == Plain(submitted))
+            return stored;
+        throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(field, PseudonymScreens.TextWithheldMessage)]);
+    }
+
+    /// <summary>
+    /// The person <paramref name="nameId"/> names is a victim with a pseudonym in force on <paramref name="incidentIds"/>
+    /// whom the screens hide from this caller (roadmap 1.27): their row came to the caller with no name id, so a save that
+    /// sends none back keeps the link rather than removing it.
+    /// </summary>
+    public static async Task<bool> HidesPersonAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid?> incidentIds, Guid nameId, CancellationToken cancellationToken)
+    {
+        var screen = (await LoadAsync(db, user, incidentIds, cancellationToken)).For(incidentIds);
+        return !screen.SeesTrueName && screen.Matches(nameId);
+    }
+
+}
+
+/// <summary>What one screen shows in place of a pseudonym victim (<see cref="ScreenPseudonyms.For(IEnumerable{Guid?})"/>).</summary>
+internal sealed class ScreenSubstitution
+{
+    public static readonly ScreenSubstitution Nothing = new(PseudonymSubstitution.Nothing, seesTrueName: true);
+
+    private readonly PseudonymSubstitution _substitution;
+
+    internal ScreenSubstitution(PseudonymSubstitution substitution, bool seesTrueName)
+    {
+        _substitution = substitution;
+        SeesTrueName = seesTrueName;
+    }
+
+    /// <summary>The caller holds <see cref="Permissions.RecordsPseudonym"/>: true names are shown, and audited.</summary>
+    public bool SeesTrueName { get; }
+
+    /// <summary>No victim with a pseudonym here: nothing to replace or audit.</summary>
+    public bool IsNothing => _substitution.IsNothing;
+
+    /// <summary>
+    /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a printed full name
+    /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row shown
+    /// to a user who sees the true name is recorded on the request's audit row. Null when they are not one.
+    /// </summary>
+    public Shown? Person(Guid? nameId, string? printedName = null, DateTime? dateOfBirth = null)
+    {
+        if (_substitution.VictimOf(nameId, printedName, dateOfBirth) is not { } victim)
+            return null;
+        if (SeesTrueName)
+            Record(victim);
+        return new Shown(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell);
+    }
+
+    /// <summary>
+    /// The text as the screen shows it: the victims' names, phones, street lines and dates of birth replaced, or, for a
+    /// user who sees the true name, as written, recorded on the audit row when it holds one of them. Null stays null.
+    /// </summary>
+    public string? Text(string? text)
+    {
+        if (text is null || _substitution.IsNothing)
+            return text;
+        var replaced = _substitution.Text(text);
+        if (!SeesTrueName)
+            return replaced;
+        // Only the victims whose own details the text holds were shown.
+        if (!string.Equals(replaced, text, StringComparison.Ordinal))
+            foreach (var victim in _substitution.Victims)
+                if (!string.Equals(PseudonymText.Substitute(text, victim.Terms, victim.Kept), text, StringComparison.Ordinal))
+                    Record(victim);
+        return text;
+    }
+
+    /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
+    public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
+
+    /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
+    public Shown? PersonWithoutReveal(Guid? nameId) =>
+        _substitution.VictimOf(nameId) is { } victim ? new Shown(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell) : null;
+
+    /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
+    public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
+
+    /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
+    public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));
+
+    private bool Withholds(IReadOnlyList<PrintPseudonyms.Victim> victims)
+    {
+        if (victims.Count == 0)
+            return false;
+        if (!SeesTrueName)
+            return true;
+        foreach (var victim in victims)
+            Record(victim);
+        return false;
+    }
+
+
+    /// <summary>A person's name as matched against a victim's full names: first, middle and last, or null.</summary>
+    public static string? PrintedName(string? first, string? middle, string? last) =>
+        string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name
+            ? name
+            : null;
+
+    private static void Record(PrintPseudonyms.Victim victim)
+    {
+        foreach (var id in victim.PseudonymIds)
+            AuditScope.Current?.RecordProtectedShown(AuditSubject.ById(AuditSubjects.VictimPseudonym, id));
+    }
+
+    /// <param name="Pseudonym">The pseudonym in force, shown beside a true name or in its place.</param>
+    /// <param name="Hide">The row shows <paramref name="NameCell"/> and withholds the date of birth, address and phone.</param>
+    /// <param name="NameCell">What the row shows for the name: "A.B. (pseudonym)".</param>
+    public sealed record Shown(string Pseudonym, bool Hide, string NameCell);
+}

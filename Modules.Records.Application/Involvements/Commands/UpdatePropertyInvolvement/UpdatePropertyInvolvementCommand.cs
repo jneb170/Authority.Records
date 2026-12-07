@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -70,8 +71,26 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("The property item is not in the index.");
 
+        // Victim pseudonyms (roadmap 1.27): an owner the screen hid came with no id, so none sent back keeps them and any
+        // other is refused alike (a guess is never confirmed); remarks shown with a victim's details replaced are kept as
+        // stored, or refused if changed.
+        var submitted = request.Facts;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
+        if (involvement.OwnerNameId is { } owner && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
+        {
+            if (submitted.OwnerNameId is not null)
+                throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(
+                    $"{nameof(request.Facts)}.{nameof(submitted.OwnerNameId)}", PseudonymScreens.LinkWithheldMessage)]);
+            submitted = submitted with { OwnerNameId = owner };
+        }
+        submitted = submitted with
+        {
+            Remarks = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Remarks, submitted.Remarks,
+                $"{nameof(request.Facts)}.{nameof(submitted.Remarks)}", cancellationToken),
+        };
+
         var facts = await PropertyReportRules.ResolveFactsAsync(
-            _dbContext, involvement.AgencyId, request.Facts, cancellationToken, current: involvement);
+            _dbContext, involvement.AgencyId, submitted, cancellationToken, current: involvement);
         involvement.UpdatePropertyDetails(facts, descriptionCode, _tenantProvider.GetUserId());
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
     }

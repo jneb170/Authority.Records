@@ -76,7 +76,7 @@ public sealed class PrintCaseReportHandler(
         if (incidentRecordNumber is null)
             throw new InvalidOperationException("Case record not found.");
 
-        var detail = await sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber.Value), cancellationToken)
+        var detail = await sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber.Value) { AsRecorded = true }, cancellationToken)
             ?? throw new InvalidOperationException("Case record not found.");
         var s = detail.Summary;
 
