@@ -131,6 +131,24 @@ describe('NarrativesSection and victim pseudonyms (roadmap 1.27)', () => {
     expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
   });
 
+  it('offers the correction when only the title names the victim and the text is empty', async () => {
+    mock.list.mockResolvedValue([
+      narrative({
+        title: 'Statement of Pseudovictim',
+        content: '',
+        titleWithPseudonym: 'Statement of [A.B.]',
+        contentWithPseudonym: '',
+      }),
+    ]);
+    show();
+    expect(await screen.findByText(/Edit it to replace their details with the pseudonym/)).toBeInTheDocument();
+    const { editor, title } = await openEditor();
+    await userEvent.click(
+      within(editor).getByRole('button', { name: /Replace the victim’s details with the pseudonym/ }),
+    );
+    expect(title).toHaveValue('Statement of [A.B.]');
+  });
+
   it('offers a user who sees the true name the server’s correction, saved as any edit is', async () => {
     mock.list.mockResolvedValue([
       narrative({

@@ -40,7 +40,7 @@ export function PseudonymCorrection({
   changed,
   onApply,
 }: {
-  /** The text as corrected by the server; nothing is shown without it. */
+  /** The text as corrected by the server (empty for a narrative whose title alone named the victim); nothing without it. */
   corrected: string | null | undefined;
   /** The record is being edited, so the correction can be put in the field. */
   editing: boolean;
@@ -48,7 +48,7 @@ export function PseudonymCorrection({
   changed: boolean;
   onApply: () => void;
 }) {
-  if (!corrected) return null;
+  if (corrected == null) return null;
   if (!editing)
     return (
       <StatusMessage kind="info">

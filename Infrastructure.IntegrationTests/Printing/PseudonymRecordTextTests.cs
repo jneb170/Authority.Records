@@ -9,6 +9,12 @@ using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Common.Queries.GetMyRecentWork;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -28,6 +34,7 @@ using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -68,9 +75,9 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
     /// An incident described as <see cref="Described"/>, with a victim (Alma Pseudovictim) with the pseudonym "A.B." in
     /// force and a suspect (Dale Suspectson), recorded by a holder of <c>records.pseudonym</c>.
     /// </summary>
-    private async Task<Report> ReportAsync(string description = Described)
+    private async Task<Report> ReportAsync(string description = Described, bool open = true)
     {
-        var incidentId = await CreateIncidentAsync(number: $"26-PST{Random.Shared.Next(10000, 99999)}");
+        var incidentId = await CreateIncidentAsync(open, number: $"26-PST{Random.Shared.Next(10000, 99999)}");
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
@@ -407,5 +414,97 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         await Send(new ReleaseNarrativeLockCommand(narrativeId));
         await using (var db = CreateDb())
             Assert.Equal("[A.B.] said Dale Suspectson followed her. She left.", (await db.Narratives.SingleAsync(n => n.Id == narrativeId)).Content);
+    }
+
+    [Fact]
+    public async Task The_review_queues_and_panel_show_the_description_and_comments_with_the_victim_replaced()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync(open: false);
+        await using (var db = CreateDb())
+        {
+            // The report has no location or narrative: what review requires of it is tested elsewhere.
+            string[] keys = [ConfigurationKeys.IncidentRequiredFields, ConfigurationKeys.ReportApprovalRequired];
+            await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && keys.Contains(c.Key)).ExecuteDeleteAsync();
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(
+                JurisdictionId, AgencyA, ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.None));
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(
+                JurisdictionId, AgencyA, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Incident));
+            await db.SaveChangesAsync();
+        }
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(report.IncidentId));
+
+        ActAs(UserB, AgencyA);
+        ActWith(NonHolder);
+        var awaiting = (await Send(new GetReportsAwaitingReviewQuery())).Items.Single(i => i.IncidentId == report.IncidentId);
+        Assert.Equal(Shown, awaiting.Description);
+        ActWith(Holder);
+        await Send(new ReturnIncidentReportCommand(report.IncidentId, reviewId, "Ask Alma Pseudovictim for her statement."));
+
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        _audit.Clear();
+        var returned = (await Send(new GetReportsReturnedToMeQuery())).Items.Single(i => i.IncidentId == report.IncidentId);
+        var panel = await Send(new GetIncidentReviewQuery(report.IncidentId));
+
+        Assert.Equal(Shown, returned.Description);
+        Assert.Equal("Ask [A.B.] for her statement.", returned.ReturnComments);
+        Assert.Equal("Ask [A.B.] for her statement.", panel.History.Single(h => h.Comments is not null).Comments);
+        Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
+
+        // A holder sees them as written, and the view is audited.
+        ActWith(Holder);
+        Assert.Equal("Ask Alma Pseudovictim for her statement.",
+            (await Send(new GetIncidentReviewQuery(report.IncidentId))).History.Single(h => h.Comments is not null).Comments);
+        Assert.Contains(Rows(nameof(GetIncidentReviewQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task Recent_work_the_deleted_list_and_a_void_reason_show_the_victim_replaced_and_a_holders_list_view_is_audited()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync();
+        var voided = await ReportAsync();
+        var draft = await ReportAsync(open: false);
+        await Send(new VoidIncidentCommand(voided.IncidentId, "Duplicate of the report Alma Pseudovictim made."));
+        _audit.Clear();
+        var holdersPage = await Send(new GetIncidentsPageQuery());
+        Assert.Equal(Described, holdersPage.Page.Items.Single(i => i.Id == report.IncidentId).Details.Description);
+        Assert.Contains(Rows(nameof(GetIncidentsPageQuery)), r => NamesPseudonym(r, report.PseudonymId));
+
+        ActWith(NonHolder);
+        var recent = await Send(new GetMyRecentWorkQuery());
+        var shownVoided = (await Send(new GetIncidentByIdQuery(voided.IncidentId)))!;
+        ActWith(Holder);
+        await Send(new SoftDeleteIncidentCommand(draft.IncidentId));
+        ActWith(NonHolder);
+        var deleted = await Send(new GetDeletedIncidentsPageQuery());
+
+        // Three reports here have namesake victims, so a list of them withholds the name rather than give one pseudonym.
+        var recentRow = recent.Drafts.Concat(recent.Recent).First(w => w.RecordId == report.IncidentId).Description!;
+        Assert.DoesNotContain("Pseudovictim", recentRow);
+        Assert.Contains("Dale Suspectson", recentRow);
+        Assert.Equal("Duplicate of the report [A.B.] made.", shownVoided.VoidReason);
+        // A deleted report is not one the pseudonym's readers see, so its list names no pseudonym either.
+        var deletedRow = deleted.Page.Items.Single(i => i.Id == draft.IncidentId);
+        Assert.Equal(Shown.Replace("[A.B.]", $"[{PrintPseudonyms.NameWithheld}]"), deletedRow.Details.Description);
+        Assert.True(deletedRow.DescriptionWithheld);
+    }
+
+    [Fact]
+    public async Task Updating_the_details_keeps_a_withheld_description_and_refuses_a_changed_one()
+    {
+        var report = await ReportAsync();
+        ActWith(NonHolder);
+        var shown = (await Send(new GetIncidentByIdQuery(report.IncidentId)))!;
+        await Send(new AcquireIncidentLockCommand(report.IncidentId));
+
+        await Send(new UpdateIncidentDetailsCommand(report.IncidentId, shown.Details, shown.LocationId, shown.OccurredOn));
+        var refused = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new UpdateIncidentDetailsCommand(
+            report.IncidentId, shown.Details with { Description = "Zeta: Alma Pseudovictim moved away." }, shown.LocationId, shown.OccurredOn)));
+        await Send(new ReleaseIncidentLockCommand(report.IncidentId));
+
+        Assert.Equal("Details.Description", Assert.Single(refused.Errors).PropertyName);
+        Assert.Equal(Described, await StoredDescriptionAsync(report.IncidentId));
     }
 }
