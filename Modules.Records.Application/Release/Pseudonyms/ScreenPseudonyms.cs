@@ -335,6 +335,44 @@ internal sealed class ScreenPseudonyms
     }
 
     /// <summary>
+    /// Gives a new content version to the incident and to every narrative shown under its pseudonyms (on the incident, or on
+    /// an arrest linked to it: <see cref="IncidentsOfNarrativesAsync"/>), tracked for the caller's save (roadmap 1.27 PR 3,
+    /// the owner's ruling of 7 December 2026 on #569, question 3). A form loaded while a pseudonym was in force shows text
+    /// screened by it, which <see cref="TextToSaveAsync"/> keeps as stored when it comes back unchanged; once the pseudonym
+    /// is withdrawn nothing is screened, so that copy would replace the record's text. With the versions moved, a save from
+    /// such a form is refused as stale (409 <c>concurrency</c>), and its user reloads the record as it now is. Saves that
+    /// carry no version (the incident's details on the older screen, a vehicle's, property's or person's entry on the
+    /// report) are guarded by the record's lock only.
+    /// </summary>
+    public static async Task MoveScreenedVersionsAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId, cancellationToken);
+        incident?.MarkContentChanged();
+
+        // The arrests linked to the incident, read to decide, so a narrative on one the caller cannot read is moved too.
+        var access = db.Access;
+        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => a.PrimaryIncidentId == incidentId).Select(a => a.Id)
+            .Concat(db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId).Select(l => l.ArrestId))
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var narrativeIds = await db.NarrativeLinks.AsNoTracking()
+            .Where(l => (l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId)
+                        || (l.OwnerType == NarrativeOwnerTypes.Arrest && arrests.Contains(l.OwnerId)))
+            .Select(l => l.NarrativeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (narrativeIds.Count == 0)
+            return;
+        // Past the visibility filter only: a form someone else loaded may be on a narrative this caller cannot read.
+        var narratives = await db.Narratives.IgnoreQueryFilters([QueryFilterNames.Visibility])
+            .Where(n => narrativeIds.Contains(n.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var narrative in narratives)
+            narrative.MarkContentChanged();
+    }
+
+    /// <summary>
     /// The person <paramref name="nameId"/> names is a victim with a pseudonym in force on <paramref name="incidentIds"/>
     /// whom the screens hide from this caller (roadmap 1.27): their row came to the caller with no name id, so a save that
     /// sends none back keeps the link rather than removing it.
