@@ -280,7 +280,8 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// Row types that are part of a restrictable record, or drawn from one, but name only themselves: their record is resolved.
     /// A release copy and a victim's pseudonym are among them (the owner's decision of 7 December 2026 on #583): a row written
-    /// before #583 that names one (a copy's views, its decided and discarded rows) carries neither its incident nor a stamp.
+    /// before #583 that names one (a copy's views, its decided and discarded rows, its print and the download of its file, a
+    /// refused change) carries neither its incident nor a stamp.
     /// </summary>
     private static readonly string[] PartTypes =
     [

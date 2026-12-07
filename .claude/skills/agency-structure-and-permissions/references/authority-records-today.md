@@ -245,9 +245,10 @@ the restrictable record it is about (`AuditLogReadModel.RestrictedRecordId`), an
 too, and by the record a part it names is on, worked out when read (a row from before #583 naming a release copy or
 a pseudonym, and no incident in its payload, carries no stamp). Since 4c's fourth part a name of the shared index that is
 only a juvenile subject (D15: on records only as the person who made them Juvenile) is hidden in every read of the
-index from a user who does not qualify for Juvenile and can see none of its records: the Visibility filter on `Name`, and `WhereVisibleTo` on the name read model (`WhereNameAllows`
-for a read that keeps its own permission check), both reading `JuvenileOnlyNameRecords`, which the stamper keeps in the
-save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
+index from a user who does not qualify for Juvenile and can see none of its records: the Visibility filter on `Name`,
+and `WhereVisibleTo` on the name read model (`WhereNameAllows` for a read that keeps its own permission check), both
+reading `JuvenileOnlyNameRecords`, which the stamper keeps in the save. A new read of the name read model or the
+duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
 in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
 order's candidate search matches the whole index. The warrant and order checks on a name look past D15 (the owner's decision
