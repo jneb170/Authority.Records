@@ -28,7 +28,8 @@ namespace Modules.Records.Application.Common.Audit;
 /// row is coalesced, and the second view of the same records by the same session within
 /// <see cref="AuditReadCoalescer.Window"/> of a written row, by the attempts' own times, writes none. What was written is
 /// remembered in this process only, so a look whose two checks a restart falls between is recorded twice: more, never
-/// less. A print or an export is an act of its own, each recorded. One drain runs at a time in a process.
+/// less. A print or an export is an act of its own, each recorded. One drain runs at a time in a process; two processes
+/// on one database may take the same check, and the row's id still lets only one row be written.
 /// </para>
 /// </remarks>
 public sealed class RestrictedRefusalProcessor(IServiceScopeFactory scopes, ILogger<RestrictedRefusalProcessor>? logger = null)
@@ -113,7 +114,7 @@ public sealed class RestrictedRefusalProcessor(IServiceScopeFactory scopes, ILog
                 if (key is null || !Coalesced(key, check.OccurredOnUtc))
                 {
                     if (!await WrittenAsync(services, entry.Id, timeout.Token))
-                        await services.GetRequiredService<IAuditWriter>().WriteAsync(entry, timeout.Token);
+                        await WriteAsync(services, entry, timeout.Token);
                     if (key is not null)
                         Remember(key, check.OccurredOnUtc);
                 }
@@ -135,6 +136,23 @@ public sealed class RestrictedRefusalProcessor(IServiceScopeFactory scopes, ILog
                 check.RequestName, check.CorrelationId, check.Attempts + 1);
             await PutOffAsync(check);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Writes the row. A write refused because the row is there already (another process's drain, on the same database,
+    /// wrote it with the same id a moment before) is the row written, not a failure to alert on.
+    /// </summary>
+    private static async Task WriteAsync(IServiceProvider services, AuditAccessEntry entry, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await services.GetRequiredService<IAuditWriter>().WriteAsync(entry, cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (!await WrittenAsync(services, entry.Id, cancellationToken))
+                throw;
         }
     }
 

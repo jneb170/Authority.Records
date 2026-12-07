@@ -267,11 +267,51 @@ public sealed class RestrictedRefusalTimingTests : MasterIndexHarness
         ActAs(Outsider, AgencyA);
         ActWith(Officer);
         Assert.Null(await Send(new GetIncidentByIdQuery(hiddenId)));
+        // The second ask's 1.4 row is coalesced, and its check with it.
         Assert.Null(await Send(new GetIncidentByIdQuery(hiddenId)));
+        var first = Assert.Single(await ChecksAsync());
 
-        // However late the drain runs, the two attempts were moments apart: one look (D28), one row.
-        await DrainRefusalChecksAsync();
-        Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
+        // Checks the 1.4 coalescing does not catch (two asks in flight at once, a refusal by a throw), queued beside the
+        // first: the drain's own coalescing decides, by the attempts' own times, however late it runs.
+        RestrictedRefusalCheck Like(TimeSpan later, string? session) => RestrictedRefusalCheck.Create(
+            first.OccurredOnUtc + later, first.JurisdictionId, first.AgencyId, first.UserId, first.RequestName, first.ReadKind(),
+            first.Source, first.ClientAddress, session, Guid.NewGuid(), first.ReadSubjects(), first.ReadGrants());
+        await using (var db = CreateDb())
+        {
+            db.RestrictedRefusalChecks.AddRange(
+                Like(TimeSpan.FromSeconds(3), first.SessionId),        // the same look
+                Like(TimeSpan.FromSeconds(3), "another-session"),      // another session's look
+                Like(TimeSpan.FromSeconds(15), first.SessionId));      // the same session, a look of its own
+            await db.SaveChangesAsync();
+            // All due now: the drain runs later than all of them.
+            await db.RestrictedRefusalChecks.ExecuteUpdateAsync(set => set.SetProperty(c => c.NextAttemptUtc, DateTime.UtcNow.AddSeconds(-1)));
+        }
+
+        Assert.Equal(4, await DrainRefusalChecksAsync());
+        var refused = await RowsAsync(IRestrictedRecordAccessLog.Refused);
+        Assert.Equal(3, refused.Count);
+        Assert.Contains(refused, r => r.Id == first.Id);
+        Assert.Single(refused, r => r.SessionId == "another-session");
+        Assert.Contains(refused, r => r.OccurredOnUtc == first.OccurredOnUtc + TimeSpan.FromSeconds(15));
+        Assert.Empty(await ChecksAsync());
+    }
+
+    [Fact]
+    public async Task A_row_another_drain_wrote_first_settles_the_check_without_an_alert()
+    {
+        var (hiddenId, _) = await JuvenileIncidentAsync();
+        ActAs(Outsider, AgencyA);
+        ActWith(Officer);
+        Assert.Null(await Send(new GetIncidentByIdQuery(hiddenId)));
+        var check = Assert.Single(await ChecksAsync());
+
+        // Another process's drain, on the same database, writes the row between this drain's look and its write, so this
+        // write is refused for the row's id.
+        _writer.WriteThenFail = true;
+        Assert.Equal(1, await DrainRefusalChecksAsync());
+        _writer.WriteThenFail = false;
+
+        Assert.Equal(check.Id, Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused)).Id);
         Assert.Empty(await ChecksAsync());
     }
 
@@ -330,14 +370,22 @@ public sealed class RestrictedRefusalTimingTests : MasterIndexHarness
     private sealed class WriterSwitch
     {
         public volatile bool FailRefused;
+
+        /// <summary>A refused row is written, then the write throws, as when another process wrote the same row first.</summary>
+        public volatile bool WriteThenFail;
     }
 
     /// <summary>The harness's writer, which can be made to fail the refused rows only.</summary>
     private sealed class SwitchedWriter(IAuditWriter inner, WriterSwitch state) : IAuditWriter
     {
-        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
-            state.FailRefused && entry.EventType == IRestrictedRecordAccessLog.Refused
-                ? throw new InvalidOperationException("The audit store is unavailable.")
-                : inner.WriteAsync(entry, cancellationToken);
+        public async Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            var refused = entry.EventType == IRestrictedRecordAccessLog.Refused;
+            if (state.FailRefused && refused)
+                throw new InvalidOperationException("The audit store is unavailable.");
+            await inner.WriteAsync(entry, cancellationToken);
+            if (state.WriteThenFail && refused)
+                throw new InvalidOperationException("Duplicate key: the row is there already.");
+        }
     }
 }
