@@ -27,7 +27,7 @@ namespace Modules.Records.UI.Api;
 /// the body names that the caller cannot open, or that is not there, is a 422 that does not tell the two apart. A change sent
 /// with an older <c>expectedVersion</c> is a 409 <c>concurrency</c>. A refusal is a 422 with the domain's code:
 /// <c>court-order.kind</c>, <c>court-order.date</c>, <c>court-order.status</c>, <c>court-order.hold</c>,
-/// <c>court-order.disposition</c>, <c>court-order.note</c>, <c>court-order.person</c>, <c>court-order.record</c>,
+/// <c>court-order.disposition</c>, <c>court-order.note</c>, <c>court-order.instruction</c>, <c>court-order.person</c>, <c>court-order.record</c>,
 /// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
 /// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>. No
 /// refusal names a person, a record number or a record type (D25).</para>
@@ -114,7 +114,11 @@ public static class CourtOrderApiEndpoints
             .WithDescription("Needs court-order.write and court-order.read. From the subject's name and date of birth and the "
                 + "matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the "
                 + "name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to "
-                + "them; and the reports the person is on in any role. Deleted records are proposed too. Each has its reasons "
+                + "them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords "
+                + "lists the person's warrants and the protection orders naming them, which no scope line can carry: each is shown "
+                + "to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless deleted, with "
+                + "its roles (Subject, Restrained, Protected), and decided by a set-aside alone (HandledByHand where the order "
+                + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown "
@@ -131,16 +135,18 @@ public static class CourtOrderApiEndpoints
                 + "you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's "
                 + $"effect allows on the record ({List(CourtOrders.Dispositions)}; the candidates list each record's). "
                 + "personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is "
-                + "required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line "
-                + "that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a "
-                + "report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): "
-                + "422 court-order.note says which, and the scope is not declared or confirmed while a line lacks one it needs. retainClosed says whether a retained "
-                + "record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.");
+                + "required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 "
+                + "court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its "
+                + "disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing "
+                + "whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the "
+                + "person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line "
+                + "lacks one it needs. retainClosed says whether a retained record is closed. A record set aside before is taken "
+                + "out of the set-asides. Read the order for its new version.");
 
         orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change what is to happen to a record in the scope; 200 with the order")
             .WithDescription("Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). "
-                + "Replaces the line's disposition, person, note and retainClosed.");
+                + "Replaces the line's disposition, person, note, instruction and retainClosed.");
 
         orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")
@@ -148,12 +154,14 @@ public static class CourtOrderApiEndpoints
                 + "all. expectedVersion (query) is the version you read.");
 
         orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Record that the order does not cover these candidates, with one reason; 200 with the order")
-            .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates (recordType "
-                + "Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a "
-                + "422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or "
-                + "Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared "
-                + "or confirmed scope again, as a change to the scope does.");
+            .WithSummary("Record that the order does not cover these candidates, or that they are handled by hand, with one reason; 200 with the order")
+            .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates or other "
+                + "records (recordType Arrest, Citation, Incident, Case, Warrant or ProtectionOrder, and recordId), each one the "
+                + "search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). "
+                + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
+                + "warrant or a protection order only (otherwise a 422 court-order.set-aside), with a note saying how and by "
+                + "whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens "
+                + "a declared or confirmed scope again, as a change to the scope does.");
 
         orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")
@@ -268,7 +276,7 @@ public static class CourtOrderApiEndpoints
         {
             lineId = await sender.Send(new AddCourtOrderScopeLineCommand(
                 id, body.ExpectedVersion, body.RecordType ?? string.Empty, body.RecordId ?? Guid.Empty, body.Disposition ?? string.Empty,
-                body.PersonNameId, body.Note, body.RetainClosed), ct);
+                body.PersonNameId, body.Note, body.RetainClosed, body.Instruction), ct);
         }
         catch (InvalidOperationException ex) when (ReferencedRecord(ex) is { } referenced)
         {
@@ -279,7 +287,8 @@ public static class CourtOrderApiEndpoints
 
     private static Task<IResult> ChangeScopeLineAsync(Guid id, Guid lineId, ChangeCourtOrderScopeLineBody body, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new ChangeCourtOrderScopeLineCommand(
-            id, body.ExpectedVersion, lineId, body.Disposition ?? string.Empty, body.PersonNameId, body.Note, body.RetainClosed), sender, ct);
+            id, body.ExpectedVersion, lineId, body.Disposition ?? string.Empty, body.PersonNameId, body.Note, body.RetainClosed,
+            body.Instruction), sender, ct);
 
     private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
         ChangeAsync(id, new RemoveCourtOrderScopeLineCommand(id, expectedVersion, lineId), sender, ct);
@@ -435,20 +444,25 @@ public sealed record AddCourtOrderMatterBody(
 /// <summary>The body of <c>POST /court-orders/{id}/scope</c>.</summary>
 /// <param name="RecordType">Arrest, Citation, Incident, Case or Name.</param>
 /// <param name="PersonNameId">The person, for Obliterate, ReIdentify, and Restrict on an incident or case.</param>
+/// <param name="Note">For Retain the order's clause, for Exempt why, for Obliterate why removal is impracticable.</param>
 /// <param name="RetainClosed">For Retain: true when the retained record is closed to ordinary use.</param>
+/// <param name="Instruction">The adviser's instruction, where the line needs one whatever its disposition (the note does not stand for it).</param>
 public sealed record AddCourtOrderScopeLineBody(
     string? RecordType, Guid? RecordId, string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null,
-    Guid? ExpectedVersion = null);
+    Guid? ExpectedVersion = null, string? Instruction = null);
 
 /// <summary>The body of <c>PUT /court-orders/{id}/scope/{lineId}</c>: the line's decision, replaced whole.</summary>
+/// <param name="Instruction">The adviser's instruction, as when adding the line.</param>
 public sealed record ChangeCourtOrderScopeLineBody(
-    string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null, Guid? ExpectedVersion = null);
+    string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null, Guid? ExpectedVersion = null,
+    string? Instruction = null);
 
-/// <summary>A candidate named in a body.</summary>
+/// <summary>A candidate or one of the person's other records, named in a body.</summary>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
 public sealed record CourtOrderCandidateBody(string? RecordType, Guid? RecordId);
 
 /// <summary>The body of <c>POST /court-orders/{id}/set-aside</c>.</summary>
-/// <param name="Reason">DifferentPerson, NotCoveredByOrder or Other.</param>
+/// <param name="Reason">DifferentPerson, NotCoveredByOrder, Other, or HandledByHand (a warrant or a protection order only).</param>
 public sealed record SetAsideCourtOrderCandidatesBody(
     IReadOnlyList<CourtOrderCandidateBody?>? Records, string? Reason, string? Note = null, Guid? ExpectedVersion = null);
 

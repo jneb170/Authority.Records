@@ -37,7 +37,7 @@ incident's unit or its assigned unit), `ApplyNameVisibilityFilter` (61), the pla
 `RestrictionsAllow`, `CaseRestrictionsAllow`, `Lacks`, `WithinUnits` (220-228: they throw, and the `InlineVisibility`
 visitor at 234 swaps them for the real expression before translation).
 
-## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (681 lines)
+## `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs` (700 lines)
 
 `internal static class`. Limits a query to what the current user may see (`RecordAccess`): the active agency,
 the record types the user can read, deleted records only for those who may see them (D30), restrictions
@@ -50,7 +50,7 @@ the record types the user can read, deleted records only for those who may see t
 | 288-316 | `WhereVisibleTo` for `ReleaseRequest` (288), `VictimPseudonym` (297), `CourtOrder` (306) | Later modules. |
 | 320-488 | `WhereRestrictionsAllow<T>` (320, 334), `WhereCaseRestrictionsAllow<T>` (346: a case by its incident's unit or its assigned unit), `RecordAllows` (363, 388), `UnitOf` (369), `Lacks` (415), `InlineLacks` visitor (422) | Restriction check; `Lacks` is a placeholder the visitor replaces before EF translates. |
 | 491-588 | `WhereNameAllows` (491), `HiddenNamesAsync` (501), `NameAllows` (521), `RecordSeen`/`RecordInScope` (538, 544), `InlineRecordSeen` (550), `ReplaceParameter` (575) | Names hidden because of the records they appear on. |
-| 591-681 | `ReadToDecide` overloads (incident 591, arrest 597, citation 603, case 612, name 622, release copy 630, pseudonym 642, name involvement 652, location 661, arrest and citation name snapshots 665, 671), `WhereVisibleTo` for `ReleaseCopy` (677) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 581-589. |
+| 591-700 | `ReadToDecide` overloads (incident 591, arrest 597, citation 603, case 612, name 622, release copy 630, pseudonym 642, name involvement 652, location 661, arrest and citation name snapshots 665, 671, warrant 681, protection order 690), `WhereVisibleTo` for `ReleaseCopy` (696) | `ReadToDecide`: reads what a protective check needs (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked record) whatever the caller's permissions, restrictions or module switches, deleted rows included, but never outside the jurisdiction or the caller's active agency. Its values decide and are never shown (never select them into a DTO, page, CSV or PDF). Prefer it to a bare `IgnoreQueryFilters` so every such read is greppable. Comment at 581-589. |
 
 ## `Modules.Records.Application/Abstractions/RecordAccess.cs` (613 lines)
 

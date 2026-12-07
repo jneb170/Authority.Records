@@ -78,8 +78,19 @@ public sealed class CourtOrderScopeLine
     /// <summary>The person the line concerns, where the record stays and holds other people (<see cref="CourtOrders.NeedsPerson"/>).</summary>
     public Guid? PersonNameId { get; private set; }
 
-    /// <summary>The order's retention clause, why the record is exempt, or the adviser's instruction. Never in an event.</summary>
+    /// <summary>
+    /// The order's retention clause, why the record is exempt, or why removing it is impracticable (what the notice to the
+    /// court says), as the disposition asks (<see cref="CourtOrders.NeedsNote"/>). Never in an event.
+    /// </summary>
     public string? Note { get; private set; }
+
+    /// <summary>
+    /// The adviser's instruction, where the line needs one whatever its disposition (D12: a known juvenile's record under a
+    /// kind whose law does not reach one; D14: removing whole a report that concerns someone else, or a record that is not
+    /// the person's). A field of its own, so a retained or obliterated line's note never stands for it (the owner, 6
+    /// December 2026). The agency's, not the court's: never in an event, nor in the notice to the court.
+    /// </summary>
+    public string? Instruction { get; private set; }
 
     /// <summary>For <see cref="CourtOrders.Retain"/>: true when the retained record is closed to ordinary use (D16); null otherwise.</summary>
     public bool? RetainClosed { get; private set; }
@@ -100,12 +111,13 @@ public sealed class CourtOrderScopeLine
         AddedAtUtc = nowUtc;
     }
 
-    internal void Decide(string disposition, Guid? personNameId, string? note, bool? retainClosed)
+    internal void Decide(string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction)
     {
         Disposition = disposition;
         PersonNameId = personNameId;
         Note = note;
         RetainClosed = retainClosed;
+        Instruction = instruction;
     }
 }
 
@@ -119,7 +131,10 @@ public sealed class CourtOrderSetAside
     public Guid Id { get; private set; }
     public Guid OrderId { get; private set; }
 
-    /// <summary>One of <see cref="CourtOrders.RecordTypes"/> a candidate can be: an arrest, a citation, an incident or a case.</summary>
+    /// <summary>
+    /// One of <see cref="CourtOrders.SetAsideRecordTypes"/>: a candidate (an arrest, a citation, an incident or a case) or one
+    /// of the person's other records (a warrant or a protection order), which is never a scope line.
+    /// </summary>
     public string RecordType { get; private set; } = string.Empty;
 
     public Guid RecordId { get; private set; }
@@ -450,14 +465,16 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// declared complete returns the order to <see cref="CourtOrders.Received"/> and voids the confirmation (D6).
     /// </summary>
     /// <param name="recordNumber">The record's number, shown to the people who check the scope.</param>
-    /// <param name="noteNeededBecause">
-    /// Why this line needs a note whatever its disposition, as the refusal says it, or null: the adviser's instruction on a
-    /// juvenile's record under an expunction kind that does not reach one (D12), or on removing a report that concerns
-    /// someone else as well (D14). The application decides it from the record, which the aggregate does not hold.
+    /// <param name="instructionNeededBecause">
+    /// Why this line needs the adviser's instruction whatever its disposition, as the refusal says it, or null: a juvenile's
+    /// record under an expunction kind that does not reach one (D12), or removing a report that concerns someone else as
+    /// well, or a record that is not the person's (D14). The application decides it from the record, which the aggregate
+    /// does not hold.
     /// </param>
+    /// <param name="instruction">The adviser's instruction (<see cref="CourtOrderScopeLine.Instruction"/>); kept when given.</param>
     public Guid AddScopeLine(
         string recordType, Guid recordId, long? recordNumber, string disposition, Guid? personNameId, string? note,
-        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? noteNeededBecause = null)
+        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null)
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
@@ -468,7 +485,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxScopeLines} records.");
 
         var line = new CourtOrderScopeLine(Id, recordType, recordId, recordNumber, byUserId, nowUtc);
-        Decide(line, disposition, personNameId, note, retainClosed, noteNeededBecause);
+        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
         _scopeLines.Add(line);
         // A candidate set aside and then put in the scope is decided once, the second way.
         _setAsides.RemoveAll(a => a.RecordType == recordType && a.RecordId == recordId);
@@ -476,12 +493,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         return line.Id;
     }
 
-    /// <param name="noteNeededBecause">As for <see cref="AddScopeLine"/>.</param>
+    /// <param name="instructionNeededBecause">As for <see cref="AddScopeLine"/>.</param>
+    /// <param name="instruction">As for <see cref="AddScopeLine"/>: the line's decision is replaced whole.</param>
     public void ChangeScopeLine(
-        Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? noteNeededBecause = null)
+        Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instructionNeededBecause = null,
+        string? instruction = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed, noteNeededBecause);
+        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
         ScopeChanged("scope line changed");
     }
 
@@ -508,13 +527,19 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.set-aside", $"Use one of: {string.Join(", ", CourtOrders.SetAsideReasons)}.");
         var text = Clean(note, CourtOrders.NoteMaxLength, "court-order.note");
         if (CourtOrders.SetAsideNeedsNote(reason) && text is null)
-            throw new DomainException("court-order.note", "Say why the order does not cover these records.");
+            throw new DomainException("court-order.note", reason == CourtOrders.HandledByHand
+                ? "Say how these records are dealt with outside the register, and by whom."
+                : "Say why the order does not cover these records.");
 
         foreach (var record in records)
         {
-            if (record.RecordId == Guid.Empty || record.RecordType is not (CourtOrders.ArrestRecord or CourtOrders.CitationRecord
-                    or CourtOrders.IncidentRecord or CourtOrders.CaseRecord))
-                throw new DomainException("court-order.record", "Name the record: an arrest, a citation, an incident or a case.");
+            if (record.RecordId == Guid.Empty || !CourtOrders.SetAsideRecordTypes.Contains(record.RecordType))
+                throw new DomainException("court-order.record",
+                    "Name the record: an arrest, a citation, an incident, a case, a warrant or a protection order.");
+            // Handled by hand is for a record no scope line can carry; a record the order covers through a line goes on one.
+            if (reason == CourtOrders.HandledByHand && !CourtOrders.IsOtherRecord(record.RecordType))
+                throw new DomainException("court-order.set-aside",
+                    "Only a warrant or a protection order is handled by hand. Put a record the order covers in its scope.");
             if (_scopeLines.Any(l => l.RecordType == record.RecordType && l.RecordId == record.RecordId))
                 throw new DomainException("court-order.record", "A record is in this order's scope. Take it out of the scope before setting it aside.");
         }
@@ -862,7 +887,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     }
 
     private void Decide(
-        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? noteNeededBecause)
+        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
+        string? instructionNeededBecause)
     {
         var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
         if (!allowed.Contains(disposition))
@@ -884,13 +910,17 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
                     CourtOrders.Obliterate => "Say why removing the whole record is impracticable; the court is told so.",
                     _ => "Say why the record is exempt.",
                 });
-        // D12, D14: the adviser's instruction, whatever the disposition. The reason is the refusal's text.
-        if (noteNeededBecause is not null && text is null)
-            throw new DomainException("court-order.note", noteNeededBecause);
+        // D12, D14: the adviser's instruction, whatever the disposition, in its own field: a retained or obliterated line's
+        // note is the court's clause or reason and does not stand for it (the owner, 6 December 2026). The reason is the
+        // refusal's text.
+        var instructionText = Clean(instruction, CourtOrders.InstructionMaxLength, "court-order.instruction");
+        if (instructionNeededBecause is not null && instructionText is null)
+            throw new DomainException("court-order.instruction", instructionNeededBecause);
         if (disposition == CourtOrders.Retain && retainClosed is null)
             throw new DomainException("court-order.disposition", "Say whether the retained record is closed or stays in ordinary use.");
 
-        line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null);
+        line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null,
+            instructionText);
     }
 
     private void ScopeChanged(string what)

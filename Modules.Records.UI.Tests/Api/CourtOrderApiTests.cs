@@ -123,13 +123,17 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var reopened = await JsonAsync(await clerk.PutAsync($"/api/v1/court-orders/{id}/scope/{lineId}", new
         {
             disposition = "Retain", note = "Paragraph 4 lets the agency keep it.", retainClosed = true,
-            expectedVersion = released.GetProperty("version").GetString(),
+            expectedVersion = released.GetProperty("version").GetString(), instruction = "Adviser: keep it as paragraph 4 says.",
         }));
         Assert.Equal("Received", reopened.GetProperty("status").GetString());
+        var retainedLine = Assert.Single(reopened.GetProperty("scopeLines").EnumerateArray());
+        Assert.Equal("Paragraph 4 lets the agency keep it.", retainedLine.GetProperty("note").GetString());
+        Assert.Equal("Adviser: keep it as paragraph 4 says.", retainedLine.GetProperty("instruction").GetString());
 
-        // The register's rows never hold the person (the clerk's own rows for the name they created do), its notes, nor the
-        // arrest the order reaches.
+        // The register's rows never hold the person (the clerk's own rows for the name they created do), its notes, the
+        // adviser's instructions, nor the arrest the order reaches.
         Assert.Equal(0, await host.AuditRowsContainingAsync("Paragraph 4"));
+        Assert.Equal(0, await host.AuditRowsContainingAsync("Adviser: keep it"));
         var orderRows = (await host.AuditRowsForAsync(clerkAccount.UserId)).Concat(await host.AuditRowsForAsync(confirmerAccount.UserId))
             .Where(r => r.RecordType == "CourtOrder" || (r.RequestName != null && r.RequestName.Contains("CourtOrder"))).ToList();
         Assert.Contains(orderRows, r => r.RequestName != null && r.RequestName.Contains("GetCourtOrderCandidatesQuery"));
@@ -159,6 +163,10 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var noNote = await clerk.PostAsync($"/api/v1/court-orders/{id}/set-aside",
             new { records = new[] { new { recordType = "Arrest", recordId = arrest } }, reason = "NotCoveredByOrder" });
         Assert.Equal("court-order.note", Problem.Code(await Problem.ReadAsync(noNote, HttpStatusCode.UnprocessableEntity)));
+        // Handled by hand is for a warrant or a protection order, which no scope line can carry.
+        var byHand = await clerk.PostAsync($"/api/v1/court-orders/{id}/set-aside",
+            new { records = new[] { new { recordType = "Arrest", recordId = arrest } }, reason = "HandledByHand", note = "Sent to the court." });
+        Assert.Equal("court-order.set-aside", Problem.Code(await Problem.ReadAsync(byHand, HttpStatusCode.UnprocessableEntity)));
         var badReason = await clerk.PostAsync($"/api/v1/court-orders/{id}/set-aside",
             new { records = new[] { new { recordType = "Name", recordId = arrest } }, reason = "Unrelated" });
         Assert.Equal(["Reason", "Records[0].RecordType"],
@@ -333,6 +341,7 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var candidates = await JsonAsync(await clerk.GetAsync($"/api/v1/court-orders/{generic.GetProperty("id").GetGuid()}/candidates"));
         Assert.Equal(JsonValueKind.Null, candidates.GetProperty("juvenileNote").ValueKind);
         Assert.Equal(JsonValueKind.Null, candidates.GetProperty("reachesPersonNote").ValueKind);
+        Assert.Equal(JsonValueKind.Array, candidates.GetProperty("otherRecords").ValueKind);
         Assert.DoesNotContain("Family Code", candidates.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("55A", candidates.GetRawText(), StringComparison.Ordinal);
     }

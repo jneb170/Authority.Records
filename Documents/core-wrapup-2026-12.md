@@ -194,7 +194,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
 - **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)", with the owner's two rulings on #572's questions (7 December, about 12:15 UTC).
-- **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
+- **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514). Done: the line's adviser's instruction has a field of its own (the 3.3 spec's Progress list, PR 3b).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
@@ -306,7 +306,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
    for it is unclear.
-3. **3.3 (1.20): PR 3b, then PR 4 onward.** PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
+3. **3.3 (1.20): PR 4 onward** (PR 3b done). PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
 4. **1.25:** the next unticked lines are PR 8 (the deleted-arrests list, which has no route yet), PR 13
    (the relationship graph and the home page's counts and map; 13a is done) and PR 14 (administration no
    other track owns), then deleting `UpdateArrestDetailsCommand` and making record versions required.

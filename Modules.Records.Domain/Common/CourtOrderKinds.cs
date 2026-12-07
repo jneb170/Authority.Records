@@ -30,8 +30,9 @@ public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Ba
 /// <param name="JuvenileNote">
 /// Where the state's law says this kind does not reach a juvenile's records (Texas: Family Code 58.265 for an expunction
 /// under ch. 55A), the warning a line on a record whose subject was under the adult criminal age at the time carries, and
-/// why that line needs the adviser's instruction typed as its note (D12). Null for every other kind: it warns and records,
-/// never refuses, because the system cannot know which law applies to the record.
+/// why that line needs the adviser's instruction (D12), whatever its disposition: a retained or obliterated line's own note
+/// does not stand for it. Null for every other kind: it warns and records, never refuses, because the system cannot know
+/// which law applies to the record.
 /// </param>
 /// <param name="ReachesPersonNote">
 /// Where the kind's law reaches every record of the person rather than the matters the order lists (Texas juvenile sealing:
@@ -79,7 +80,7 @@ public static class CourtOrderKinds
         "Juvenile records are not subject to expunction under ch. 55A (Family Code 58.265). An order under another statute, "
         + "such as art. 45A.463 for a child's fine-only offense, is logged as an order to destroy records, citing it; a juvenile "
         + "court's order is a sealing or destruction order. The person this record concerns was under the adult criminal age at "
-        + "the time: type the adviser's instruction as the note.";
+        + "the time: type the adviser's instruction.";
 
     private static readonly IReadOnlyList<CourtOrderKind> Generic =
     [

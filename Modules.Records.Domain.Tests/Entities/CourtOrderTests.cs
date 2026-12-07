@@ -652,6 +652,35 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void The_persons_other_records_are_set_aside_or_handled_by_hand_and_only_they_are_handled_by_hand()
+    {
+        var order = Log();
+        var warrant = Ref(CourtOrders.WarrantRecord, number: 7);
+        var protectionOrder = Ref(CourtOrders.ProtectionOrderRecord, number: 8);
+
+        // Handled by hand is for a record no scope line can carry, and it says how and by whom.
+        Assert.Equal("court-order.set-aside", Code(() => order.SetAside([Ref()], CourtOrders.HandledByHand, "Recalled by the court.", Clerk, Now)));
+        Assert.Equal("court-order.set-aside", Code(() =>
+            order.SetAside([warrant, Ref(CourtOrders.IncidentRecord)], CourtOrders.HandledByHand, "Recalled by the court.", Clerk, Now)));
+        var unsaid = Assert.Throws<DomainException>(() => order.SetAside([warrant], CourtOrders.HandledByHand, " ", Clerk, Now));
+        Assert.Equal("court-order.note", unsaid.Code);
+        Assert.Contains("by whom", unsaid.Message);
+        Assert.Empty(order.SetAsides);
+
+        order.SetAside([warrant], CourtOrders.HandledByHand, "The records supervisor asks the court to recall it.", Clerk, Now);
+        order.SetAside([protectionOrder], CourtOrders.DifferentPerson, null, Clerk, Now);
+        Assert.Equal(
+            [(CourtOrders.WarrantRecord, CourtOrders.HandledByHand), (CourtOrders.ProtectionOrderRecord, CourtOrders.DifferentPerson)],
+            order.SetAsides.Select(a => (a.RecordType, a.Reason)));
+
+        // Neither is ever a scope line.
+        Assert.Equal("court-order.record", Code(() =>
+            order.AddScopeLine(CourtOrders.WarrantRecord, warrant.RecordId, 7, CourtOrders.Remove, null, null, null, Clerk, Now)));
+        Assert.Equal("court-order.record", Code(() =>
+            order.AddScopeLine(CourtOrders.ProtectionOrderRecord, Guid.NewGuid(), 9, CourtOrders.Remove, null, null, null, Clerk, Now)));
+    }
+
+    [Fact]
     public void Setting_a_candidate_aside_or_taking_it_back_opens_a_declared_scope_like_any_change_to_it()
     {
         var order = Scoped();
@@ -709,21 +738,59 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
-    public void A_line_the_application_says_needs_the_advisers_instruction_is_refused_without_a_note()
+    public void A_line_the_application_says_needs_the_advisers_instruction_is_refused_without_one_and_a_note_does_not_stand_for_it()
     {
         var order = Log();
         var arrest = Guid.NewGuid();
         var refused = Assert.Throws<DomainException>(() => order.AddScopeLine(
-            CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null, null, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote));
-        Assert.Equal("court-order.note", refused.Code);
+            CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null, "Adviser: the order was entered under art. 45A.463.",
+            null, Clerk, Now, CourtOrderKinds.TexasExpunctionJuvenileNote));
+        Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
+        Assert.Equal("court-order.instruction", Code(() => order.AddScopeLine(
+            CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null, null, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote, instruction: new string('x', CourtOrders.InstructionMaxLength + 1))));
 
-        var line = order.AddScopeLine(CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null,
-            "Adviser: the order was entered under art. 45A.463; proceed.", null, Clerk, Now, CourtOrderKinds.TexasExpunctionJuvenileNote);
-        Assert.Equal("court-order.note", Code(() => order.ChangeScopeLine(line, CourtOrders.Retain, null, null, true, CourtOrders.SharedReportNote)));
+        var line = order.AddScopeLine(CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null, null, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote, instruction: " Adviser: the order was entered under art. 45A.463; proceed. ");
+        Assert.Equal("Adviser: the order was entered under art. 45A.463; proceed.", order.ScopeLines[0].Instruction);
+        Assert.Null(order.ScopeLines[0].Note);
+
+        // D12 (the owner, 6 December 2026): a retained line's clause is the court's and does not stand for the adviser's
+        // instruction, so the line still needs one.
+        var retained = Assert.Throws<DomainException>(() => order.ChangeScopeLine(
+            line, CourtOrders.Retain, null, "The agency may retain the record for the civil suit.", true, CourtOrderKinds.TexasExpunctionJuvenileNote));
+        Assert.Equal("court-order.instruction", retained.Code);
+        order.ChangeScopeLine(line, CourtOrders.Retain, null, "The agency may retain the record for the civil suit.", true,
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: retain as the order says.");
+        Assert.Equal("The agency may retain the record for the civil suit.", order.ScopeLines[0].Note);
+        Assert.Equal("Adviser: retain as the order says.", order.ScopeLines[0].Instruction);
+
+        // The line's decision is replaced whole: a change that needs no instruction and gives none clears it.
         order.ChangeScopeLine(line, CourtOrders.Remove, null, null, null);
         Assert.Null(order.ScopeLines[0].Note);
+        Assert.Null(order.ScopeLines[0].Instruction);
+    }
+
+    [Fact]
+    public void An_obliterated_line_on_a_juveniles_report_needs_the_advisers_instruction_beside_its_reason()
+    {
+        var order = Log();
+        const string why = "The report is also the victim's; removing it whole is impracticable.";
+        var refused = Assert.Throws<DomainException>(() => order.AddScopeLine(
+            CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote));
+        Assert.Equal("court-order.instruction", refused.Code);
+        Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
+        // The disposition's own note is still asked first, and separately.
+        Assert.Equal("court-order.note", Code(() => order.AddScopeLine(
+            CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), null, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: proceed.")));
+
+        order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: the person was certified as an adult; proceed.");
+        Assert.Equal(why, order.ScopeLines[0].Note);
+        Assert.Equal("Adviser: the person was certified as an adult; proceed.", order.ScopeLines[0].Instruction);
     }
 
     [Fact]
