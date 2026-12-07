@@ -442,7 +442,11 @@ showed one `ObjectDisposedException` on a disposed `AppDbContext` during the cra
 contexts of the requests still running in it, without waiting for them; closing tabs during
 their loads also broke Npgsql's reads (stream and message errors) **[run]**. A closing circuit now
 waits for its running requests first (`CircuitRequests`, see `ARCHITECTURE.md`); 900 tab closes
-then logged no error **[run]**.
+then logged no error **[run]**. The same error came back intermittently right after a fresh start (7 December): a
+not-found page, re-executed for a 404 in a scope of its own, returned while the layout's
+maintenance notice was still reading, and ASP.NET Core disposed that scope under it. Every HTTP
+request's scope now waits for its running requests as well (`RequestScopeDrainMiddleware`, see
+`ARCHITECTURE.md`).
 
 ## Operating PostgreSQL on the demo host
 

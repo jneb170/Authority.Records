@@ -43,7 +43,7 @@ export function supplementSteps(review: SupplementReview | undefined): Supplemen
 
 /**
  * The reason the review read gives for a step this user would expect but is not offered: Approve on a supplement
- * waiting for review, to someone who may approve reports; Submit on one that could be submitted, to someone who may
+ * waiting for review, to someone who may approve reports, or else Return (to its author under self-approval); Submit on one that could be submitted, to someone who may
  * write. Nothing where the step is offered or the user could never take it.
  */
 export function supplementWithheldReason(
@@ -52,8 +52,12 @@ export function supplementWithheldReason(
   mayWrite: boolean,
 ): string | undefined {
   const a = review.actions;
-  if (review.reviewStatus === 'Pending')
-    return mayApprove && !a.canApprove ? (a.cannotApproveReason ?? undefined) : undefined;
+  if (review.reviewStatus === 'Pending') {
+    if (!mayApprove) return undefined;
+    if (!a.canApprove) return a.cannotApproveReason ?? undefined;
+    // Approve is offered but Return is not: an author approving their own supplement, where the agency allows it (#499).
+    return a.canReturn ? undefined : (a.cannotReturnReason ?? undefined);
+  }
   const submittable = review.reviewStatus === 'NotSubmitted' || review.reviewStatus === 'Returned';
   return submittable && mayWrite && !a.canSubmit ? (a.cannotSubmitReason ?? undefined) : undefined;
 }

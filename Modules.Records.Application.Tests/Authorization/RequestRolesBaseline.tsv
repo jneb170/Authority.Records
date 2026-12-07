@@ -32,6 +32,7 @@ Modules.Records.Application.Arrests.Review.GetArrestReviewQuery	Admin,Analyst,Co
 Modules.Records.Application.Arrests.Review.GetArrestsAwaitingReviewQuery	Admin,Supervisor	arrests
 Modules.Records.Application.Arrests.Review.GetArrestsReturnedToMeQuery	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Review.ReturnArrestReportCommand	Admin,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.StartArrestAmendmentCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Review.SubmitArrestForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Review.WithdrawArrestReviewCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Cases.Commands.ApproveCaseClosure.ApproveCaseClosureCommand	Admin,Supervisor	cases

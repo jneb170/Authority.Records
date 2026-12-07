@@ -199,7 +199,7 @@ Short version of the market research behind this roadmap (sources at the end):
 |---|---|---|---|---|---|
 | 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, the visitor check after each deploy and reset, and the nightly reset done |
-| 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review built end to end (domain, API, Blazor and React incident screens), amendments after approval enforced, supplement review on the Blazor and React case pages, arrest review (off by default) on the React arrest screen; reopen on request (an author asks, a holder of `incident.reopen` decides) on the React incident screen; a dedicated React review queue screen (the home page lists reports awaiting review, returned to me and requests to reopen) remains (`Documents/specs/1.1-report-approval.md`) |
+| 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review built end to end (domain, API, Blazor and React incident screens), amendments after approval enforced, supplement review on the Blazor and React case pages, arrest review (off by default) on the React arrest screen, an approved arrest report amended only with a reason (#501); reopen on request (an author asks, a holder of `incident.reopen` decides) on the React incident screen; a dedicated React review queue screen (the home page lists reports awaiting review, returned to me and requests to reopen) remains (`Documents/specs/1.1-report-approval.md`) |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Built (`Documents/specs/1.2-nibrs-completion.md`, PRs 1 to 9): clearance, arrestees and Group B, the Texas addendum, report status and resubmission, the HTTP API, the classic pages and the React work queue; the drug seizure segment waits for 1.10N |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | In progress: permission catalogue, default roles editable per agency, modules per agency, the agency structure (API only), deleted-record and juvenile restrictions, Sensitive and Internal applied by a person with access lists, a unit's default restriction, audit-viewer redaction with each row stamped with its record, juvenile-only names hidden from the index; scopes, default roles and separation of duties remain (`Documents/specs/1.3-permissions-remaining.md`) |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.3R-role-editor-and-units.md`, thirteen build PRs; re-sized to L and its questions decided on 7 December 2026): default roles editable today; custom roles, dated role assignments and the screens not built |
@@ -218,7 +218,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
-| 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
+| 1.17 | Field interviews and field contacts | 1 | L | 3 | Specified, not yet built (`Documents/specs/1.17-field-interviews.md`, eight build PRs and one after 1.14; re-sized from M to L by the owner on 7 December 2026): the contact record, Texas stop data on motor vehicle stops, juvenile and restriction rules, retention with de-identifying disposal |
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Built (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, the HTTP API and the React screens, with demo data, and pseudonyms on the internal prints and exports |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register, its candidate search and its HTTP API are built; no order changes a record yet |
@@ -251,7 +251,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
 | 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
 | 3.6 | AI review assistant for supervisors | 3 | L | 4 | Needs 1.1 |
-| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data captured on citations; OAG reports need 4.2 |
+| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | No stop data captured yet (citations hold none of the stop-specific elements; 1.17 specifies them on stop contacts); OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
@@ -350,7 +350,7 @@ Item 1.6 was split into 1.6D (PostgreSQL), 1.6I (the AWS platform as code) and 1
 
 ### 1.1 Supervisor report review and approval
 
-Effort M · Value 5 · Status: in progress, see the Progress list in `Documents/specs/1.1-report-approval.md` (incident review built in the domain, application, API and the Blazor and React incident screens; amendments after approval enforced; supplement review on the Blazor and React case pages, arrest review (off by default) on the React arrest screen; reopen on request on the React incident screen; a dedicated React review queue screen (the home page lists reports awaiting review, returned to me and requests to reopen) remains) · Depends on: builds on #123; later stage with 1.3
+Effort M · Value 5 · Status: in progress, see the Progress list in `Documents/specs/1.1-report-approval.md` (incident review built in the domain, application, API and the Blazor and React incident screens; amendments after approval enforced; supplement review on the Blazor and React case pages, arrest review (off by default) on the React arrest screen, an approved arrest report amended only with a reason (#501); reopen on request on the React incident screen; a dedicated React review queue screen (the home page lists reports awaiting review, returned to me and requests to reopen) remains) · Depends on: builds on #123; later stage with 1.3
 
 **Why.** Every RMS routes reports to a supervisor before they become official. Today an
 incident moves Draft → Open → Closed → Archived with no review step. Since #123 it can't leave
@@ -762,7 +762,7 @@ records the arrest link and clears it.
 
 ### 1.17 Field interviews and field contacts
 
-Effort M · Value 3 · Status: not built · Depends on: before go-live, 1.3; later stage with 1.9
+Effort L · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`, not yet built · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
 
 Person, location, vehicle, reason, time and officer for a contact that is not an incident,
 searchable from the name index. Keep the data separable for intelligence retention rules
@@ -1102,14 +1102,18 @@ never approves or returns a report itself.
 
 ### 3.7 Texas compliance pack
 
-Effort M for the first stage · Value 5 · Depends on: nothing to build for the first stage; before go-live, #134; later stage with 4.2 (effort L)
+Effort M for the first stage · Value 5 · Depends on: 1.17 (stop data) for the first stage; before go-live, #134; later stage with 4.2 (effort L)
 
 **Why.** Texas agencies must file reports that their RMS rarely produces directly. Each one
-is a deadline and a liability, and the stop data is already captured on citations
-(`CitationTexasDetails`).
+is a deadline and a liability. No stop data is captured yet: a citation holds its location,
+outcome and the defendant's identity sex and race, but none of the stop-specific elements of
+art. 2B.0054 (the stop's reason, search, consent, contraband, force, the race or ethnicity as
+stated or perceived; `CitationTexasDetails` holds only a docket and page number). 1.17
+(`Documents/specs/1.17-field-interviews.md`, D12 to D14) records them on a motor vehicle stop
+recorded as a field contact, linked to the citation or arrest it ended in.
 
 **Scope** (duties as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`), in two stages:
-- **First, from data already captured:**
+- **First, from the stop data 1.17 captures:**
   - Annual racial profiling report to TCOLE by 1 March, built from stop data and matching
     TCOLE's current form field for field (Code Crim. Proc. ch. 2B). Include stops that
     ended in a warning or no action, not only citations.

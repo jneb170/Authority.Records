@@ -102,8 +102,8 @@ The owner accepted all the conductor's recommendations.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
 - **1.27 (#508):** keep the true name on the citation and in the prosecutor packet; internal screens and the name print use pseudonyms. Queued.
 - **1.1 is done (#502):** the home-page queues suffice. The Report line of its spec is ticked.
-- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Queued.
-- **A returned report's reason (#499):** shown to its author. Queued with the arrest amendments.
+- **Arrest amendments (#501):** require a reason, as incident amendments do; no Blazor controls (React only). Done (#576).
+- **A returned report's reason (#499):** shown to its author. Done with the arrest amendments (#576).
 - **Refused Change commands (#500):** name their record in the audit row. Queued.
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
 - **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
@@ -206,7 +206,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
-- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
+- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
 ## Owner decisions (6 December, #549)
@@ -233,6 +233,18 @@ The owner answered "All as recommended" on 7 December (about 21:40 CST on 6 Dece
 
 - **A. 1.8 (questions 1 to 14, `Documents/specs/1.8-attachments.md`):** all as recommended; re-sized from M to L. The partly declined finding 18 (no separate pre-check request before reading an upload's body) is accepted.
 - **B. 1.21 (`Documents/specs/1.21-reports.md`):** a follow-up is approved before reports PR 10, Opus `xhigh`: when the next-smallest complement fails the replaying-reader check, try a larger complement (one that stays at or above the minimum), and withhold the whole line only if that also fails; the check covers the second choice too. Queued after #561's small-lines follow-up. Built by #571, which found that a larger complement can only print where the first choice fails for more than one value of each "fewer than" figure (#561's example [176, 254, 1, 5] stays withheld whole); its PR notes carry an owner question.
+
+## Owner decisions (7 December, about 12:15 UTC)
+
+The owner answered "All as recommended" on 7 December (about 06:15 CST).
+
+- **A. 1.27 (#569's questions, `Documents/specs/1.19-records-release.md`, "Owner decisions"):** audit rows tied to an incident with a pseudonym in force are withheld from readers without `records.pseudonym` and left out of the audit text search (1.27 PR 3, Opus `xhigh`); vehicle and location index pages keep the true name on person links; PR 3 also bumps the record's version when a pseudonym is withdrawn and adds a protected victim's date of birth to the release copy's mandatory spans.
+- **B. 1.21 (#571):** kept as built; the ruled next-smallest complement is not replaced by "the first figure at or above the larger bound".
+- **C. 1.17 (questions 1 to 12, `Documents/specs/1.17-field-interviews.md`):** all as recommended; the partly declined attack findings 13 and 18 accepted; re-sized from M to L.
+- **D. #576 (arrest amendments, `Documents/specs/1.1-report-approval.md`):** amendment reasons are not screened for victim pseudonyms here (left to the 1.27 free-text follow-up); the Blazor arrest page's Modify showing the server's refusal on an approved arrest is accepted.
+- **E. 1.5 (#574's question, PR 7b):** enrolling an authenticator does not count as re-authentication for the privileged-function window, or resetting an authenticator asks for the password first; PR 7b decides which and builds it.
+- **#572's questions:** a case's assigned unit covers the case, not its incident; a unit-only supervisor may not assign the case or its tasks to themselves, fixed in #572 itself.
+- **#573:** findings 13 and 18 accepted.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 

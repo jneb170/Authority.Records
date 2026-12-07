@@ -17,8 +17,10 @@ namespace Shared.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>A save that changes an arrest, or what it keeps beside it, while it waits for review is refused
 /// (<c>arrest.review.pending</c>), except the review transition itself.</item>
-/// <item>A change to an approved arrest's content is noted on it: where the agency reviews arrest reports and requires
-/// re-approval after a change (<c>ReportAmendmentMode</c>), an open arrest goes back for approval (Amended).</item>
+/// <item>A change to an approved arrest's content is refused unless the acting user holds an open amendment of it
+/// (<c>arrest.amendment.required</c>, the owner's ruling on #501), and is noted on the amendment: where the agency
+/// reviews arrest reports and requires re-approval after a change (<c>ReportAmendmentMode</c>), an open arrest goes back
+/// for approval (Amended).</item>
 /// <item>The acting user is recorded as a contributor to each arrest whose content the save changes, whatever the
 /// agency's setting, so an arrest reviewed later knows its writers.</item>
 /// </list>
@@ -92,8 +94,10 @@ internal static class ArrestReviewFreeze
                         transitions.Add(arrest.Id);
                     else if (IsStatusChangeOnly(arrest))
                         links.Add(arrest.Id);
-                    // Taking or releasing the lock, or another record's write holding this one as it read it, says nothing.
-                    else if (!AuditInterceptor.IsLockOnlyChange(asAggregate) && !AuditInterceptor.IsConcurrencyOnlyChange(asAggregate))
+                    // Taking or releasing the lock (and opening an amendment of the approved report with it), or another
+                    // record's write holding this one as it read it, says nothing.
+                    else if (!AuditInterceptor.IsLockOnlyChange(asAggregate, e => e is ArrestAmendmentStartedDomainEvent)
+                             && !AuditInterceptor.IsConcurrencyOnlyChange(asAggregate))
                         content.Add(arrest.Id);
                     break;
 
@@ -201,7 +205,8 @@ internal static class ArrestReviewFreeze
                 if (!policies.TryGetValue(arrest.AgencyId, out var policy))
                     policies[arrest.AgencyId] = policy = await Modules.Records.Application.Arrests.Review.ArrestReviewSupport.GetPolicyAsync(db, arrest.AgencyId, cancellationToken);
                 var entity = tracked?.Entity ?? await db.Arrests.IgnoreQueryFilters().FirstAsync(a => a.Id == arrest.Id, cancellationToken);
-                entity.NoteChangeAfterApproval(actor, policy.ApprovalRequired && policy.AmendmentRequiresReapproval);
+                // Refused without an open amendment (arrest.amendment.required), as for an approved incident report.
+                entity.NoteAmendmentChange(actor, policy.ApprovalRequired && policy.AmendmentRequiresReapproval);
             }
         }
 
