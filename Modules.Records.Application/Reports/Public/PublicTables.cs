@@ -208,7 +208,8 @@ public static class PublicSuppressionRules
     /// reader's check, the smallest figure that stays at or above the minimum whatever the "fewer than" figures add up to
     /// (the minimum plus, for each, the minimum − 2) is withheld in its place, and the reader's check runs again. This time
     /// the lines that print the same are the lines whose own next-smallest complement also failed (or whose next-smallest
-    /// is that figure and passes), so a reader learns that the first choice failed and the check holds against it;</item>
+    /// is that figure and passes), so a reader learns that the first choice failed and the check holds against it. None is
+    /// tried where the next-smallest is already that large, or where the rules withheld no complement;</item>
     /// <item>the line is then withheld whole: every figure prints as withheld, none as "fewer than", and the total is
     /// withheld. So is a line whose total is under the minimum (four "fewer than" figures and a total under five give each
     /// back as 1); one where the rules find no figure left to withhold; and a few lines of each total, fixed by the total and

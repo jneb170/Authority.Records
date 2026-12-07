@@ -181,6 +181,11 @@ public sealed class PublicOutputRulesTests
         (cells, withholdTotal) = PublicSuppressionRules.Line([1, 5, 100], 5, null, null);
         Assert.Equal([Complement, Complement, Complement], cells);
         Assert.True(withholdTotal);
+        // No larger complement to try: the next-smallest, 50, is already at least 8, and withholding it tells a reader it is
+        // at most the 50 printed after it, so 50, and the 4 is 4.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([4, 50, 50, 100], 5, null, null);
+        Assert.Equal([Complement, Complement, Complement, Complement], cells);
+        Assert.True(withholdTotal);
     }
 
     [Fact]

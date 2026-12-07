@@ -39,8 +39,8 @@ blotters have all closed.
   is checked against a reader who knows these rules and has the line's total from anywhere (the arrest tables' total is
   the arrests table's, which prints it), and who replays the rules to see what their choices say. The figure withheld
   beside a "fewer than" figure is the next-smallest; where that reader could see through it, a larger one, which stays at
-  or above `PublicMinimumCellCount` whatever the "fewer than" figures add up to, is withheld in its place if that reader
-  cannot see through it either. Where that reader could still give a figure back, or the line's total is under
+  or above `PublicMinimumCellCount` whatever the "fewer than" figures add up to, is withheld in its place if the line has
+  one and that reader cannot see through it either. Where that reader could still give a figure back, or the line's total is under
   `PublicMinimumCellCount`, every figure of the line prints as "withheld", none as "fewer than"; and a few fixed shapes
   of line are always withheld whole, so that a line withheld whole never stands alone.
 
