@@ -229,9 +229,12 @@ internal static class CaseDetailReader
                 source.ScreenedByUserId is { } by ? names.GetValueOrDefault(by) : null)
             : null;
 
-        var screen = asRecorded
-            ? ScreenSubstitution.Nothing
-            : (await ScreenPseudonyms.LoadAsync(db, currentUser, [source.IncidentId], cancellationToken)).For(source.IncidentId);
+        var screens = asRecorded
+            ? ScreenPseudonyms.None
+            : await ScreenPseudonyms.LoadAsync(db, currentUser, [source.IncidentId], cancellationToken);
+        var screen = screens.For(source.IncidentId);
+        var summary = await ScreenPseudonyms.SummariesAsync(
+            db, screens, [(source.IncidentId, row.IncidentSummary)], CaseReadModel.MaxSummaryLength, cancellationToken);
         return Screened(new CaseDetailDto(
             CaseListMapper.ForReader(
                 CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)), db.Access),
@@ -251,16 +254,17 @@ internal static class CaseDetailReader
             // needs incident.read); the check keeps the field from outrunning that rule if it ever changes.
             access.CanReadIncidents && incidentFacts?.ExceptionalClearance is { } code
                 ? new CaseIncidentClearanceDto(code, incidentFacts.ExceptionalClearanceDate)
-                : null), screen);
+                : null), screen, summary(source.IncidentId, row.IncidentSummary));
     }
 
     /// <summary>
-    /// The case's free text as the screen shows it (roadmap 1.27): activity summaries and strike reasons, history details
+    /// The case's free text as the screen shows it (roadmap 1.27): the incident's summary, activity summaries and strike reasons, history details
     /// and reasons, task instructions and cancel reasons, closure reasons and notes, and the disposition reason, with the
     /// details of a victim with a pseudonym on its incident replaced for a caller who may not see them. None of these is
     /// edited after it is written, so no save sends the replaced text back.
     /// </summary>
-    private static CaseDetailDto Screened(CaseDetailDto dto, ScreenSubstitution screen)
+    /// <param name="summary">The incident's summary as shown (<see cref="ScreenPseudonyms.SummariesAsync"/>).</param>
+    private static CaseDetailDto Screened(CaseDetailDto dto, ScreenSubstitution screen, string? summary)
     {
         if (screen.IsNothing)
             return dto;
@@ -268,6 +272,10 @@ internal static class CaseDetailReader
             r is null ? null : r with { Reason = screen.Text(r.Reason), DecisionNote = screen.Text(r.DecisionNote) };
         return dto with
         {
+            Summary = dto.Summary with
+            {
+                IncidentSummary = summary ?? dto.Summary.IncidentSummary,
+            },
             DispositionReason = screen.Text(dto.DispositionReason),
             History = dto.History.Select(h => h with { Detail = screen.Text(h.Detail), Reason = screen.Text(h.Reason) }).ToList(),
             Activities = dto.Activities.Select(a => a with { Summary = screen.Text(a.Summary) ?? a.Summary, StrikeReason = screen.Text(a.StrikeReason) }).ToList(),

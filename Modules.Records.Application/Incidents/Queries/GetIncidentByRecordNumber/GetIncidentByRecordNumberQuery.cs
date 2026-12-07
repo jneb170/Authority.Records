@@ -7,4 +7,11 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumbe
 
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber), OpensRecord = true)]
-public sealed record GetIncidentByRecordNumberQuery(long RecordNumber) : IRequest<IncidentDto?>;
+public sealed record GetIncidentByRecordNumberQuery(long RecordNumber) : IRequest<IncidentDto?>
+{
+    /// <summary>
+    /// For an internal caller that substitutes victim pseudonyms itself (a print, a release copy): the incident as recorded,
+    /// nothing screened (roadmap 1.27). Not settable from outside the application.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}

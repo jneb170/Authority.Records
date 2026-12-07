@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -78,7 +79,32 @@ public sealed record ReportVehicleDto(
     bool CarriesHazardousMaterial,
     string? Damage,
     string? Remarks,
-    DateTime? CopiedAtUtc);
+    DateTime? CopiedAtUtc)
+{
+    /// <summary>
+    /// The driver is a victim with a pseudonym in force on the report's incident (roadmap 1.27): the pseudonym, beside the
+    /// true name for a caller who may see it, or in its place (<see cref="DriverWithheld"/>).
+    /// </summary>
+    public string? DriverPseudonym { get; init; }
+
+    /// <summary>
+    /// The driver is shown only by <see cref="DriverPseudonym"/>: <see cref="DriverNameId"/> is withheld, and a save that
+    /// sends none keeps the driver (one that names anyone is refused alike).
+    /// </summary>
+    public bool DriverWithheld { get; init; }
+
+    /// <summary>As <see cref="DriverPseudonym"/>, for the owner.</summary>
+    public string? OwnerPseudonym { get; init; }
+
+    /// <summary>As <see cref="DriverWithheld"/>, for the owner.</summary>
+    public bool OwnerWithheld { get; init; }
+
+    /// <summary>
+    /// The damage or remarks name a victim with a pseudonym and were shown with their details replaced (roadmap 1.27). Only
+    /// a user who may see them can change them; sent back as shown, they are kept as recorded.
+    /// </summary>
+    public bool TextWithheld { get; init; }
+}
 
 /// <summary>A property entry on the report whose item names a vehicle (D24): read-only here, changed through the property requests.</summary>
 public sealed record ReportPropertyVehicleDto(
@@ -166,7 +192,43 @@ public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehicles
             })
             .ToList();
 
-        return new ReportVehiclesDto(vehicles, await PropertyVehiclesAsync(request, cancellationToken));
+        return new ReportVehiclesDto(await ScreenedAsync(request, vehicles, cancellationToken), await PropertyVehiclesAsync(request, cancellationToken));
+    }
+
+    /// <summary>
+    /// Victim pseudonyms (roadmap 1.27): a driver or owner who is a victim with one in force on the report's incident is
+    /// shown by the pseudonym, with no id that leads to their name record, to a caller who may not see the name; their
+    /// details in the damage and remarks are replaced.
+    /// </summary>
+    private async Task<IReadOnlyList<ReportVehicleDto>> ScreenedAsync(
+        GetReportVehiclesQuery request, IReadOnlyList<ReportVehicleDto> vehicles, CancellationToken cancellationToken)
+    {
+        if (vehicles.Count == 0 || vehicles.All(v => v.DriverNameId is null && v.OwnerNameId is null && v.Damage is null && v.Remarks is null))
+            return vehicles;
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        if (screen.IsNothing)
+            return vehicles;
+        return vehicles.Select(v =>
+        {
+            var damage = screen.Text(v.Damage);
+            var remarks = screen.Text(v.Remarks);
+            var screened = v with
+            {
+                Damage = damage,
+                Remarks = remarks,
+                TextWithheld = !string.Equals(damage, v.Damage, StringComparison.Ordinal) || !string.Equals(remarks, v.Remarks, StringComparison.Ordinal),
+            };
+            if (screen.Person(v.DriverNameId) is { } driver)
+                screened = driver.Hide
+                    ? screened with { DriverNameId = null, DriverPseudonym = driver.Pseudonym, DriverWithheld = true }
+                    : screened with { DriverPseudonym = driver.Pseudonym };
+            if (screen.Person(v.OwnerNameId) is { } owner)
+                screened = owner.Hide
+                    ? screened with { OwnerNameId = null, OwnerPseudonym = owner.Pseudonym, OwnerWithheld = true }
+                    : screened with { OwnerPseudonym = owner.Pseudonym };
+            return screened;
+        }).ToList();
     }
 
     /// <summary>D24: the report's property entries whose item names a vehicle the reader can see, or null without the property read.</summary>

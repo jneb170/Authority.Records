@@ -47,7 +47,7 @@ holding `arrest.delete`, each grant audited), the same read, write and delete fo
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
-logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident and seeing the victim's true name where the screens show the pseudonym, each view audited (1.19 and 1.27, core), `release.read`, `release.write`,
+logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, and changing text that names the victim, which the screens offer to correct to the pseudonym (1.19 and 1.27, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core

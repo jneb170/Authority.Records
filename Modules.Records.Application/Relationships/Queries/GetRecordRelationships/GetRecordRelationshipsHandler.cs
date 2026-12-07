@@ -109,8 +109,10 @@ public sealed class GetRecordRelationshipsHandler(
             .Select(item => item with { Subtitle = screen.Text(item.Subtitle) })
             .ToList());
 
+        // The incident's own description, as the caller may see it.
+        var source = CreateSource(incident);
         return new RecordRelationshipsDto(
-            CreateSource(incident),
+            source with { Subtitle = screen.Text(source.Subtitle) },
             groups);
     }
 
@@ -143,7 +145,7 @@ public sealed class GetRecordRelationshipsHandler(
 
             AddGroup(groups, "Primary Incident", primaryIncident is null
                 ? []
-                : [CreateIncidentItem(primaryIncident, "Primary incident")]);
+                : await IncidentItemsAsync([primaryIncident], "Primary incident", cancellationToken));
         }
 
         var linkedIncidents = await dbContext.IncidentArrestLinkReadModels
@@ -157,9 +159,7 @@ public sealed class GetRecordRelationshipsHandler(
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
 
-        AddGroup(groups, "Linked Incidents", linkedIncidents
-            .Select(x => CreateIncidentItem(x, "Linked incident"))
-            .ToList());
+        AddGroup(groups, "Linked Incidents", await IncidentItemsAsync(linkedIncidents, "Linked incident", cancellationToken));
 
         if (arrest.NameId.HasValue)
         {
@@ -227,9 +227,7 @@ public sealed class GetRecordRelationshipsHandler(
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
 
-        AddGroup(groups, "Linked Incidents", linkedIncidents
-            .Select(x => CreateIncidentItem(x, "Linked incident"))
-            .ToList());
+        AddGroup(groups, "Linked Incidents", await IncidentItemsAsync(linkedIncidents, "Linked incident", cancellationToken));
 
         if (citation.LocationId.HasValue)
         {
@@ -350,9 +348,7 @@ public sealed class GetRecordRelationshipsHandler(
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
 
-        AddGroup(groups, "Related Incidents", incidents
-            .Select(x => CreateIncidentItem(x, "Incident at this location"))
-            .ToList());
+        AddGroup(groups, "Related Incidents", await IncidentItemsAsync(incidents, "Incident at this location", cancellationToken));
 
         var arrests = await dbContext.ArrestReadModels
             .AsNoTracking()
@@ -466,6 +462,21 @@ public sealed class GetRecordRelationshipsHandler(
             BuildLocationTitle(location),
             BuildLocationSubtitle(location),
             $"/locations/{location.RecordNumber}");
+
+    /// <summary>
+    /// The incidents as items, each one's description with the details of a victim with a pseudonym on it replaced for a
+    /// caller who may not see them (roadmap 1.27).
+    /// </summary>
+    private async Task<IReadOnlyList<RecordRelationshipItemDto>> IncidentItemsAsync(
+        IReadOnlyList<IncidentReadModel> incidents, string relationshipLabel, CancellationToken cancellationToken)
+    {
+        var screens = await ScreenPseudonyms.LoadAsync(dbContext, currentUser, incidents.Select(x => (Guid?)x.Id), cancellationToken);
+        return incidents.Select(x =>
+        {
+            var item = CreateIncidentItem(x, relationshipLabel);
+            return item with { Subtitle = screens.For(x.Id).Text(item.Subtitle) };
+        }).ToList();
+    }
 
     private static RecordRelationshipItemDto CreateIncidentItem(IncidentReadModel incident, string relationshipLabel) =>
         new(

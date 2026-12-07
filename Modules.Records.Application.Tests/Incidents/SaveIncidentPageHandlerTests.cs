@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -23,7 +24,9 @@ public sealed class SaveIncidentPageHandlerTests
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
         var modificationContext = new UserModificationContext(userId);
-        var handler = new SaveIncidentPageHandler(db, tenantProvider, modificationContext);
+        // The save reads the agency's victim pseudonyms (roadmap 1.27), which needs the agency.
+        db.Access = RecordAccess.AllOf(agencyId);
+        var handler = new SaveIncidentPageHandler(db, tenantProvider, modificationContext, new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext());
 
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {

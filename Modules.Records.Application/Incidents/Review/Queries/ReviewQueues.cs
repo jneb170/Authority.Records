@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
@@ -76,7 +77,8 @@ public sealed class GetReportsAwaitingReviewHandler(
     ITenantProvider tenantProvider,
     Domain.Abstractions.IModificationContext modificationContext,
     IUserLookupService users,
-    IReportReviewerScope reviewerScope)
+    IReportReviewerScope reviewerScope,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetReportsAwaitingReviewQuery, PagedResult<ReviewQueueItemDto>>
 {
     public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsAwaitingReviewQuery request, CancellationToken cancellationToken)
@@ -129,7 +131,7 @@ public sealed class GetReportsAwaitingReviewHandler(
             .OrderBy(x => x.SubmittedAt).ThenBy(x => x.RecordNumber)
             .ToList();
 
-        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
+        return await ReviewQueueReader.ReadAsync(db, currentUser, rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
     }
 }
 
@@ -137,7 +139,8 @@ public sealed class GetReportsReturnedToMeHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     Domain.Abstractions.IModificationContext modificationContext,
-    IUserLookupService users)
+    IUserLookupService users,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetReportsReturnedToMeQuery, PagedResult<ReviewQueueItemDto>>
 {
     public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsReturnedToMeQuery request, CancellationToken cancellationToken)
@@ -152,7 +155,7 @@ public sealed class GetReportsReturnedToMeHandler(
             .OrderByDescending(x => x.DecidedAt).ThenBy(x => x.RecordNumber)
             .ToList();
 
-        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
+        return await ReviewQueueReader.ReadAsync(db, currentUser, rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
     }
 }
 
@@ -194,6 +197,7 @@ internal static class ReturnedReports
 internal static class ReviewQueueReader
 {
     public static async Task<PagedResult<ReviewQueueItemDto>> ReadAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser,
         IReadOnlyList<ReviewQueueRow> ordered, int pageNumber, int pageSize, IUserLookupService users, Guid jurisdictionId,
         CancellationToken cancellationToken)
     {
@@ -210,12 +214,18 @@ internal static class ReviewQueueReader
         var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
-        var dtos = items.Select(x => new ReviewQueueItemDto(
-            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Description, x.OccurredOn, x.Status.ToString(),
-            x.ReviewId, x.CreatedBy, NameOf(x.CreatedBy), x.SubmittedBy, NameOf(x.SubmittedBy), x.SubmittedAt,
-            x.Errors, x.Warnings,
-            x.Comments is null ? null : x.DecidedBy, x.Comments is null ? null : NameOf(x.DecidedBy),
-            x.Comments is null ? null : x.DecidedAt, x.Comments)).ToList();
+        // Victim pseudonyms (roadmap 1.27): the description and the reviewer's comments as the caller may see them.
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, items.Select(x => (Guid?)x.IncidentId), cancellationToken);
+        var dtos = items.Select(x =>
+        {
+            var screen = screens.For(x.IncidentId);
+            return new ReviewQueueItemDto(
+                x.IncidentId, x.RecordNumber, x.IncidentNum, screen.Text(x.Description) ?? x.Description, x.OccurredOn, x.Status.ToString(),
+                x.ReviewId, x.CreatedBy, NameOf(x.CreatedBy), x.SubmittedBy, NameOf(x.SubmittedBy), x.SubmittedAt,
+                x.Errors, x.Warnings,
+                x.Comments is null ? null : x.DecidedBy, x.Comments is null ? null : NameOf(x.DecidedBy),
+                x.Comments is null ? null : x.DecidedAt, screen.Text(x.Comments));
+        }).ToList();
 
         return new PagedResult<ReviewQueueItemDto>(dtos, total, page, pageSize);
     }

@@ -82,11 +82,14 @@ public sealed class GetMyLocksHandler(
         {
             var at = incidentLocks.ToDictionary(l => l.Id, l => l.AtUtc);
             var ids = at.Keys.ToList();
-            rows.AddRange((await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access)
-                    .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted && ids.Contains(r.Id))
-                    .Select(r => new { r.Id, r.RecordNumber, r.IncidentNum, r.Description, r.Status })
-                    .ToListAsync(cancellationToken))
-                .Select(r => Row("Incident", r.Id, r.RecordNumber, NumberOr(r.IncidentNum, r.RecordNumber), r.Description, r.Status, at)));
+            var incidents = await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access)
+                .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted && ids.Contains(r.Id))
+                .Select(r => new { r.Id, r.RecordNumber, r.IncidentNum, r.Description, r.Status })
+                .ToListAsync(cancellationToken);
+            // Victim pseudonyms (roadmap 1.27): a description naming one, replaced for a caller who may not see the name.
+            var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Select(r => (Guid?)r.Id), cancellationToken);
+            rows.AddRange(incidents.Select(r => Row("Incident", r.Id, r.RecordNumber, NumberOr(r.IncidentNum, r.RecordNumber),
+                screens.For(r.Id).Text(r.Description), r.Status, at)));
         }
         if (arrestLocks.Count > 0)
         {

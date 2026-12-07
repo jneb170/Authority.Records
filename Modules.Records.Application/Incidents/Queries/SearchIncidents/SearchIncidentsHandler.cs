@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
@@ -15,11 +16,13 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public SearchIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public SearchIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IncidentsPage> Handle(
@@ -43,12 +46,22 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
         if (!string.IsNullOrWhiteSpace(request.Term))
         {
             var term = request.Term.Trim();
-            query = query.Where(i =>
-                i.RecordNumber.ToString().Contains(term) ||
-                (i.IncidentNum != null && i.IncidentNum.Contains(term)) ||
-                (i.Description != null && i.Description.Contains(term)) ||
-                (i.CFSNum != null && i.CFSNum.Contains(term)) ||
-                (i.LocalNum != null && i.LocalNum.Contains(term)));
+            // Victim pseudonyms (roadmap 1.27): a description the caller is shown with a victim's details replaced is not
+            // searched, or a true name typed here would find the report and tie the name to it.
+            var hidingText = await ScreenPseudonyms.IncidentsHidingTextAsync(_dbContext, _currentUser, cancellationToken);
+            query = hidingText is null
+                ? query.Where(i =>
+                    i.RecordNumber.ToString().Contains(term) ||
+                    (i.IncidentNum != null && i.IncidentNum.Contains(term)) ||
+                    (i.Description != null && i.Description.Contains(term)) ||
+                    (i.CFSNum != null && i.CFSNum.Contains(term)) ||
+                    (i.LocalNum != null && i.LocalNum.Contains(term)))
+                : query.Where(i =>
+                    i.RecordNumber.ToString().Contains(term) ||
+                    (i.IncidentNum != null && i.IncidentNum.Contains(term)) ||
+                    (i.Description != null && i.Description.Contains(term) && !hidingText.Contains(i.Id)) ||
+                    (i.CFSNum != null && i.CFSNum.Contains(term)) ||
+                    (i.LocalNum != null && i.LocalNum.Contains(term)));
 
             // 1.25 PR 15: the record a person typed the number of comes first. An exact record, incident, CFS or local
             // number, then one that starts with the term, then every other match, each newest first. Without it, an
@@ -74,7 +87,7 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
         var access = _dbContext.Access;
-        var dtos = items.Select(r => r.ToDto(access)).ToList();
+        var dtos = await ScreenPseudonyms.IncidentsAsync(_dbContext, _currentUser, items.Select(r => r.ToDto(access)).ToList(), cancellationToken);
         return new IncidentsPage(
             new PagedResult<IncidentDto>(dtos, totalCount, page, request.PageSize),
             HiddenArchivedCount: 0);

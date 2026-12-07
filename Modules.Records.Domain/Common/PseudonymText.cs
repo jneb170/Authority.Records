@@ -26,8 +26,51 @@ public static class PseudonymText
     public static string Substitute(string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (text.Length == 0 || terms.Count == 0)
+        var merged = Find(text, terms, kept);
+        if (merged.Count == 0)
             return text;
+
+        var builder = new StringBuilder(text.Length);
+        var at = 0;
+        foreach (var (start, end, replacement) in merged)
+        {
+            builder.Append(text, at, start - at);
+            builder.Append(replacement is { } pseudonym ? $"[{pseudonym}]" : Withheld);
+            at = end;
+        }
+        builder.Append(text, at, text.Length - at);
+        return builder.ToString();
+    }
+
+    /// <summary>What stands in, character for character, for what <see cref="Mask"/> hides.</summary>
+    public const char MaskCharacter = '\u2588';
+
+    /// <summary>
+    /// The text with every stretch <see cref="Substitute"/> would replace overwritten by <see cref="MaskCharacter"/>, one
+    /// for each character, so every other character keeps its offset (roadmap 1.27: the release workbench, whose spans
+    /// are offsets into the record's text, shown to a preparer who may not see the victim's name). Line breaks inside a
+    /// stretch are kept.
+    /// </summary>
+    public static string Mask(string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var merged = Find(text, terms, kept);
+        if (merged.Count == 0)
+            return text;
+        var chars = text.ToCharArray();
+        foreach (var (start, end, _) in merged)
+            for (var i = start; i < end; i++)
+                if (chars[i] is not ('\n' or '\r'))
+                    chars[i] = MaskCharacter;
+        return new string(chars);
+    }
+
+    /// <summary>The stretches to replace, in order and apart, each with its pseudonym or null for <see cref="Withheld"/>.</summary>
+    private static List<(int Start, int End, string? Replacement)> Find(
+        string text, IReadOnlyCollection<ProtectedTerm> terms, IReadOnlyCollection<string>? kept)
+    {
+        if (text.Length == 0 || terms.Count == 0)
+            return [];
 
         var search = ReleaseSpanFinder.FoldApostrophes(text);
         List<(int Start, int End)>? keptSpans = null;
@@ -51,7 +94,7 @@ public static class PseudonymText
                     found.Add((m.Index, end, term.IsPhone || term.IsShared ? null : term.Replacement, term.IsShared));
                 }
         if (found.Count == 0)
-            return text;
+            return [];
 
         // Overlapping or touching finds become one, which keeps the pseudonym only when every find in it carried the same
         // one. A shared word inside a find of the victim's full name ("Smith" in "Mary Smith") is part of it, not a
@@ -71,16 +114,6 @@ public static class PseudonymText
             else
                 merged.Add((span.Start, span.End, span.Replacement));
         }
-
-        var builder = new StringBuilder(text.Length);
-        var at = 0;
-        foreach (var (start, end, replacement) in merged)
-        {
-            builder.Append(text, at, start - at);
-            builder.Append(replacement is { } pseudonym ? $"[{pseudonym}]" : Withheld);
-            at = end;
-        }
-        builder.Append(text, at, text.Length - at);
-        return builder.ToString();
+        return merged;
     }
 }
