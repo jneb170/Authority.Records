@@ -18,8 +18,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <remarks>
 /// <para>
 /// It first waits for the server, for up to <see cref="WaitSecondsKey"/> seconds (60 by default): on the
-/// demo host the app does not depend on the database container in Docker Compose (a rollback to a SQLite
-/// image must start without it), so the two may start together.
+/// demo host the app does not depend on the database container in Docker Compose (<c>deploy.sh</c> starts the
+/// database itself), so the two may start together, as after a reboot of the host.
 /// </para>
 /// <para>
 /// Then, for each context, it creates the database if it does not exist (so the role needs CREATEDB) and EF's empty
@@ -75,26 +75,14 @@ public static class PostgresDatabaseStartup
 
         await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
         await CreateOrMigrateAsync(accounts, auth.Database!, records, logger, cancellationToken);
-        var recordsEmpty = await HoldsNoRowsAsync(records, cancellationToken);
-
-        // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
-        // cutover, or on any start after one that failed before the seeder ran, since a failed import commits nothing
-        // (the container restarts by itself). Never into an accounts database emptied beside records that are there.
-        // Before the bootstrapper and the seeder, which run after this returns, so neither creates an account the
-        // copy is about to bring. Fails closed.
-        if (LegacyAuthImport.HasFile(configuration))
-        {
-            var empty = await HoldsNoRowsAsync(records, cancellationToken) && await HoldsNoRowsAsync(accounts, cancellationToken);
-            await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreEmpty: empty, logger, cancellationToken);
-        }
-
-        return recordsEmpty;
+        return await HoldsNoRowsAsync(records, cancellationToken);
     }
 
     /// <summary>
-    /// Whether no table of the context's model holds a row (the migrations history is not one of them). Decided from
-    /// queries that succeeded, never from a failed connection, which Npgsql's <c>Exists</c> can report as a missing
-    /// database.
+    /// Whether no table of the context's model holds a row (the migrations history is not one of them), which is what a
+    /// new or reset records database looks like once migrated (roadmap 1.4 PR 5: the audit chain heads then move to a new
+    /// epoch). Decided from queries that succeeded, never from a failed connection, which Npgsql's <c>Exists</c> can
+    /// report as a missing database.
     /// </summary>
     internal static async Task<bool> HoldsNoRowsAsync(DbContext db, CancellationToken cancellationToken)
     {
@@ -126,8 +114,8 @@ public static class PostgresDatabaseStartup
     /// <summary>
     /// Whether the database does not exist yet or has no table but EF's migrations history, which is all a first
     /// migration that failed leaves behind. Only the refusal to migrate a database <c>EnsureCreated</c> built reads it,
-    /// so a reset connection misread as a missing database just lets the start fail and try again; the accounts import
-    /// never decides by it (<see cref="HoldsNoRowsAsync"/>).
+    /// so a reset connection misread as a missing database just lets the start fail and try again; whether the records
+    /// database is empty is never decided by it (<see cref="HoldsNoRowsAsync"/>).
     /// </summary>
     private static async Task<bool> IsNewAsync(DbContext db, CancellationToken cancellationToken)
     {
