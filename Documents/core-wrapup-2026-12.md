@@ -227,6 +227,13 @@ The owner answered "All as recommended" on 7 December (about 20:30 CST on 6 Dece
 - **#512 review thread (4813186278):** lock releases when sight is lost (narratives, reassigned cases, ended tasks and assignments, lost `restricted.*` permissions, lapsed locks) stay undone: a known limit (availability only), to revisit with 1.20. Noted in the 1.3 spec's known limits.
 - **Declined, accepted as declined:** #557's declined nits and #553's finding 23. Dependabot #540 merged.
 
+## Owner decisions (7 December, about 03:40 UTC)
+
+The owner answered "All as recommended" on 7 December (about 21:40 CST on 6 December).
+
+- **A. 1.8 (questions 1 to 14, `Documents/specs/1.8-attachments.md`):** all as recommended; re-sized from M to L. The partly declined finding 18 (no separate pre-check request before reading an upload's body) is accepted.
+- **B. 1.21 (`Documents/specs/1.21-reports.md`):** a follow-up is approved before reports PR 10, Opus `xhigh`: when the next-smallest complement fails the replaying-reader check, try a larger complement (one that stays at or above the minimum), and withhold the whole line only if that also fails; the check covers the second choice too. Queued after #561's small-lines follow-up.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
