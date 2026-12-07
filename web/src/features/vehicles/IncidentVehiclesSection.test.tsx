@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
+import { ApiProblem } from '../../api/problems';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
 import type { ReportVehicle } from './api';
@@ -17,6 +18,25 @@ const user = {
 };
 const unlinkVehicle = vi.fn();
 let answer: { vehicles: ReportVehicle[]; propertyVehicles: unknown } = { vehicles: [], propertyVehicles: null };
+// Plain functions, not spies, for the writes a test refuses: each call is recorded, each answer set by the test.
+type Call = { name: string; args: unknown[] };
+const calls: Call[] = [];
+const answers: Record<string, ((...args: unknown[]) => Promise<unknown>) | undefined> = {};
+const recorded =
+  (name: string) =>
+  (...args: unknown[]) => {
+    calls.push({ name, args });
+    return answers[name]?.(...args) ?? Promise.resolve(undefined);
+  };
+const callsOf = (name: string) => calls.filter((c) => c.name === name).map((c) => c.args);
+const lists: Record<string, unknown[]> = {
+  VehicleInvolvementRole: [{ id: 'r1', value: 'SUSPECT', label: 'Suspect vehicle' }],
+  PropertyDescription: [{ id: 'd3', value: '03', label: 'Automobiles' }],
+  PropertyInvolvementRole: [
+    { id: 'pr7', value: '7', label: 'Stolen' },
+    { id: 'pr5', value: '5', label: 'Recovered' },
+  ],
+};
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/vehicles">{children}</a>,
@@ -27,7 +47,10 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
-  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () => Promise.resolve(lists[type] ?? []),
+  }),
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -36,6 +59,21 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(answer),
   }),
   unlinkVehicle: (...args: unknown[]) => unlinkVehicle(...args) as unknown,
+  vehicleQuery: (id: string) => ({
+    queryKey: ['vehicles', 'detail', id],
+    queryFn: () =>
+      Promise.resolve({
+        id,
+        plates: [
+          { id: 'p1', number: 'ABC1234', stateCode: 'TX', stateLabel: 'Texas', isCurrent: true, isRemoved: false },
+        ],
+      }),
+  }),
+  vehicleByNumber: recorded('vehicleByNumber'),
+  saveVehicleFacts: recorded('saveVehicleFacts'),
+  linkVehicle: recorded('linkVehicle'),
+  createVehicleProperty: recorded('createVehicleProperty'),
+  linkVehicleProperty: recorded('linkVehicleProperty'),
 }));
 
 const { IncidentVehiclesSection } = await import('./IncidentVehiclesSection');
@@ -112,6 +150,18 @@ function show(status = 'Open') {
 
 describe('IncidentVehiclesSection', () => {
   beforeEach(() => {
+    calls.length = 0;
+    for (const k of Object.keys(answers)) answers[k] = undefined;
+    answers.vehicleByNumber = () =>
+      Promise.resolve({
+        id: 'veh-9',
+        recordNumber: 9,
+        modelYear: 2019,
+        makeLabel: 'Ford',
+        model: 'F-150',
+        plates: [],
+        isIdentified: true,
+      });
     answer = { vehicles: [entry], propertyVehicles: null };
     user.permissions = ['vehicle.read', 'records.write', 'picklist.read', 'name.read'];
     unlinkVehicle.mockReset();
@@ -159,5 +209,129 @@ describe('IncidentVehiclesSection', () => {
     await u.click(screen.getByRole('button', { name: 'Take off' }));
     await waitFor(() => expect(unlinkVehicle).toHaveBeenCalledWith('inc-1', 'inv-1'));
     expect(await screen.findByText('Vehicle 2 taken off the report as Suspect vehicle.')).toBeInTheDocument();
+  });
+
+  it('sends a withheld driver back as none, so the server keeps them, and the plate seen as it is', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Jane Roe \(pseudonym\)\. The driver is a victim/)).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]).toEqual([
+      'inc-1',
+      'inv-1',
+      expect.objectContaining({ driverNameId: null, plateId: 'p1', noPlateSeen: false, isCommercial: true }),
+    ]);
+  });
+
+  async function chooseByNumber(u: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await u.click(within(dialog).getByRole('button', { name: /Find the vehicle by/ }));
+    await u.click(screen.getByRole('option', { name: 'Record number' }));
+    await u.type(within(dialog).getByRole('textbox', { name: /^Record number/ }), '9');
+    await u.click(within(dialog).getByRole('button', { name: 'Find' }));
+    await within(dialog).findByText('2019 Ford F-150');
+  }
+
+  async function choose(u: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: RegExp, option: string) {
+    await u.click(within(dialog).getByRole('button', { name: label }));
+    await u.click(await screen.findByRole('option', { name: option }));
+  }
+
+  it('puts a vehicle on the report with no plate seen when the user says none was', async () => {
+    const u = userEvent.setup();
+    answers.linkVehicle = () => Promise.resolve({ involvementId: 'inv-2', linkedToExisting: false });
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Add a vehicle' }));
+    const dialog = await screen.findByRole('dialog');
+    await chooseByNumber(u, dialog);
+    await choose(u, dialog, /Role on this report/, 'Suspect vehicle');
+    await choose(u, dialog, /Plate seen/, 'No plate seen');
+    await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+    await waitFor(() => expect(callsOf('linkVehicle')).toHaveLength(1));
+    expect(callsOf('linkVehicle')[0]).toEqual([
+      'inc-1',
+      expect.objectContaining({
+        vehicleId: 'veh-9',
+        roleId: 'r1',
+        facts: expect.objectContaining({ plateId: null, noPlateSeen: true }) as unknown,
+      }),
+    ]);
+  });
+
+  describe('a stolen or recovered vehicle (D24)', () => {
+    beforeEach(() => {
+      user.permissions = [...user.permissions, 'property.read', 'property.write'];
+    });
+
+    it('uses again the item this report already lists for the vehicle, and makes none', async () => {
+      const u = userEvent.setup();
+      answer = {
+        vehicles: [],
+        propertyVehicles: [
+          {
+            involvementId: 'pi-1',
+            propertyItemId: 'item-1',
+            vehicleId: 'veh-9',
+            itemNumber: 1,
+            roleId: 'pr7',
+            roleLabel: 'Stolen',
+            roleValue: '7',
+          },
+        ],
+      };
+      answers.linkVehicleProperty = () => Promise.resolve({ involvementId: 'pi-2', linkedToExisting: false });
+      show();
+      await u.click(await screen.findByRole('button', { name: 'Add a stolen or recovered vehicle' }));
+      const dialog = await screen.findByRole('dialog');
+      await chooseByNumber(u, dialog);
+      expect(within(dialog).getByText(/already lists the vehicle as property/)).toBeInTheDocument();
+      await choose(u, dialog, /Stolen or recovered/, 'Recovered');
+      await u.type(within(dialog).getByLabelText(/^Date recovered/), '2026-11-21');
+      await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+      await waitFor(() => expect(callsOf('linkVehicleProperty')).toHaveLength(1));
+      expect(callsOf('createVehicleProperty')).toEqual([]);
+      expect(callsOf('linkVehicleProperty')[0]).toEqual([
+        'inc-1',
+        expect.objectContaining({ propertyItemId: 'item-1', roleId: 'pr5', involvedOn: '2026-11-21' }),
+      ]);
+    });
+
+    it('makes the item for the vehicle, and a retry after a refused link links that item rather than make another', async () => {
+      const u = userEvent.setup();
+      answer = { vehicles: [], propertyVehicles: [] };
+      answers.createVehicleProperty = () => Promise.resolve({ id: 'item-2', recordNumber: 12, crossReferences: [] });
+      answers.linkVehicleProperty = () =>
+        Promise.reject(
+          new ApiProblem(422, {
+            type: 'about:blank',
+            title: 'Refused',
+            status: 422,
+            code: 'refused',
+            detail: 'No.',
+          } as never),
+        );
+      show();
+      await u.click(await screen.findByRole('button', { name: 'Add a stolen or recovered vehicle' }));
+      const dialog = await screen.findByRole('dialog');
+      await chooseByNumber(u, dialog);
+      await choose(u, dialog, /Property description/, '03 · Automobiles');
+      await choose(u, dialog, /Stolen or recovered/, 'Stolen');
+      await u.type(within(dialog).getByRole('textbox', { name: /^Value/ }), '18000');
+      await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+      expect(await within(dialog).findByText(/Property item No\. 12 was made for the vehicle/)).toBeInTheDocument();
+      answers.linkVehicleProperty = () => Promise.resolve({ involvementId: 'pi-3', linkedToExisting: false });
+      await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+      await waitFor(() => expect(callsOf('linkVehicleProperty')).toHaveLength(2));
+      // One item, made kept to the agency (api.ts), linked both times.
+      expect(callsOf('createVehicleProperty')).toEqual([['veh-9', '03']]);
+      for (const [, body] of callsOf('linkVehicleProperty'))
+        expect(body).toMatchObject({
+          propertyItemId: 'item-2',
+          roleId: 'pr7',
+          facts: { value: 18000, isValueUnknown: false },
+        });
+    });
   });
 });

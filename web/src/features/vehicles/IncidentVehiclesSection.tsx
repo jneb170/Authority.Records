@@ -220,6 +220,9 @@ function EntryCard({
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const title = `Vehicle ${entry.vehicleNumber}: ${vehicleTitle(entry)}`;
+  // The vehicle's record number is 0 when the reader can no longer see the vehicle (another agency's, made unshared):
+  // its facts and copy need the vehicle (VehicleReportRules.FindVehicleAsync), so they are not offered.
+  const visible = entry.vehicleRecordNumber !== 0;
   const date = calendarDate(entry.involvedOn);
 
   const act = async (what: 'refresh' | 'unlink') => {
@@ -262,7 +265,7 @@ function EntryCard({
       <CopyFacts entry={entry} zone={zone} clock={clock} />
       {(rules.canEditFacts || rules.canLink || rules.canRefresh || rules.canUnlink) && (
         <div className={styles.formActions}>
-          {rules.canEditFacts && (
+          {rules.canEditFacts && visible && (
             <Button isDisabled={busy} onPress={() => setEditing('facts')}>
               <Pencil aria-hidden="true" />
               Edit the facts of vehicle {entry.vehicleNumber} as {entry.roleLabel}
@@ -274,7 +277,7 @@ function EntryCard({
               Change role or date
             </Button>
           )}
-          {rules.canRefresh && (
+          {rules.canRefresh && visible && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('refresh')}>
               <RefreshCw aria-hidden="true" />
               Refresh the report&apos;s copy
@@ -944,8 +947,8 @@ function RoleDialog({
 }
 
 /**
- * A stolen or recovered vehicle (D24): the property item naming the vehicle, put on the report in a stolen or recovered
- * role with its value. An item this report already lists for the vehicle is used again (a recovery of the vehicle
+ * A stolen or recovered vehicle (D24): the property item naming the vehicle, kept to the agency (api.ts says why), put on
+ * the report in a stolen or recovered role with its value. An item this report already lists for the vehicle is used again (a recovery of the vehicle
  * stolen on this report); otherwise one is made. The two steps are the property requests; if the second is refused,
  * the item made stays in the index, and the message says so.
  */
@@ -1013,7 +1016,7 @@ function PropertyVehicleDialog({
     try {
       let itemId = existing?.propertyItemId ?? madeForVehicle?.id;
       if (!itemId) {
-        const created: unknown = await createVehicleProperty(vehicle.id, code, vehicle.isIdentified);
+        const created: unknown = await createVehicleProperty(vehicle.id, code);
         if (!created || typeof created !== 'object' || !('id' in created))
           throw new Error('The property item was made but cannot be read.');
         const item = created as { id: string; recordNumber: number };

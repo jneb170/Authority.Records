@@ -8,6 +8,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
+import { ApiProblem } from '../../api/problems';
 import type { LockMode } from '../../locks/useRecordLock';
 import type { Vehicle } from './api';
 
@@ -83,6 +84,7 @@ const base = {
 } as unknown as Vehicle;
 let record: Vehicle = base;
 let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
+let statusEntries: unknown[] = [];
 
 const saveVehicle = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
@@ -148,7 +150,7 @@ vi.mock('./api', async (original) => ({
       Promise.resolve({
         vehicleId: id,
         recordNumber: 42,
-        entries: [],
+        entries: statusEntries,
         notices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Arlington PD' }],
       }),
   }),
@@ -171,6 +173,7 @@ describe('VehicleScreen', () => {
   beforeEach(() => {
     record = base;
     reports = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
+    statusEntries = [];
     user.permissions = [
       'vehicle.read',
       'vehicle.write',
@@ -267,5 +270,69 @@ describe('VehicleScreen', () => {
     expect(await within(card).findByText('Not on any report you can open.')).toBeInTheDocument();
     expect(within(card).getByText('Arrests are withheld: your roles cannot read them.')).toBeInTheDocument();
     expect(within(card).getByText(/Property entries naming this vehicle are withheld/)).toBeInTheDocument();
+  });
+
+  it('shows the reports to a role with vehicle.read but not records.read: the server withholds by type itself', async () => {
+    user.permissions = user.permissions.filter((p) => p !== 'records.read');
+    reports = {
+      involvements: null,
+      propertyInvolvements: null,
+      withheldReportTypes: ['Incident', 'Arrest', 'Citation'],
+    };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(
+      await within(card).findByText('Incidents, arrests and citations are withheld: your roles cannot read them.'),
+    ).toBeInTheDocument();
+  });
+
+  it('ends the edit when someone saved meanwhile, keeps the changes to copy, and offers no Modify until the newest is shown', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const model = await screen.findByRole('textbox', { name: /^Model$/ });
+    await u.clear(model);
+    await u.type(model, 'Accord EX');
+    saveVehicle.mockImplementation(() =>
+      Promise.reject(
+        new ApiProblem(409, { type: 'about:blank', title: 'Changed', status: 409, code: 'concurrency' } as never),
+      ),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText('Someone saved this vehicle meanwhile')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord EX');
+    expect(screen.queryByRole('button', { name: /^Modify/ })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Model$/ })).toHaveValue('Accord'));
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    [false, []],
+    [true, ['vehicle.supervise']],
+  ])('offers to remove a status entered in error only to a supervisor (supervise: %s)', async (offered, extra) => {
+    user.permissions = [...user.permissions, ...extra];
+    statusEntries = [
+      {
+        id: 's1',
+        statusId: 'st',
+        status: 'TOWED',
+        statusLabel: 'Towed',
+        effectiveDate: '2026-11-20T00:00:00',
+        sourceOwnerType: null,
+        sourceOwnerId: null,
+        remarks: null,
+        recordedByUserId: 'me',
+        recordedAtUtc: '2026-11-20T15:00:00',
+        isRemoved: false,
+        removedByUserId: null,
+        removedAtUtc: null,
+        removedReason: null,
+      },
+    ];
+    show();
+    const card = await screen.findByRole('region', { name: 'Status' });
+    expect(await within(card).findByRole('heading', { name: 'Towed' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /^Remove Towed/ }) !== null).toBe(offered);
   });
 });

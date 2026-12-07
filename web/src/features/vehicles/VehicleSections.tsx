@@ -689,10 +689,12 @@ function LinkPersonDialog({
   const roleLabel = useRoleLabel();
   const [person, setPerson] = useState<ChosenName>();
   const [role, setRole] = useState<string>('RegisteredOwner');
-  const [basis, setBasis] = useState<string>('Registration');
+  // No default: the basis says whether the link came from motor vehicle records (D5, a records release reads it), so a
+  // clerk chooses it rather than leave a guess standing.
+  const [basis, setBasis] = useState<string>('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [errors, setErrors] = useState<Partial<Record<'person' | 'fromDate' | 'toDate', string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<'person' | 'basis' | 'fromDate' | 'toDate', string>>>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
 
@@ -701,6 +703,7 @@ function LinkPersonDialog({
     if (sending) return;
     const found: typeof errors = {};
     if (!person) found.person = 'Choose the person from the name index.';
+    if (!basis) found.basis = 'Say what the link rests on.';
     if (fromDate && fromDate > today) found.fromDate = 'The date cannot be after today.';
     if (toDate && toDate > today) found.toDate = 'The date cannot be after today.';
     if (fromDate && toDate && toDate < fromDate) found.toDate = 'A person link cannot end before it began.';
@@ -750,9 +753,12 @@ function LinkPersonDialog({
         <SelectField
           label="Rests on"
           isRequired
+          placeholder="Choose…"
           options={personBases.map((b) => ({ id: b.id, label: b.label }))}
           selectedKey={basis}
           onSelectionChange={setBasis}
+          description="Choose a state registration or title record only for what came from motor vehicle records."
+          error={errors.basis}
         />
         <TextField label="From" type="date" value={fromDate} onChange={setFromDate} error={errors.fromDate} />
         <TextField

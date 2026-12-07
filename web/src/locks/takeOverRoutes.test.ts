@@ -15,6 +15,7 @@ describe('take-over routes', () => {
       'locations',
       'narratives',
       'property',
+      'vehicles',
       'protection-orders',
       'warrants',
     ])

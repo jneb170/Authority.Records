@@ -160,6 +160,14 @@ function VehicleEditor({
   // the new-vehicle form (the server checks again on the next save).
   const [reviewedFor, setReviewedFor] = useState<string>();
   const [serverWarnings, setServerWarnings] = useState<{ vin: string | undefined; codes: string[] }>();
+  // Someone saved a newer version after this edit began (409 `concurrency`, #278), as the names screen shows it: editing
+  // ends (saving again would be refused the same way), the changes stay on screen read only to copy, no Modify is
+  // offered, and "Show the newest version" starts again from the newest read.
+  const [stale, setStale] = useState(false);
+  const staleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stale) staleRef.current?.focus();
+  }, [stale]);
 
   // From the new-vehicle form or a restore: shown once, then the history entry's state is cleared so Back or a reload
   // does not say it again. It takes focus once shown, so a screen reader reads it.
@@ -250,6 +258,12 @@ function VehicleEditor({
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
+      } else if (isProblem(e, ProblemCodes.concurrency)) {
+        // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
+        if (formState.isDirty) setStale(true);
+        else setSaveError(e);
+        await lock.stopEditing().catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: vehicleKeys.detail(vehicle.id) });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
         // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
@@ -271,6 +285,14 @@ function VehicleEditor({
       savingNow.current = false;
       setSaving(false);
     }
+  };
+
+  /** Leaves the changes refused as stale for the vehicle as it is now, read again rather than taken from the cache. */
+  const showNewest = async () => {
+    await queryClient.invalidateQueries({ queryKey: vehicleKeys.detail(vehicle.id) });
+    const fresh = queryClient.getQueryData<Vehicle>(vehicleKeys.detail(vehicle.id));
+    reset(fresh ? valuesOf(fresh) : defaults);
+    setStale(false);
   };
 
   const release = async () => {
@@ -304,7 +326,7 @@ function VehicleEditor({
   const bindings = useShortcuts({
     new: canEdit && !editing ? () => void navigate({ to: '/vehicles/new' }) : undefined,
     // Also on a vehicle someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canEdit && !editing && !lock.takenOver && !stale ? () => void lock.startEditing() : undefined,
     save: editing && !saving ? () => void submit() : undefined,
     release: editing && !saving ? () => void release() : undefined,
   });
@@ -418,7 +440,19 @@ function VehicleEditor({
       {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
 
       {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+      <div ref={staleRef} tabIndex={-1}>
+        {stale && (
+          <StatusMessage
+            kind="warning"
+            title="Someone saved this vehicle meanwhile"
+            actions={<Button onPress={() => void showNewest()}>Show the newest version</Button>}
+          >
+            Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the newest
+            version discards them.
+          </StatusMessage>
+        )}
+      </div>
+      {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
         <StatusMessage
           kind="warning"
           title="Your changes are not saved"
@@ -432,7 +466,7 @@ function VehicleEditor({
         form={formId}
         lock={lock}
         holder={holder}
-        canEdit={canEdit}
+        canEdit={canEdit && !stale}
         isSaving={saving || formState.isSubmitting}
         onRelease={() => void release()}
         shortcuts={{
@@ -518,8 +552,8 @@ function VehicleEditor({
           )}
           <StatusSection vehicle={vehicle} canWrite={canEdit} today={today} zone={zone} clock={clock} />
           <CrossReferences id={vehicle.id} />
-          {/* The reports query needs records.read as well; without it the list is withheld, not shown empty. */}
-          {canReadNames && <Reports id={vehicle.id} />}
+          {/* vehicle.read is all the reports query needs: it withholds each report type the user cannot read itself. */}
+          <Reports id={vehicle.id} />
         </div>
 
         <aside className={styles.side} aria-label="About this record">

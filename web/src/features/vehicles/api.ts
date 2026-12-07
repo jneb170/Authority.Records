@@ -328,16 +328,19 @@ export const motorVehicleDescriptions = ['03', '05', '24', '28', '37'] as const;
 export const VehicleLossTypes = { recovered: '5', stolen: '7' } as const;
 
 /**
- * Makes the property item that names the vehicle: its description code, shared when the vehicle is (an item naming an
- * unshared vehicle is unshared too), and no VIN, make or model of its own (the vehicle holds them).
+ * Makes the property item that names the vehicle: its description code and no VIN, make or model of its own (the
+ * vehicle holds them). The item is kept to the agency (not identifiable, so not in the shared property index): a
+ * shared item reported stolen would tell other agencies of the theft through the property notice
+ * (`PropertyStolenNotice`), past the agency's vehicle setting (`VehicleStatusNotice`, D7), and even with both off its
+ * existence would hint at one. The vehicle itself is the shared record; each report's property entry is the agency's.
  */
-export const createVehicleProperty = (vehicleId: string, propertyDescriptionCode: string, isIdentifiable: boolean) =>
+export const createVehicleProperty = (vehicleId: string, propertyDescriptionCode: string) =>
   unwrap(() =>
     api.POST('/api/v1/property', {
       body: {
         details: {
           propertyDescriptionCode,
-          isIdentifiable,
+          isIdentifiable: false,
           articleTypeCode: null,
           make: null,
           model: null,

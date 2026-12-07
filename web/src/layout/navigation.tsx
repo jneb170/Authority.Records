@@ -12,6 +12,7 @@ import {
   Briefcase,
   Building,
   Building2,
+  Car,
   ChartNoAxesColumn,
   Database,
   FileLock,
@@ -25,7 +26,6 @@ import {
   MapPin,
   MapPinned,
   Package,
-  Car,
   ScrollText,
   Settings,
   ShieldAlert,
@@ -175,9 +175,7 @@ export const navigation: NavSection[] = [
   {
     // The signed-in user's own settings (roadmap 5.3): every role holds config.read, so everyone sees it.
     title: 'My settings',
-    entries: [
-      { label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' },
-    ],
+    entries: [{ label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' }],
   },
   {
     title: 'System',
