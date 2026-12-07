@@ -429,6 +429,26 @@ describe('the home page', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('lists the arrest reports returned to an author of arrests who does not read incidents (#499)', async () => {
+    permissions = ['records.read', 'arrest.read', 'arrest.write'];
+    arrestsReturned = [
+      {
+        reviewId: 'ar3',
+        arrestId: 'a3',
+        recordNumber: 20003,
+        arrestNum: 'AR-2026-000003',
+        submittedByName: 'D. Reyes',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+        returnComments: 'Add the custody time.',
+        returnedByName: 'Sgt. Ortiz',
+        returnedAtUtc: '2026-11-27T16:00:00Z',
+      },
+    ];
+    mount();
+    const table = await screen.findByRole('grid', { name: 'Arrest reports returned to me' });
+    expect(within(table).getByText('Add the custody time.')).toBeInTheDocument();
+  });
+
   it('does not ask a reader of arrests who may not write them for the arrest reports returned to them', async () => {
     permissions = ['records.read', 'arrest.read'];
     mount();

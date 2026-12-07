@@ -188,9 +188,23 @@ function ArrestEditor({
     {
       ...arrestLockRoutes(arrest.id),
       // An approved arrest report is taken for editing with a reason, which opens an amendment (#501, as an incident
-      // report's): a take-over that finds the lock free meanwhile takes it that way, with the take-over's reason.
+      // report's): a take-over that finds the lock free meanwhile takes it that way, with the take-over's reason. Where
+      // the review read has not said (not loaded, or failed), the plain lock is tried and its refusal
+      // (arrest.amendment.required) takes it with the reason instead, so the reason typed is not lost.
       acquireWithReason:
-        review?.reviewStatus === 'Approved' ? (reason: string) => startArrestAmendment(arrest.id, reason) : undefined,
+        review?.reviewStatus === 'Approved'
+          ? (reason: string) => startArrestAmendment(arrest.id, reason)
+          : review
+            ? undefined
+            : async (reason: string) => {
+                try {
+                  return await arrestLockRoutes(arrest.id).acquire();
+                } catch (error) {
+                  if (error instanceof ApiProblem && error.code === arrestAmendmentRequiredCode)
+                    return startArrestAmendment(arrest.id, reason);
+                  throw error;
+                }
+              },
     },
     // Returned so the lock flow can wait for the newest read before it shows the values (frontend-conventions).
     () => queryClient.invalidateQueries({ queryKey: arrestKeys.all }),

@@ -71,6 +71,8 @@ public sealed partial class Arrest
             LockedAtUtc    = null;
             AddDomainEvent(new LockReleasedDomainEvent<Arrest>(Id, context.UserId));
         }
+        // An amended arrest is submitted for re-approval: the amendment it was changed under ends with the lock (#501).
+        EndOpenAmendments(Clock.UtcNow);
 
         var review = new ArrestReview(Id, context.UserId, Clock.UtcNow);
         _reviews.Add(review);

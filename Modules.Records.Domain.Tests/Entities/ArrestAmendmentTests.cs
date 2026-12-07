@@ -178,6 +178,27 @@ public sealed class ArrestAmendmentTests
         Assert.False(arrest.EditingNeedsAmendment);
     }
 
+    [Fact]
+    public void Submitting_or_deleting_the_arrest_ends_the_amendment_with_the_lock()
+    {
+        var submitted = ApprovedOpen();
+        var amendment = submitted.StartAmendment(Ctx(Officer), "Add the second charge.", LockTimeout);
+        submitted.NoteAmendmentChange(Officer, sendBack: true);
+
+        submitted.SubmitForReview(Ctx(Officer), LockTimeout);
+
+        Assert.False(submitted.IsLocked);
+        Assert.NotNull(amendment.EndedAtUtc);
+
+        var deleted = ApprovedOpen();
+        var held = deleted.StartAmendment(Ctx(Officer), "Correct the charge.", LockTimeout);
+
+        deleted.SoftDelete(Officer);
+
+        Assert.False(deleted.IsLocked);
+        Assert.NotNull(held.EndedAtUtc);
+    }
+
     private static Arrest NewDraft()
     {
         var arrest = new ArrestFactory().Create(Guid.NewGuid(), Guid.NewGuid(), null, DateTime.UtcNow.AddDays(-1), "AR-2026-000001", null);

@@ -88,8 +88,9 @@ export function HomeScreen() {
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
       <AreaTiles user={user} />
-      {/* The arrest queue needs arrest.approve alone, so a reviewer of arrests who doesn't read incidents still sees it. */}
-      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove)) && (
+      {/* The arrest queues need arrest.approve or arrest.write alone, so a reviewer or author of arrests who doesn't read
+          incidents still sees them. */}
+      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove) || can(Permissions.arrestWrite)) && (
         <ReviewQueues
           user={user}
           incidents={can(Permissions.incidentRead)}
