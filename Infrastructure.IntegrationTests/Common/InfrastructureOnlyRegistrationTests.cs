@@ -48,14 +48,16 @@ public sealed class InfrastructureOnlyRegistrationTests
     /// they run resolves; the test hosts remove hosted services, so nothing else would notice one dropped.
     /// </summary>
     [Fact]
-    public void AddInfrastructureAlone_RunsTheAuditSealerAndVerifier()
+    public void AddInfrastructureAlone_RunsTheAuditSealerVerifierAndRetention()
     {
         using var provider = BuildInfrastructureOnly(out var services);
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         Assert.Contains(typeof(AuditChainSealerService), hosted);
         Assert.Contains(typeof(AuditVerificationService), hosted);
+        Assert.Contains(typeof(AuditRetentionService), hosted);
         Assert.NotNull(provider.GetRequiredService<AuditChainSealer>());
+        Assert.NotNull(provider.GetRequiredService<AuditRetention>());
         Assert.NotNull(provider.GetRequiredService<AuditChainVerifier>());
         Assert.NotNull(provider.GetRequiredService<AuditEpochService>());
     }

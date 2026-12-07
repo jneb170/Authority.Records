@@ -50,6 +50,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
 
     public AuditChainSealer Sealer => Services.GetRequiredService<AuditChainSealer>();
     public AuditChainVerifier Verifier => Services.GetRequiredService<AuditChainVerifier>();
+    public AuditRetention Retention => Services.GetRequiredService<AuditRetention>();
     public AuditKeyRing Keys => Services.GetRequiredService<AuditKeyRing>();
     public AuditIdentifierKeyRing IdentifierKeys => Services.GetRequiredService<AuditIdentifierKeyRing>();
     public AuditUserNameKeyRing UserNameKeys => Services.GetRequiredService<AuditUserNameKeyRing>();
@@ -129,6 +130,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditBreakReporter>();
         services.AddSingleton<AuditChainSealer>();
         services.AddSingleton<AuditChainVerifier>();
+        services.AddSingleton<AuditRetention>();
         services.AddSingleton<AuditIdentifierKeyRing>();
         services.AddSingleton<AuditUserNameKeyRing>();
         services.AddSingleton<AuditIdentifierTokenizer>();
@@ -198,9 +200,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     /// at least a millisecond after the one before: the sealer orders a chain by the time, cut to the millisecond, and then
     /// by the row's random id, so rows written within one millisecond would take their places at random.
     /// </summary>
-    public async Task<Guid> WriteAccessAsync(Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}")
+    public async Task<Guid> WriteAccessAsync(
+        Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}", DateTime? at = null)
     {
-        var occurredOnUtc = DateTime.UtcNow;
+        var occurredOnUtc = at ?? DateTime.UtcNow;
         if (occurredOnUtc < _lastAccessUtc.AddMilliseconds(1))
             occurredOnUtc = _lastAccessUtc.AddMilliseconds(1);
         _lastAccessUtc = occurredOnUtc;

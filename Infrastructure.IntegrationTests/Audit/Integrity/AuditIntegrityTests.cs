@@ -872,7 +872,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
 
         await using (var db = h.RawRecords())
         {
-            var rows = await db.AuditLogReadModels.AsNoTracking().ToListAsync();
+            var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.Category != AuditCategories.Integrity).ToListAsync();
             Assert.Equal(ids.Count, rows.Count);
             Assert.All(rows, r => Assert.Equal((AuditSealFlags.Legacy, true, true), (r.SealFlag, r.RowMac is not null, r.ContentDigest is not null)));
         }

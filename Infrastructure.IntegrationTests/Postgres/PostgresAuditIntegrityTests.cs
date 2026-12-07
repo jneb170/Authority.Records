@@ -108,4 +108,41 @@ public sealed class PostgresAuditIntegrityTests
         await h.SealAllAsync();
         Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
     }
+
+    [PostgresFact]
+    public async Task Retention_on_PostgreSQL_removes_old_access_entries_behind_a_checkpoint_and_the_chains_verify()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await h.StartAsync(recordsDatabaseEmpty: true);
+
+        var old = DateTime.UtcNow.AddDays(-1200).AddTicks(3);
+        var removed = new List<Guid>();
+        for (var i = 0; i < AuditRetention.PageSize + 3; i++)
+            removed.Add(await h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, subjects: i % 3, at: old.AddSeconds(i)));
+        var system = await h.WriteAccessAsync(agency: null, at: old);
+        var change = await h.WriteChangeAsync(old);
+        var kept = await h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, subjects: 2);
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        var result = await h.Retention.ApplyAsync(CancellationToken.None);
+
+        Assert.Equal(removed.Count + 1, result.Removed);
+        await using (var db = h.RawRecords())
+        {
+            var left = await db.AuditLogReadModels.AsNoTracking().Select(r => r.Id).ToListAsync();
+            Assert.DoesNotContain(left, removed.Append(system).Contains);
+            Assert.Contains(change, left);
+            Assert.Contains(kept, left);
+            Assert.False(await db.Set<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>().AnyAsync(s => removed.Contains(s.AuditEntryId)));
+        }
+        await using (var auth = h.RawAccounts())
+            Assert.Equal(3, await auth.AuditChainCheckpoints.CountAsync());
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+        Assert.Equal(0, (await h.VerifyAsync()).Breaks);
+    }
 }

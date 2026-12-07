@@ -248,6 +248,110 @@ public sealed class AuditChainVerification : IAuditIntegrityRecord
         .ToArray();
 }
 
+/// <summary>
+/// How far retention removed the start of one access chain (table <c>AuditChainCheckpoints</c>, roadmap 1.4 PR 5d): every
+/// entry up to <see cref="PurgedThroughSequence"/> may be gone, and the entry there had <see cref="HashAtSequence"/>, so the
+/// first entry left continues from it. Kept in the accounts database and MAC'd, so rows deleted from the start of a chain
+/// with no checkpoint of the application's behind them are still missing rows. Written before the rows are removed, so a
+/// purge that stops partway leaves rows the checkpoint covers, never a gap it does not.
+/// </summary>
+public sealed class AuditChainCheckpoint : IAuditIntegrityRecord
+{
+    public string ChainId { get; private set; } = string.Empty;
+
+    /// <summary>The epoch it was written in. It holds for the epochs over the same records database (a new key's epoch keeps
+    /// the table), never for one that began on an empty records database, whose chains start again at 1.</summary>
+    public int Epoch { get; private set; }
+
+    public long PurgedThroughSequence { get; private set; }
+    public string HashAtSequence { get; private set; } = string.Empty;
+
+    /// <summary>The entries removed with it: those after the checkpoint before it, up to and including this one's.</summary>
+    public long RowsPurged { get; private set; }
+
+    /// <summary>Every entry removed occurred before this, under <see cref="RetentionDays"/>.</summary>
+    public DateTime CutoffUtc { get; private set; }
+
+    public int RetentionDays { get; private set; }
+    public DateTime PurgedAtUtc { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditChainCheckpoint() { }
+
+    public static AuditChainCheckpoint Create(
+        string chainId, int epoch, long purgedThroughSequence, string hashAtSequence, long rowsPurged, DateTime cutoffUtc,
+        int retentionDays, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        var checkpoint = new AuditChainCheckpoint
+        {
+            ChainId = chainId,
+            Epoch = epoch,
+            PurgedThroughSequence = purgedThroughSequence,
+            HashAtSequence = hashAtSequence,
+            RowsPurged = rowsPurged,
+            CutoffUtc = AuditEpoch.TruncateToMilliseconds(cutoffUtc),
+            RetentionDays = retentionDays,
+            PurgedAtUtc = AuditEpoch.TruncateToMilliseconds(nowUtc),
+            KeyId = key.Id,
+        };
+        checkpoint.Mac = key.Mac(checkpoint.Canonical(key.Id));
+        return checkpoint;
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.CheckpointLabel)
+        .Text("ChainId", ChainId)
+        .Number("Epoch", Epoch)
+        .Number("PurgedThroughSequence", PurgedThroughSequence)
+        .Text("HashAtSequence", HashAtSequence)
+        .Number("RowsPurged", RowsPurged)
+        .Time("CutoffUtc", CutoffUtc)
+        .Number("RetentionDays", RetentionDays)
+        .Time("PurgedAtUtc", PurgedAtUtc)
+        .Id("KeyId", keyId)
+        .ToArray();
+}
+
+/// <summary>
+/// The retention one access chain is kept under (table <c>AuditRetentionStates</c>, roadmap 1.4 PR 5d): the days retention
+/// applies, and a cut saved but not yet applied with when retention first saw it. A longer period applies at once; a cut
+/// applies once it has waited <see cref="AuditRetention.CutDelay"/>, so nobody can shorten retention and remove their own
+/// entries the same day. MAC'd, so the wait cannot be shortened here by hand.
+/// </summary>
+public sealed class AuditRetentionState : IAuditIntegrityRecord
+{
+    public string ChainId { get; private set; } = string.Empty;
+    public int AppliedDays { get; private set; }
+    public int? PendingDays { get; private set; }
+    public DateTime? PendingSinceUtc { get; private set; }
+    public DateTime UpdatedUtc { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditRetentionState() { }
+
+    public static AuditRetentionState Create(string chainId) => new() { ChainId = chainId };
+
+    public void Set(int appliedDays, int? pendingDays, DateTime? pendingSinceUtc, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        AppliedDays = appliedDays;
+        PendingDays = pendingDays;
+        PendingSinceUtc = pendingSinceUtc is { } since ? AuditEpoch.TruncateToMilliseconds(since) : null;
+        UpdatedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.RetentionLabel)
+        .Text("ChainId", ChainId)
+        .Number("AppliedDays", AppliedDays)
+        .Number("PendingDays", PendingDays)
+        .Time("PendingSinceUtc", PendingSinceUtc)
+        .Time("UpdatedUtc", UpdatedUtc)
+        .Id("KeyId", keyId)
+        .ToArray();
+}
+
 /// <summary>The kinds of break the sealer and the verifier report (spec, "Breaks").</summary>
 public static class AuditBreakKinds
 {

@@ -23,6 +23,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     public DbSet<AuditChainHead> AuditChainHeads => Set<AuditChainHead>();
     public DbSet<AuditChainVerification> AuditChainVerifications => Set<AuditChainVerification>();
     public DbSet<AuditChainBreak> AuditChainBreaks => Set<AuditChainBreak>();
+    // Roadmap 1.4 PR 5d: how far retention removed each access chain's start, and the retention each is kept under.
+    public DbSet<AuditChainCheckpoint> AuditChainCheckpoints => Set<AuditChainCheckpoint>();
+    public DbSet<AuditRetentionState> AuditRetentionStates => Set<AuditRetentionState>();
 
     // Roadmap 1.5 (D1): the server's record of each signed-in session, keyed by the sid its cookie carries.
     public DbSet<Identity.UserSession> UserSessions => Set<Identity.UserSession>();
@@ -106,6 +109,25 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
             // A break is reported once, however many runs find it again.
             e.HasIndex(x => new { x.ChainId, x.Epoch, x.Sequence, x.Kind }).IsUnique();
+        });
+
+        builder.Entity<AuditChainCheckpoint>(e =>
+        {
+            e.ToTable("AuditChainCheckpoints");
+            // Two processes that purge the same chain at once cannot both record the same checkpoint.
+            e.HasKey(x => new { x.ChainId, x.Epoch, x.PurgedThroughSequence });
+            e.Property(x => x.ChainId).HasMaxLength(96);
+            e.Property(x => x.HashAtSequence).IsRequired().HasMaxLength(64);
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
+        });
+
+        builder.Entity<AuditRetentionState>(e =>
+        {
+            e.ToTable("AuditRetentionStates");
+            e.HasKey(x => x.ChainId);
+            e.Property(x => x.ChainId).HasMaxLength(96);
+            // Changes with every save, so a run that read an older state is refused rather than undoing a newer one.
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
         });
 
         builder.Entity<Identity.UserSession>(e =>

@@ -26,6 +26,8 @@ internal static class AuditCanonical
     public const string EpochLabel = "authority-records/audit/epoch/v1";
     public const string VerificationLabel = "authority-records/audit/verification/v1";
     public const string BreakLabel = "authority-records/audit/break/v1";
+    public const string CheckpointLabel = "authority-records/audit/checkpoint/v1";
+    public const string RetentionLabel = "authority-records/audit/retention/v1";
     public const string KeyCheckLabel = "authority-records/audit/key-check/v1";
     public const string IdentifierTokenLabel = "authority-records/audit/identifier-token/v1";
 

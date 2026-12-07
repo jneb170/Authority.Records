@@ -304,6 +304,15 @@ public sealed class AuditChainSealer(
 
         var sequence = head?.Sequence ?? 0;
         var hash = head?.Hash;
+        // Never below where retention removed the chain's start (PR 5d): with no head to trust, the walk below would
+        // otherwise start at 1, find nothing there, and give the next row a place a removed one held. The verifier reports
+        // a checkpoint it cannot trust.
+        if (await AuditCheckpoints.TrustedAsync(auth, keys, chainId, epoch, lineageStart, untrusted: null, cancellationToken) is { } checkpoint
+            && checkpoint.PurgedThroughSequence > sequence)
+        {
+            sequence = checkpoint.PurgedThroughSequence;
+            hash = checkpoint.HashAtSequence;
+        }
         var links = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.ChainId == chainId && r.ChainSequence != null);
         while (true)
