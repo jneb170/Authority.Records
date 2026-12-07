@@ -140,8 +140,6 @@ public sealed record PublicEarlierIssues(
 /// </summary>
 public sealed class PublicLineHistory(IReadOnlySet<int> withheld, Func<int, int, bool> printed)
 {
-    public static readonly PublicLineHistory None = new(new HashSet<int>(), (_, _) => false);
-
     /// <summary>The positions of the figures an earlier issue withheld.</summary>
     public IReadOnlySet<int> Withheld { get; } = withheld;
 
@@ -369,33 +367,38 @@ public static class PublicSuppressionRules
 
             var line = view.Seen.Select(v => v ?? 0).ToArray();
             var tried = 0;
-            foreach (var sum in sums.Reachable)
-            {
-                var rest = hidden - sum;
-                if (rest < 0)
-                    break;
-                var ways = sums.Ways(sum);
-                foreach (var figures in Splits(others, rest, marks, span))
+            // With three or more other withheld figures the full search tries every split of the first sum before the
+            // next, so it can run past the limit before a "fewer than" figure takes a second value: narrow passes first
+            // try a few values of each figure for every sum. Each pass depends on nothing the reader cannot see.
+            int[] breadths = others.Length > 2 ? [2, 8, int.MaxValue] : [int.MaxValue];
+            foreach (var breadth in breadths)
+                foreach (var sum in sums.Reachable)
                 {
-                    for (var k = 0; k < others.Length; k++)
-                        line[others[k]] = figures[k];
-                    foreach (var way in ways)
+                    var rest = hidden - sum;
+                    if (rest < 0)
+                        break;
+                    var ways = sums.Ways(sum);
+                    foreach (var figures in Splits(others, rest, marks, span, breadth))
                     {
-                        if (++tried > ReaderCheckLimit)
-                            return false;
-                        for (var k = 0; k < smalls.Length; k++)
-                            line[smalls[k]] = way[k];
-                        if (Choose(line) is not { } again || !again.SequenceEqual(view.Cells))
-                            continue;
-                        for (var k = 0; k < smalls.Length; k++)
-                            smallsFound[k].Add(way[k]);
                         for (var k = 0; k < others.Length; k++)
-                            othersFound[k].Add(figures[k]);
-                        if (Enough())
-                            return true;
+                            line[others[k]] = figures[k];
+                        foreach (var way in ways)
+                        {
+                            if (++tried > ReaderCheckLimit)
+                                return false;
+                            for (var k = 0; k < smalls.Length; k++)
+                                line[smalls[k]] = way[k];
+                            if (Choose(line) is not { } again || !again.SequenceEqual(view.Cells))
+                                continue;
+                            for (var k = 0; k < smalls.Length; k++)
+                                smallsFound[k].Add(way[k]);
+                            for (var k = 0; k < others.Length; k++)
+                                othersFound[k].Add(figures[k]);
+                            if (Enough())
+                                return true;
+                        }
                     }
                 }
-            }
             return false;
         }
 
@@ -403,9 +406,10 @@ public static class PublicSuppressionRules
         /// Splits of <paramref name="rest"/> among the withheld figures at <paramref name="others"/>: a figure an earlier issue
         /// withheld any value, another 0 or at least the minimum (a figure under it would print "fewer than"), and neither a
         /// value an earlier issue printed for it (it would then be known). Every figure but the last is tried near 0 and the
-        /// minimum, near <paramref name="rest"/> and next to each printed figure; the last takes what is left.
+        /// minimum, near <paramref name="rest"/> and next to each printed figure (at most <paramref name="breadth"/> of them,
+        /// smallest first); the last takes what is left.
         /// </summary>
-        private IEnumerable<int[]> Splits(int[] others, int rest, int[] marks, int span)
+        private IEnumerable<int[]> Splits(int[] others, int rest, int[] marks, int span, int breadth)
         {
             var figures = new int[others.Length];
             bool Allowed(int k, int value) =>
@@ -437,7 +441,7 @@ public static class PublicSuppressionRules
                     for (var v = mark - 1; v <= mark + 1; v++)
                         if (v >= 0 && v <= left)
                             values.Add(v);
-                foreach (var value in values.Where(v => Allowed(k, v)))
+                foreach (var value in values.Where(v => Allowed(k, v)).Take(breadth))
                 {
                     figures[k] = value;
                     foreach (var split in From(k + 1, left - value))

@@ -188,6 +188,19 @@ public sealed class PublicOutputRulesTests
         Assert.Empty(WorkedOut(figures, minimum, limit, totalKnown: true, l => PublicSuppressionRules.Line(l, minimum, printedBefore)));
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(20)]
+    public void A_correction_with_many_figures_an_earlier_issue_withheld_still_shows_its_fewer_than_figures(int minimum)
+    {
+        // Seven races, four of them withheld by an earlier issue: the reader's check must find the lines that print the
+        // same within ReaderCheckLimit, not run out of it and withhold the line whole.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([300, 2, 250, 40, 0, 7, 1], minimum, new HashSet<int> { 0, 2, 3, 4 }, null);
+        Assert.Equal(Small, cells[1]);
+        Assert.Equal(Small, cells[6]);
+        Assert.False(withholdTotal);
+    }
+
     [Fact]
     public void A_figure_an_earlier_issue_printed_unchanged_protects_nothing_so_the_line_is_withheld_where_nothing_else_can_be()
     {
@@ -217,7 +230,10 @@ public sealed class PublicOutputRulesTests
         // The most the rules do: every figure and the total withheld.
         Assert.Equal([Complement, Complement, Complement], cells);
         Assert.True(withholdTotal);
-        // The limit: with the 16 from the arrests table, a reader who assumes M and F as first issued gives U as 16 − 10 − 5.
+        // The limit: the first issue printed M and F, and with the 16 from another table a reader who assumes them unchanged
+        // gives U as 16 − 10 − 5.
+        var (first, _) = PublicSuppressionRules.Line([10, 5, 0], 5, null, null);
+        Assert.Equal([None, None, None], first);
         Assert.Equal(1, 16 - 10 - 5);
     }
 

@@ -76,8 +76,9 @@ internal static class PublicStatistics
         if (table.Demographic)
             notes.Add($"A figure from 1 to {minimum - 1} prints as \"fewer than {minimum}\", and other figures, or the total, are withheld where " +
                       "they, the total, an earlier issue or another table of the year could give that figure back, even to a reader who knows " +
-                      $"these rules. Where a line's total is under {minimum}, or a figure could still be given back, every figure of the line " +
-                      "prints as withheld.");
+                      $"these rules. Where a line's total is under {minimum}, a figure could still be given back, or the line is one of a few always " +
+                      "withheld so that such a line never stands alone, every figure of the line prints as withheld; and a figure an earlier " +
+                      "issue withheld prints as withheld.");
         notes.Add(table.Key == PublicTables.OffensesByArea
             // The owner's ruling of 6 December (ruling 1): the area table counts only what the media blotter shows by place.
             ? "These figures count only the reports the media blotter shows with a place, so they are smaller than the agency's NIBRS " +
