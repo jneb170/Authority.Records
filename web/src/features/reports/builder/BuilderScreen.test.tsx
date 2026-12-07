@@ -852,8 +852,10 @@ it('names the charges of a report shown in words, and counts its officers for a 
 });
 
 it("names a shared report's officers to a sharee who holds reports.officer, reading only the filter's own values", async () => {
-  // The owner's ruling of 6 December 2026 on #496: a sharee without reports.build sees the officers' names.
+  // The owner's ruling of 6 December 2026 on #496: a sharee without reports.build sees the officers' names. Their
+  // catalog holds no builder source (the server's, for a reader without reports.build), so the field is not in it.
   permissions = ['reports.run', 'reports.officer', 'citation.read', 'charge.read'];
+  hiddenSources = catalog.sources.map((s) => s.key);
   saved = byOfficer({
     isMine: false,
     ownerUserId: 'other',
@@ -870,9 +872,7 @@ it("names a shared report's officers to a sharee who holds reports.officer, read
   const { container } = mount({ savedId: 'r1' });
   await screen.findByRole('heading', { name: 'Violations by officer' });
   // The named officer, the filter's "none", and a value the server does not name counted, never shown as a key.
-  expect(
-    await screen.findByText('Officer on the citation (D16): ANA RIVERA (77), Not recorded, 1 more value'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText('Officer: ANA RIVERA (77), Not recorded, 1 more value')).toBeInTheDocument();
   expect(screen.queryByText(/GONE|name:/)).toBeNull();
   // Only the filter's own values are asked about, once each; the whole list is never read.
   expect(officerNameReads).toEqual([['badge:GONE', 'name:n1']]);
@@ -882,6 +882,7 @@ it("names a shared report's officers to a sharee who holds reports.officer, read
 
 it("names a shared report's investigators to a sharee who holds reports.officer and the cases' reads", async () => {
   permissions = ['reports.run', 'reports.officer', 'incident.read', 'case.read'];
+  hiddenSources = catalog.sources.map((s) => s.key);
   saved = savedReport({
     name: 'Cases by investigator',
     isMine: false,

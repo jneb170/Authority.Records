@@ -143,14 +143,14 @@ public static class ReportApiEndpoints
         }
     }
 
+    /// <summary>The keys asked about, or null for the whole list: no <c>keys</c> in the query string is the whole list.</summary>
+    private static IReadOnlyList<string>? PeopleKeys(string[]? keys) => keys is { Length: > 0 } ? keys : null;
+
     /// <summary>
     /// The custom report builder (roadmap 1.28, PR 7): running a definition, a saved report or a list of records, and saving,
     /// sharing and deleting reports and code groups. Each route sends one MediatR request; whoever runs a report sees only
     /// what they may see (D10, D25).
     /// </summary>
-    /// <summary>The keys asked about, or null for the whole list: no <c>keys</c> in the query string is the whole list.</summary>
-    private static IReadOnlyList<string>? PeopleKeys(string[]? keys) => keys is { Length: > 0 } ? keys : null;
-
     private static void MapBuilder(RouteGroupBuilder reports)
     {
         const string definition = "A definition is a source (incidents, offenses, victims, arrests, arrest-charges, citations, violations or "
