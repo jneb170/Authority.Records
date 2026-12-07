@@ -135,8 +135,9 @@ between (1.25 PR 5).
   victim pseudonym moves it). A client sends the version of the newest read whose entry is
   still the one its editor opened on, else the one it opened with: a withdrawal changes a
   screened entry (a name id, text), so it never carries an editor across one, and the
-  record's own save meanwhile does not refuse it. A version sent for an arrest's or a
-  citation's entry is a 400. A command that writes the record's own
+  record's own save meanwhile does not refuse it. An arrest's or a citation's entry has no
+  incident version (no route saves one yet); a command that sends one for it is refused as
+  invalid. A command that writes the record's own
   columns does move it: a description recorded in a name's profile panel changes the
   name's current descriptors, which the name's save also writes.
 - **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
