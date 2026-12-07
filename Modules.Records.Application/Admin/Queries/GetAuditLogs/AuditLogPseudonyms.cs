@@ -45,8 +45,8 @@ internal sealed record AuditRowRecords(
 /// arrest's incidents. A name's own rows keep their text, and so do an arrest's and a citation's unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
 /// 7 December 2026).
-/// The pseudonyms, the links and the cases are read past the tenant filters, only to decide, so the super-user's viewer,
-/// which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
+/// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
+/// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>
 internal sealed class AuditLogPseudonyms
 {
