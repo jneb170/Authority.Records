@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// by a jurisdiction admin only (<see cref="Permissions.AgencySetUp"/>).
 /// </summary>
 /// <remarks>
-/// The defaults are written in <c>app.db</c> first, under the new agency's id, and the agency is created afterwards in
+/// The defaults are written in the records database first, under the new agency's id, and the agency is created afterwards in
 /// the identity store, active, with the caller as a member (so they can add its first administrator on the Users page).
 /// A failure part way therefore leaves no agency, never one without its defaults; rows written for an agency that was
 /// never created are read by nothing.

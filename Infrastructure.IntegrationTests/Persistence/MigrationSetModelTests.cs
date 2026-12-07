@@ -49,15 +49,16 @@ public sealed class MigrationSetModelTests
             $"The {provider} migration set for the accounts database no longer matches the model.");
     }
 
-    // The account import (LegacyAuthImport) copies auth.db only into databases that hold no row once migrated. A row a
-    // migration inserts (HasData, InsertData, or an INSERT in raw SQL) would make the cutover skip the import and leave the
-    // seeder to replace every account, with the deploy still green (access review of 1.6D PR 6). Until PR 8 removes the
-    // import, reference rows come from the seeder; delete this test with LegacyAuthImport.
+    // A new or reset records database must hold no row once migrated (roadmap 1.4 PR 5): the start reads "empty" as the
+    // demo's nightly reset and moves the audit chain heads to a new epoch. A row a migration inserts (HasData, InsertData, or
+    // an INSERT in raw SQL) would keep the old epoch's heads after every reset, and the new chains would be reported as the
+    // old ones deleted. Reference rows a fresh database needs come from the seeder (runbook, "Migrations", rule 2). The accounts
+    // database is not checked: nothing decides by whether it is empty since 1.6D PR 8 removed the account import.
     //
     // One kind of INSERT cannot do that: an INSERT ... SELECT that copies from rows an agency stored, in a table no
     // migration fills. It writes nothing into a new database. Each is named below with the table it reads from, and
-    // RestrictedJuvenileGrantTests.A_new_database_holds_no_row_in_any_table_once_migrated proves the import's own
-    // condition on a real PostgreSQL, whatever a migration's SQL says: once migrated, a new database holds no row.
+    // RestrictedJuvenileGrantTests.A_new_database_holds_no_row_in_any_table_once_migrated proves the condition on a real
+    // PostgreSQL, whatever a migration's SQL says: once migrated, a new records database holds no row.
     private static readonly IReadOnlyDictionary<string, string> InsertsThatCopyStoredRows = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         // The audit row for each edited role that gains restricted.juvenile (roadmap 1.3, RestrictedJuvenileGrant).
@@ -79,40 +80,32 @@ public sealed class MigrationSetModelTests
         && !sql.Contains("VALUES", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
-    public void Neither_migration_set_inserts_a_row_while_the_account_import_exists()
+    public void The_records_migrations_insert_no_row()
     {
-        _ = typeof(LegacyAuthImport);
-
-        var appOptions = new DbContextOptionsBuilder<AppDbContext>();
-        DependencyInjection.ConfigureProvider(appOptions, DatabaseProvider.Postgres, isAuth: false, Configuration());
-        var authOptions = new DbContextOptionsBuilder<AuthDbContext>();
-        DependencyInjection.ConfigureProvider(authOptions, DatabaseProvider.Postgres, isAuth: true, Configuration());
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: false, Configuration());
 
         using var app = new AppDbContext(
-            appOptions.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
-        using var auth = new AuthDbContext(authOptions.Options);
+            options.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
 
-        var found = new List<string>();
-        foreach (DbContext context in new DbContext[] { app, auth })
+        var found = app.GetService<IDesignTimeModel>().Model.GetEntityTypes()
+            .Where(e => e.GetSeedData().Any())
+            .Select(e => $"HasData on {e.DisplayName()}")
+            .ToList();
+
+        var migrations = app.GetService<IMigrationsAssembly>();
+        foreach (var (id, type) in migrations.Migrations)
         {
-            var name = context.GetType().Name;
-            found.AddRange(context.GetService<IDesignTimeModel>().Model.GetEntityTypes()
-                .Where(e => e.GetSeedData().Any())
-                .Select(e => $"{name}: HasData on {e.DisplayName()}"));
-
-            var migrations = context.GetService<IMigrationsAssembly>();
-            foreach (var (id, type) in migrations.Migrations)
-            {
-                var operations = migrations.CreateMigration(type, context.Database.ProviderName!).UpOperations;
-                found.AddRange(operations.OfType<InsertDataOperation>().Select(o => $"{name}: {id} inserts into {o.Table}"));
-                found.AddRange(operations.OfType<SqlOperation>()
-                    .Where(o => o.Sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase) && !CopiesStoredRowsOnly(id, o.Sql))
-                    .Select(_ => $"{name}: {id} has an INSERT in its SQL"));
-            }
+            var operations = migrations.CreateMigration(type, app.Database.ProviderName!).UpOperations;
+            found.AddRange(operations.OfType<InsertDataOperation>().Select(o => $"{id} inserts into {o.Table}"));
+            found.AddRange(operations.OfType<SqlOperation>()
+                .Where(o => o.Sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase) && !CopiesStoredRowsOnly(id, o.Sql))
+                .Select(_ => $"{id} has an INSERT in its SQL"));
         }
 
         Assert.True(found.Count == 0,
-            "A migration would insert rows, so the 1.6D account import would never run: " + string.Join("; ", found));
+            "A records migration would insert rows, so a reset records database would not read as empty and the audit chain " +
+            "heads would not move to a new epoch: " + string.Join("; ", found));
     }
 
     private static IConfiguration Configuration() => new ConfigurationBuilder()

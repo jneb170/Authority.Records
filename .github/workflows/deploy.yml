@@ -584,9 +584,9 @@ jobs:
   #
   # Migrations apply on app startup, so there is no CI migrate step. The image keeps its
   # records in PostgreSQL, in the compose file's db container (DefaultDatabaseProvider in the
-  # Dockerfile, since roadmap 1.6D's cutover). Until 1.6D PR 8, deploy.sh also still handles
-  # an image from before the cutover, which kept them in SQLite files on the instance's
-  # Docker volume (Documents/specs/1.6D-postgresql.md, section 8).
+  # Dockerfile, since roadmap 1.6D's cutover). Since 1.6D PR 8 deploy.sh starts no other
+  # kind of image: one from before the cutover, which kept them in SQLite files, is refused
+  # before anything is stopped (Documents/specs/1.6D-postgresql.md, section 8).
   #
   # The site is a public demo that anyone may open at any time, so a deploy that
   # breaks it must not stay live (roadmap item 0.1):

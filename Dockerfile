@@ -53,30 +53,23 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
-# The records and the accounts are in PostgreSQL since the 1.6D cutover: the db container in
+# The records and the accounts are in PostgreSQL (roadmap 1.6D): the db container in
 # deploy/aws/docker-compose.yml, with the connection strings in postgres.env on the host (deploy.sh writes it).
 #
-# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): while neither PostgreSQL database holds a row (the cutover's
-# first start, or a start after one whose import failed), the accounts are copied from this SQLite file, the demo's
-# accounts before the cutover, into the accounts database. Only the PostgreSQL start-up reads it; once the databases
-# hold rows it is never read again.
-#
 # Persistent state lives on Docker volumes mounted at these paths:
-#   /data/db              The SQLite files from before the cutover (auth.db is read once by the import)
 #   /data/keys            ASP.NET Core Data Protection keys (auth cookies, antiforgery)
 #   /data/uploads         Mugshot uploads (LocalMugshotStorageService). Outside the web
 #                         root: images are only served by the authorized /mugshots endpoint.
 # Creating them here, owned by the non-root user, means new named volumes inherit
 # that ownership on first mount.
-RUN mkdir -p /data/db /data/keys /data/uploads/mugshots \
+RUN mkdir -p /data/keys /data/uploads/mugshots \
  && chown -R "$APP_UID" /data
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
     DefaultDatabaseProvider=Postgres \
     DataProtection__KeysPath=/data/keys \
-    Mugshots__StoragePath=/data/uploads/mugshots \
-    LegacyAuthImport__SqlitePath=/data/db/auth.db
+    Mugshots__StoragePath=/data/uploads/mugshots
 
 # The commit the image was built from, reported by GET /health so the deploy can confirm
 # the new version is the one answering. Last, so a new commit does not invalidate the

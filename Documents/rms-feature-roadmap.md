@@ -205,7 +205,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.3R-role-editor-and-units.md`, thirteen build PRs; re-sized to L and its questions decided on 7 December 2026): default roles editable today; custom roles, dated role assignments and the screens not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | In progress: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence built (row MACs, hash chains, the verifier); identifiers in criteria and account rows kept only as keyed tokens; `audit.manage` and the audit settings built (audit-read and integrity rows shown to audit managers only; given once to Admin roles agencies edited before it); retention, alerting and audit search remain (`Documents/specs/1.4-complete-audit.md`) |
 | 1.5 | Session and password hardening | 1 | M | 4 | Partial |
-| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code removed (PR 7); the account import and the deploy script's SQLite handling still to remove (PR 8) |
+| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | Done: the demo runs PostgreSQL since the cutover (PR 6), with its accounts carried over; SQL Server retired (PR 7); the account import and the deploy script's SQLite handling removed (PR 8) (`Documents/specs/1.6D-postgresql.md`) |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
@@ -214,7 +214,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.12-location-index.md`, ten build PRs; re-sized from M to L by the owner on 7 December 2026): location kinds with intersections, numeric coordinates with a source and the legacy text read in the background, a per-agency geofile of dated boundary versions, areas stamped on reports at their event date, premise hazard notes kept to the writing agency, duplicate detection and search by block, area and distance |
-| 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
+| 1.13 | Organization index | 1 | L | 3 | Specified, not yet built (`Documents/specs/1.13-organization-index.md`, six build PRs; re-sized from M to L by the owner on 7 December 2026): organizations stay in the name index with a fixed type (no gang type, no membership), closed date, dated legal, trade and prior names, premises, business identifiers, dated and reviewed contacts, matching at the premises, a review list for existing business names, organizations at a location for 1.12, organizations as NIBRS victims |
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in seven build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
@@ -266,6 +266,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
+| 4.12 | Gang intelligence under CCP ch. 67 and 28 CFR Part 23 | 4 | L | 2 | Not built; built only if an agency asks, with its own specification (owner, 7 December 2026) |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Built: a user sets their own New, Modify, Save and Release shortcuts, or resets one to the agency's, on "My shortcuts" in the React app (`/app/settings/shortcuts`; `GET`/`PUT /api/v1/me/hotkeys`). Kept per user and agency in `UserHotkeyOverrides` (the app database, as pins are); the classic pages and the React app both read the result (`/agency/settings` `hotkeys` is what applies to the caller). A key the browser keeps, the command palette's Ctrl+K, a malformed shortcut or one two actions would share is refused on its field |
@@ -304,7 +305,7 @@ issue's latest status comment has the detail.
 
 ### 0.1 Always-on public demo
 
-Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and a nightly run (`.github/workflows/nightly.yml`) that deploys `master` when it moved and resets the demo to the seeded data (`.github/workflows/demo-reset.yml`), with a visitor check that emails on failure; the hourly check is now run on demand only (development efficiency plan, A7). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and a nightly run (`.github/workflows/nightly.yml`) that deploys `master` when it moved and resets the demo to the seeded data (`.github/workflows/demo-reset.yml`), with a visitor check that emails on failure; the hourly check is now run on demand only (development efficiency plan, A7). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; the reset moved to PostgreSQL with 1.6D (done)
 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).
@@ -527,7 +528,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`); the cutover (PR 6): one PostgreSQL migration set per context, the image, the local demo and the accessibility crawl on PostgreSQL, SQL Server refused; SQL Server retired (PR 7): its provider, package, tool, script and connection settings deleted, and the entity configurations written for PostgreSQL. Still to do: the SQLite handling in the deploy script and the account import (PR 8) · Depends on: builds on decision D2
+Effort M · Value 5 · Status: done, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshotted, rolled back and reset both SQLite files and PostgreSQL databases until PR 8 (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`, deleted in PR 8 once it had run); the cutover (PR 6): one PostgreSQL migration set per context, the image, the local demo and the accessibility crawl on PostgreSQL, SQL Server refused; SQL Server retired (PR 7): its provider, package, tool, script and connection settings deleted, and the entity configurations written for PostgreSQL; the close-out (PR 8): the account import deleted, `deploy/aws/deploy.sh` PostgreSQL only (an image from before the cutover is refused), and the app no longer mounts the SQLite files' volume, which the owner deletes (the runbook's "Back up") · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -621,7 +622,7 @@ month in which it was destroyed between sessions is under about $10.
 
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, SQLite, daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
+Effort L · Value 5 · Status: single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
 asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency
@@ -724,7 +725,12 @@ district is built on request only, if an agency asks for it (owner, 7 December 2
 
 ### 1.13 Organization index
 
-Effort M · Value 3 · Status: planned · See `Documents/master-indices-plan.md`, phase 6
+Effort L · Value 3 · Status: specified in `Documents/specs/1.13-organization-index.md`, not yet built · See `Documents/master-indices-plan.md`, phase 6
+
+Businesses, schools, financial institutions, government bodies, other agencies, religious and nonprofit organizations,
+kept in the name index with a fixed type, dated names and premises, identifiers and key-holder contacts. Gangs are not
+recorded here: a gang designation needs its own legal process (Code Crim. Proc. ch. 67 in Texas) and would be its own
+item (4.12), built on request.
 
 ### 1.14 Search across all indices
 
@@ -1171,6 +1177,7 @@ asks for it or when the tiers above are done.
 | 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |
 | 4.10 | Explicit cross-agency sharing | L | 3 | Sharing agreements and a log of every shared record; needed by the second stage of 3.3 |
 | 4.11 | Agency-defined custom fields | L | 4 | Raised from 3 because configurability is a product rule; scheduled, not pilot-driven. Builds on 1.26: fields are declared per record type with a type, a required flag and, for choice fields, a code table, and are included in setup, export and import. They appear in prints, exports, search and the API, never in state or FBI submissions. Harms data quality if overused, so prefer a standard field where one exists |
+| 4.12 | Gang intelligence under Code Crim. Proc. ch. 67 and 28 CFR Part 23 | L | 2 | Not built, and built only on an agency's request (owner, 7 December 2026), with its own specification: ch. 67's entry criteria, review and removal and Part 23's submission, review and purge rules. 1.13 records no gang type, membership, symbols or territory; automated gang scoring stays out (see "Deliberately not building") |
 
 ## Tier 5: Low value, low effort
 
