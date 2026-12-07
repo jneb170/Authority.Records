@@ -270,9 +270,9 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         public Task<Guid> SaveOffenseAsync(Guid incidentId, Guid? offenseId, string offenseCode, IncidentOffenseDetails details) => throw new NotSupportedException();
         public Task RemoveOffenseAsync(Guid incidentId, Guid offenseId) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId) => throw new NotSupportedException();
-        public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null) => throw new NotSupportedException();
+        public Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null, Guid? expectedVersion = null) => throw new NotSupportedException();
         public Task RemoveVictimAsync(Guid incidentId, Guid victimId) => throw new NotSupportedException();
-        public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null) => throw new NotSupportedException();
+        public Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null, Guid? expectedVersion = null) => throw new NotSupportedException();
         public Task<Guid> AddUnknownOffenderAsync(Guid incidentId) => throw new NotSupportedException();
         public Task RemoveOffenderAsync(Guid incidentId, Guid offenderId) => throw new NotSupportedException();
         public Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft) => throw new NotSupportedException();

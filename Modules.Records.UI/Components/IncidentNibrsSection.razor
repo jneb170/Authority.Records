@@ -721,7 +721,7 @@
     private Task SaveVictimAsync()
     {
         var form = _victim;
-        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
+        return RunAsync(() => NibrsService.SaveVictimAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId, form.IncidentVersion));
     }
 
     // ---------------------------------------------------------------------
@@ -859,7 +859,7 @@
     private Task SaveOffenderAsync()
     {
         var form = _offender;
-        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId));
+        return RunAsync(() => NibrsService.SaveOffenderAsync(IncidentId, form.Id, form.ToDetails(), form.OpenedNameId, form.IncidentVersion));
     }
 
     // ---------------------------------------------------------------------
@@ -1343,6 +1343,13 @@
 
         /// <summary>A victim with a pseudonym the user may not see (roadmap 1.27): no name id came, and none may be chosen.</summary>
         public bool NameWithheld { get; init; }
+
+        /// <summary>
+        /// The incident's version the segment was read with, kept from when the form was opened (roadmap 1.27 follow-up). The
+        /// save sends it, so a form opened before a victim's pseudonym was withdrawn is refused rather than saving the
+        /// screened copy over the segment or unlinking the hidden person. A reload after the page's own save does not move it.
+        /// </summary>
+        public Guid? IncidentVersion { get; init; }
         public string? Age { get; set; }
         public string? Sex { get; set; }
         public string? Race { get; set; }
@@ -1376,6 +1383,7 @@
                 OpenedNameId = d.NameId,
                 NameDisplay = v.NameDisplay,
                 NameWithheld = d.NameId is null && v.Pseudonym is not null,
+                IncidentVersion = v.IncidentVersion,
                 Age = d.Age,
                 Sex = d.Sex,
                 Race = d.Race,
@@ -1439,6 +1447,7 @@
             OpenedNameId = o.Details.NameId,
             NameDisplay = o.NameDisplay,
             NameWithheld = o.Details.NameId is null && o.Pseudonym is not null,
+            IncidentVersion = o.IncidentVersion,
             Age = o.Details.Age,
             Sex = o.Details.Sex,
             Race = o.Details.Race,

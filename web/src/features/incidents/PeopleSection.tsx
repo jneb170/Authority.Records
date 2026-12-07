@@ -474,6 +474,11 @@ function PersonRowForm({
   const formId = `person-row-${p.involvementId}`;
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
+  // The incident's version the row was read with when the editor opened, kept with the values it filled (roadmap 1.27
+  // follow-up): the save sends it, so a row opened before a victim's pseudonym was withdrawn is refused (409
+  // `concurrency`) rather than saving the screened description over the recorded one. A refetch meanwhile changes
+  // neither.
+  const [incidentVersion] = useState(() => p.incidentVersion ?? null);
   const [issues, setIssues] = useState<Partial<Record<PersonRowField, string>>>({});
   // The server's validation messages that name no field of the row, listed in the summary.
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -510,7 +515,10 @@ function PersonRowForm({
     setProblem(undefined);
     setSending(true);
     try {
-      const saved = await updatePerson(incidentId, p.involvementId, toUpdateRequest(values, takesAge));
+      const saved = await updatePerson(incidentId, p.involvementId, {
+        ...toUpdateRequest(values, takesAge),
+        expectedVersion: incidentVersion,
+      });
       await onSaved(saved.involvementId);
     } catch (err) {
       // The server's field errors on their fields; anything else (a refusal by rule) above the form.

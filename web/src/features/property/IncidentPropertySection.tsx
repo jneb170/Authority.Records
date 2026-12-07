@@ -1024,6 +1024,10 @@ function FactsForm({
     shouldFocusError: false,
     defaultValues: factsOf(entry),
   });
+  // The incident's version the entry was read with when the form opened, kept with the facts it filled (roadmap 1.27
+  // follow-up): the save sends it, so a form opened before a victim's pseudonym was withdrawn is refused (409
+  // `concurrency`) rather than saving the screened remarks, or the missing owner, over the ones recorded.
+  const [incidentVersion] = useState(() => entry.incidentVersion ?? null);
   const { control, handleSubmit, formState } = form;
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -1035,7 +1039,12 @@ function FactsForm({
       setProblem(undefined);
       setUnplaced([]);
       try {
-        await saveReportFacts(incidentId, entry.involvementId, toFacts(v, entry.propertyDescriptionCode));
+        await saveReportFacts(
+          incidentId,
+          entry.involvementId,
+          toFacts(v, entry.propertyDescriptionCode),
+          incidentVersion,
+        );
         await onSaved();
       } catch (e) {
         const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => {

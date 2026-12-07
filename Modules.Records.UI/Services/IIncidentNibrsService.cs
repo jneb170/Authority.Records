@@ -13,11 +13,16 @@ public interface IIncidentNibrsService
     Task<IReadOnlyList<string>> AddOffensesFromChargesAsync(Guid incidentId);
 
     /// <param name="openedNameId">The name the victim was linked to when the form was opened; the save is refused if it has since moved.</param>
-    Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null);
+    /// <param name="expectedVersion">
+    /// The incident's version the victim was read with (<c>IncidentVictimDto.IncidentVersion</c>); a change saved over a newer
+    /// one is refused as stale, as after a victim's pseudonym is withdrawn (roadmap 1.27 follow-up).
+    /// </param>
+    Task<Guid> SaveVictimAsync(Guid incidentId, Guid? victimId, IncidentVictimDetails details, Guid? openedNameId = null, Guid? expectedVersion = null);
     Task RemoveVictimAsync(Guid incidentId, Guid victimId);
 
     /// <param name="openedNameId">The name the offender was linked to when the form was opened; the save is refused if it has since moved.</param>
-    Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null);
+    /// <param name="expectedVersion">As for a victim: the offender's <c>IncidentVersion</c>.</param>
+    Task<Guid> SaveOffenderAsync(Guid incidentId, Guid? offenderId, IncidentOffenderDetails details, Guid? openedNameId = null, Guid? expectedVersion = null);
     Task<Guid> AddUnknownOffenderAsync(Guid incidentId);
     Task RemoveOffenderAsync(Guid incidentId, Guid offenderId);
 

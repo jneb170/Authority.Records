@@ -86,11 +86,14 @@ export interface NibrsSectionProps {
 /**
  * The editor open, if any: `base` is the entry as it was opened (entrySnapshot), empty for a new one; `form` is the form
  * it opened with and `typed` what it holds now, kept here so an editor that moves (its entry removed meanwhile) keeps it.
+ * `version` is the incident's version the victim or offender was read with when the editor opened (roadmap 1.27
+ * follow-up): the save sends it back, so an editor opened before a victim's pseudonym was withdrawn is refused (409
+ * `concurrency`) rather than saving the screened entry, or its missing name, over the one recorded.
  */
 type Open =
   | { kind: 'offense'; key: string; base: string; form: OffenseForm; typed?: OffenseForm }
-  | { kind: 'victim'; key: string; base: string; form: VictimForm; typed?: VictimForm }
-  | { kind: 'offender'; key: string; base: string; form: OffenderForm; typed?: OffenderForm };
+  | { kind: 'victim'; key: string; base: string; form: VictimForm; typed?: VictimForm; version?: string | null }
+  | { kind: 'offender'; key: string; base: string; form: OffenderForm; typed?: OffenderForm; version?: string | null };
 
 type Entry = { id: string; details: unknown; offenseCode?: string };
 
@@ -339,14 +342,22 @@ export function NibrsSection({
             onSave={async (form) => {
               const details = toVictimDetails(form, nibrs, codes);
               if (form.id) await ensureUnchanged('victim', form.id, o.base);
-              if (form.id) await updateVictim(id, form.id, details, form.openedNameId);
+              if (form.id) await updateVictim(id, form.id, details, form.openedNameId, o.version ?? null);
               else await addVictim(id, details);
               await saved('Victim saved.');
             }}
           />
         )}
         onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
-        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v) })}
+        onEdit={(v) =>
+          openEditor({
+            kind: 'victim',
+            key: v.id,
+            base: entrySnapshot(v),
+            form: victimFormFrom(v),
+            version: v.incidentVersion,
+          })
+        }
         onRemove={(v) => setRemoval({ kind: 'victim', id: v.id, label: `victim ${v.sequenceLabel}`, note: '' })}
       />
 
@@ -366,7 +377,7 @@ export function NibrsSection({
             onSave={async (form) => {
               const details = toOffenderDetails(form);
               if (form.id) await ensureUnchanged('offender', form.id, o.base);
-              if (form.id) await updateOffender(id, form.id, details, form.openedNameId);
+              if (form.id) await updateOffender(id, form.id, details, form.openedNameId, o.version ?? null);
               else await addOffender(id, details);
               await saved('Offender saved.');
             }}
@@ -379,7 +390,15 @@ export function NibrsSection({
             () => 'Recorded that nothing is known about the offenders (00).',
           )
         }
-        onEdit={(o) => openEditor({ kind: 'offender', key: o.id, base: entrySnapshot(o), form: offenderFormFrom(o) })}
+        onEdit={(o) =>
+          openEditor({
+            kind: 'offender',
+            key: o.id,
+            base: entrySnapshot(o),
+            form: offenderFormFrom(o),
+            version: o.incidentVersion,
+          })
+        }
         onRemove={(o) =>
           setRemoval({
             kind: 'offender',

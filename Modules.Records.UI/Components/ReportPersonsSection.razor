@@ -432,9 +432,12 @@
             return;
         try
         {
-            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again.
+            // Role and details are one save: if anything is refused, nothing changes and the row can be saved again. The
+            // incident's version is the one the row was read with when Edit was pressed (_editing is that read, kept through
+            // reloads), so a row opened before a victim's pseudonym was withdrawn is refused (roadmap 1.27 follow-up).
             bool? statement = _editStatement switch { "yes" => true, "no" => false, _ => null };
-            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription);
+            await PersonService.UpdateAsync(_editing.InvolvementId, _editRoleId.Value, statement, _editAgeLow, _editAgeHigh, _editDescription,
+                _editing.IncidentVersion);
 
             Show("Person updated.", isError: false);
             _editing = null;
