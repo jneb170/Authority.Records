@@ -39,6 +39,7 @@ public sealed class UserSessionTests : IDisposable
     private readonly RecordingAuthentication _auth = new();
     private readonly CapturingAuditWriter _audit = new();
     private readonly Clock _clock = new(Start);
+    private readonly SettableLimits _limits = new();
     private readonly SwitchableStore _store;
 
     public UserSessionTests()
@@ -61,6 +62,7 @@ public sealed class UserSessionTests : IDisposable
         services.AddSingleton<SessionStore>();
         services.AddSingleton<SwitchableStore>();
         services.Replace(ServiceDescriptor.Singleton<ISessionStore>(sp => sp.GetRequiredService<SwitchableStore>()));
+        services.Replace(ServiceDescriptor.Singleton<ISessionLimits>(_limits));
         _provider = services.BuildServiceProvider();
         _store = _provider.GetRequiredService<SwitchableStore>();
 
@@ -350,6 +352,113 @@ public sealed class UserSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_sweeper_pages_through_every_candidate_and_resumes_where_a_pass_stopped()
+    {
+        foreach (var name in new[] { "a", "b", "c" })
+        {
+            await CreateUserAsync($"{name}@example.com");
+            _auth.Clear();
+            await PasswordSignInAsync($"{name}@example.com");
+        }
+        _audit.Clear();
+        _clock.Now = Start.AddHours(12);
+        var sweeper = new UserSessionSweeper(
+            _provider.GetRequiredService<IServiceScopeFactory>(), _store, _provider.GetRequiredService<ISessionLimits>(), _clock,
+            NullLogger<UserSessionSweeper>.Instance) { PageSize = 1, MaxPagesPerPass = 2 };
+
+        await sweeper.SweepAsync();
+        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.SessionExpired));
+
+        // The next pass starts after the last session the first one read, not from the first again.
+        await sweeper.SweepAsync();
+        Assert.Equal(3, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.SessionExpired));
+        Assert.All(await RowsAsync(), r => Assert.Equal(SessionEndReasons.Expired, r.EndReason));
+    }
+
+    [Fact]
+    public async Task A_read_overtaken_by_a_sign_out_does_not_keep_the_session_open_in_the_cache()
+    {
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var sessionId = SessionOf(Cookie())!;
+        var raced = false;
+        SessionStore store = null!;
+        store = new SessionStore(_provider.GetRequiredService<IServiceScopeFactory>(), _clock)
+        {
+            // Another request in this process signs the session out after this read loaded it open and before it is cached.
+            AfterLoad = async id =>
+            {
+                if (raced)
+                    return;
+                raced = true;
+                await store.EndAsync(id, SessionEndReasons.SignOut);
+            },
+        };
+        var readWhileOpen = await store.FindAsync(sessionId);
+        Assert.False(readWhileOpen!.Ended);
+
+        // The first read raced, so it was not cached: the next one reads the ended row.
+        Assert.True((await store.FindAsync(sessionId))!.Ended);
+    }
+
+    [Fact]
+    public async Task A_sign_out_whose_record_cannot_be_ended_still_signs_out_and_says_so()
+    {
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var signedIn = Cookie()!;
+        _store.FailEnd = true;
+
+        await WithRequestAsync(signedIn, async s => { await s.SignOutAsync(); return 0; });
+
+        Assert.Null(Cookie());
+        var row = _audit.Entries[^1];
+        Assert.Equal(AuthenticationActions.SignOut, row.ActionType);
+        Assert.Equal("Signed out. The server could not end its record, so a copy of its cookie works until the record ends.", row.Message);
+        Assert.Null((await RowAsync(SessionOf(signedIn)!)).EndedUtc);
+    }
+
+    [Fact]
+    public async Task A_re_issue_whose_audit_row_cannot_be_written_leaves_the_session_as_it_was()
+    {
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var signedIn = Cookie()!;
+        _clock.Now = Start.AddMinutes(5);
+        await EnrollAsync("officer@example.com");
+        _audit.Fail = e => e.ActionType == AuthenticationActions.SessionReissued ? new InvalidOperationException("database is locked") : null;
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => WithRequestAsync(signedIn, async s =>
+        {
+            var user = (await s.UserManager.FindByEmailAsync("officer@example.com"))!;
+            await s.SignInWithClaimsAsync(user, isPersistent: false, [new Claim(SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue)]);
+            return 0;
+        }));
+
+        var row = await RowAsync(SessionOf(signedIn)!);
+        Assert.Equal(SessionMethods.Password, row.AuthenticationMethods);
+        Assert.Equal(Start.UtcDateTime, row.LastAuthenticatedUtc);
+    }
+
+    [Fact]
+    public async Task A_lowered_limit_ends_an_open_session_at_its_next_check()
+    {
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var signedIn = Cookie()!;
+        _clock.Now = Start.AddHours(3);
+        Assert.True(await IsOpenAsync(signedIn));
+
+        // The agency lowers its limit to two hours (AgencySessionLimitsTests: read within a minute of the change).
+        _limits.Hours = 2;
+
+        Assert.False(await IsOpenAsync(signedIn));
+        Assert.Equal(SessionEndReasons.Expired, (await RowAsync(SessionOf(signedIn)!)).EndReason);
+        Assert.Equal("Session ended by the server: it reached its limit of 2 hours after sign-in.",
+            Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.SessionExpired).Message);
+    }
+
+    [Fact]
     public async Task A_deleted_accounts_rows_go_with_it()
     {
         var user = await CreateUserAsync("officer@example.com");
@@ -462,6 +571,15 @@ public sealed class UserSessionTests : IDisposable
         _connection.Dispose();
     }
 
+    /// <summary>The limit an agency setting gives, changed by the test.</summary>
+    private sealed class SettableLimits : ISessionLimits
+    {
+        public int Hours { get; set; } = 12;
+
+        public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(TimeSpan.FromHours(Hours));
+    }
+
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
@@ -480,13 +598,15 @@ public sealed class UserSessionTests : IDisposable
         public Task CreateAsync(UserSession session, CancellationToken cancellationToken = default) =>
             FailCreate ? throw new InvalidOperationException("database is locked") : inner.CreateAsync(session, cancellationToken);
 
+        public bool FailEnd { get; set; }
+
         public Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default) =>
-            inner.EndAsync(sessionId, reason, cancellationToken);
+            FailEnd ? throw new InvalidOperationException("database is locked") : inner.EndAsync(sessionId, reason, cancellationToken);
 
         public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);
 
-        public Task<IReadOnlyList<string>> OpenSignedInBeforeAsync(
+        public Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(
             DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
             inner.OpenSignedInBeforeAsync(signedInBeforeUtc, max, afterId, cancellationToken);
 

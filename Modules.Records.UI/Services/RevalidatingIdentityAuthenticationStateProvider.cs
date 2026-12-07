@@ -19,7 +19,8 @@ namespace Modules.Records.UI.Services;
 /// </remarks>
 public sealed class RevalidatingIdentityAuthenticationStateProvider(
     ILoggerFactory loggerFactory,
-    IServiceScopeFactory scopeFactory)
+    IServiceScopeFactory scopeFactory,
+    CircuitClientAddress circuit)
     : RevalidatingServerAuthenticationStateProvider(loggerFactory)
 {
     protected override TimeSpan RevalidationInterval => ActiveUserSecurityStampValidator.ValidationInterval;
@@ -30,6 +31,10 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         // Runs on a timer, concurrently with the circuit's own work, so use a fresh scope
         // (and therefore a fresh AuthDbContext) rather than the circuit's.
         await using var scope = scopeFactory.CreateAsyncScope();
+        // A row this check writes (the session expired or revoked) comes from the circuit, with its client's address, as
+        // the circuit's own requests' rows do, not from background work.
+        if (circuit.IsCircuit)
+            scope.ServiceProvider.GetRequiredService<CircuitClientAddress>().Set(circuit.Value);
         var sessions = scope.ServiceProvider.GetRequiredService<SessionValidator>();
         // A circuit's user came through SessionStateMiddleware, which refuses a cookie with no session id, so a user with
         // none is not a browser's session: it is work the host runs as a user (the demo seeder sets one on its scope, and

@@ -29,14 +29,18 @@ public sealed class UserSessionSweeper(
     /// <summary>How long an ended session's row is kept (a technical bound, not an agency's choice).</summary>
     public static readonly TimeSpan EndedRowsKept = TimeSpan.FromDays(30);
 
-    /// <summary>How many candidate sessions are read at a time.</summary>
-    private const int PageSize = 500;
+    /// <summary>How many candidate sessions are read at a time (one query each).</summary>
+    internal int PageSize { get; init; } = 500;
 
     /// <summary>
-    /// The most pages one pass reads; the rest wait a minute. The pass pages through every candidate rather than take the
-    /// oldest few, so sessions still inside a longer limit cannot hold back those past a shorter one.
+    /// The most pages one pass reads. The pass pages through every candidate rather than take the oldest few, so sessions
+    /// still inside a longer limit cannot hold back those past a shorter one; and one that stops at this bound resumes where
+    /// it stopped the next minute, so no session is out of reach however many there are.
     /// </summary>
-    private const int MaxPagesPerPass = 20;
+    internal int MaxPagesPerPass { get; init; } = 20;
+
+    /// <summary>Where the last pass stopped, when it stopped at <see cref="MaxPagesPerPass"/>; null to start from the first.</summary>
+    private string? _resumeAfter;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,18 +70,15 @@ public sealed class UserSessionSweeper(
 
         // No agency may set less than an hour, so only sessions signed in longer ago can have reached their limit.
         var signedInBefore = now - TimeSpan.FromHours(ConfigurationKeys.MinSessionAbsoluteLimitHours);
-        string? after = null;
+        var after = _resumeAfter;
+        _resumeAfter = null;
         for (var page = 0; page < MaxPagesPerPass; page++)
         {
             var candidates = await sessions.OpenSignedInBeforeAsync(signedInBefore, PageSize, after, cancellationToken);
-            foreach (var sessionId in candidates)
+            foreach (var session in candidates)
             {
-                var session = await sessions.FindAsync(sessionId, cancellationToken);
-                if (session is null || session.Ended)
-                    continue;
-
                 var limit = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
-                if (now < session.SignedInUtc + limit || !await sessions.EndAsync(sessionId, SessionEndReasons.Expired, CancellationToken.None))
+                if (now < session.SignedInUtc + limit || !await sessions.EndAsync(session.Id, SessionEndReasons.Expired, CancellationToken.None))
                     continue;
 
                 await using var scope = scopes.CreateAsyncScope();
@@ -88,7 +89,9 @@ public sealed class UserSessionSweeper(
 
             if (candidates.Count < PageSize)
                 break;
-            after = candidates[^1];
+            after = candidates[^1].Id;
+            if (page == MaxPagesPerPass - 1)
+                _resumeAfter = after;
         }
 
         var removed = await sessions.DeleteEndedBeforeAsync(now - EndedRowsKept, cancellationToken);

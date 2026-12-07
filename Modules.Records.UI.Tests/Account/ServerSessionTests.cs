@@ -134,8 +134,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
         var principal = await PrincipalOfAsync(officer, await OpenSessionOfAsync(officer));
-        var provider = new RevalidatingIdentityAuthenticationStateProvider(
-            host.Services.GetRequiredService<ILoggerFactory>(), host.Services.GetRequiredService<IServiceScopeFactory>());
+        var provider = Provider();
 
         Assert.True(await ValidateAsync(provider, principal));
 
@@ -156,8 +155,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
             var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
             principal = await signIn.CreateUserPrincipalAsync((await signIn.UserManager.FindByIdAsync(admin.UserId.ToString()))!);
         }
-        var provider = new RevalidatingIdentityAuthenticationStateProvider(
-            host.Services.GetRequiredService<ILoggerFactory>(), host.Services.GetRequiredService<IServiceScopeFactory>());
+        var provider = Provider(circuit: false);
 
         Assert.True(await ValidateAsync(provider, principal));
         Assert.True(await ValidateAsync(provider, principal));
@@ -171,8 +169,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         using var client = await host.SignedInAsync(officer);
         var sessionId = await OpenSessionOfAsync(officer);
         var principal = await PrincipalOfAsync(officer, sessionId);
-        var provider = new RevalidatingIdentityAuthenticationStateProvider(
-            host.Services.GetRequiredService<ILoggerFactory>(), host.Services.GetRequiredService<IServiceScopeFactory>());
+        var provider = Provider();
         using (var scope = host.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -187,6 +184,53 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         var revoked = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.SessionRevoked);
         Assert.Equal(sessionId, revoked.SessionId);
         Assert.Equal("CircuitRevalidation", revoked.EventType);
+        // From the circuit, with its client's address, not from background work.
+        Assert.Equal(AuditSources.Web, revoked.Source);
+        Assert.Equal(CircuitAddress, revoked.ClientAddress);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cookie_with_no_session_id_or_an_unknown_one_is_refused_and_deleted_with_one_row(bool unknownId)
+    {
+        // As a cookie issued before 1.5 (no row) or before 1.4 (no id) would be, made with the host's own keys.
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var principal = await PrincipalOfAsync(officer, unknownId ? SignInAuditRecorder.NewSessionId() : null);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(SignInSecurityOptions.AmrClaimType, SignInSecurityOptions.MfaAmrValue));
+        var options = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<
+            Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        var now = DateTimeOffset.UtcNow;
+        var ticket = new Microsoft.AspNetCore.Authentication.AuthenticationTicket(principal,
+            new Microsoft.AspNetCore.Authentication.AuthenticationProperties { IssuedUtc = now, ExpiresUtc = now.AddHours(1) },
+            IdentityConstants.ApplicationScheme);
+        using var copy = CopyWith($"{SessionCookies.Application}={options.TicketDataFormat.Protect(ticket)}");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var me = await copy.GetAsync("/api/v1/auth/me");
+            Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+            Assert.Contains(SetCookies(me), c => c.StartsWith(SessionCookies.Application + "=;", StringComparison.Ordinal));
+        }
+
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.Category == AuditCategories.Authentication);
+        Assert.Equal(AuthenticationActions.SessionRevoked, row.ActionType);
+        Assert.Equal(unknownId
+            ? "Session ended by the server: the server holds no record of it."
+            : "Session ended by the server: it has no session id, so the server holds no record of it.", row.Message);
+    }
+
+    [Fact]
+    public void Identitys_other_cookies_are_host_prefixed_too()
+    {
+        var cookies = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<
+            Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>();
+        Assert.Equal(SessionCookies.Application, cookies.Get(IdentityConstants.ApplicationScheme).Cookie.Name);
+        Assert.Equal(SessionCookies.TwoFactorUserId, cookies.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Name);
+        Assert.Equal(SessionCookies.TwoFactorRememberMe, cookies.Get(IdentityConstants.TwoFactorRememberMeScheme).Cookie.Name);
+        Assert.Equal(SessionCookies.External, cookies.Get(IdentityConstants.ExternalScheme).Cookie.Name);
+        Assert.Equal(SessionCookies.Antiforgery, host.Services.GetRequiredService<
+            Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Antiforgery.AntiforgeryOptions>>().Value.Cookie.Name);
     }
 
     [Fact]
@@ -216,6 +260,18 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
 
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>The provider of a circuit opened from <see cref="CircuitAddress"/>, or of a host's own scope.</summary>
+    private RevalidatingIdentityAuthenticationStateProvider Provider(bool circuit = true)
+    {
+        var address = new CircuitClientAddress();
+        if (circuit)
+            address.Set(CircuitAddress);
+        return new RevalidatingIdentityAuthenticationStateProvider(
+            host.Services.GetRequiredService<ILoggerFactory>(), host.Services.GetRequiredService<IServiceScopeFactory>(), address);
+    }
+
+    private const string CircuitAddress = "203.0.113.9";
+
     private static async Task<bool> ValidateAsync(RevalidatingIdentityAuthenticationStateProvider provider, ClaimsPrincipal principal)
     {
         // The check the provider runs every minute for an open circuit.
@@ -235,12 +291,13 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     /// <summary>The principal a circuit of <paramref name="sessionId"/> holds: the account's claims and the session's id.</summary>
-    private async Task<ClaimsPrincipal> PrincipalOfAsync(TestAccount account, string sessionId)
+    private async Task<ClaimsPrincipal> PrincipalOfAsync(TestAccount account, string? sessionId)
     {
         using var scope = host.Services.CreateScope();
         var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
         var principal = await signIn.CreateUserPrincipalAsync((await signIn.UserManager.FindByIdAsync(account.UserId.ToString()))!);
-        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuditClaims.SessionId, sessionId));
+        if (sessionId is not null)
+            ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuditClaims.SessionId, sessionId));
         return principal;
     }
 

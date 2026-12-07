@@ -39,7 +39,11 @@ public sealed class PostgresUserSessionTests
         Assert.False(open.Ended);
         Assert.Equal(DateTimeKind.Utc, open.SignedInUtc.Kind);
         Assert.Equal(SignedIn, open.SignedInUtc);
-        Assert.Equal([sessionId], await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10));
+        var candidate = Assert.Single(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10));
+        Assert.Equal(sessionId, candidate.Id);
+        Assert.Contains(candidate.AgencyIds, a => a != Guid.Empty);
+        // Paging past the last id finds nothing more.
+        Assert.Empty(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10, afterId: sessionId));
 
         // Ten requests with the same cookie find it past its limit at once: one ends it.
         var ended = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => store.EndAsync(sessionId, SessionEndReasons.Expired)));
