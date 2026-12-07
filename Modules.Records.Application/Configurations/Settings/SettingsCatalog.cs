@@ -1559,7 +1559,7 @@ public static class SettingsCatalog
                           $"{ConfigurationKeys.MaxAuditAccessRetentionDays}; three years by default, a whole triennial audit by the " +
                           "state's CJIS Systems Agency. Change, account and integrity entries are never removed. Older access " +
                           "entries are removed daily, behind a checkpoint that keeps the log verifiable. A longer period applies at " +
-                          "once; a shorter one only 30 days after it is saved, so nobody can shorten it and remove their own entries " +
+                          "once; a shorter one at least 30 days after it is saved, so nobody can shorten it and remove their own entries " +
                           "the same day. Each change of the period is recorded in the audit log.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinAuditAccessRetentionDays,

@@ -351,6 +351,41 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
     }
 
+    /// <summary>
+    /// Nothing but retention removes an audit entry or its subjects (spec, "Retention"): not the read-model rebuild, the
+    /// outbox cleanup, the lock cleanup, the demo visitor cleanup, nor anything added later. Every statement of the
+    /// application's code that names the audit tables and deletes is in <see cref="AuditRetention"/>.
+    /// </summary>
+    [Fact]
+    public void Nothing_but_retention_removes_audit_entries()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Authority.Records.sln")))
+            root = root.Parent;
+        Assert.NotNull(root);
+
+        var names = new System.Text.RegularExpressions.Regex(@"AuditLogReadModel|AuditEntrySubjectReadModel|AuditTrailEntries|AuditEntrySubjects");
+        var deletes = new System.Text.RegularExpressions.Regex(@"ExecuteDelete|\.Remove\(|RemoveRange\(|DELETE\s+FROM|TRUNCATE\s", System.Text.RegularExpressions.RegexOptions.None);
+        var found = new List<string>();
+        foreach (var project in new[] { "Shared.Infrastructure", "Modules.Records.Application", "Modules.Records.Domain", "Modules.Records.UI", "Api" })
+        {
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(root!.FullName, project), "*.cs", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(root.FullName, file).Replace('\\', '/');
+                if (relative.Contains("/bin/") || relative.Contains("/obj/") || relative.Contains("/Migrations/"))
+                    continue;
+                foreach (var statement in File.ReadAllText(file).Split(';'))
+                {
+                    if (names.IsMatch(statement) && deletes.IsMatch(statement))
+                        found.Add(relative);
+                }
+            }
+        }
+
+        Assert.NotEmpty(found);
+        Assert.All(found, file => Assert.Equal("Shared.Infrastructure/Audit/Integrity/AuditRetention.cs", file));
+    }
+
     [Theory]
     [InlineData(null, 400, 1095, 400, AuditRetentionChange.CutSaved)]
     [InlineData(null, 2000, 2000, null, AuditRetentionChange.None)]
