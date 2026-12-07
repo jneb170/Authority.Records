@@ -81,9 +81,11 @@ export function FilingsSection({
   const { isSupervisor, isPrimary, works } = caseRoles(user, detail);
   const canWork = works && (isSupervisor || isPrimary);
   // ExportFilingPacketCommand needs case.work as the case's investigator or a supervisor (CaseCommandSupport), and
-  // building a packet everything it carries (FilingPacketBuilder).
+  // building a packet everything it carries (FilingPacketBuilder), the case's incident among it: a reader who sees only the
+  // case (incidentHidden) is refused every packet, so filing and disclosing too.
   const mayOpenPacket =
     canWork &&
+    !detail.incidentHidden &&
     [
       Permissions.caseWork,
       Permissions.caseRead,

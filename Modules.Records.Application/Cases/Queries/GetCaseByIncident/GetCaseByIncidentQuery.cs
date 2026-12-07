@@ -35,6 +35,12 @@ public sealed class GetCaseByIncidentHandler(
             .FirstOrDefaultAsync(c => c.IncidentRecordNumber == request.IncidentRecordNumber, cancellationToken);
         if (row is null)
             return null;
+        // Addressed by its incident's number, a case is not found by a reader who may not see that incident: one who sees the
+        // case only through the unit it is assigned to (owner, 6 December 2026). The request names the incident (its audit
+        // subject), so answering would record an open of a restricted incident they do not qualify for; they open the case
+        // by its own id. The prints read it as recorded inside their own request, which decides this itself.
+        if (!request.AsRecorded && await CaseVisibility.IsIncidentHiddenAsync(db, row.IncidentId, cancellationToken))
+            return null;
 
         return await CaseDetailReader.ReadAsync(db, users, currentUser, row, cancellationToken, request.AsRecorded);
     }

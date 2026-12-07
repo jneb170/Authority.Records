@@ -17,6 +17,8 @@ using Modules.Records.Application.Cases.Commands.AssignCaseTask;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Commands.StartCaseFiling;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -326,27 +328,50 @@ public sealed class RestrictedScopeTests : OrganizationHarness
     }
 
     /// <summary>
-    /// A case seen through the unit it is assigned to prints as it opens, by its own id and by its incident's number,
-    /// although its incident stays hidden from the reader (the print and the scope check find the case by its incident).
+    /// A case seen through the unit it is assigned to opens and prints by its own id, its incident staying hidden: the case
+    /// says so (IncidentHidden) and shows its activity log without the incident's supplements. Addressed by the incident's
+    /// number (the requests then name the incident), it is not found, and no open of the incident is recorded.
     /// </summary>
     [Fact]
-    public async Task A_case_seen_through_the_unit_it_is_assigned_to_prints_by_its_id_and_its_incidents_number()
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_opens_and_prints_by_its_own_id_only()
     {
         var layout = await LayoutAsync();
         var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        // An entry on the case's log linked to a supplement on the incident, while the administrator may see it.
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var supplementNumber = await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "SECRETTITLE lab", "Prints."));
+        Guid supplementId;
+        long number;
+        await using (var db = CreateDb())
+        {
+            supplementId = await db.Narratives.IgnoreQueryFilters().Where(n => n.RecordNumber == supplementNumber).Select(n => n.Id).SingleAsync();
+            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
+        }
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "Lab results in.", supplementId));
+        var asHolder = (await Send(new GetCaseByIdQuery(caseId)))!;
+        Assert.False(asHolder.IncidentHidden);
+        Assert.Equal("SECRETTITLE lab", Assert.Single(asHolder.Activities, a => a.Summary == "Lab results in.").NarrativeTitle);
         await SensitiveAsync(layout.ByA3);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
-        long number;
-        await using (var db = CreateDb())
-            number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
 
         Assert.True(await CaseSeenAsync(OfficerA, caseId));
         Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var asUnit = (await Send(new GetCaseByIdQuery(caseId)))!;
+        Assert.True(asUnit.IncidentHidden);
+        var entry = Assert.Single(asUnit.Activities, a => a.Summary == "Lab results in.");
+        Assert.Equal(((Guid?)null, (long?)null, (string?)null), (entry.NarrativeId, entry.NarrativeRecordNumber, entry.NarrativeTitle));
         Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId)));
-        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
+        Assert.Null(await Send(new GetCaseByIncidentQuery(number)));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
+        Assert.Equal("Case record not found.", refused.Message);
         AsAdminA();
+
+        await using var check = CreateDb();
+        Assert.False(await check.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.UserId == OfficerA
+            && a.EventType == IRestrictedRecordAccessLog.Opened && a.RecordType == AuditSubjects.Incident));
     }
 
     [Fact]

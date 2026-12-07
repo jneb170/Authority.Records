@@ -151,7 +151,11 @@ internal static class CaseDetailReader
         var typeLabels = await CaseTaskQueries.TypeLabelsAsync(
             db, source.AgencyId, activities.Select(a => a.TypeCode).Concat(tasks.Select(t => t.TypeCode)), cancellationToken);
 
-        var narrativeIds = activities.Where(a => a.NarrativeId.HasValue).Select(a => a.NarrativeId!.Value).Distinct().ToList();
+        // A reader who sees the case only through the unit it is assigned to may not see its incident (owner, 6 December 2026):
+        // the supplements an entry links are the incident's, so the entry is shown without them, and the screens leave out
+        // what needs the incident (IncidentHidden).
+        var incidentHidden = await CaseVisibility.IsIncidentHiddenAsync(db, source.IncidentId, cancellationToken);
+        var narrativeIds = incidentHidden ? [] : activities.Where(a => a.NarrativeId.HasValue).Select(a => a.NarrativeId!.Value).Distinct().ToList();
         var narratives = narrativeIds.Count == 0
             ? new Dictionary<Guid, (long RecordNumber, string Title)>()
             : (await db.Narratives.AsNoTracking()
@@ -251,7 +255,8 @@ internal static class CaseDetailReader
             // needs incident.read); the check keeps the field from outrunning that rule if it ever changes.
             access.CanReadIncidents && incidentFacts?.ExceptionalClearance is { } code
                 ? new CaseIncidentClearanceDto(code, incidentFacts.ExceptionalClearanceDate)
-                : null), screen);
+                : null,
+            incidentHidden), screen);
     }
 
     /// <summary>

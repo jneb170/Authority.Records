@@ -861,7 +861,13 @@ export function StepForm({
           </>
         )}
         {spec.fields.includes('narrative') && (
-          <NarrativeField formId={formId} control={control} user={user} incidentId={detail.summary.incidentId} />
+          <NarrativeField
+            formId={formId}
+            control={control}
+            user={user}
+            incidentId={detail.summary.incidentId}
+            incidentHidden={detail.incidentHidden === true}
+          />
         )}
         {spec.fields.includes('due') && (
           <FormTextField
@@ -1117,8 +1123,15 @@ function TypeField({ label, ...props }: BoundSelectProps & { label: string }) {
 }
 
 /** A narrative on the incident that records the work (records.read, as the classic choice needs); optional. */
-function NarrativeField({ user, incidentId, ...props }: BoundSelectProps & { user: CurrentUser; incidentId: string }) {
-  const reads = hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.incidentRead);
+function NarrativeField({
+  user,
+  incidentId,
+  incidentHidden,
+  ...props
+}: BoundSelectProps & { user: CurrentUser; incidentId: string; incidentHidden: boolean }) {
+  // Not for a reader who sees the case only through the unit it is assigned to: the supplements are the incident's.
+  const reads =
+    !incidentHidden && hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.incidentRead);
   const narratives = useQuery({ ...incidentNarrativesQuery(incidentId), enabled: reads });
   if (!reads) return null;
   if (narratives.error) return <ProblemMessage error={narratives.error} action="Could not load the supplements" />;

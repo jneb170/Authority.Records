@@ -2234,6 +2234,10 @@
               "boolean"
             ]
           },
+          "incidentHidden": {
+            "default": false,
+            "type": "boolean"
+          },
           "screening": {
             "oneOf": [
               {

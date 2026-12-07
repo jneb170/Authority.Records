@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Domain.Abstractions;
@@ -72,12 +73,16 @@ public sealed class PrintCaseReportHandler(
         var cases = from c in db.Cases.AsNoTracking()
                     join i in db.Incidents.AsNoTracking().ReadToDecide(access) on c.IncidentId equals i.Id
                     where !i.IsDeleted
-                    select new { c.Id, i.RecordNumber };
-        var incidentRecordNumber = request.IncidentRecordNumber is { } byNumber
-            ? await cases.Where(x => x.RecordNumber == byNumber).Select(x => (long?)x.RecordNumber).FirstOrDefaultAsync(cancellationToken)
-            : await cases.Where(x => x.Id == request.CaseId).Select(x => (long?)x.RecordNumber).FirstOrDefaultAsync(cancellationToken);
-        if (incidentRecordNumber is null)
+                    select new { c.Id, c.IncidentId, i.RecordNumber };
+        var found = request.IncidentRecordNumber is { } byNumber
+            ? await cases.Where(x => x.RecordNumber == byNumber).FirstOrDefaultAsync(cancellationToken)
+            : await cases.Where(x => x.Id == request.CaseId).FirstOrDefaultAsync(cancellationToken);
+        // Addressed by its incident's number, the case is not found by a reader who may not see the incident (one who sees the
+        // case only through the unit it is assigned to): the request names the incident, as the case read by number does.
+        if (found is null
+            || (request.IncidentRecordNumber is not null && await CaseVisibility.IsIncidentHiddenAsync(db, found.IncidentId, cancellationToken)))
             throw new InvalidOperationException("Case record not found.");
+        long? incidentRecordNumber = found.RecordNumber;
 
         var detail = await sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber.Value) { AsRecorded = true }, cancellationToken)
             ?? throw new InvalidOperationException("Case record not found.");
