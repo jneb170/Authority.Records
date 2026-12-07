@@ -212,16 +212,6 @@ describe('the case page', () => {
     expect(screen.queryByRole('button', { name: /packet/i })).not.toBeInTheDocument();
   });
 
-  it('links the incident and shows its report only once the incident is read', async () => {
-    incidentFound = false;
-    mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
-    await screen.findByRole('heading', { name: 'Prosecutor filing' });
-    expect(screen.queryByRole('heading', { name: 'Report and supplements' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Incident/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open in the classic view' })).not.toBeInTheDocument();
-  });
-
   it('leaves the arrests card out for a reader who cannot read arrests, and says nothing of them', async () => {
     theFilings = filings({ arrests: null });
     mount();

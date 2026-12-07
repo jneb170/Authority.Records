@@ -353,11 +353,15 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal("SECRETTITLE lab", Assert.Single(asHolder.Activities, a => a.Summary == "Lab results in.").NarrativeTitle);
         await SensitiveAsync(layout.ByA3);
         await UnitsOnAsync();
-        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
 
         Assert.True(await CaseSeenAsync(OfficerA, caseId));
         Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        // Linking the incident's supplement to an entry is refused, with the reason.
+        var linking = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddMinutes(-5), "Called the lab.", supplementId)));
+        Assert.Contains("needs sight of the case's incident", linking.Message);
         var asUnit = (await Send(new GetCaseByIdQuery(caseId)))!;
         Assert.True(asUnit.IncidentHidden);
         var entry = Assert.Single(asUnit.Activities, a => a.Summary == "Lab results in.");
@@ -472,6 +476,14 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
         Assert.Equal(asHolder.DisclosableCount - 2, asUnit.DisclosableCount);
         Assert.Empty(asUnit.Defendants!);
+        // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
+        // refusal tells nothing of who is on the report.
+        foreach (var named in new[] { defendantId, Guid.NewGuid() })
+        {
+            var notOnCase = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new StartCaseFilingCommand(
+                caseId, named, null, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)])));
+            Assert.Equal("Choose the defendant from the people on the report or an arrest linked to it.", notOnCase.Message);
+        }
         AsAdminA();
     }
 

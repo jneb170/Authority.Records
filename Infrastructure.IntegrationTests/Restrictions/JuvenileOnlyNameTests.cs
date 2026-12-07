@@ -690,6 +690,14 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             Assert.Empty(item.OtherParties);
             Assert.Empty(item.Conditions);
             Assert.Null(item.ExpiresOn);
+
+            // The access row names the order behind the item, which never reached the reader.
+            await using var db = CreateDb();
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.UserId == Outsider && a.RequestName == nameof(GetProtectionOrdersForNameQuery))
+                .Select(a => a.Id).ToListAsync();
+            Assert.True(await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters()
+                .AnyAsync(e => rows.Contains(e.AuditEntryId) && e.RecordType == AuditSubjects.ProtectionOrder && e.RecordId == orderId));
         }
         else
             Assert.Empty(section);
