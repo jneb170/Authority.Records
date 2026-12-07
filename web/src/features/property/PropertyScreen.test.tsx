@@ -3,11 +3,11 @@
 // router, the session and the API are replaced.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { LockMode } from '../../locks/useRecordLock';
-import type { PropertyItem } from './api';
+import type { PropertyItem, PropertyReports } from './api';
 
 const settings = {
   agencyId: 'a',
@@ -58,6 +58,8 @@ const base = {
   version: 'v1',
 } as unknown as PropertyItem;
 let record: PropertyItem = base;
+const noReports: PropertyReports = { involvements: [], withheldReportTypes: [] };
+let reports: PropertyReports = noReports;
 
 const saveProperty = vi.fn();
 const readsOfRecord = vi.fn(() => Promise.resolve(record));
@@ -111,7 +113,10 @@ vi.mock('./api', async (original) => ({
     queryKey: ['property', 'cross-references', id],
     queryFn: () => Promise.resolve([]),
   }),
-  propertyReportsQuery: (id: string) => ({ queryKey: ['property', 'reports', id], queryFn: () => Promise.resolve([]) }),
+  propertyReportsQuery: (id: string) => ({
+    queryKey: ['property', 'reports', id],
+    queryFn: () => Promise.resolve(reports),
+  }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   saveProperty: (...args: unknown[]) => saveProperty(...args) as unknown,
 }));
@@ -131,6 +136,7 @@ function show() {
 describe('PropertyScreen', () => {
   beforeEach(() => {
     record = base;
+    reports = noReports;
     saveProperty.mockReset();
     releases.mockReset();
     readsOfRecord.mockImplementation(() => Promise.resolve(record));
@@ -158,5 +164,25 @@ describe('PropertyScreen', () => {
     await u.keyboard('{Alt>}r{/Alt}');
     expect(saveProperty).toHaveBeenCalledTimes(1);
     expect(releases).not.toHaveBeenCalled();
+  });
+  it('names the report types withheld from the user under the reports they can open, never letting the list pass for all', async () => {
+    reports = { involvements: [], withheldReportTypes: ['Arrest', 'Citation'] };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(await within(card).findByText('Not on any report you can open.')).toBeInTheDocument();
+    expect(
+      within(card).getByText('Arrests and citations are withheld: your roles cannot read them.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says every report type is withheld, and lists nothing, when the user can read none', async () => {
+    reports = { involvements: null, withheldReportTypes: ['Incident', 'Arrest', 'Citation'] };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    expect(
+      await within(card).findByText('Incidents, arrests and citations are withheld: your roles cannot read them.'),
+    ).toBeInTheDocument();
+    expect(within(card).queryByText('Not on any report you can open.')).not.toBeInTheDocument();
+    expect(within(card).queryByRole('list')).not.toBeInTheDocument();
   });
 });

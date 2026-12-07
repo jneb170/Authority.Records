@@ -7,7 +7,6 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
-using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
@@ -17,6 +16,7 @@ using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetai
 using Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemReports;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Domain.Common;
@@ -61,8 +61,12 @@ public static class PropertyApiEndpoints
         property.MapGet("/{id:guid}/cross-references", GetCrossReferencesAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("The items in the index that may be the same item as this one, best first, with the evidence")
             .WithDescription("Worked out now from the index, so a correction to either item shows at once. The candidates carry no numbers.");
-        property.MapGet("/{id:guid}/reports", GetReportsAsync).Produces<IReadOnlyList<InvolvementDto>>()
-            .WithSummary("Your agency's reports the item is on, newest first, with its role on each");
+        property.MapGet("/{id:guid}/reports", GetReportsAsync).Produces<PropertyItemReportsDto>()
+            .WithSummary("Your agency's reports the item is on, newest first, with its role on each")
+            .WithDescription("Another agency's reports are never listed. Needs records.read as well as property.read (403 without "
+                + "either). What your roles cannot read is withheld rather than returned empty: involvements is null when you can "
+                + "read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries "
+                + "are left out for that reason.");
         property.MapPost("/matches", FindMatchesAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("Search before create: existing items that may be the item described, best first, with the evidence")
             .WithDescription("A POST so that a serial or owner-applied number never travels in a URL. Needs a serial or owner-applied number "
@@ -161,14 +165,8 @@ public static class PropertyApiEndpoints
             ? TypedResults.Ok(candidates)
             : NotFound();
 
-    private static async Task<IResult> GetReportsAsync(Guid id, ISender sender, CancellationToken ct)
-    {
-        // The involvements query answers an empty list for an item the caller cannot see; the API says 404.
-        if (await sender.Send(new GetPropertyItemByIdQuery(id), ct) is null)
-            return NotFound();
-
-        return TypedResults.Ok(await sender.Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Property, id), ct));
-    }
+    private static async Task<IResult> GetReportsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetPropertyItemReportsQuery(id), ct) is { } reports ? TypedResults.Ok(reports) : NotFound();
 
     private static Task<IReadOnlyList<PropertyMatchCandidateDto>> FindMatchesAsync(FindPropertyMatchesQuery query, ISender sender, CancellationToken ct) =>
         sender.Send(query, ct);

@@ -26,3 +26,17 @@ export function reportLabel(r: { ownerType: string; ownerNumber?: string | null;
 export function citationHref(r: { ownerRecordNumber?: number | null }) {
   return r.ownerRecordNumber != null ? `/citations/${r.ownerRecordNumber}` : undefined;
 }
+
+const reportTypePlurals: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
+
+/**
+ * The report types the server withheld from an item's reports, as a sentence: "Arrests and citations are withheld: your
+ * roles cannot read them." Undefined when nothing is withheld.
+ */
+export function withheldReportsText(types: readonly string[]): string | undefined {
+  if (types.length === 0) return undefined;
+  const names = types.map((t) => reportTypePlurals[t] ?? t.toLowerCase());
+  const last = names.pop() ?? '';
+  const list = names.length === 0 ? last : `${names.join(', ')} and ${last}`;
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)} are withheld: your roles cannot read them.`;
+}

@@ -18176,6 +18176,30 @@
         ],
         "type": "object"
       },
+      "PropertyItemReportsDto": {
+        "properties": {
+          "involvements": {
+            "items": {
+              "$ref": "#/components/schemas/InvolvementDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "withheldReportTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "involvements",
+          "withheldReportTypes"
+        ],
+        "type": "object"
+      },
       "PropertyMatchCandidateDto": {
         "properties": {
           "evidence": {
@@ -45673,6 +45697,7 @@
     },
     "/api/v1/property/{id}/reports": {
       "get": {
+        "description": "Another agency's reports are never listed. Needs records.read as well as property.read (403 without either). What your roles cannot read is withheld rather than returned empty: involvements is null when you can read no report type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for that reason.",
         "parameters": [
           {
             "in": "path",
@@ -45689,10 +45714,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/InvolvementDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PropertyItemReportsDto"
                 }
               }
             },

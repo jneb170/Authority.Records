@@ -83,6 +83,25 @@ internal static class InvolvementDtoMapper
         }).ToList();
     }
 
+    /// <summary>
+    /// The rows of <paramref name="query"/> as DTOs, newest first, without those on a deleted report (no number), which
+    /// come back if it is restored. Sorted after loading (every row is loaded anyway): InvolvedOn is a calendar date and
+    /// LinkedAtUtc an instant, which PostgreSQL stores as timestamp without and with time zone and refuses to coalesce in
+    /// one expression (roadmap 1.6D). In memory the two compare by their digits, as SQLite compared them.
+    /// </summary>
+    public static async Task<IReadOnlyList<InvolvementDto>> ListNewestFirstAsync(
+        IApplicationDbContext db,
+        IQueryable<InvolvementReadModel> query,
+        CancellationToken cancellationToken)
+    {
+        var rows = (await query.ToListAsync(cancellationToken))
+            .OrderByDescending(x => x.InvolvedOn ?? x.LinkedAtUtc)
+            .ThenByDescending(x => x.LinkedAtUtc)
+            .ToList();
+        var dtos = await ToDtosAsync(db, rows, cancellationToken);
+        return dtos.Where(x => x.OwnerRecordNumber is not null).ToList();
+    }
+
     private static List<Guid> OwnerIds(IEnumerable<InvolvementReadModel> rows, string ownerType) =>
         rows.Where(r => r.OwnerType == ownerType).Select(r => r.OwnerId).Distinct().ToList();
 }
