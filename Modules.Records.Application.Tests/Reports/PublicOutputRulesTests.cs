@@ -264,8 +264,7 @@ public sealed class PublicOutputRulesTests
     /// The owner's ruling of 6 December (ruling 3): a total another table prints (the year's arrests table) is known, so the
     /// line protects its figures without withholding it; and where that leaves a figure with one possible value, no figure is
     /// marked "fewer than". The rules now take every line's total as known, so this holds for every table; and a line of two
-    /// figures, such as juveniles and adults, with a figure from 1 to 3 is withheld whole (at the default minimum of 5, so is
-    /// every such line with a figure under it).
+    /// figures, such as juveniles and adults, with a figure under the minimum is withheld whole.
     /// </summary>
     [Fact]
     public void A_total_another_table_prints_protects_nothing_and_a_figure_it_would_give_back_is_not_marked_fewer_than()
@@ -279,6 +278,9 @@ public sealed class PublicOutputRulesTests
         // other way round), every line of two with a figure under 5 is.
         Assert.All(new[] { new[] { 4, 4 }, [1, 7], [3, 5], [7, 1] }, line =>
             Assert.Equal([Complement, Complement], PublicSuppressionRules.Line(line, 5, null, null).Cells));
+        // At a higher minimum too: "fewer than 10" beside a withheld 200 would tell a reader the 4 is 4 to 9, since the lines
+        // with 1 to 3 are withheld whole.
+        Assert.Equal([Complement, Complement], PublicSuppressionRules.Line([4, 200], 10, null, null).Cells);
         // A line under the minimum with its total known: three juveniles and no adult would be three.
         (cells, _) = PublicSuppressionRules.Line([3, 0], 5, null, null);
         Assert.Equal([Complement, Complement], cells);

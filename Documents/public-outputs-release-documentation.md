@@ -62,7 +62,8 @@ These are accepted, and an agency should know them before it publishes.
    ruling 3). An issued output cannot be recalled; a correction is a new issue. Where a correction's total and other
    figures are those an earlier issue printed, the changed figure can be worked out by assuming the rest unchanged,
    whatever is withheld.
-3. **Tables issued before the change of #561 may show a small line the reader can work out.** Until then a line whose
+3. **Tables issued by an earlier version may show a small line the reader can work out.** Before the version that
+   checks each line against a reader who knows the rules (Authority.Records pull request 561, December 2026), a line whose
    total was under `PublicMinimumCellCount` printed its "fewer than" marks (four "fewer than 5" figures and a "fewer
    than 5" total give each back as 1), and the rules did not check a reader who replays them. An issued table cannot be
    recalled; an agency that issued demographic tables with an earlier version should look at them.

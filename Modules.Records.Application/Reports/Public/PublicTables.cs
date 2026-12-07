@@ -200,7 +200,7 @@ public static class PublicSuppressionRules
     /// withheld. So is a line whose total is under the minimum (four "fewer than" figures and a total under five give each
     /// back as 1); one where the rules find no figure left to withhold; and a few lines of each total, fixed by the total and
     /// the figures known, so that no line withheld whole is the only one of its total that is (four juveniles and four adults
-    /// among eight apprehensions would otherwise be).</item>
+    /// among eight apprehensions would otherwise be), among them every line of two figures with one under the minimum.</item>
     /// </list>
     /// The check takes the total as known even where the line's total is withheld for another reason (another table of the
     /// year, an earlier issue), so it holds against a reader who has the total from elsewhere, such as the arrests table.
@@ -287,9 +287,11 @@ public static class PublicSuppressionRules
         /// every line withheld whole for its own reasons is among lines that differ in every figure the reader does not know:
         /// those figures are 1 but for one of 1 to 3 and one that takes the rest (or, when they add up to fewer than there are
         /// figures, 1s and 0s). Without them, a line withheld whole could be the only one of its total that is (two figures of 5
-        /// beside a figure an earlier issue withheld, now 0, among ten, say), and withholding it would give it back.
+        /// beside a figure an earlier issue withheld, now 0, among ten, say), and withholding it would give it back. With only
+        /// two such figures the one beside the rest runs to the minimum − 1, so a line of two (juveniles and adults) with a
+        /// figure under the minimum is always withheld whole and its "fewer than" never narrows to 4 or more.
         /// </summary>
-        private static bool Cover(IReadOnlyList<int> unknown)
+        private bool Cover(IReadOnlyList<int> unknown)
         {
             var count = unknown.Count;
             if (count < 2)
@@ -299,7 +301,8 @@ public static class PublicSuppressionRules
             if (sum < count)
                 return sorted.All(v => v <= 1);
             var rest = sum - count + 1;
-            for (var second = 1; second <= 3 && rest - second + 1 >= 0; second++)
+            var largest = count == 2 ? minimum - 1 : 3;
+            for (var second = 1; second <= largest && rest - second + 1 >= 0; second++)
             {
                 int[] shape = [.. Enumerable.Repeat(1, count - 2), second, rest - second + 1];
                 if (sorted.SequenceEqual(shape.Order()))
@@ -311,8 +314,9 @@ public static class PublicSuppressionRules
         /// <summary>
         /// Whether no "fewer than" figure can be worked out by someone who reads the total, every figure printed and the
         /// figures earlier issues printed, and takes each "fewer than" figure as 1 to the minimum − 1 and each other withheld
-        /// figure as 0 or at least the minimum. The reader's check decides; this only says when to withhold a complement. A lone withheld figure is the total less the rest; two small ones whose sum
-        /// leaves one possibility ([1, 1, 100] with its total) are worked out too.
+        /// figure as 0 or at least the minimum. A lone withheld figure is the total less the rest; two small ones whose sum
+        /// leaves one possibility ([1, 1, 100] with its total) are worked out too. The reader's check decides; this only says
+        /// when to withhold a complement.
         /// </summary>
         private bool Protected(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> shown, Func<int, bool> known)
         {

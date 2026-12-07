@@ -1104,6 +1104,30 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal((null, PublicSuppression.Small, "fewer than 5"), (total.Value, total.Suppression, total.Shown));
     }
 
+    /// <summary>
+    /// A victims line withheld whole although its total is not under the minimum: one male and five female victims. Withholding
+    /// the 5 beside "fewer than 5" leaves the reader only 1 and 5, so the sex table withholds every figure and its total, and
+    /// the race table, which prints the same total, withholds it too (ruling 3) and a figure beside it.
+    /// </summary>
+    [Fact]
+    public async Task A_victims_line_withheld_whole_withholds_the_years_victim_total_in_the_other_tables()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        await VictimAsync("26-950000", occurred, "M");
+        for (var i = 0; i < 5; i++)
+            await VictimAsync($"26-95100{i}", occurred, "F");
+
+        var bySex = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.All(bySex.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
+        Assert.Equal((null, PublicSuppression.Complementary), (bySex.Table.Total!.Cells.Single().Value, bySex.Table.Total.Cells.Single().Suppression));
+
+        var byRace = await PrepareStatisticsAsync(PublicTables.VictimsByRace, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.Equal((null, PublicSuppression.Complementary), (byRace.Table.Total!.Cells.Single().Value, byRace.Table.Total.Cells.Single().Suppression));
+        // All six are White: printed, that figure would be the total. The first figure is withheld.
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(byRace.Table, "W").Value, Cell(byRace.Table, "W").Suppression));
+    }
+
     [Fact]
     public async Task A_correction_that_makes_a_figure_small_withholds_the_line_when_the_figures_the_earlier_issue_printed_would_give_it()
     {
