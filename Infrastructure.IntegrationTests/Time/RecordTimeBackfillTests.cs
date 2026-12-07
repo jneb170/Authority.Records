@@ -190,6 +190,29 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         Assert.Equal(outboxBefore, await Query(db => db.OutboxMessages.CountAsync()));
     }
 
+    /// <summary>
+    /// ExecuteUpdate writes no change rows, so the run names itself in the audit trail: one MaintenanceUpdate row with the
+    /// job and its counts, and none when it changed nothing (roadmap 1.4 PR 5d).
+    /// </summary>
+    [Fact]
+    public async Task Backfill_RecordsOneMaintenanceRow_NamingTheJobAndItsCount_AndNoneWhenNothingChanged()
+    {
+        await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await CreateCitationAsync(Local(2025, 12, 24, 16, 45));
+        await ForgetRecordTimesAsync();
+
+        await RecordTimeBackfill.RunAsync(Provider, Log);
+        await RecordTimeBackfill.RunAsync(Provider, Log);
+
+        var row = Assert.Single(await Query(db => db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.ActionType == Modules.Records.Application.Abstractions.Audit.IntegrityActions.MaintenanceUpdate).ToListAsync()));
+        Assert.Equal((Modules.Records.Application.Abstractions.Audit.AuditCategories.Integrity, nameof(RecordTimeBackfill), (Guid?)null),
+            (row.Category, row.EventType, row.JurisdictionId));
+        Assert.Contains("record times were filled", row.Message);
+        Assert.Contains("\"arrests\":1", row.Payload);
+        Assert.Contains("\"citations\":1", row.Payload);
+    }
+
     [Fact]
     public async Task Backfill_NeverThrows_WhenTheDatabaseCannotBeRead()
     {

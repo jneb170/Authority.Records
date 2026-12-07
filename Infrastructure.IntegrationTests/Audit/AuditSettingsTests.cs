@@ -16,6 +16,7 @@ using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -90,6 +91,29 @@ public sealed class AuditSettingsTests : IDisposable
         Assert.Equal(2, changes.Count);
         Assert.All(changes, c => Assert.Equal(attempt.CorrelationId, c.CorrelationId));
     }
+
+    /// <summary>
+    /// PR 5d: AuditRecordReferenceReads acts. A successful reference read is recorded while it is on, from the next read after
+    /// the change (the pipeline's cache of it is dropped by the command), and not once it is off again.
+    /// </summary>
+    [Fact]
+    public async Task Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off()
+    {
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        Assert.Empty(await ReferenceRowsAsync());
+
+        await Send(_admin, new SetAuditSettingsCommand(RecordReferenceReads: true));
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        var row = Assert.Single(await ReferenceRowsAsync());
+        Assert.Equal((AuditOutcomes.Succeeded, _agencyId, _userId), (row.Outcome, row.AgencyId, row.UserId));
+
+        await Send(_admin, new SetAuditSettingsCommand(RecordReferenceReads: false));
+        await Send(_admin, new GetPicklistItemsQuery("Race"));
+        Assert.Single(await ReferenceRowsAsync());
+    }
+
+    private async Task<List<AuditLogReadModel>> ReferenceRowsAsync() =>
+        (await RowsAsync(AuditCategories.Of(AuditKind.Reference))).Where(r => r.RequestName == nameof(GetPicklistItemsQuery)).ToList();
 
     [Fact]
     public async Task A_change_updates_the_stored_value_and_saving_the_same_value_or_an_unset_default_records_no_change()

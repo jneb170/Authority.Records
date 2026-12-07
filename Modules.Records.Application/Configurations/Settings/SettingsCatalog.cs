@@ -1557,9 +1557,10 @@ public static class SettingsCatalog
             Description = "How many days the agency's access entries in the audit log are kept: views, searches, prints, exports, " +
                           $"sign-ins and refusals. From {ConfigurationKeys.MinAuditAccessRetentionDays} (one year, the CJIS minimum) to " +
                           $"{ConfigurationKeys.MaxAuditAccessRetentionDays}; three years by default, a whole triennial audit by the " +
-                          "state's CJIS Systems Agency. Change, account and integrity entries are never removed. Nothing removes " +
-                          "access entries yet: the removal, and the 30 days a shorter period waits before it applies, come with " +
-                          "audit retention.",
+                          "state's CJIS Systems Agency. Change, account and integrity entries are never removed. Older access " +
+                          "entries are removed daily, behind a checkpoint that keeps the log verifiable. A longer period applies at " +
+                          "once; a shorter one only 30 days after it is saved, so nobody can shorten it and remove their own entries " +
+                          "the same day. Each change of the period is recorded in the audit log.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinAuditAccessRetentionDays,
             Maximum = ConfigurationKeys.MaxAuditAccessRetentionDays,
@@ -1578,8 +1579,8 @@ public static class SettingsCatalog
             Area = SettingAreas.Audit,
             Title = "Keep every access entry",
             Description = "While yes, none of the agency's access entries is removed, however old: for litigation or an internal " +
-                          "investigation. Once it is no again, entries older than the retention period are removed. Nothing removes " +
-                          "access entries yet: that comes with audit retention.",
+                          "investigation. Once it is no again, entries older than the retention period are removed at the next " +
+                          "daily run.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AuditSettingValues.False, "No: remove access entries older than the retention period"),
                                     (AuditSettingValues.True, "Yes: remove none")),
@@ -1597,8 +1598,8 @@ public static class SettingsCatalog
             Description = "Whether the audit log also records successful reference reads: picklists, the charge catalog, settings " +
                           "reads, lock state and dashboard counts. They hold no criminal justice information or person data, so by " +
                           "default they are recorded only when refused or failed. Some CSAs ask for every read to be recorded. It " +
-                          "only adds entries: no kind of record access can be left out of the audit log. Not acted on yet: successful " +
-                          "reference reads are not recorded whatever it says.",
+                          "only adds entries: no kind of record access can be left out of the audit log. A change applies from the " +
+                          "next reference read (within a minute on another server). Lock renewals are not reads and are not recorded.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AuditSettingValues.False, "No: only refused and failed reference reads"),
                                     (AuditSettingValues.True, "Yes: every reference read")),

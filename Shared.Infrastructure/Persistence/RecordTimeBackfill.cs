@@ -41,9 +41,29 @@ public static class RecordTimeBackfill
     {
         try
         {
-            using var scope = services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
+            RecordTimeBackfillResult result;
+            using (var scope = services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                result = await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
+            }
+
+            // ExecuteUpdate writes no change rows: one Integrity row names the job and the count (roadmap 1.4 PR 5d).
+            if (result.Changed > 0)
+            {
+                await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(RecordTimeBackfill),
+                    $"Maintenance: the UTC, offset and zone of {result.Changed:N0} record time{(result.Changed == 1 ? "" : "s")} were filled from the old local-time columns (#134), with set-based updates that write no change rows.",
+                    new
+                    {
+                        job = nameof(RecordTimeBackfill),
+                        incidents = result.Incidents.Filled,
+                        arrests = result.Arrests.Filled,
+                        citations = result.Citations.Filled,
+                        readModels = result.IncidentReadModels.Filled + result.ArrestReadModels.Filled + result.CitationReadModels.Filled,
+                        skipped = result.Failed,
+                    },
+                    cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

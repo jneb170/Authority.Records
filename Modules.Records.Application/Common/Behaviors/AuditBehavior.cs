@@ -26,7 +26,9 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// <item>a change that recorded itself through its domain events writes no second row (D5); one that failed, was
 /// refused, or recorded nothing gets an access row, and a failed write of that row is logged but does not undo the
 /// committed change (D10);</item>
-/// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused;</item>
+/// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused, unless the agency records
+/// every reference read (<c>AuditRecordReferenceReads</c>, CJIS AU-12 b, PR 5d), when a successful reference read is
+/// recorded and coalesced as a view is;</item>
 /// <item>a <see cref="AuditKind.Report"/> keeps its parameters and what its response says about the run
 /// (<see cref="IAuditReportSummary"/>), counts the records it counted, and names none (roadmap 1.21, D30);</item>
 /// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
@@ -42,7 +44,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     IAuditIdentifierTokenizer tokenizer,
     AuditReadCoalescer coalescer,
     ILogger<AuditBehavior<TRequest, TResponse>>? logger = null,
-    IRestrictedRecordAccessLog? restrictedAccess = null)
+    IRestrictedRecordAccessLog? restrictedAccess = null,
+    IAuditReferenceReads? referenceReads = null)
     : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
@@ -122,8 +125,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
         // written, never coalesced, and its failure refuses the request whatever its kind.
         var confirmsOutputs = scope.OutputsToConfirm.Count > 0;
+        // A successful reference read is recorded where the agency records every read (AuditRecordReferenceReads, CJIS
+        // AU-12 b). A reference command (a lock renewal) is not a read.
+        var referenceRead = IsReferenceRead(rule) && succeeded == AuditOutcomes.Succeeded && await ReferenceReadsRecordedAsync(actor.AgencyId);
         // A request that showed a victim's true name behind a pseudonym (roadmap 1.27) is always in the trail.
-        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs && scope.ProtectedShown.Count == 0)
+        if (!ShouldWriteSuccess(rule, scope, succeeded) && !referenceRead && !ShowsRecords(rule, response) && !confirmsOutputs
+            && scope.ProtectedShown.Count == 0)
             return response;
 
         // Read once: the row and the coalescing key both use it, and a summary that throws is logged once.
@@ -136,7 +143,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // (D18), and a report's run the same way (1.21, D30). A search, an export, an administrative read, an audit read
         // and a command (a media blotter prepared as a List, a public statistics table as a Report, D40) are acts of the
         // user's, each recorded: each stores what it prepared.
-        var coalesceKey = ((rule.Kind is AuditKind.View or AuditKind.List && !rule.IsCommand) || (rule.Kind == AuditKind.Report && rule.IsQuery))
+        var coalesceKey = ((rule.Kind is AuditKind.View or AuditKind.List && !rule.IsCommand) || (rule.Kind == AuditKind.Report && rule.IsQuery)
+                           || IsReferenceRead(rule))
                           && !confirmsOutputs
             ? CoalesceKey(entry, ComparableCriteria(rule, request), ReportShown(report))
             : null;
@@ -238,6 +246,28 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         catch (Exception)
         {
             // Best effort: the refusal is what the caller needs to see.
+        }
+    }
+
+    private static bool IsReferenceRead(AuditRequestRule rule) => rule.Kind == AuditKind.Reference && !rule.IsCommand;
+
+    /// <summary>
+    /// Whether the actor's agency records its successful reference reads. Read after the answer, so the caller's token is
+    /// not used: the read has succeeded and must not fail now on a cancelled page. A setting that cannot be read counts as
+    /// on, so the read is recorded, or refused if its row cannot be written either (D9), rather than passed unrecorded.
+    /// </summary>
+    private async ValueTask<bool> ReferenceReadsRecordedAsync(Guid? agencyId)
+    {
+        if (referenceReads is null || agencyId is not { } agency || agency == Guid.Empty)
+            return false;
+        try
+        {
+            return await referenceReads.RecordedForAsync(agency, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Whether agency {AgencyId} records reference reads could not be read; this one is recorded.", agency);
+            return true;
         }
     }
 

@@ -47,6 +47,9 @@ namespace Modules.Records.Application
             services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
             services.TryAddSingleton<Common.Audit.AuditReadCoalescer>(_ => new Common.Audit.AuditReadCoalescer());
             services.TryAddSingleton<Common.Audit.AuditDisplayNameCache>(_ => new Common.Audit.AuditDisplayNameCache());
+            // Whether an agency records its successful reference reads (AuditRecordReferenceReads, roadmap 1.4 PR 5d).
+            services.TryAddSingleton<Common.Audit.AuditReferenceReadCache>(_ => new Common.Audit.AuditReferenceReadCache());
+            services.TryAddScoped<Common.Audit.IAuditReferenceReads, Common.Audit.AuditReferenceReads>();
 
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
