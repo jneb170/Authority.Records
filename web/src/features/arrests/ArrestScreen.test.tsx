@@ -45,6 +45,10 @@ let saveAnswer: unknown;
 let renewals = 0;
 /** The answer to Modify (the lock acquire): undefined takes the lock, an Error refuses it. */
 let acquireAnswer: unknown;
+/** The arrest report's review read: undefined fails it (as for an agency that never read one in these tests). */
+let reviewAnswer: unknown;
+/** The reasons amendments were started with (POST /arrests/{id}/amendments, #501). */
+const amendedWith: string[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -138,6 +142,14 @@ vi.mock('./api', async (original) => ({
     queryKey: ['setting', type],
     queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
   }),
+  arrestReviewQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'review'],
+    queryFn: () => (reviewAnswer ? Promise.resolve(reviewAnswer) : Promise.reject(new Error('offline'))),
+  }),
+  startArrestAmendment: (_id: string, reason: string) => {
+    amendedWith.push(reason);
+    return Promise.resolve();
+  },
   arrestLockRoutes: () => ({
     acquire: () => (acquireAnswer instanceof Error ? Promise.reject(acquireAnswer) : Promise.resolve()),
     renew: () => {
@@ -280,6 +292,8 @@ describe('the arrest record', () => {
     readFails = false;
     failReadsAfterSave = false;
     acquireAnswer = undefined;
+    reviewAnswer = undefined;
+    amendedWith.length = 0;
     linkedIncidents = [
       {
         linkId: 'l1',
@@ -880,6 +894,32 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
   });
 
+  it('asks why before changing an approved arrest report, and the reason opens the amendment (#501)', async () => {
+    reviewAnswer = approvedReview(true);
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change an approved report?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Why are you changing it/ }), 'Correct the time.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change the report' }));
+    expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
+    expect(amendedWith).toEqual(['Correct the time.']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks why when the plain lock is refused for an approved arrest report the screen did not know of', async () => {
+    reviewAnswer = approvedReview(false);
+    acquireAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'arrest.amendment.required',
+      title: 'Amendment required',
+      detail: 'This arrest report is approved. Say why you are changing it to start an amendment.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByRole('dialog', { name: 'Change an approved report?' })).toBeInTheDocument();
+    expect(amendedWith).toEqual([]);
+  });
+
   it('offers to take over an arrest someone else holds, when the server says this user may', async () => {
     record = { ...base, isLocked: true, lockedByUserId: 'other' };
     acquireAnswer = new ApiProblem(409, {
@@ -1167,3 +1207,35 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', chargeIdsToAdd: ['c2'] });
   });
 });
+
+/** An approved arrest report's review read, saying whether Modify asks why (#501). */
+function approvedReview(modifyNeedsAmendment: boolean) {
+  return {
+    arrestId: id,
+    approvalRequired: true,
+    approvalMode: 'Supervisor',
+    amendmentMode: 'Audited',
+    reviewStatus: 'Approved',
+    reviewStatusLabel: 'Approved',
+    pendingReviewId: null,
+    approvedAtUtc: '2026-11-21T15:00:00Z',
+    approvedByName: 'Sgt. Ruiz',
+    approvalWasSelf: false,
+    history: [],
+    amendments: [],
+    changedAfterApproval: false,
+    actions: {
+      canSubmit: false,
+      canApproveNow: false,
+      canApprove: false,
+      canReturn: false,
+      canWithdraw: false,
+      isAuthor: true,
+      openNeedsApproval: false,
+      closeNeedsApproval: false,
+      modifyNeedsAmendment,
+      canAmend: modifyNeedsAmendment,
+      cannotAmendReason: null,
+    },
+  };
+}

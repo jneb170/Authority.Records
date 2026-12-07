@@ -71,6 +71,8 @@ public sealed partial class Arrest
             LockedAtUtc    = null;
             AddDomainEvent(new LockReleasedDomainEvent<Arrest>(Id, context.UserId));
         }
+        // An amended arrest is submitted for re-approval: the amendment it was changed under ends with the lock (#501).
+        EndOpenAmendments(Clock.UtcNow);
 
         var review = new ArrestReview(Id, context.UserId, Clock.UtcNow);
         _reviews.Add(review);
@@ -196,22 +198,6 @@ public sealed partial class Arrest
     public bool CloseNeedsApproval(bool approvalRequiredNow) =>
         ReviewStatus == ReviewStatuses.Pending ||
         (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatus is ReviewStatuses.Returned or ReviewStatuses.Amended);
-
-    /// <summary>
-    /// A change saved to the approved arrest's content after its approval (the save-time freeze calls this). Where the
-    /// agency reviews arrest reports and asks for re-approval after a change (<c>ReportAmendmentMode</c> =
-    /// <c>RequiresReapproval</c>), an open arrest goes back for approval (<see cref="ReviewStatuses.Amended"/>) and must
-    /// be approved again before it closes or is finalized. Otherwise it stays approved, and the change is in the audit
-    /// trail as every change to an arrest is.
-    /// </summary>
-    public void NoteChangeAfterApproval(Guid userId, bool sendBack)
-    {
-        if (ReviewStatus != ReviewStatuses.Approved || !sendBack || Status != RecordStatus.Open)
-            return;
-
-        ReviewStatus = ReviewStatuses.Amended;
-        AddDomainEvent(new ArrestAmendedDomainEvent(Id, userId));
-    }
 
     /// <summary>Close and finalize consult this: never while a review is pending, nor unapproved while approval is required.</summary>
     private void EnsureReviewAllows(bool approvalRequiredNow, string becoming)

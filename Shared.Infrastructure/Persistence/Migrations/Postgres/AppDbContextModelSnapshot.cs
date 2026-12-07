@@ -9992,6 +9992,41 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("PrimaryIncidentId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.ArrestAmendment", "Amendments", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ArrestId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime?>("EndedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<DateTime?>("FirstChangedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<DateTime>("StartedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ArrestId", "StartedAtUtc");
+
+                            b1.ToTable("ArrestAmendments", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ArrestId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.ArrestReview", "Reviews", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -10033,6 +10068,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.WithOwner()
                                 .HasForeignKey("ArrestId");
                         });
+
+                    b.Navigation("Amendments");
 
                     b.Navigation("Reviews");
                 });

@@ -60,13 +60,17 @@ export function arrestReviewSteps(review: ArrestReview | undefined, held: boolea
 
 /**
  * The reason the review read gives for a step this user would expect but is not offered: Approve on an arrest waiting
- * for review, to someone who may approve arrest reports; Submit on one that could be submitted, to someone who may
+ * for review, to someone who may approve arrest reports, or else Return (to its author under self-approval); Submit on one that could be submitted, to someone who may
  * write arrests, where the agency reviews them.
  */
 export function arrestWithheldReason(review: ArrestReview, mayApprove: boolean, mayWrite: boolean): string | undefined {
   const a = review.actions;
-  if (review.reviewStatus === 'Pending')
-    return mayApprove && !a.canApprove ? (a.cannotApproveReason ?? undefined) : undefined;
+  if (review.reviewStatus === 'Pending') {
+    if (!mayApprove) return undefined;
+    if (!a.canApprove) return a.cannotApproveReason ?? undefined;
+    // Approve is offered but Return is not: an author approving their own arrest report, where the agency allows it (#499).
+    return a.canReturn ? undefined : (a.cannotReturnReason ?? undefined);
+  }
   const submittable = ['NotSubmitted', 'Returned', 'Amended'].includes(review.reviewStatus);
   return submittable && review.approvalRequired && mayWrite && !a.canSubmit
     ? (a.cannotSubmitReason ?? undefined)
@@ -196,6 +200,9 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
       {review.reviewStatus === 'Approved' && review.approvedAtUtc && (
         <p className={styles.note}>
           Approved{review.approvedByName ? ` by ${review.approvedByName}` : ''} on {when(review.approvedAtUtc)}.
+          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>}
+          {/* Only for whoever may change it now (#501): not a reader, and not a closed arrest. */}
+          {review.actions.canAmend && ' Changing it asks why, and the change is recorded with the reason.'}
           {review.amendmentMode === 'RequiresReapproval' &&
             ' A change to it now sends it back for approval before it is closed or finalized.'}
         </p>
@@ -253,6 +260,22 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
             </Button>
           ))}
         </div>
+      )}
+      {review.amendments.length > 0 && (
+        <details className={styles.history}>
+          <summary>Amendments after approval ({review.amendments.length})</summary>
+          <ul className={styles.amendments}>
+            {review.amendments.map((a) => (
+              <li key={a.amendmentId}>
+                {when(a.startedAtUtc)}
+                {a.userName ? `, ${a.userName}` : ''}: <span className={styles.comments}>{a.reason}</span>{' '}
+                <span className={styles.note}>
+                  ({a.isOpen ? 'being changed now' : a.firstChangedAtUtc ? 'changed' : 'nothing changed'})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {review.history.length > 0 && (
         <details className={styles.history}>

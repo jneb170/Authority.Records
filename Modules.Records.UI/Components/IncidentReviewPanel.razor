@@ -117,6 +117,11 @@ else if (_review is not null && Shown)
                 {
                     <span class="small text-muted incident-review-why">@why</span>
                 }
+                else if (_pending is not null && _review.Actions.CanApprove && !_review.Actions.CanReturn && _review.Actions.CannotReturnReason is { } whyNotReturn)
+                {
+                    @* An author approving their own report under self-approval is not offered Return (#499): say why. *@
+                    <span class="small text-muted incident-review-why">@whyNotReturn</span>
+                }
             </div>
 
             @if (_review.Amendments.Count > 0)

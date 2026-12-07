@@ -25,8 +25,10 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
-import { useRecordLock } from '../../locks/useRecordLock';
+import { isTransient, useRecordLock } from '../../locks/useRecordLock';
+import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import {
   ArrestPicklists,
@@ -34,6 +36,7 @@ import {
   arrestChargesQuery,
   arrestIncidentsQuery,
   arrestKeys,
+  arrestAmendmentRequiredCode,
   arrestLockRoutes,
   arrestQuery,
   arrestReviewQuery,
@@ -43,6 +46,7 @@ import {
   picklistSettingQuery,
   printArrestReport,
   saveArrest,
+  startArrestAmendment,
   type Arrest,
 } from './api';
 import {
@@ -172,10 +176,36 @@ function ArrestEditor({
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
+  // The arrest report's review (roadmap 1.1 PR 7): whether it waits for review, and whether Modify asks why (#501). The
+  // same read as the review panel's (shared cache).
+  const { data: review } = useQuery({
+    ...arrestReviewQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
   const lock = useRecordLock(
     `arrest:${arrest.id}`,
     settings.lockTimeoutSeconds,
-    arrestLockRoutes(arrest.id),
+    {
+      ...arrestLockRoutes(arrest.id),
+      // An approved arrest report is taken for editing with a reason, which opens an amendment (#501, as an incident
+      // report's): a take-over that finds the lock free meanwhile takes it that way, with the take-over's reason. Where
+      // the review read has not said (not loaded, or failed), the plain lock is tried and its refusal
+      // (arrest.amendment.required) takes it with the reason instead, so the reason typed is not lost.
+      acquireWithReason:
+        review?.reviewStatus === 'Approved'
+          ? (reason: string) => startArrestAmendment(arrest.id, reason)
+          : review
+            ? undefined
+            : async (reason: string) => {
+                try {
+                  return await arrestLockRoutes(arrest.id).acquire();
+                } catch (error) {
+                  if (error instanceof ApiProblem && error.code === arrestAmendmentRequiredCode)
+                    return startArrestAmendment(arrest.id, reason);
+                  throw error;
+                }
+              },
+    },
     // Returned so the lock flow can wait for the newest read before it shows the values (frontend-conventions).
     () => queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
   );
@@ -330,11 +360,7 @@ function ArrestEditor({
   const mayWrite = hasPermission(user, Permissions.arrestWrite);
   const canChooseArrestee = hasPermission(user, Permissions.nameRead);
   // An arrest report waiting for supervisor review (roadmap 1.1 PR 7) is frozen: the server refuses its lock
-  // (arrest.review.pending), so Modify is not offered. The same read as the review panel's (shared cache).
-  const { data: review } = useQuery({
-    ...arrestReviewQuery(arrest.id),
-    enabled: unlessDeleted(queryClient, arrest.id),
-  });
+  // (arrest.review.pending), so Modify is not offered.
   const awaitingReview = review?.reviewStatus === 'Pending';
   const canEdit =
     mayWrite &&
@@ -568,11 +594,81 @@ function ArrestEditor({
     for (const f of snapshotFields) form.resetField(f, { defaultValue: baseline[f] });
   };
 
+  // Modify on an approved arrest report asks why first (#501, as an incident report's 1.1 PR 3): the server says so
+  // (`modifyNeedsAmendment`), and the reason opens an amendment that takes the lock in place of the plain acquire. The
+  // banner's Modify and the shortcut both go through here.
+  const [askAmendment, setAskAmendment] = useState(false);
+  const askingModify = useRef(false);
+  const modify = async () => {
+    if (askingModify.current) return;
+    askingModify.current = true;
+    let needsReason: boolean;
+    try {
+      // Asked of the server now, not of the review on screen, which may not have loaded, may have failed, or may be out
+      // of date (an amendment of this user's that is still open needs no new reason; one that lapsed does).
+      const fresh = await queryClient.fetchQuery({ ...arrestReviewQuery(arrest.id), staleTime: 0, retry: false });
+      needsReason = fresh.actions.modifyNeedsAmendment;
+    } catch {
+      // The review could not be read: the plain lock is tried, and the server's refusal opens the dialog if needed.
+      needsReason = false;
+    } finally {
+      askingModify.current = false;
+    }
+    if (needsReason) {
+      setAskAmendment(true);
+      return;
+    }
+    // The server may still say a reason is needed (approved meanwhile, or the user's amendment lapsed since the review
+    // was read): its refusal opens the dialog rather than leave the user to press Modify again.
+    let amendmentRequired = false;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await arrestLockRoutes(arrest.id).acquire();
+      } catch (error) {
+        amendmentRequired = error instanceof ApiProblem && error.code === arrestAmendmentRequiredCode;
+        throw error;
+      }
+    });
+    if (!editingNow && amendmentRequired) {
+      void queryClient.invalidateQueries({ queryKey: arrestKeys.review(arrest.id) });
+      setAskAmendment(true);
+    }
+  };
+  const focusFormAfterAmendment = useRef(false);
+  useEffect(() => {
+    if (!editing || !focusFormAfterAmendment.current) return;
+    focusFormAfterAmendment.current = false;
+    // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
+    focusAfterDialog(() => firstEditableField(formId));
+  }, [editing]);
+  const amend = async (reason: string) => {
+    let refusal: unknown;
+    focusFormAfterAmendment.current = true;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await startArrestAmendment(arrest.id, reason);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+    });
+    if (!editingNow) focusFormAfterAmendment.current = false;
+    // The review now lists the amendment, or the refusal changed what Modify needs.
+    void queryClient.invalidateQueries({ queryKey: arrestKeys.review(arrest.id) });
+    // A refused reason stays in the dialog, on its field, and a failure to get an answer (offline, 429, 5xx) leaves the
+    // dialog open, with the reason, to send it again; any other refusal (the lock is held, the report is no longer
+    // approved) is the banner's to show.
+    const unanswered = refusal !== undefined && (!(refusal instanceof ApiProblem) || isTransient(refusal));
+    if (!editingNow && (unanswered || (refusal instanceof ApiProblem && refusal.code === ProblemCodes.validation)))
+      throw refusal;
+    setAskAmendment(false);
+  };
+
   const classic = `/arrests/${arrest.recordNumber}`;
   const bindings = useShortcuts({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
-    modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: mayModify && !editing && !lock.takenOver ? () => void modify() : undefined,
     save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
     release: editing && !formState.isSubmitting && !saving ? () => void release() : undefined,
   });
@@ -780,12 +876,14 @@ function ArrestEditor({
         </StatusMessage>
       )}
 
+      <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
       <LockBanner
         form={formId}
         lock={lock}
         holder={holder}
         canEdit={mayModify}
         isSaving={formState.isSubmitting || saving}
+        onModify={() => void modify()}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),

@@ -472,6 +472,12 @@ lock is recorded (see "Decisions taken"):
   withdraw), the reason a step is withheld, the last return's comments and the history; Submit waits while the arrest
   is being edited or someone else holds it. The Status card follows the review's gates: no Open where only an approval
   opens the draft, no Close or Finalize on an open arrest until it is approved, and no Open or Delete while it waits.
+  An approved arrest report is changed only in an amendment (the owner's ruling on #501, as an incident report's):
+  Modify asks first whether the review read says `actions.modifyNeedsAmendment`, and if so asks why
+  (`locks/AmendmentReasonDialog.tsx`) and takes the lock through `POST /arrests/{id}/amendments`; a plain lock refused
+  with `arrest.amendment.required` opens the same dialog. The panel lists the amendments (who, when, why) and says when
+  the report changed after approval. Where Return is withheld from an author who may approve their own report, the
+  panel says why (`cannotReturnReason`, #499).
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
 (`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.

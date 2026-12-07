@@ -478,6 +478,8 @@ namespace Modules.Records.Domain.Entities
         public override void SoftDelete(Guid userId)
         {
             base.SoftDelete(userId);
+            // The delete clears the lock, so the amendment it was held under ends too (#501).
+            EndOpenAmendments(Clock.UtcNow);
             AddDomainEvent(new ArrestSoftDeletedDomainEvent(Id, userId));
         }
 

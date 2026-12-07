@@ -41,6 +41,7 @@ public sealed class TypedTextAuditTests
         Type[] named =
         [
             typeof(IncidentVoidedDomainEvent), typeof(IncidentReopenedDomainEvent), typeof(IncidentAmendmentStartedDomainEvent),
+            typeof(ArrestAmendmentStartedDomainEvent),
             typeof(LockOverriddenDomainEvent<Incident>), typeof(IncidentExceptionalClearanceChangedDomainEvent),
             typeof(CitationCorrectedDomainEvent),
         ];
@@ -77,6 +78,14 @@ public sealed class TypedTextAuditTests
         var message = Message(new IncidentAmendmentStartedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
 
         Assert.EndsWith("Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+    }
+
+    [Fact]
+    public void An_arrest_amendments_reason_is_masked_in_its_message()
+    {
+        var message = Message(new ArrestAmendmentStartedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
+
+        Assert.Equal("Amendment of the approved arrest report started. Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
     }
 
     [Fact]
