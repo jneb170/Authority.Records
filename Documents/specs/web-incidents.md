@@ -315,8 +315,10 @@ As built (`features/incidents/nibrs/`):
   banner's. An editor keeps what was typed when the lock lapses or is lost, and Save waits for Modify again. The
   report's hotkeys stop inside an editor (`layout/containHotkeys.ts`, shared with the People card): Save saves the
   editor and Escape does not release the report; Modify goes through while the editor cannot save. A save first
-  checks the entry is still the one the editor opened (the segments carry no version), and an editor whose entry was
-  removed meanwhile stays, with a warning, to copy from. An editor with unsaved input asks before leaving and holds
+  checks the entry is still the one the editor opened (the segments carry no version of their own), and an editor whose
+  entry was removed meanwhile stays, with a warning, to copy from. A victim's or offender's save also sends the
+  incident's version the entry was read with when the editor opened (`incidentVersion`, roadmap 1.27 follow-up), which
+  the server refuses once the incident has moved on, as after a victim's pseudonym is withdrawn. An editor with unsaved input asks before leaving and holds
   Submit.
 - **What a field offers.** An offense shows DE 10, 11, 12 and 13 only where it uses them, offers cyberspace only where
   allowed, its weapons without those it cannot take and only 88 for 09C's bias; a victim's fields follow its type and

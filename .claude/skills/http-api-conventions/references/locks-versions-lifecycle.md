@@ -124,9 +124,16 @@ between (1.25 PR 5).
   derived or lock columns does not. Lock steps (acquire, renew, release, take over),
   read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
 - **What does not.** Rows a screen saves by their own commands, not with the record (a
-  name's profile items, an incident's NIBRS offense, victim and offender segments), do not
-  move the record's version, so a screen that saves one mid-edit does not collide with
-  itself; they have no version of their own yet. A command that writes the record's own
+  name's profile items, an incident's NIBRS offense, victim and offender segments, a
+  person's, vehicle's or property item's entry on a report), do not move the record's
+  version, so a screen that saves one mid-edit does not collide with itself; they have no
+  version of their own yet. An incident's victim and offender segments and its person,
+  vehicle and property entries carry the incident's instead (roadmap 1.27 follow-up,
+  `IncidentEntryVersions`): each read answers it as `incidentVersion` on every entry, read
+  before anything the pseudonym screens substitute, and each save takes it back as
+  `expectedVersion`, a 409 `concurrency` once the incident has moved on (a withdrawn
+  victim pseudonym moves it). A client keeps the version its editor opened with, not a
+  later read's; a version sent for an arrest's or a citation's entry is a 400. A command that writes the record's own
   columns does move it: a description recorded in a name's profile panel changes the
   name's current descriptors, which the name's save also writes.
 - **Blazor pages** keep the version the edit began with (`_editVersion`, set when Modify
