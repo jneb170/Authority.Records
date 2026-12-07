@@ -241,8 +241,9 @@ describe('editing', () => {
     const { onActivity, onDraft } = show({ editing: true });
     await userEvent.click(await screen.findByRole('button', { name: /Add offense/ }));
 
-    // No offense chosen: nothing to save yet, and no conditional field.
+    // No offense chosen: nothing to save yet, and no conditional field. DE 7 starts as Completed (the server's default).
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Attempted or completed \(DE 7\)/ })).toHaveTextContent(/Completed/);
     expect(screen.queryByRole('button', { name: /Method of entry/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: /Offense \(DE 6\)/ }));
@@ -266,7 +267,7 @@ describe('editing', () => {
     await waitFor(() => expect(calls.addOffense).toHaveBeenCalled());
     const [incidentId, code, details] = calls.addOffense.mock.calls[0] ?? [];
     expect([incidentId, code]).toEqual(['inc-1', '220']);
-    expect(details).toMatchObject({ locationType: '14', premisesEntered: 4, weapons: [] });
+    expect(details).toMatchObject({ attemptedCompleted: 'C', locationType: '14', premisesEntered: 4, weapons: [] });
     expect(await screen.findByText('Offense 220 Burglary/Breaking & Entering saved.')).toBeInTheDocument();
   });
 

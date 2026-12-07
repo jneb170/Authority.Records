@@ -95,7 +95,7 @@ describe('a set of boxes', () => {
 
   it('keeps a saved value the list no longer holds, after the listed ones, and sends it back', () => {
     expect(toggleValue(['Z', 'D'], 'A', true, using)).toEqual(['A', 'D', 'Z']);
-    const d = toOffenseDetails({ ...newOffenseForm(emptyNibrs()), code: '13A', using: ['Z', 'D'] }, lists);
+    const d = toOffenseDetails({ ...newOffenseForm(emptyNibrs(), lists), code: '13A', using: ['Z', 'D'] }, lists);
     expect(d.offenderSuspectedOfUsing).toEqual(['D', 'Z']);
   });
 
@@ -107,10 +107,25 @@ describe('a set of boxes', () => {
 });
 
 describe('an offense', () => {
-  const form = (over: Partial<OffenseForm>): OffenseForm => ({ ...newOffenseForm(emptyNibrs()), ...over });
+  const form = (over: Partial<OffenseForm>): OffenseForm => ({ ...newOffenseForm(emptyNibrs(), lists), ...over });
+
+  it('starts as completed, the server default for DE 7, and an offense read back keeps what was saved', () => {
+    expect(newOffenseForm(emptyNibrs(), lists).attemptedCompleted).toBe('C');
+    // A list the server sends without a default starts blank.
+    const noDefault = { ...lists, attemptedCompleted: { ...lists.attemptedCompleted, default: null } };
+    expect(newOffenseForm(emptyNibrs(), noDefault).attemptedCompleted).toBe('');
+    const saved = {
+      id: 'off-1',
+      offenseCode: '13A',
+      offenseName: 'Aggravated Assault',
+      crimeAgainst: 'Person',
+      details: { attemptedCompleted: null, criminalActivities: [] },
+    } as unknown as NibrsOffense;
+    expect(offenseFormFrom(saved).attemptedCompleted).toBe('');
+  });
 
   it('starts from the first linked charge not reported yet', () => {
-    expect(newOffenseForm(emptyNibrs({ unreportedChargeCodes: ['13A', '120'] })).code).toBe('13A');
+    expect(newOffenseForm(emptyNibrs({ unreportedChargeCodes: ['13A', '120'] }), lists).code).toBe('13A');
     expect(offenseLabel(lists, '13A')).toBe('13A Aggravated Assault');
     expect(offenseLabel(lists, '999')).toBe('999');
   });

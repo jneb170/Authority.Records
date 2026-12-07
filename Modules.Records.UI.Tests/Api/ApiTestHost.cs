@@ -189,9 +189,13 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
 
-    /// <summary>Test check only: the audit rows written for a user (roadmap 1.4), oldest first.</summary>
+    /// <summary>
+    /// Test check only: the audit rows written for a user (roadmap 1.4), oldest first, once the refusal drain has decided
+    /// every refused attempt queued so far (#505), as the host's background service does within seconds.
+    /// </summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsForAsync(Guid userId)
     {
+        await Services.GetRequiredService<Modules.Records.Application.Common.Audit.RestrictedRefusalProcessor>().DrainAsync(CancellationToken.None);
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(

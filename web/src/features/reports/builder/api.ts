@@ -8,6 +8,7 @@
 // the definition changes, nothing refetches on focus, on mount or on a timer. The user runs a report with Run.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../../api/client';
+import { Permissions } from '../../../auth/permissions';
 import type { components } from '../../../api/schema.gen';
 import type { ReportCellReference, ReportParameters } from '../api';
 
@@ -49,6 +50,8 @@ export const builderKeys = {
   codeGroups: ['reports', 'code-groups'] as const,
   officers: ['reports', 'officers'] as const,
   investigators: ['reports', 'investigators'] as const,
+  officerNames: (keys: readonly string[]) => ['reports', 'officers', 'named', keys] as const,
+  investigatorNames: (keys: readonly string[]) => ['reports', 'investigators', 'named', keys] as const,
   chargeLabels: (ids: readonly string[]) => ['charges', 'labels', ids] as const,
   run: (reference: BuilderReference, parameters: ReportParameters) =>
     ['reports', 'builder-run', reference, parameters] as const,
@@ -108,6 +111,39 @@ export const reportInvestigatorsQuery = queryOptions({
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/investigators', { signal })),
   ...readOnce,
 });
+
+/**
+ * What the server asks, besides reports.officer, before it names a people filter's values: the reads of the source each
+ * list is read from (the citations source for officers, the cases source for investigators). A reader without them is
+ * refused, so the screen does not ask.
+ */
+export const peopleListNeeds = {
+  officer: [Permissions.citationRead],
+  investigator: [Permissions.incidentRead, Permissions.caseRead],
+} as const;
+
+/**
+ * The officers a saved report's officer filter holds, and only those (GET /reports/officers?keys=, the owner's ruling of
+ * 6 December 2026 on #496): for a reader who runs the report without building, so holds no reports.build, with
+ * reports.officer and citation.read. Labelled as the whole list labels them; a value on no record the reader may open is
+ * not named. Audited as a List naming each officer named, so it is read once per visit.
+ */
+export const reportOfficerNamesQuery = (keys: readonly string[]) =>
+  queryOptions({
+    queryKey: builderKeys.officerNames(keys),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/reports/officers', { signal, params: { query: { keys: [...keys] } } })),
+    ...readOnce,
+  });
+
+/** The investigators a saved report's investigator filter holds, and only those, as reportOfficerNamesQuery. */
+export const reportInvestigatorNamesQuery = (keys: readonly string[]) =>
+  queryOptions({
+    queryKey: builderKeys.investigatorNames(keys),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/reports/investigators', { signal, params: { query: { keys: [...keys] } } })),
+    ...readOnce,
+  });
 
 /**
  * The names of the charges a saved report's charge filter holds, as a report names them (GET /charges/labels,

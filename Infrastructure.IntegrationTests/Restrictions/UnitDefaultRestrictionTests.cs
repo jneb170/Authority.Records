@@ -289,6 +289,7 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         // The colleague's look is refused and recorded as one, not counted as qualified by the unit.
         As(Partner, RoleNames.Officer);
         Assert.Null(await Send(new GetArrestByIdQuery(arrestId)));
+        await DrainRefusalChecksAsync();
         await using var after = CreateDb();
         Assert.True(await after.AuditLogReadModels.IgnoreQueryFilters()
             .AnyAsync(a => a.EventType == "RestrictedRecordRefused" && a.UserId == Partner && a.AggregateId == arrestId));

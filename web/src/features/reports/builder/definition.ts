@@ -377,6 +377,21 @@ export function canonicalValue(field: string, value: string): string {
   return value;
 }
 
+/**
+ * The values a definition's people filter holds, for the server to name: not "none", which the screen names itself, each
+ * once and sorted, so a visit asks once. As saved, so within the server's limits (SavedReports): the server spells them
+ * as its filter matches them.
+ */
+export const peopleKeysOf = (d: Definition | undefined, field: 'officer' | 'investigator'): string[] =>
+  [
+    ...new Set(
+      (d?.filters ?? [])
+        .filter((f) => f.field === field)
+        .flatMap((f) => f.values)
+        .filter((v) => v.trim() !== '' && v.trim() !== 'none'),
+    ),
+  ].sort();
+
 const emptyId = '00000000-0000-0000-0000-000000000000';
 
 /**

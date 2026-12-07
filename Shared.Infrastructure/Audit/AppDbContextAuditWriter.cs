@@ -69,6 +69,9 @@ internal sealed class AppDbContextAuditWriter(
                 }
 
                 lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+                // In the row's own save: the attempt and its pending refusal check are recorded together (#505).
+                if (entry.QueuesRefusalCheck is { } check)
+                    lease.Context.RestrictedRefusalChecks.Add(check);
                 await lease.Context.SaveChangesAsync(cancellationToken);
                 return;
             }
@@ -80,7 +83,8 @@ internal sealed class AppDbContextAuditWriter(
     }
 
     /// <summary>
-    /// The row, then its listed subjects in multi-row inserts, then the outputs it confirms, in one transaction. A search
+    /// The row (with its pending refusal check, if any), then its listed subjects in multi-row inserts, then the outputs it
+    /// confirms, in one transaction. A search
     /// or export may name up to <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside
     /// the write timeout. Table and column names come from the model and are quoted by the provider, so the same code
     /// runs on SQLite and PostgreSQL.
@@ -92,6 +96,8 @@ internal sealed class AppDbContextAuditWriter(
 
         var row = AuditLogReadModel.CreateAccess(entry, displayName, includeSubjects: false);
         context.Set<AuditLogReadModel>().Add(row);
+        if (entry.QueuesRefusalCheck is { } check)
+            context.Set<RestrictedRefusalCheck>().Add(check);
         await context.SaveChangesAsync(cancellationToken);
 
         if (entry.Subjects.Count > 1)

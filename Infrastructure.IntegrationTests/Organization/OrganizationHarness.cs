@@ -102,6 +102,25 @@ public abstract class OrganizationHarness : IDisposable
 
     protected AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 
+    /// <summary>
+    /// The refusal drain's next pass (roadmap 1.3, D22; #505): refused attempts queued with their "not found" rows are
+    /// decided and recorded, as the host's background service does, with no signed-in user. The acting user is put back.
+    /// </summary>
+    protected async Task<int> DrainRefusalChecksAsync()
+    {
+        var (userId, agencyId, roles) = (_actor.UserId, _actor.AgencyId, _actor.Roles);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            return await _provider.GetRequiredService<Modules.Records.Application.Common.Audit.RestrictedRefusalProcessor>()
+                .DrainAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId, [.. roles]);
+        }
+    }
+
     protected async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = _provider.CreateScope();

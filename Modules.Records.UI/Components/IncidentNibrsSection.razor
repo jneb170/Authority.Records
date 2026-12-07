@@ -434,7 +434,7 @@
         _offense = new OffenseForm
         {
             Code = _data!.UnreportedChargeCodes.FirstOrDefault() ?? string.Empty,
-            AttemptedCompleted = "C",
+            AttemptedCompleted = NibrsCodes.AttemptedCompleted.Default,
         };
         _editing = "offense";
     }

@@ -186,6 +186,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<RecordAccessListEntry> RecordAccessListEntries => Set<RecordAccessListEntry>();
 
     /// <inheritdoc />
+    public DbSet<Modules.Records.Application.Abstractions.Audit.RestrictedRefusalCheck> RestrictedRefusalChecks
+        => Set<Modules.Records.Application.Abstractions.Audit.RestrictedRefusalCheck>();
+
+    /// <inheritdoc />
     public IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Set<JuvenileOnlyNameRecord>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();

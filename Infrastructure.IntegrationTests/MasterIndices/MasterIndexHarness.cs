@@ -167,6 +167,26 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
+    /// <summary>
+    /// The refusal drain's next pass (roadmap 1.3, D22; #505): every refused attempt queued with its "not found" row is
+    /// decided and its restricted-record row written, as the host's background service does, with no signed-in user. The
+    /// acting user is the same afterwards.
+    /// </summary>
+    protected async Task<int> DrainRefusalChecksAsync()
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            return await Provider.GetRequiredService<Modules.Records.Application.Common.Audit.RestrictedRefusalProcessor>()
+                .DrainAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+    }
+
     /// <summary>A context as the acting user. Dispose it.</summary>
     protected AppDbContext CreateDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 

@@ -132,8 +132,10 @@ values of a filter whose field the reader may not use (an officer's badge or nam
 without `reports.officer`) and names it in `notIncluded`. The officers and investigators a builder filter may choose
 (`GET /reports/officers` and `/reports/investigators`, Q2) need `reports.officer`, `reports.build` and the source's reads
 beside `reports.run`, each refused naming it, and list only those on the citations and cases the reader may open (D10);
-each read is audited as a List naming every value (an officer's name record, or the citation a badge-only officer's label
-is read from; an investigator's user). Sharing is the definition's only, never
+with `keys` they name only those values and need no `reports.build`, so a sharee holding `reports.officer` sees the names a
+saved report's filter holds (the owner's ruling of 6 December 2026 on #496; the standard reports already show that reader
+the same names). Each read is audited as a List naming every value listed (an officer's name record, or the citation a
+badge-only officer's label is read from; an investigator's user). Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
 may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9, over HTTP
@@ -220,7 +222,9 @@ the seeder) runs inside `SystemAccess.Begin()`; never show a user anything read 
 and Supervisor (`restricted.juvenile` and `restricted.sensitive`), Records (`restricted.juvenile`); Admin holds
 neither, so an administrator sees a juvenile record only where they took part. Every open of a restricted record (a view
 marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row and fails without it, and every refused
-attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
+attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`), after the answer: the "not found" row saves a
+`RestrictedRefusalCheck` and `RestrictedRefusalProcessor` decides it in the background, so the request does the same
+work for a hidden record as for one that does not exist (#505); a new view that answers with a whole incident,
 arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
 `IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason.
 Since 4c's first part a holder of `record.restrict` marks a record they can see Sensitive or

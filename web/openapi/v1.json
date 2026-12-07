@@ -15736,6 +15736,12 @@
           "dataElement": {
             "type": "string"
           },
+          "default": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "exclusions": {
             "items": {
               "$ref": "#/components/schemas/NibrsCodeExclusionDto"
@@ -15762,7 +15768,8 @@
           "codes",
           "maxValues",
           "standAlone",
-          "exclusions"
+          "exclusions",
+          "default"
         ],
         "type": "object"
       },
@@ -48409,7 +48416,19 @@
     },
     "/api/v1/reports/investigators": {
       "get": {
-        "description": "The investigators of the cases you may open (the cases source: incident.read and case.read). key is the investigator filter's value (a user id), label the user's name, or A former user. Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each investigator.",
+        "description": "The investigators of the cases you may open (the cases source: incident.read and case.read). key is the investigator filter's value (a user id), label the user's name, or A former user. Needs reports.run, reports.officer and the source's reads, and for the whole list reports.build (refused as report-needs-permission, naming the one you lack). With keys (repeat it for each value, ?keys=...&keys=..., 1 to 50 of them, as a saved report's filter holds them), only those values are listed and reports.build is not needed: a reader who runs a saved report without building sees the names its filter holds. Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each investigator.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keys",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -48489,7 +48508,19 @@
     },
     "/api/v1/reports/officers": {
       "get": {
-        "description": "The officers printed on the issued citations you may open (the citations source: citation.read). key is the officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on the latest of those citations, with the badge. Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each officer's name record, or for one known only by a badge the citation the label is read from.",
+        "description": "The officers printed on the issued citations you may open (the citations source: citation.read). key is the officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on the latest of those citations, with the badge. Needs reports.run, reports.officer and the source's reads, and for the whole list reports.build (refused as report-needs-permission, naming the one you lack). With keys (repeat it for each value, ?keys=...&keys=..., 1 to 50 of them, as a saved report's filter holds them), only those values are listed and reports.build is not needed: a reader who runs a saved report without building sees the names its filter holds. Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each officer's name record, or for one known only by a badge the citation the label is read from.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keys",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

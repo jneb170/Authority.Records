@@ -581,6 +581,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.Case, PageSize: 200)))).Items;
         var refusedTaskRows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.CaseTask, PageSize: 200)))).Items;
         AsAdminA();
+        await DrainRefusalChecksAsync();
 
         await using (var db = CreateDb())
         {
@@ -646,6 +647,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.NotNull(await Send(new GetIncidentByIdQuery(layout.ByA2)));
         Assert.Null(await Send(new GetIncidentByIdQuery(layout.ByA3)));
         AsAdminA();
+        await DrainRefusalChecksAsync();
 
         await using var db = CreateDb();
         var opened = await db.AuditLogReadModels.IgnoreQueryFilters()

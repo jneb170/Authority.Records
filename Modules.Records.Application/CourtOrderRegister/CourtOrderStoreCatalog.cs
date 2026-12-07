@@ -224,6 +224,8 @@ public static class CourtOrderStoreCatalog
         new("RecordOutputs", CourtOrderStoreClass.Log),
         // Record ids waiting to be built; worked off and deleted.
         new("ReportFactsQueue", CourtOrderStoreClass.Log),
+        // Refused attempts waiting for their restricted-record audit row (1.3, D22; #505); decided within seconds and deleted.
+        new("RestrictedRefusalChecks", CourtOrderStoreClass.Log),
 
         // ---- What was sent ----
         new("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings"),

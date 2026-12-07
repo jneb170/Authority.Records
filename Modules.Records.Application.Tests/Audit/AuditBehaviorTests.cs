@@ -659,7 +659,7 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public async Task An_open_answered_not_found_asks_whether_it_was_a_refused_attempt_at_a_restricted_record()
+    public async Task An_open_answered_not_found_queues_the_check_of_whether_it_was_a_refused_attempt_with_its_row()
     {
         var log = new FakeRestrictedLog();
         var id = Guid.NewGuid();
@@ -672,6 +672,29 @@ public sealed class AuditBehaviorTests
         Assert.Equal(2, log.Refused.Count);
         Assert.All(log.Refused, r => Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, id)], r.Subjects));
         Assert.All(log.Refused, r => Assert.Equal((Agency, User), (r.Attempt.AgencyId!.Value, r.Attempt.UserId!.Value)));
+
+        // Each "not found" row carries its check, at the row's own time, so the two are saved together (#505); nothing is
+        // decided while answering.
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.Equal(AuditOutcomes.NotFound, e.Outcome));
+        Assert.All(_writer.Entries, e => Assert.Equal(e.OccurredOnUtc, Assert.IsType<RestrictedRefusalCheck>(e.QueuesRefusalCheck).OccurredOnUtc));
+        Assert.Equal(log.Queued, _writer.Entries.Select(e => e.QueuesRefusalCheck!));
+        Assert.Equal(0, log.Decided);
+    }
+
+    [Fact]
+    public async Task Only_a_not_found_open_queues_a_refusal_check()
+    {
+        var log = new FakeRestrictedLog();
+
+        // Found, refused for want of a permission, a part of a record, and a record with no row of its own to name.
+        await Restricted<OpenThing, OpenedThing?>(log).Handle(new OpenThing(Guid.NewGuid()), _ => Task.FromResult<OpenedThing?>(new OpenedThing()), default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Restricted<OpenThing, OpenedThing?>(log)
+            .Handle(new OpenThing(Guid.NewGuid()), _ => throw new UnauthorizedAccessException(), default));
+        await Restricted<ViewThing, string?>(log).Handle(new ViewThing(10025), _ => Task.FromResult<string?>(null), default);
+
+        Assert.Empty(log.Refused);
+        Assert.All(_writer.Entries, e => Assert.Null(e.QueuesRefusalCheck));
     }
 
     [Fact]
@@ -702,10 +725,26 @@ public sealed class AuditBehaviorTests
             return Task.CompletedTask;
         }
 
-        public Task RecordRefusedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, CancellationToken cancellationToken)
+        /// <summary>The checks handed to the behavior, in order.</summary>
+        public List<RestrictedRefusalCheck> Queued { get; } = [];
+
+        /// <summary>How many checks were decided: none, while answering.</summary>
+        public int Decided { get; private set; }
+
+        public RestrictedRefusalCheck? RefusalCheck(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, DateTime occurredOnUtc)
         {
             Refused.Add((attempt, asked));
-            return Task.CompletedTask;
+            var check = RestrictedRefusalCheck.Create(occurredOnUtc, attempt.JurisdictionId!.Value, attempt.AgencyId!.Value,
+                attempt.UserId!.Value, attempt.RequestName, attempt.Kind, attempt.Source, attempt.ClientAddress, attempt.SessionId,
+                attempt.CorrelationId, asked, []);
+            Queued.Add(check);
+            return check;
+        }
+
+        public Task<AuditAccessEntry?> DecideRefusalAsync(RestrictedRefusalCheck check, CancellationToken cancellationToken)
+        {
+            Decided++;
+            return Task.FromResult<AuditAccessEntry?>(null);
         }
     }
 

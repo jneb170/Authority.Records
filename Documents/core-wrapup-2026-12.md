@@ -96,7 +96,7 @@ The owner accepted all the conductor's recommendations.
 - **`OrganizationScope` back to `AgencyWide` (#518):** needs `admin.roles` as well, in 1.3 PR 5 third part.
 - **A restricted case's unit (ruled at 15:41 UTC):** a restricted case stays covered by its incident's unit for now. Coverage by the case's assigned unit is a queued 1.3 follow-up, bundled with decision 6c (the juvenile duplicate checks: warrant and order checks on a new name that look past D15).
 - **Juvenile-only names (#516):** (a) orders and warrants show their people alike: kept. (b) "Not found" telling that a name is hidden: accepted. (c) Warrant and order checks on a new name look past D15: queued as a follow-up.
-- **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Queued.
+- **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Done: the 1.4 spec's Progress list, "Follow-up: the restricted-record timing probe".
 - **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. `OtherPersonsRecordNote`: kept.
 - **Vehicles (#515):** (a) and (c), another agency's removed plate confirmed by a refused reason and a different 422: fix with one generic refusal. (d) `/vehicles/{id}/reports` answering `[]` for an unreadable type: answer "withheld". (b) name ids without `name.read`: kept. (a), (c) and (d) are queued as one follow-up.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
@@ -106,7 +106,7 @@ The owner accepted all the conductor's recommendations.
 - **A returned report's reason (#499):** shown to its author. Done with the arrest amendments (#576).
 - **Refused Change commands (#500):** name their record in the audit row. Done (#583).
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
-- **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
+- **NIBRS DE 7 (#497):** defaults to Completed. Done (decision 17). **Officer names (#496):** shown to a sharee. Done (decision 17). **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine, and already so.
 - **Deploy:** master, with no demo reset, once #519 merges.
 
 ## Owner decisions (6 December, about 15:10 UTC)
@@ -199,7 +199,9 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
   - warrant and order checks on a new name look past D15 (#516): done, with the 1.3 follow-up above;
-  - the restricted-record timing probe: write the refusal row after the response (#505);
+  - ~~the restricted-record timing probe: write the refusal row after the response (#505).~~ Done: the "not found" row
+    saves a pending check and the refused row is written after the answer, from a durable queue (the 1.4 spec's Progress
+    list);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - ~~refused Change commands name their record in the audit row (#500);~~ Done (#583).
@@ -209,7 +211,18 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   - ~~1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
     as a reader would check it, and the reader model covers one who replays the suppression's choices.~~ Done (#561).
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); ~~arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).~~ Done (#576).
-- **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
+- **Follow-ups, unrated:** ~~NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496).~~ Done together
+  (decision 17), Opus 5.5 `xhigh`:
+  - DE 7: a new offense on the React card starts as Completed, from a default the server's code lists carry
+    (`NibrsCodeList.Default`), as the classic page already did. No save fills it in and no record changes (spec 1.2's
+    Progress list).
+  - Officer names: `GET /reports/officers` and `/reports/investigators` take `keys`, a saved filter's values; with them
+    they name only those values and need no `reports.build`, so a sharee holding `reports.officer` and the list's source
+    reads sees the names in a report shown in words. Every other rule stands (spec 1.21's Progress list and Review "Q2").
+  - Records release for the demo (#503): already so on `master`, nothing changed. The Records release module is on for
+    the demo agency (`DemoModules.WithoutScreens` is empty and no `Demo:DisabledModules` is set), and the seed gives
+    the demo's Supervisor role `release.prepare` and `release.issue` (`DemoRelease.SupervisorGains`), which
+    `DemoReleaseTests` checks.
 
 ## Owner decisions (6 December, #549)
 
@@ -262,6 +275,10 @@ The owner answered "All as recommended" on 7 December (about 09:30 CST) on #579'
 ## Owner decisions (7 December, about 18:30 UTC)
 
 The owner answered "All as recommended" on 7 December (12:30 CST) on #583's questions and #582's question 1, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions (6 December 2026)", last entry): a refused release request's log names the incidents the request named and neither row names the requester, and a refused change writes no `RestrictedRecordRefused` row and keeps its timing (any change is decided with #505), kept; #582's known limits are accepted (the deferred decision reads the restriction, grants and access lists when the drain runs, normally 2 to 8 s after the attempt, and a check is lost with its "not found" row if the audit store refuses that row). Queued: the audit viewer resolves `ReleaseCopy` and `VictimPseudonym` rows written before #583 to their incident when the log is read, Opus `xhigh`.
+
+## Owner decisions (7 December, about 19:00 UTC)
+
+The owner answered "All as recommended" on 7 December (13:00 CST) on #584's (decision 17's) two questions, recorded in `Documents/specs/1.21-reports.md` and `Documents/specs/1.2-nibrs-completion.md` (Progress lists): the officer and investigator name lookup's keys stay untied to a saved report (a reader with `reports.officer` and `citation.read` but not `reports.build` can learn a badge-only officer's label on a citation they may open, as "Citations by officer" already shows), and "Add from charges" still adds offenses with DE 7 blank, the Completed default applying only where the officer sees the field. Both kept as built.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
