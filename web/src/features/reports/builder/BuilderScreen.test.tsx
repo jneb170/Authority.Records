@@ -933,7 +933,7 @@ it("asks no names of a sharee without the investigators' source reads", async ()
 });
 
 it('names the officers of a definition shown in words for a holder who may list them', async () => {
-  permissions = ['reports.run', 'reports.build', 'reports.officer', 'charge.read'];
+  permissions = ['reports.run', 'reports.build', 'reports.officer', 'charge.read', 'citation.read'];
   // A field this reader's catalog no longer has: the definition is shown in words, not edited.
   saved = byOfficer({ definition: { ...byOfficer().definition, rows: ['retired-field'] } });
   mount({ savedId: 'r1' });
@@ -941,6 +941,8 @@ it('names the officers of a definition shown in words for a holder who may list 
   expect(await screen.findByText('Officer on the citation (D16): ANA RIVERA (77), 1 more value')).toBeInTheDocument();
   expect(screen.getByText('Charge: THEFT (31.03)')).toBeInTheDocument();
   expect(officerReads).toBe(1);
+  // A builder reads the whole list only, never the filter's values as well (each read is an audit row).
+  expect(officerNameReads).toHaveLength(0);
 });
 
 it("asks for no list whose field is not in the reader's catalog, since the server would refuse it", async () => {
@@ -955,7 +957,7 @@ it("asks for no list whose field is not in the reader's catalog, since the serve
 });
 
 it('chooses investigators from those of the cases the reader may open', async () => {
-  permissions = ['reports.run', 'reports.build', 'reports.officer'];
+  permissions = ['reports.run', 'reports.build', 'reports.officer', 'incident.read', 'case.read'];
   saved = savedReport({
     name: 'Cases by investigator',
     definition: {
@@ -979,4 +981,5 @@ it('chooses investigators from those of the cases the reader may open', async ()
   expect(within(group).getByRole('checkbox', { name: 'No investigator assigned' })).not.toBeChecked();
   expect(within(group).queryByRole('checkbox', { name: /chosen earlier/ })).toBeNull();
   expect([officerReads, investigatorReads]).toEqual([0, 1]);
+  expect(officerNameReads.length + investigatorNameReads.length).toBe(0);
 });

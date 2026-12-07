@@ -200,11 +200,16 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         Assert.Equal([(f.Detective.ToString("D"), "Det. Rivera")], investigators.Select(i => (i.Key, i.Label)));
         Assert.Equal([(AuditNames.User, f.Detective)], investigators.Select(i => i.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
 
-        // A label reads as the builder's checklist shows it, the whole list's numbering included.
+        // Asked about every value, the sharee gets the whole list, each read as the builder's checklist shows it (the
+        // restricted citation's officer included: this sharee holds restricted.juvenile).
         ActWith(Supervisor);
-        var whole = (await Send(new GetReportOfficersQuery())).ToDictionary(o => o.Key, o => o.Label);
+        var whole = (await Send(new GetReportOfficersQuery())).Select(o => (o.Key, o.Label)).ToList();
+        var wholeInvestigators = (await Send(new GetReportInvestigatorsQuery())).Select(i => (i.Key, i.Label)).ToList();
         ActWith(sharee);
-        Assert.All(await Send(new GetReportOfficersQuery([.. whole.Keys])), o => Assert.Equal(whole[o.Key], o.Label));
+        Assert.Equal(whole, (await Send(new GetReportOfficersQuery([.. whole.Select(o => o.Key)]))).Select(o => (o.Key, o.Label)));
+        Assert.Contains(whole, o => o.Key == "badge:9999");
+        Assert.Equal(wholeInvestigators,
+            (await Send(new GetReportInvestigatorsQuery([.. wholeInvestigators.Select(i => i.Key)]))).Select(i => (i.Key, i.Label)));
 
         // Every other rule holds. Only the records the reader may open (D10): one known only from a restricted record is
         // not named.
