@@ -37,10 +37,12 @@ blotters have all closed.
   `PublicMinimumCellCount` prints as "fewer than" it, and other figures, or the total, are withheld so it cannot be
   worked out, against earlier issues of the table and the other tables of the year that print the same total. Each line
   is checked against a reader who knows these rules and has the line's total from anywhere (the arrest tables' total is
-  the arrests table's, which prints it), and who replays the rules to see what their choices say. Where that reader
-  could still give a figure back, or the line's total is under `PublicMinimumCellCount`, every figure of the line prints
-  as "withheld", none as "fewer than"; and a few fixed shapes of line are always withheld whole, so that a line withheld
-  whole never stands alone.
+  the arrests table's, which prints it), and who replays the rules to see what their choices say. The figure withheld
+  beside a "fewer than" figure is the next-smallest; where that reader could see through it, a larger one, which stays at
+  or above `PublicMinimumCellCount` whatever the "fewer than" figures add up to, is withheld in its place if that reader
+  cannot see through it either. Where that reader could still give a figure back, or the line's total is under
+  `PublicMinimumCellCount`, every figure of the line prints as "withheld", none as "fewer than"; and a few fixed shapes
+  of line are always withheld whole, so that a line withheld whole never stands alone.
 
 Every output is prepared by one person and, by default, issued by another (`PublicOutputIssueSeparation`). The issued
 copy is stored as it left, with every record a blotter printed and every figure a table printed.
