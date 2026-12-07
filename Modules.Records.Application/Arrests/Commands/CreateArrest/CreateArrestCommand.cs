@@ -24,8 +24,12 @@ public sealed record CreateArrestCommand(
     // 1.25 PR 8: the arrest type and the charges, so a create is one call and cannot half-succeed. The same checks as
     // the save: one of the agency's active arrest types; active charges offered to the agency.
     Guid? ArrestTypeId = null,
-    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords
+    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [.. RecordTarget.IncidentNumbers(IncidentRecordNumbers), RecordTarget.Incident(PrimaryIncidentId ?? Guid.Empty)];
+
+    /// <summary>The arrest is new, so a refused one names the incidents it was to be linked to, as sent (roadmap 1.4, #500).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [.. AuditSubjects.ByNumbers(AuditSubjects.Incident, IncidentRecordNumbers), .. AuditSubjects.ByIds((AuditSubjects.Incident, PrimaryIncidentId))];
 }

@@ -36,11 +36,26 @@ public static class AuditSubjects
     /// <summary>A prosecutor filing of a case (its packet, disclosures and filing), by its id.</summary>
     public const string CaseFiling = "CaseFiling";
 
+    /// <summary>
+    /// A task on a case, by its id: what a command on the task alone is about. Its change rows are the case's (<see cref="Case"/>);
+    /// an access row names the task because the request carries only the task's id (roadmap 1.4, #500).
+    /// </summary>
+    public const string CaseTask = "CaseTask";
+
+    /// <summary>An entry in a case's activity log, by its id, as <see cref="CaseTask"/> names a task.</summary>
+    public const string CaseActivity = "CaseActivity";
+
     /// <summary>A merge of two names, by its id, which an unmerge reverses.</summary>
     public const string NameMerge = "NameMerge";
 
     /// <summary>A possible duplicate pair on the name index's review queue, by its id (1.25 PR 12c).</summary>
     public const string NameDuplicate = "NameDuplicate";
+
+    /// <summary>
+    /// Details for an existing name held for review instead of saved, by its id. Its change rows are the name's
+    /// (<see cref="Name"/>); an access row names the proposal because the request carries only its id (roadmap 1.4, #500).
+    /// </summary>
+    public const string NameProposedUpdate = "NameProposedUpdate";
 
     /// <summary>A protection order (roadmap 1.18), by its id or record number.</summary>
     public const string ProtectionOrder = "ProtectionOrder";
@@ -69,12 +84,41 @@ public static class AuditSubjects
     /// <summary>A media blotter or a public statistics table prepared or issued for the public (roadmap 1.21, D40), by its id.</summary>
     public const string PublicOutput = "PublicOutput";
 
+    /// <summary>A custom report saved by a user (roadmap 1.28), by its id: the record type its change rows carry.</summary>
+    public const string SavedReport = "SavedReport";
+
+    /// <summary>A saved group of codes a custom report filters on (roadmap 1.28), by its id: the record type its change rows carry.</summary>
+    public const string ReportCodeGroup = "ReportCodeGroup";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Warrant, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
-        VictimPseudonym, CourtOrder, PublicOutput,
+        CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
+        Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
     };
+
+    /// <summary>
+    /// The most records a request names of itself through <see cref="ByIds(string, IEnumerable{Guid}?)"/> or
+    /// <see cref="ByNumbers"/>: the request, not the database, says how many, so a refused one cannot make its row list more
+    /// than a page of a list does.
+    /// </summary>
+    public const int MaxNamedByRequest = Common.Paging.ListPaging.MaxPageSize;
+
+    /// <summary>
+    /// The records a request names by id, in the order given, each one it left empty (<see cref="Guid.Empty"/> or absent)
+    /// skipped: a command that makes a new record under existing ones names those (roadmap 1.4, #500). Only what the request
+    /// carries, never a record looked up, so a refused command's row says no more than a refused view's.
+    /// </summary>
+    public static IEnumerable<AuditSubject> ByIds(params (string RecordType, Guid? Id)[] records) =>
+        records.Where(r => r.Id is { } id && id != Guid.Empty).Select(r => AuditSubject.ById(r.RecordType, r.Id!.Value)).Distinct();
+
+    /// <summary>Each of <paramref name="ids"/> as a record of <paramref name="recordType"/>, empty ones skipped, at most <see cref="MaxNamedByRequest"/>.</summary>
+    public static IEnumerable<AuditSubject> ByIds(string recordType, IEnumerable<Guid>? ids) =>
+        (ids ?? []).Where(id => id != Guid.Empty).Distinct().Take(MaxNamedByRequest).Select(id => AuditSubject.ById(recordType, id));
+
+    /// <summary>Each of <paramref name="numbers"/> as a record of <paramref name="recordType"/> by its number, at most <see cref="MaxNamedByRequest"/>.</summary>
+    public static IEnumerable<AuditSubject> ByNumbers(string recordType, IEnumerable<long>? numbers) =>
+        (numbers ?? []).Distinct().Take(MaxNamedByRequest).Select(n => AuditSubject.ByNumber(recordType, n));
 
     /// <summary>
     /// The audit record type for an owner or index type a request carries as text ("Incident", "Name", ...), or

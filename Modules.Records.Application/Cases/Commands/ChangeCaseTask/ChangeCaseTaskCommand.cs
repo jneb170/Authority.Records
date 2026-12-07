@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 /// primary investigator, or a supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseTask, SubjectKey = nameof(TaskId))]
 public sealed record ChangeCaseTaskCommand(Guid TaskId, Guid AssigneeUserId, DateOnly DueOn) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>

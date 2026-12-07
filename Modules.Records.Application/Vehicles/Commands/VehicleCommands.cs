@@ -35,11 +35,15 @@ public sealed record CreateVehicleCommand(
     string? CreatedFromOwnerType = null,
     Guid? CreatedFromOwnerId = null,
     IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
-    string? NotDuplicateReason = null) : IRequest<CreateVehicleResult>, IRateLimitedCommand
+    string? NotDuplicateReason = null) : IRequest<CreateVehicleResult>, IRateLimitedCommand, IAuditSubjectSource
 {
     // The VIN, plate and owner-applied number stay out of logs (D21).
     public override string ToString() =>
         $"{nameof(CreateVehicleCommand)} {{ Reviewed = {ReviewedMatchVehicleIds?.Count ?? 0} }}";
+
+    /// <summary>The vehicle is new, so a refused one names the report it was created from, if any (roadmap 1.4, #500).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        AuditSubjects.ByIds((AuditSubjects.FromOwnerType(CreatedFromOwnerType), CreatedFromOwnerId));
 }
 
 /// <summary>The new vehicle and the vehicles it may be (every candidate, strong or not).</summary>

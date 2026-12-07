@@ -17,7 +17,7 @@ namespace Modules.Records.Application.Cases.Commands.UpdateCaseFiling;
 /// supervisor or admin.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record UpdateCaseFilingCommand(
     Guid FilingId,
     Guid DefendantNameId,

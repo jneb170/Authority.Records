@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 /// then shows the pseudonym instead of the name. The pseudonym itself is public by design, so it is not redacted.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
 public sealed record RecordVictimPseudonymCommand(
     Guid InvolvementId, string Pseudonym, string Basis, string? BasisCitation, DateOnly FormReceivedOn) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
 {
@@ -29,7 +29,7 @@ public sealed record RecordVictimPseudonymCommand(
 
 /// <summary>Withdraws a pseudonym recorded in error.</summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.VictimPseudonym, SubjectKey = nameof(Id))]
 public sealed record WithdrawVictimPseudonymCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
@@ -38,7 +38,7 @@ public sealed record WithdrawVictimPseudonymCommand(Guid Id, Guid? ExpectedVersi
 
 /// <summary>Records that a duty the pseudonym brings was done (notifying the prosecutor, sending or giving a copy of the form).</summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.VictimPseudonym, SubjectKey = nameof(Id))]
 public sealed record RecordPseudonymDutyCommand(
     Guid Id, Guid? ExpectedVersion, string Duty, DateOnly OnDate, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest, IRateLimitedCommand, ITargetsRecords
 {

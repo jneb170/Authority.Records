@@ -47,7 +47,7 @@ public sealed record ReportCodeGroupsDto(
 /// a NIBRS offense code, or a Texas DPS offense code for a Texas agency (D44). A group never changes a standard measure.
 /// </summary>
 [RequiresPermission(Permissions.ReportsBuild)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReportCodeGroup, SubjectKey = nameof(Id))]
 public sealed record SaveReportCodeGroupCommand(
     Guid? Id,
     Guid? ExpectedVersion,
@@ -87,7 +87,7 @@ public sealed class SaveReportCodeGroupCommandValidator : AbstractValidator<Save
 
 /// <summary>Shares a code group as a saved report is shared (D25, D26).</summary>
 [RequiresPermission(Permissions.ReportsRun)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReportCodeGroup, SubjectKey = nameof(Id))]
 public sealed record ShareReportCodeGroupCommand(Guid Id, Guid? ExpectedVersion, ReportSharing Sharing, IReadOnlyList<Guid> UnitIds) : IRequest<ReportCodeGroupDto>;
 
 public sealed class ShareReportCodeGroupCommandValidator : AbstractValidator<ShareReportCodeGroupCommand>
@@ -105,7 +105,7 @@ public sealed class ShareReportCodeGroupCommandValidator : AbstractValidator<Sha
 /// Its owner, or a holder of <c>admin.config</c>.
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.ReportCodeGroup, SubjectKey = nameof(Id))]
 public sealed record DeleteReportCodeGroupCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 public sealed class DeleteReportCodeGroupCommandValidator : AbstractValidator<DeleteReportCodeGroupCommand>

@@ -5,8 +5,16 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Cases.Commands.CancelCaseTask;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Behaviors;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -166,6 +174,114 @@ public sealed class AuditBehaviorTests
         var entry = Assert.Single(_writer.Entries);
         Assert.Equal(AuditCategories.Command, entry.Category);
         Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, id)], entry.Subjects);
+    }
+
+    // --- A refused change names its record (the owner's ruling on #500) ------------------------------------------------
+
+    private static Exception Refusal(string refusal) => refusal switch
+    {
+        "permission" => new UnauthorizedAccessException("no"),
+        "validation" => new ValidationException([new ValidationFailure("Reason", "Required.") { ErrorCode = "NotEmptyValidator" }]),
+        "lock" => new DomainException("record.locked", "Someone is editing this record."),
+        "state" => new DomainException("case.task.closed", "The task is closed."),
+        "not found" => NotFoundFromOurCode(),
+        "conflict" => new DbUpdateConcurrencyException("Changed by someone else."),
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, null),
+    };
+
+    [Theory]
+    [InlineData("permission", AuditOutcomes.Denied, "Refused (no permission): change to casetask (CancelCaseTask).")]
+    [InlineData("validation", AuditOutcomes.Rejected, "Rejected: change to casetask (CancelCaseTask).")]
+    [InlineData("lock", AuditOutcomes.Rejected, "Rejected: change to casetask (CancelCaseTask).")]
+    [InlineData("state", AuditOutcomes.Rejected, "Rejected: change to casetask (CancelCaseTask).")]
+    [InlineData("not found", AuditOutcomes.NotFound, "Not found: change to casetask (CancelCaseTask).")]
+    [InlineData("conflict", AuditOutcomes.Conflict, "Conflict (changed by someone else): change to casetask (CancelCaseTask).")]
+    public async Task A_refused_change_names_the_record_it_asked_for_whatever_refused_it(string refusal, string outcome, string message)
+    {
+        var taskId = Guid.NewGuid();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Behavior<CancelCaseTaskCommand, Unit>()
+            .Handle(new CancelCaseTaskCommand(taskId, "Entered twice"), _ => throw Refusal(refusal), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(outcome, entry.Outcome);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.CaseTask, taskId)], entry.Subjects);
+        // By id, as sent: the row never gains a number or anything else looked up about the record.
+        Assert.Equal(message, entry.Message);
+        Assert.DoesNotContain("Entered twice", entry.Payload);
+    }
+
+    [Fact]
+    public async Task A_refused_change_to_a_release_copy_or_a_pseudonym_names_it()
+    {
+        var copyId = Guid.NewGuid();
+        var pseudonymId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<SetReleaseCopyDecisionsCommand, string>()
+            .Handle(new SetReleaseCopyDecisionsCommand(copyId, null, []), _ => throw new UnauthorizedAccessException("no"), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Behavior<WithdrawVictimPseudonymCommand, Unit>()
+            .Handle(new WithdrawVictimPseudonymCommand(pseudonymId, null, "In error"), _ => throw NotFoundFromOurCode(), default));
+
+        Assert.Equal(
+            [[AuditSubject.ById(AuditSubjects.ReleaseCopy, copyId)], [AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId)]],
+            _writer.Entries.Select(e => e.Subjects.ToArray()));
+    }
+
+    [Fact]
+    public async Task A_refused_create_names_the_reports_it_was_to_be_attached_to_as_sent()
+    {
+        var primary = Guid.NewGuid();
+        var copyIncident = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateArrestCommand, long>().Handle(
+            new CreateArrestCommand(Guid.NewGuid(), DateTime.UtcNow, [10023, 10024, 10023], PrimaryIncidentId: primary),
+            _ => throw new UnauthorizedAccessException("no"), default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateReleaseCopyCommand, Guid>().Handle(
+            new CreateReleaseCopyCommand(requestId, copyIncident, "Report"), _ => throw new UnauthorizedAccessException("no"), default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<LogReleaseRequestCommand, LoggedReleaseRequest>().Handle(
+            new LogReleaseRequestCommand("Requester", null, null, "Public", "Email", "Records", IncidentIds: [Guid.Empty, copyIncident]),
+            _ => throw new UnauthorizedAccessException("no"), default));
+
+        var arrest = _writer.Entries[0];
+        Assert.Equal(
+            [AuditSubject.ByNumber(AuditSubjects.Incident, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 10024), AuditSubject.ById(AuditSubjects.Incident, primary)],
+            arrest.Subjects);
+        Assert.Equal("Refused (no permission): change to incident 10023 (CreateArrest).", arrest.Message);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, copyIncident), AuditSubject.ById(AuditSubjects.ReleaseRequest, requestId)],
+            _writer.Entries[1].Subjects);
+        // An empty id is the request's own mistake, answered by validation: never a record.
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, copyIncident)], _writer.Entries[2].Subjects);
+        Assert.DoesNotContain("Requester", _writer.Entries[2].Payload);
+    }
+
+    [Fact]
+    public async Task A_create_names_at_most_a_page_of_the_records_it_sent()
+    {
+        // The request, not the database, says how many: a refused one cannot make its row list more than a page of a list.
+        var numbers = Enumerable.Range(1, AuditSubjects.MaxNamedByRequest * 5).Select(n => (long)n).ToList();
+
+        await Assert.ThrowsAsync<ValidationException>(() => Behavior<CreateCitationCommand, long>().Handle(
+            new CreateCitationCommand("Speeding", DateTime.UtcNow, numbers), _ => throw Refusal("validation"), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditSubjects.MaxNamedByRequest, entry.Subjects.Count);
+        Assert.Equal(numbers.Take(AuditSubjects.MaxNamedByRequest), entry.Subjects.Select(s => s.RecordNumber!.Value));
+    }
+
+    [Fact]
+    public async Task A_refused_vehicle_create_names_the_report_it_was_entered_from_and_none_without_one()
+    {
+        var incidentId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateVehicleCommand, CreateVehicleResult>().Handle(
+            new CreateVehicleCommand(new VehicleDetailsInput(), CreatedFromOwnerType: "Incident", CreatedFromOwnerId: incidentId),
+            _ => throw new UnauthorizedAccessException("no"), default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<CreateVehicleCommand, CreateVehicleResult>().Handle(
+            new CreateVehicleCommand(new VehicleDetailsInput()), _ => throw new UnauthorizedAccessException("no"), default));
+
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, incidentId)], _writer.Entries[0].Subjects);
+        Assert.Empty(_writer.Entries[1].Subjects);
     }
 
     [Fact]
