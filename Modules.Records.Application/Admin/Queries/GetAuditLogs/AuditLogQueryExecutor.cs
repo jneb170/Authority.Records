@@ -16,7 +16,8 @@ internal static class AuditLogQueryExecutor
         IUserLookupService userLookupService,
         bool managesAudit,
         CancellationToken cancellationToken,
-        RecordAccess? linkAccess = null)
+        RecordAccess? linkAccess = null,
+        ICurrentUserContext? currentUser = null)
     {
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
@@ -45,7 +46,13 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, linkAccess, cancellationToken);
+        // Victim pseudonyms (roadmap 1.27 PR 3): rows tied to an incident with one in force, for a reader who may not see the
+        // victim's name there, are withheld from the page and the text search.
+        var reader = linkAccess ?? db.Access;
+        var pseudonyms = await AuditLogPseudonyms.ForAsync(
+            db, reader, currentUser, request.Scope == AuditLogScopes.Jurisdiction ? request.JurisdictionId : null, cancellationToken);
+
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, cancellationToken);
         query = ApplySorting(query, request);
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -75,9 +82,11 @@ internal static class AuditLogQueryExecutor
 
         // A row may name an incident by number only (an access row, D17), so it never links; a deleted incident's number
         // is withheld from it too (D30), as from the rows that link.
-        var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: (linkAccess ?? db.Access).CanSeeDeletedIncidents,
+        var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: reader.CanSeeDeletedIncidents,
             cancellationToken);
-        var restrictedRows = await RestrictedRowsAsync(db, rows, linkAccess ?? db.Access, cancellationToken);
+        var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
+        var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
+        var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
 
         var items = rows
             .Select(x =>
@@ -94,6 +103,9 @@ internal static class AuditLogQueryExecutor
                       && deletedIncidentNumbers.Contains((x.AgencyId ?? Guid.Empty, number));
                 // A restricted record the reader may not see (PR 4c): its number stays, its text, payload and link do not.
                 var restricted = !withheld && restrictedRows.Contains(x.Id);
+                // Tied to an incident with a victim pseudonym in force whose victim's name the reader may not see (roadmap
+                // 1.27 PR 3): its number and link stay (the incident screens itself), its text and payload do not.
+                var pseudonym = !withheld && !restricted && pseudonymRows.Contains(x.Id);
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
@@ -108,10 +120,11 @@ internal static class AuditLogQueryExecutor
                     x.AggregateVersion,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                    withheld ? WithheldMessage : restricted ? RestrictedMessage : x.Message,
-                    withheld || restricted ? string.Empty : x.Payload,
+                    withheld ? WithheldMessage : restricted ? RestrictedMessage : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
+                    withheld || restricted || pseudonym ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
-                    restricted);
+                    restricted,
+                    pseudonym);
             })
             .ToList();
 
@@ -166,6 +179,8 @@ internal static class AuditLogQueryExecutor
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
         RecordAccess? access,
+        RecordAccess reader,
+        AuditLogPseudonyms pseudonyms,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.Severity))
@@ -221,20 +236,23 @@ internal static class AuditLogQueryExecutor
 
         var searchText = request.SearchText.Trim();
 
-        // A restricted record's text goes with it (roadmap 1.3, PR 4c, D39): for a reader who does not qualify for every
-        // restriction, a row's message and payload are matched only once the row is found not to be about a record they may
-        // not see (RestrictedRowsAsync, the rule the page itself applies), so a match never tells them what a withheld row
-        // says. The check runs on the newest SearchCheckLimit rows whose text matches; older ones are found by their kind
-        // and action only, and the reader narrows the dates to reach them.
-        var reader = access ?? db.Access;
-        if (!reader.SeesEveryRestriction)
+        // A restricted record's text goes with it (roadmap 1.3, PR 4c, D39), and so does the text of a row tied to an
+        // incident with a victim pseudonym in force (roadmap 1.27 PR 3): for a reader who does not qualify for every
+        // restriction, or who may not see a pseudonym victim's name somewhere, a row's message and payload are matched only
+        // once the row is found not to be withheld from them (RestrictedRowsAsync and AuditLogPseudonyms, the rules the page
+        // itself applies), so a match never tells them what a withheld row says. The check runs on the newest
+        // SearchCheckLimit rows whose text matches; older ones are found by their kind and action only, and the reader
+        // narrows the dates to reach them.
+        if (!reader.SeesEveryRestriction || pseudonyms.MayHide)
         {
             var candidates = await query
                 .Where(x => x.Message.Contains(searchText) || x.Payload.Contains(searchText))
                 .OrderByDescending(x => x.OccurredOnUtc)
                 .Take(SearchCheckLimit)
                 .ToListAsync(cancellationToken);
-            var withheld = await RestrictedRowsAsync(db, candidates, reader, cancellationToken);
+            var named = await NamedRecordsAsync(db, candidates, reader, pseudonyms, cancellationToken);
+            var withheld = await RestrictedRowsAsync(db, named, reader, cancellationToken);
+            withheld.UnionWith(await pseudonyms.WithheldRowsAsync(db, candidates, named, cancellationToken));
             var allowed = candidates.Where(c => !withheld.Contains(c.Id)).Select(c => c.Id).ToList();
             return query.Where(x =>
                 x.EventType.Contains(searchText) ||
@@ -269,29 +287,20 @@ internal static class AuditLogQueryExecutor
     public const string RestrictedMessage = "The record is restricted. Its details are shown only to those who may see it.";
 
     /// <summary>
-    /// The rows on the page about a restricted record the reader may not see (roadmap 1.3, PR 4c): an incident, arrest or
-    /// citation carrying a restriction they do not qualify for, on which they hold no grant and whose access list does
-    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo). Such a row keeps its
-    /// time, user, record type, action and record number, so audit readers always see who did what to which record; its
-    /// message, payload and link are withheld. Decided past the reader's own read permissions (D36), and closed when the
-    /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only, written
-    /// before rows were stamped with their record). Every record the row names counts: the one stamped on it when it was
-    /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now. A row about a name of the index
-    /// that is only a juvenile subject the reader may not see (D15), or naming one in its payload, is withheld the same way.
-    /// A row about a case, or a filing of one, sees the case's incident where a unit or division grant covers the reader at
-    /// the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
+    /// The records each row names, where they can be worked out (roadmap 1.3, PR 4c), for the rules that withhold a row's text
+    /// (<see cref="RestrictedRowsAsync"/>, and <see cref="AuditLogPseudonyms"/> since roadmap 1.27 PR 3). A row can name its
+    /// record in several places: as its subject, through a part of it, or by id in its payload (a person linked to it, a
+    /// print or a release copy of it, a case task's incident), so every id in the payload is a candidate too. A row naming
+    /// a record of an agency that is not the reader's by number only, or a case of one, cannot be worked out: it is
+    /// <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither rule can withhold anything from this reader.
     /// </summary>
-    private static async Task<HashSet<Guid>> RestrictedRowsAsync(
-        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, CancellationToken cancellationToken)
+    private static async Task<AuditRowRecords> NamedRecordsAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, AuditLogPseudonyms pseudonyms,
+        CancellationToken cancellationToken)
     {
-        var withheld = new HashSet<Guid>();
-        if (access.SeesEveryRestriction || rows.Count == 0)
-            return withheld;
-
-        // Each row's restrictable records, where they can be worked out; a row that names one it cannot is withheld. A row
-        // can name its record in several places: as its subject, through a part of it, or by id in its payload (a person
-        // linked to it, a print or a release copy of it, a case task's incident), so every id in the payload is a candidate
-        // too, and the row is withheld when any of them is a record the reader may not see.
+        if (rows.Count == 0 || (access.SeesEveryRestriction && !pseudonyms.MayHide))
+            return AuditRowRecords.None;
+        var undecided = new HashSet<Guid>();
         var recordOf = new Dictionary<Guid, HashSet<Guid>>();
         void Candidate(Guid rowId, Guid recordId)
         {
@@ -351,7 +360,7 @@ internal static class AuditLogQueryExecutor
             if (byNumberIds.TryGetValue((row.RecordType, row.RecordNumber!.Value), out var found))
                 Candidate(row.Id, found);
             else if (row.AgencyId is not null && row.AgencyId != access.AgencyId)
-                withheld.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
+                undecided.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
         }
 
         // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
@@ -433,9 +442,34 @@ internal static class AuditLogQueryExecutor
                 && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
                 caseOfRow[row.Id] = ofCase;
             if (found.Count == 0 && row.RecordType == AuditSubjects.Case && row.AgencyId is not null && row.AgencyId != access.AgencyId)
-                withheld.Add(row.Id);
+                undecided.Add(row.Id);
         }
 
+        return new AuditRowRecords(recordOf, undecided, caseOfRow);
+    }
+
+    /// <summary>
+    /// The rows on the page about a restricted record the reader may not see (roadmap 1.3, PR 4c): an incident, arrest or
+    /// citation carrying a restriction they do not qualify for, on which they hold no grant and whose access list does
+    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo). Such a row keeps its
+    /// time, user, record type, action and record number, so audit readers always see who did what to which record; its
+    /// message, payload and link are withheld. Decided past the reader's own read permissions (D36), and closed when the
+    /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only, written
+    /// before rows were stamped with their record). Every record the row names counts: the one stamped on it when it was
+    /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now. A row about a name of the index
+    /// that is only a juvenile subject the reader may not see (D15), or naming one in its payload, is withheld the same way.
+    /// A row about a case, or a filing of one, sees the case's incident where a unit or division grant covers the reader at
+    /// the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
+    /// </summary>
+    private static async Task<HashSet<Guid>> RestrictedRowsAsync(
+        IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)
+    {
+        if (access.SeesEveryRestriction)
+            return [];
+        // A row naming a record that cannot be worked out is withheld (closed).
+        var withheld = new HashSet<Guid>(named.Undecided);
+        var recordOf = named.Of;
+        var caseOfRow = named.CaseOf;
         var ids = recordOf.Values.SelectMany(v => v).Distinct().ToList();
         if (ids.Count == 0)
             return withheld;

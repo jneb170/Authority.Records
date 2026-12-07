@@ -41,6 +41,8 @@ public sealed class GetSuperAuditLogsHandler : IRequestHandler<GetSuperAuditLogs
         // Super manages the trail outside any one agency with super.audit-manage (D20), as an agency's audit managers do theirs.
         var managesAudit = _currentUser?.HasPermission(Permissions.SuperAuditManage) == true;
 
-        return AuditLogQueryExecutor.ExecuteAsync(_db, query, request.Request, _userLookupService, managesAudit, cancellationToken);
+        // No agency: every row tied to an incident with a victim pseudonym in force has its text withheld (roadmap 1.27 PR 3).
+        return AuditLogQueryExecutor.ExecuteAsync(_db, query, request.Request, _userLookupService, managesAudit, cancellationToken,
+            currentUser: _currentUser);
     }
 }

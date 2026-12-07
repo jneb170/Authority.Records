@@ -280,7 +280,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<NibrsReportState> NibrsReportStates => throw new NotImplementedException();
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
         public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
-        public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+        public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>(); // none: the viewer asks (roadmap 1.27 PR 3)
         public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();

@@ -1,0 +1,213 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Permissions = Modules.Records.Application.Abstractions.Permissions;
+
+namespace Infrastructure.IntegrationTests.Printing;
+
+/// <summary>
+/// Victim pseudonyms in the audit log (roadmap 1.27 PR 3; the owner's ruling of 7 December 2026 on #569, question 1): a row
+/// tied to an incident with a pseudonym in force keeps who did what to which record, and its message and payload, which
+/// hold the victim's true name as written, are withheld from a reader without <c>records.pseudonym</c> covering the
+/// incident and left out of their text search, as a restricted record's rows are.
+/// </summary>
+public sealed class PseudonymAuditLogTests : MasterIndexHarness
+{
+    private static readonly DateTime Adult = new(1980, 6, 1);
+    private const string Surname = "Pseudovictim";
+
+    private static readonly IReadOnlySet<string> Holder = new HashSet<string>(Permissions.Agency);
+    private static readonly IReadOnlySet<string> NonHolder = Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet();
+
+    public PseudonymAuditLogTests() => ActWith(Holder);
+
+    private sealed record Report(Guid IncidentId, long RecordNumber, Guid VictimNameId, Guid ArrestId, Guid PseudonymId);
+
+    /// <summary>
+    /// An incident whose description, narrative title and linked arrest's narrative title name the victim (Alma Pseudovictim), who has
+    /// the pseudonym "A.B." in force, all written by a holder of <c>records.pseudonym</c>, so the change rows carry the
+    /// true name as written.
+    /// </summary>
+    private async Task<Report> ReportAsync()
+    {
+        var incidentId = await CreateIncidentAsync(number: $"26-PAL{Random.Shared.Next(10000, 99999)}");
+        var victim = await CreateNameAsync(Surname, "Alma", Adult);
+        var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, suspect,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        var pseudonymId = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+
+        var incident = (await Send(new GetIncidentByIdQuery(incidentId)))!;
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new UpdateIncidentDetailsCommand(incidentId,
+            incident.Details with { Description = "Alma Pseudovictim reported that Dale Suspectson followed her." },
+            incident.LocationId, incident.OccurredOn));
+        await Send(new ReleaseIncidentLockCommand(incidentId));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Statement of Alma Pseudovictim", "She called at noon."));
+
+        var recordNumber = await RecordNumberAsync(incidentId);
+        await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [recordNumber], "AR-26-PAL1"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == suspect).Select(a => a.Id).SingleAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Suspectson followed Pseudovictim home", "Arrested at home."));
+        return new Report(incidentId, recordNumber, victim, arrestId, pseudonymId);
+    }
+
+    private async Task<long> RecordNumberAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+    }
+
+    private async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(string? text = null) =>
+        (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)))).Items;
+
+    private static bool ShowsTrueName(AuditLogEntryDto row) =>
+        row.Message.Contains(Surname, StringComparison.OrdinalIgnoreCase) || row.Payload.Contains(Surname, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The rows a holder reads that name the victim, other than the name record's own (its page keeps the true name).</summary>
+    private async Task<IReadOnlyList<AuditLogEntryDto>> NamingRowsAsync()
+    {
+        var (_, _, held) = Acting;
+        ActWith(Holder);
+        var rows = (await RowsAsync()).Where(r => ShowsTrueName(r) && r.RecordType != "Name").ToList();
+        ActWith(held);
+        return rows;
+    }
+
+    [Fact]
+    public async Task A_reader_without_the_permission_sees_who_did_what_but_not_the_text_of_rows_tied_to_the_incident()
+    {
+        var report = await ReportAsync();
+        var naming = await NamingRowsAsync();
+        // The incident's description, its people and narrative, and the linked arrest's narrative.
+        Assert.Contains(naming, r => r.AggregateId == report.IncidentId);
+        Assert.Contains(naming, r => r.RecordType == "Narrative" && r.Payload.Contains("followed Pseudovictim home"));
+        Assert.All(naming, r => Assert.False(r.VictimPseudonymWithheld));
+
+        ActInRole(RoleNames.Command); // reads the audit log, does not hold records.pseudonym
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        foreach (var row in naming)
+        {
+            var shown = rows[row.Id];
+            Assert.True(shown.VictimPseudonymWithheld, $"{row.RecordType} {row.ActionType}");
+            Assert.Equal(AuditLogPseudonyms.WithheldMessage, shown.Message);
+            Assert.Equal(string.Empty, shown.Payload);
+            Assert.False(shown.RecordRestricted);
+            // Who did what to which record stays.
+            Assert.Equal(row.ActionType, shown.ActionType);
+            Assert.Equal(row.UserId, shown.UserId);
+            Assert.Equal(row.RecordNumber, shown.RecordNumber);
+            Assert.Equal(row.NavigationUrl, shown.NavigationUrl);
+        }
+        // No row but the name record's own shows the true name.
+        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
+        Assert.Contains(rows.Values, r => r.RecordType == "Name" && r.AggregateId == report.VictimNameId && ShowsTrueName(r));
+
+        // A search for the true name does not find the withheld rows, only the name's own.
+        var found = await RowsAsync(Surname);
+        Assert.NotEmpty(found);
+        Assert.All(found, r => Assert.Equal("Name", r.RecordType));
+    }
+
+    [Fact]
+    public async Task A_holder_reads_the_rows_in_full_and_finds_them_by_the_true_name()
+    {
+        var report = await ReportAsync();
+        var naming = await NamingRowsAsync();
+
+        ActInRole(RoleNames.Admin); // holds records.pseudonym by default
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(ShowsTrueName(rows[r.Id])));
+        Assert.DoesNotContain(rows.Values, r => r.VictimPseudonymWithheld);
+        var found = await RowsAsync(Surname);
+        Assert.Contains(found, r => r.AggregateId == report.IncidentId);
+    }
+
+    [Fact]
+    public async Task A_grant_narrowed_to_the_readers_own_records_does_not_cover_someone_elses_incident()
+    {
+        await ReportAsync();
+        var naming = await NamingRowsAsync();
+
+        ActWith(Holder, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        ActAs(UserB, AgencyA);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld));
+        Assert.All(await RowsAsync(Surname), r => Assert.Equal("Name", r.RecordType));
+    }
+
+    [Fact]
+    public async Task Once_the_pseudonym_is_withdrawn_the_rows_read_in_full_and_another_report_naming_the_person_is_never_withheld()
+    {
+        var report = await ReportAsync();
+        // Another report naming the same person, with no pseudonym: its rows are not tied to the protected incident.
+        var other = await CreateIncidentAsync(number: $"26-PAO{Random.Shared.Next(10000, 99999)}");
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, other, "Neighbour Alma Pseudovictim saw nothing", "Canvass."));
+        var naming = await NamingRowsAsync();
+
+        ActWith(NonHolder);
+        var before = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.Contains(before.Values, r => r.Payload.Contains("Neighbour Alma Pseudovictim") && !r.VictimPseudonymWithheld);
+        Assert.Contains(await RowsAsync("Neighbour Alma"), r => r.Payload.Contains("Neighbour Alma Pseudovictim"));
+
+        ActWith(Holder);
+        await Send(new WithdrawVictimPseudonymCommand(report.PseudonymId, null, "Recorded in error."));
+        ActWith(NonHolder);
+        var after = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(ShowsTrueName(after[r.Id]), $"{r.RecordType} {r.ActionType}"));
+        Assert.DoesNotContain(after.Values, r => r.VictimPseudonymWithheld);
+    }
+
+    [Fact]
+    public async Task An_agency_whose_screens_show_true_names_keeps_its_rows_in_full()
+    {
+        // Outside Texas the screens show pseudonyms only where the agency turns them on (off by default): the log follows.
+        // The pseudonym was recorded while the agency was in Texas, whose law it rests on.
+        await ReportAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var naming = await NamingRowsAsync();
+        Assert.NotEmpty(naming);
+
+        ActInRole(RoleNames.Command);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(ShowsTrueName(rows[r.Id]), $"{r.RecordType} {r.ActionType}"));
+        Assert.DoesNotContain(rows.Values, r => r.VictimPseudonymWithheld);
+        Assert.Contains(await RowsAsync(Surname), r => r.RecordType != "Name");
+
+        // Turned on, the rows are withheld as in Texas.
+        ActWith(Holder);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On));
+        ActInRole(RoleNames.Command);
+        rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, $"{r.RecordType} {r.ActionType}"));
+    }
+
+    [Fact]
+    public async Task The_super_users_viewer_with_no_agency_withholds_the_same_rows()
+    {
+        await ReportAsync();
+        var naming = await NamingRowsAsync();
+
+        ActInRole(RoleNames.Super);
+        ActAs(UserB, Guid.Empty);
+        var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items.ToDictionary(r => r.Id);
+        Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld || rows[r.Id].RecordRestricted,
+            $"{r.RecordType} {r.ActionType}"));
+        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
+    }
+}
