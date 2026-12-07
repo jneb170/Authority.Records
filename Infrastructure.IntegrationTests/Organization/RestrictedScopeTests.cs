@@ -14,6 +14,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
+using Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.FileCase;
@@ -414,6 +415,45 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             new CaseClearanceInput("D", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), true))));
         Assert.Contains("needs sight of the case's incident", refused.Message);
         AsAdminA();
+    }
+
+    /// <summary>
+    /// A supervisor who sees a case only through the unit it is assigned to may not name themselves its investigator or a
+    /// task's assignee, which would write a grant that opens the incident to them (owner, 7 December 2026, on #572). Naming a
+    /// colleague is the unit's workflow and goes through, as does changing a task's due date alone.
+    /// </summary>
+    [Fact]
+    public async Task A_supervisor_who_sees_a_case_only_through_its_unit_may_not_assign_it_or_a_task_on_it_to_themselves()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA3, layout.North);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        var taskId = await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Canvass the street.", Investigator, due));
+        var colleague = Guid.NewGuid();
+        _cases.Add(colleague, AgencyA);
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.CaseWork, Permissions.CaseSupervise);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        foreach (var naming in new Func<Task>[]
+                 {
+                     () => Send(new AssignCaseCommand(caseId, OfficerA, layout.North, null)),
+                     () => Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Interview the owner.", OfficerA, due)),
+                     () => Send(new ChangeCaseTaskCommand(taskId, OfficerA, due)),
+                 })
+            Assert.Contains("would open the case's incident to you", (await Assert.ThrowsAsync<UnauthorizedAccessException>(naming)).Message);
+        // A colleague, and the task's due date alone.
+        await Send(new ChangeCaseTaskCommand(taskId, Investigator, due.AddDays(1)));
+        await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Interview the owner.", colleague, due));
+        await Send(new AssignCaseCommand(caseId, colleague, layout.North, null));
+        AsAdminA();
+
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+        await using var db = CreateDb();
+        Assert.False(await db.CaseTasks.IgnoreQueryFilters().AnyAsync(t => t.CaseId == caseId && t.AssigneeUserId == OfficerA));
+        Assert.Equal(colleague, await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId).Select(c => c.PrimaryInvestigatorUserId).SingleAsync());
     }
 
     /// <summary>

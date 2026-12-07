@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Cases;
 /// <para>
 /// A restricted case is covered by the unit it is assigned to as well as by its incident's (owner, 6 December 2026,
 /// 15:41 UTC), so a reader of the case may not see its incident: whether that incident is deleted is read to decide, and
-/// what prints or changes the incident itself refuses such a reader (<see cref="EnsureIncidentSeenAsync"/>).
+/// what prints or changes the incident itself refuses such a reader (<see cref="EnsureIncidentSeenAsync"/>), as does
+/// naming themselves to the case or a task on it (<see cref="EnsureNotSelfGrantedAsync"/>).
 /// </para>
 /// </summary>
 internal static class CaseVisibility
@@ -37,6 +38,22 @@ internal static class CaseVisibility
             throw new UnauthorizedAccessException(
                 $"{what} needs sight of the case's incident, which is restricted from you: you see the case through the unit it is "
                 + "assigned to. Ask the case's investigator, or someone who may see the incident.");
+    }
+
+    /// <summary>
+    /// Refuses a reader of the case who may not see its incident naming themselves its investigator or a task's assignee
+    /// (<paramref name="what"/>, such as "Assigning this case to yourself"): either writes an investigator or task-assignee
+    /// grant that opens the incident to them (owner, 7 December 2026, on #572). Naming a colleague stays the unit's
+    /// workflow, and anyone who may see the incident names whom they like.
+    /// </summary>
+    public static async Task EnsureNotSelfGrantedAsync(
+        IApplicationDbContext db, Guid incidentId, Guid assigneeUserId, Guid callerUserId, string what,
+        CancellationToken cancellationToken)
+    {
+        if (assigneeUserId == callerUserId && await IsIncidentHiddenAsync(db, incidentId, cancellationToken))
+            throw new UnauthorizedAccessException(
+                $"{what} would open the case's incident to you, which is restricted from you: you see the case through the unit "
+                + "it is assigned to. Choose someone else, or ask a supervisor who may see the incident.");
     }
 
     /// <summary>

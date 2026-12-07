@@ -58,7 +58,7 @@ vi.mock('./api', async (original) => ({
   unitsQuery: { queryKey: ['units', 'active'], queryFn: () => Promise.resolve([]) },
 }));
 
-const { CaseSteps } = await import('./CaseSteps');
+const { CaseSteps, initialValues } = await import('./CaseSteps');
 
 const who = (...permissions: string[]) => ({ userId: 'me', permissions }) as unknown as CurrentUser;
 const supervisor = who('case.read', 'case.work', 'case.supervise');
@@ -227,6 +227,24 @@ describe('the case steps', () => {
     await u.click(screen.getByRole('button', { name: 'Suspend' }));
     expect(screen.getByText(/2 open tasks/)).toBeInTheDocument();
     expect(screen.getByText(/1 filing is a draft/)).toBeInTheDocument();
+  });
+
+  it('leaves out of the choices the reader who sees the case only through its unit, and starts a task for no one', async () => {
+    // Naming themselves would write a grant that opens the incident to them, which the server refuses.
+    const hidden = active('inv', { incidentHidden: true });
+    const { u } = mount(hidden, supervisor);
+    await u.click(screen.getByRole('button', { name: 'Reassign' }));
+    await u.click(screen.getByRole('button', { name: /Investigator/ }));
+    expect(await screen.findByRole('option', { name: /Dana Whitfield/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Me Myself/ })).not.toBeInTheDocument();
+    const ctx = {
+      zone: 'America/Chicago',
+      modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' },
+    } as const;
+    const unassigned = (incidentHidden: boolean) =>
+      caseDetail({ incidentHidden }, { status: 'Unassigned', primaryInvestigatorUserId: null });
+    expect(initialValues('assignTask', unassigned(true), 'me', ctx).investigator).toBe('');
+    expect(initialValues('assignTask', unassigned(false), 'me', ctx).investigator).toBe('me');
   });
 });
 
