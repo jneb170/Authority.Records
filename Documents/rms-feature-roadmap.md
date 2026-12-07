@@ -251,7 +251,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
 | 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
 | 3.6 | AI review assistant for supervisors | 3 | L | 4 | Needs 1.1 |
-| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | No stop data captured yet (citations hold none; 1.17 specifies it on stop contacts); OAG reports need 4.2 |
+| 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | No stop data captured yet (citations hold none of the stop-specific elements; 1.17 specifies them on stop contacts); OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
@@ -762,7 +762,7 @@ records the arrest link and clears it.
 
 ### 1.17 Field interviews and field contacts
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`, not yet built · Depends on: before go-live, 1.3; later stage with 1.9
+Effort M · Value 3 · Status: specified in `Documents/specs/1.17-field-interviews.md`, not yet built · Depends on: builds on 1.9 (the vehicle index); before go-live, 1.3
 
 Person, location, vehicle, reason, time and officer for a contact that is not an incident,
 searchable from the name index. Keep the data separable for intelligence retention rules
@@ -1105,10 +1105,12 @@ never approves or returns a report itself.
 Effort M for the first stage · Value 5 · Depends on: 1.17 (stop data) for the first stage; before go-live, #134; later stage with 4.2 (effort L)
 
 **Why.** Texas agencies must file reports that their RMS rarely produces directly. Each one
-is a deadline and a liability. No stop data is captured yet: citations hold none of the
-art. 2B.0054 elements (`CitationTexasDetails` holds only a docket and page number), and 1.17
-(`Documents/specs/1.17-field-interviews.md`, D12 to D14) records them on every motor vehicle
-stop as a field contact, linked to the citation or arrest it ended in.
+is a deadline and a liability. No stop data is captured yet: a citation holds its location,
+outcome and the defendant's identity sex and race, but none of the stop-specific elements of
+art. 2B.0054 (the stop's reason, search, consent, contraband, force, the race or ethnicity as
+stated or perceived; `CitationTexasDetails` holds only a docket and page number). 1.17
+(`Documents/specs/1.17-field-interviews.md`, D12 to D14) records them on a motor vehicle stop
+recorded as a field contact, linked to the citation or arrest it ended in.
 
 **Scope** (duties as checked in `.claude/skills/modern-policing-practices/references/texas-duties.md`), in two stages:
 - **First, from the stop data 1.17 captures:**
