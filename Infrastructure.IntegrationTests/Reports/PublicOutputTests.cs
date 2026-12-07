@@ -1085,7 +1085,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_correction_that_makes_a_figure_small_withholds_the_total_when_the_figures_the_earlier_issue_printed_would_give_it()
+    public async Task A_correction_that_makes_a_figure_small_withholds_the_line_when_the_figures_the_earlier_issue_printed_would_give_it()
     {
         var year = PublicOutputRulesToday().Year - 1;
         var occurred = new DateTime(year, 6, 15, 14, 0, 0);
@@ -1101,14 +1101,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
         ActInRole(RoleNames.Command);
         await Send(new IssuePublicOutputCommand(first.Id, Guid.Parse(first.Version)));
 
-        // A victim of unknown sex is added. Printed, the total less the 6 and 5 the first issue printed would give the 1 back,
-        // and nothing else changed to withhold in its place: the total is withheld.
+        // A victim of unknown sex is added. The total less the 6 and 5 the first issue printed would give the 1 back, and
+        // nothing else changed to withhold in its place: the line is withheld whole (every figure as withheld, none as
+        // "fewer than"), and so is the total.
         ActAs(UserA, AgencyA);
         ActWith(null);
         await VictimAsync("26-932001", occurred, "U");
         var corrected = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
-        Assert.Equal(PublicSuppression.Small, Cell(corrected.Table, "U").Suppression);
-        Assert.Equal((6, 5), (Cell(corrected.Table, "M").Value, Cell(corrected.Table, "F").Value));
+        Assert.All(corrected.Table.Rows, r => Assert.Equal((null, PublicSuppression.Complementary), (r.Cells.Single().Value, r.Cells.Single().Suppression)));
         var total = corrected.Table.Total!.Cells.Single();
         Assert.NotEqual(PublicSuppression.None, total.Suppression);
         Assert.Null(total.Value);

@@ -35,9 +35,12 @@ blotters have all closed.
   month gives the totals the agency submits.
 - Demographic tables (victims or arrests by one demographic) are for a calendar year only. A figure under
   `PublicMinimumCellCount` prints as "fewer than" it, and other figures, or the total, are withheld so it cannot be
-  worked out, against earlier issues of the table and the other tables of the year that print the same total. The
-  arrest tables' total is the arrests table's, which prints it; where it would still give a figure back, every figure of
-  the line prints as "withheld", none as "fewer than".
+  worked out, against earlier issues of the table and the other tables of the year that print the same total. Each line
+  is checked against a reader who knows these rules and has the line's total from anywhere (the arrest tables' total is
+  the arrests table's, which prints it), and who replays the rules to see what their choices say. Where that reader
+  could still give a figure back, or the line's total is under `PublicMinimumCellCount`, every figure of the line prints
+  as "withheld", none as "fewer than"; and a few fixed shapes of line are always withheld whole, so that a line withheld
+  whole never stands alone.
 
 Every output is prepared by one person and, by default, issued by another (`PublicOutputIssueSeparation`). The issued
 copy is stored as it left, with every record a blotter printed and every figure a table printed.

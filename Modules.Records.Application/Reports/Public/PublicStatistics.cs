@@ -75,10 +75,9 @@ internal static class PublicStatistics
         };
         if (table.Demographic)
             notes.Add($"A figure from 1 to {minimum - 1} prints as \"fewer than {minimum}\", and other figures, or the total, are withheld where " +
-                      "they, the total, an earlier issue or another table of the year could give that figure back." +
-                      (PublicTables.TotalPrintedByAnotherTable(table.Key)
-                          ? " The total is the arrests table's, so where it would still give a figure back, every figure prints as withheld."
-                          : ""));
+                      "they, the total, an earlier issue or another table of the year could give that figure back, even to a reader who knows " +
+                      $"these rules. Where a line's total is under {minimum}, or a figure could still be given back, every figure of the line " +
+                      "prints as withheld.");
         notes.Add(table.Key == PublicTables.OffensesByArea
             // The owner's ruling of 6 December (ruling 1): the area table counts only what the media blotter shows by place.
             ? "These figures count only the reports the media blotter shows with a place, so they are smaller than the agency's NIBRS " +
@@ -544,41 +543,41 @@ internal static class PublicStatistics
                 return new SharedTotal(false, false);
             var together = group.Any(key => EarlierOf(key).WasWithheld(TotalKey, CountKey))
                            || group.Any(key => figures(key) is var (keys, counts)
-                                               && DemographicLine(keys, counts, minimum, EarlierOf(key), printedElsewhere: false).WithholdTotal);
+                                               && DemographicLine(keys, counts, minimum, EarlierOf(key)).WithholdTotal);
             return new SharedTotal(false, together);
         }
     }
 
     /// <summary>One demographic line's figures under the small-number rules, across issues too (D43), and whether its total is withheld.</summary>
     private static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) DemographicLine(
-        IReadOnlyList<string> keys, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier, bool printedElsewhere)
+        IReadOnlyList<string> keys, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier)
     {
         var withheldBefore = Enumerable.Range(0, counts.Count).Where(i => earlier.WasWithheld(keys[i], CountKey)).ToHashSet();
-        var knownBefore = Enumerable.Range(0, counts.Count).Where(i => earlier.PrintedAs(keys[i], CountKey, counts[i])).ToHashSet();
-        return PublicSuppressionRules.Line(counts, minimum, withheldBefore, knownBefore,
-            totalKnownBefore: earlier.PrintedAs(TotalKey, CountKey, counts.Sum()), totalPrintedElsewhere: printedElsewhere);
+        return PublicSuppressionRules.Line(counts, minimum,
+            new PublicLineHistory(withheldBefore, (i, value) => earlier.PrintedAs(keys[i], CountKey, value)));
     }
 
     /// <summary>
     /// One demographic, one column, and its total: every figure under the small-number rules, across issues too (D43). The
-    /// total is withheld when it, with the figures shown and those earlier issues printed, would give a withheld one back;
-    /// when an earlier issue withheld it; and when another table of the year withholds the same total (ruling 3), with a
-    /// figure withheld too so this table's figures do not add up to it.
+    /// total is withheld when the rules withhold the line whole (its total under the minimum, or a figure they cannot keep
+    /// from a reader who knows them); when an earlier issue withheld it; and when another table of the year withholds the
+    /// same total (ruling 3), with a figure withheld too so this table's figures do not add up to it.
     /// </summary>
     private static (IReadOnlyList<PublicTableRow> Rows, PublicTableRow Total) DemographicRows(
         IReadOnlyList<(string Key, string Label)> values, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier,
         string totalLabel, SharedTotal shared)
     {
-        var (shown, withholdTotal) = DemographicLine(values.Select(v => v.Key).ToList(), counts, minimum, earlier, shared.PrintedElsewhere);
+        var (shown, withholdTotal) = DemographicLine(values.Select(v => v.Key).ToList(), counts, minimum, earlier);
         var sum = counts.Sum();
-        // Withheld in every table of the year that prints it, or in none (ruling 3). A total another table prints protects
-        // nothing, so the line was protected as if it were known; it is still withheld where the line's rules or an earlier
-        // issue would withhold it, in case that other table is never issued, but needs no figure withheld to hide it.
+        // Withheld in every table of the year that prints it, or in none (ruling 3). The rules protect every line as if its
+        // total were known, since another table may print it; a total another table prints is still withheld where the
+        // line's rules or an earlier issue would withhold it, in case that other table is never issued, but needs no figure
+        // withheld to hide it.
         var withheldTotal = withholdTotal || earlier.WasWithheld(TotalKey, CountKey) || shared.WithholdTogether;
         if (withheldTotal && !shared.PrintedElsewhere)
         {
             var known = Enumerable.Range(0, counts.Count).Where(i => earlier.PrintedAs(values[i].Key, CountKey, counts[i])).ToHashSet();
-            shown = PublicSuppressionRules.HideTotal(counts, shown, known);
+            shown = PublicSuppressionRules.HideTotal(shown, known);
         }
         var rows = values.Select((v, i) => new PublicTableRow(v.Key, v.Label, [new PublicTableCell(CountKey, counts[i], shown[i])])).ToList();
         var totalShown = withheldTotal
