@@ -65,6 +65,7 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
             l.Property(x => x.Disposition).HasMaxLength(20).IsRequired();
             l.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
+            l.Property(x => x.Instruction).HasMaxLength(CourtOrders.InstructionMaxLength);
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });

@@ -410,16 +410,26 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
 
         var refused = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove)));
-        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
-        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, null,
-            "Adviser: entered under art. 45A.463; carry it out."));
+        // A retained line's clause does not stand for the instruction (D12; the owner, 6 December 2026).
+        var retained = await Assert.ThrowsAsync<DomainException>(() => Send(new AddCourtOrderScopeLineCommand(
+            logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Retain, null, "Paragraph 3: the agency may retain.", true)));
+        Assert.Equal("court-order.instruction", retained.Code);
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove,
+            Instruction: "Adviser: entered under art. 45A.463; carry it out."));
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, adult)], CourtOrders.DifferentPerson));
-        // The note stays required on a change of the line.
-        var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single(l => l.RecordId == arrest).Id;
+        var line = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single(l => l.RecordId == arrest);
+        Assert.Equal("Adviser: entered under art. 45A.463; carry it out.", line.Instruction);
+        Assert.Null(line.Note);
+        // The instruction stays required on a change of the line, whatever the disposition.
         var change = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove)));
-        Assert.Equal("court-order.note", change.Code);
+            Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, line.Id, CourtOrders.Retain, null, "Paragraph 3.", true)));
+        Assert.Equal("court-order.instruction", change.Code);
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, line.Id, CourtOrders.Retain, null, "Paragraph 3.", true,
+            "Adviser: retain it as paragraph 3 says."));
+        line = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single(l => l.RecordId == arrest);
+        Assert.Equal(("Paragraph 3.", "Adviser: retain it as paragraph 3 says."), (line.Note, line.Instruction));
 
         // A generic order to destroy records carries no such check (D12 is the Texas profile's).
         var generic = await LogAsync(kind: CourtOrderKinds.GenericRemove, birth: DateOnly.FromDateTime(birth), authority: "Art. 45A.463, Code of Criminal Procedure");
@@ -450,7 +460,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
 
         var refused = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, shared, CourtOrders.Remove)));
-        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrders.SharedReportNote, refused.Message);
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, alone, CourtOrders.Remove));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, shared, CourtOrders.Obliterate,
@@ -504,14 +514,17 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
 
         var refused = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, other, CourtOrders.Remove)));
-        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrders.OtherPersonsRecordNote, refused.Message);
         // Retaining it destroys nothing, so it needs no instruction beyond its clause.
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, other, CourtOrders.Retain, null,
             "Paragraph 3.", true));
         var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single().Id;
-        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null,
-            "Adviser: the order names him under the name he gave at the time."));
+        // A note is not the instruction.
+        Assert.Equal("court-order.instruction", (await Assert.ThrowsAsync<DomainException>(() => Send(new ChangeCourtOrderScopeLineCommand(
+            logged.Id, null, lineId, CourtOrders.Remove, null, "Adviser: the order names him under the name he gave at the time.")))).Code);
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove,
+            Instruction: "Adviser: the order names him under the name he gave at the time."));
     }
 
     [Fact]
@@ -754,13 +767,56 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         await Send(new UpdateCourtOrderCommand(logged.Id, null, order.Court, order.CauseNumber, order.County, order.SignedOn,
             order.FinalOn, "Ottoline Brackenridge", new DateOnly(1971, 1, 1)));
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
-        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal("court-order.instruction", refused.Code);
 
         var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single().Id;
-        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null,
-            "Adviser: the order names him by the name he gave later."));
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove,
+            Instruction: "Adviser: the order names him by the name he gave later."));
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         Assert.Equal(CourtOrders.Scoped, (await Send(new GetCourtOrderQuery(logged.Id)))!.Status);
+    }
+
+    [Fact]
+    public async Task A_retained_line_that_came_to_need_the_advisers_instruction_holds_the_confirmation_whatever_its_clause()
+    {
+        // The order's subject matches no name, so anyone in an offender's role on the report decides D12. The report is
+        // found through an adult's arrest on the matter's day, and retained under the order's clause.
+        var adult = await CreateNameAsync("Brackenridge", "Ottoline", new DateTime(1960, 2, 2));
+        var incident = await CreateIncidentAsync();
+        await OccurredAsync(incident, DaysAgo(40));
+        var arrest = await ArrestOfAsync(adult, DaysAgo(30), incident);
+        var logged = await LogAsync(subject: "Zebedee Nobodyknows", birth: new DateOnly(1950, 1, 1), matterDay: DateOnly.FromDateTime(DaysAgo(30)));
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.DifferentPerson));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Retain, null,
+            "Paragraph 3: the agency may retain the report.", true));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
+        Assert.True((await Send(new GetCourtOrderQuery(logged.Id)))!.CanBeConfirmedByCaller);
+
+        // A juvenile suspect is added to the report: the line now needs the adviser's instruction (D12), and its clause
+        // does not stand for it (the owner, 6 December 2026).
+        ActAs(UserA, AgencyA);
+        await InvolveAsync(incident, await CreateNameAsync("Youngblood", "Kit", DateTime.UtcNow.Date.AddYears(-15)), "Suspect");
+        ActAs(Supervisor, AgencyA);
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.False(order.CanBeConfirmedByCaller);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
+        Assert.Equal("court-order.instruction", refused.Code);
+
+        ActAs(UserA, AgencyA);
+        await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        var declared = await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
+        Assert.Equal("court-order.instruction", declared.Code);
+        var lineId = Assert.Single(order.ScopeLines).Id;
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Retain, null,
+            "Paragraph 3: the agency may retain the report.", true, "Adviser: the order covers the adult's arrest; retain."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
+        order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.True(order.CanBeConfirmedByCaller);
+        await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion)));
+        ActAs(UserA, AgencyA);
     }
 
     [Fact]
@@ -839,7 +895,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.False(order.CanBeConfirmedByCaller);
         var refused = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
-        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal("court-order.instruction", refused.Code);
 
         // A withdrawal does not rest on the candidates: a record entered since does not hold it, nor the flag.
         ActAs(UserA, AgencyA);
