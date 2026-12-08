@@ -210,6 +210,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 columns: new[] { "SubmissionId", "LoadedAtUtc" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live",
+                table: "NibrsSubmissionResponses",
+                columns: new[] { "SubmissionId", "Sequence" },
+                unique: true,
+                filter: "\"RemovedAtUtc\" IS NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_NibrsSubmissionResults_ResponseId",
                 table: "NibrsSubmissionResults",
                 column: "ResponseId");

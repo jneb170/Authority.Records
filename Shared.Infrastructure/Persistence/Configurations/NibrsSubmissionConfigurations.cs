@@ -103,6 +103,11 @@ public sealed class NibrsSubmissionResponseConfiguration : IEntityTypeConfigurat
         builder.Property(x => x.Sha256).HasMaxLength(NibrsSubmission.Sha256Length).IsRequired();
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.HasIndex(x => new { x.SubmissionId, x.LoadedAtUtc });
+        // A live response's place is its own: they are removed latest first.
+        builder.HasIndex(x => new { x.SubmissionId, x.Sequence })
+            .IsUnique()
+            .HasFilter("\"RemovedAtUtc\" IS NULL")
+            .HasDatabaseName("IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live");
     }
 }
 

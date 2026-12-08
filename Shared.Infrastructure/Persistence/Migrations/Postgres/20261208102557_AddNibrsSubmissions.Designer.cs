@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208094335_AddNibrsSubmissions")]
+    [Migration("20261208102557_AddNibrsSubmissions")]
     partial class AddNibrsSubmissions
     {
         /// <inheritdoc />
@@ -7574,6 +7574,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasKey("Id");
 
                     b.HasIndex("SubmissionId", "LoadedAtUtc");
+
+                    b.HasIndex("SubmissionId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live")
+                        .HasFilter("\"RemovedAtUtc\" IS NULL");
 
                     b.ToTable("NibrsSubmissionResponses", (string)null);
                 });

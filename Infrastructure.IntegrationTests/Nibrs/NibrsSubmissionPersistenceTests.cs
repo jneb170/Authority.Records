@@ -104,6 +104,61 @@ public sealed class NibrsSubmissionPersistenceTests
         await SetAsync(db.Context(other), other, ConfigurationKeys.NibrsReportsCargoTheft, "No");
     }
 
+    [Fact]
+    public async Task On_SQLite_the_worker_builds_rebuilds_and_fails_a_submission_and_owned_items_are_guarded()
+    {
+        using var db = new Sqlite();
+        var agency = Guid.NewGuid();
+        var id = await SaveAsync(db.Context, agency, Preparing(agency, sequence: 1));
+
+        // The worker adds items to a submission it loaded, restarts from nothing, and fails: the owned rows follow.
+        await using (var ctx = db.Context(agency))
+        {
+            var submission = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == id);
+            submission.AddItem(new NibrsSubmissionEntry { Action = NibrsSubmissionAction.ZeroReport, FirstLine = 1, LastLine = 1 });
+            await ctx.SaveChangesAsync();
+        }
+        await using (var ctx = db.Context(agency))
+        {
+            var submission = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == id);
+            Assert.Single(submission.Items);
+            submission.RestartPreparation();
+            await ctx.SaveChangesAsync();
+        }
+        await using (var ctx = db.Context(agency))
+        {
+            var submission = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == id);
+            Assert.Empty(submission.Items);
+            submission.AddItem(new NibrsSubmissionEntry { Action = NibrsSubmissionAction.ZeroReport, FirstLine = 1, LastLine = 1 });
+            submission.MarkFailed("The build stopped.", Now);
+            await ctx.SaveChangesAsync();
+        }
+        await using (var ctx = db.Context(agency))
+        {
+            var submission = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == id);
+            Assert.Equal(NibrsSubmissionStatus.Failed, submission.Status);
+            Assert.Empty(submission.Items);
+            Assert.False(await ctx.NibrsSubmissions.SelectMany(s => s.Items).AnyAsync());
+        }
+
+        // Two clerks recording outcomes on different items of one sent submission: the second save is a conflict, since
+        // every item change moves the submission's row and its concurrency token.
+        var sent = await SaveAsync(db.Context, agency, Prepared(agency, sequence: 2, zeroReport: true));
+        await using (var ctx = db.Context(agency))
+        {
+            (await ctx.NibrsSubmissions.SingleAsync(s => s.Id == sent)).RecordSent(Today, Today, null, Clerk, Now);
+            await ctx.SaveChangesAsync();
+        }
+        await using var first = db.Context(agency);
+        await using var second = db.Context(agency);
+        var one = await first.NibrsSubmissions.SingleAsync(s => s.Id == sent);
+        var two = await second.NibrsSubmissions.SingleAsync(s => s.Id == sent);
+        one.RecordOutcome(one.Items.Single(i => i.Action == NibrsSubmissionAction.Delete).Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        two.RecordOutcome(two.Items.Single(i => i.Action == NibrsSubmissionAction.ZeroReport).Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        await first.SaveChangesAsync();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+    }
+
     // ---- Scenarios ----
 
     private static async Task RoundTripsAsync(Func<Guid, AppDbContext> context)
@@ -120,7 +175,7 @@ public sealed class NibrsSubmissionPersistenceTests
                 (read.Status, read.ReportingYear, read.ReportingMonth, read.Ori, read.Format, read.ReportsCargoTheft));
             Assert.Equal(3, read.Items.Count);
             var delete = read.Items.Single(i => i.Action == NibrsSubmissionAction.Delete);
-            Assert.Equal((NibrsReportSourceKind.Arrest, NibrsReportType.GroupBArrest, "TX0000000", "26A0007", new DateOnly(2026, 10, 2), 1),
+            Assert.Equal((NibrsReportSourceKind.Incident, NibrsReportType.GroupAIncident, "TX0000000", "26-000007", new DateOnly(2026, 10, 2), 1),
                 (delete.SourceKind, delete.ReportType, delete.DeleteOri, delete.DeleteNumber, delete.DeleteDate, delete.DeleteLine));
             var held = read.Items.Single(i => i.Held);
             Assert.Equal((2, "101 T-840"), (held.HeldRuleCount, held.HeldRules));
@@ -138,7 +193,7 @@ public sealed class NibrsSubmissionPersistenceTests
             responseId = response.Id;
             ctx.NibrsSubmissionResponses.Add(response);
             ctx.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(read, response, delete, NibrsSubmissionResultKind.Error,
-                "797", "7", "41", "26A0007", "NOT ON FILE", 1, "26A0007", 1, Now));
+                "797", "1", "2", "26-000007", "NOT ON FILE", 1, "26-000007", 1, Now));
             read.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Rejected, response, Now);
             await ctx.SaveChangesAsync();
         }
@@ -207,17 +262,17 @@ public sealed class NibrsSubmissionPersistenceTests
         new NibrsSubmissionFactory().Prepare(Jurisdiction, agency, 2026, 11, sequence, NibrsSubmissionFormat.TexasDpsFlatFile,
             "TX0000000", cargoTheft, zeroReport, Today, Clerk);
 
-    /// <summary>A prepared submission: a delete (line 1), a held report and, when asked, the zero report (line 2).</summary>
+    /// <summary>A prepared submission: a Group A delete (line 1), a held report and, when asked, the zero report (line 2).</summary>
     private static NibrsSubmission Prepared(Guid agency, int sequence, bool cargoTheft = true, bool zeroReport = true)
     {
         var submission = Preparing(agency, sequence, cargoTheft, zeroReport);
         submission.AddItem(new NibrsSubmissionEntry
         {
             Action = NibrsSubmissionAction.Delete,
-            SourceKind = NibrsReportSourceKind.Arrest,
+            SourceKind = NibrsReportSourceKind.Incident,
             SourceId = Guid.NewGuid(),
             SourceRecordNumber = 7,
-            DeleteKeys = new NibrsReportKeys("TX0000000", "26A0007", new DateOnly(2026, 10, 2)),
+            DeleteKeys = new NibrsReportKeys("TX0000000", "26-000007", new DateOnly(2026, 10, 2)),
             DeleteLine = 1,
         });
         submission.AddItem(new NibrsSubmissionEntry

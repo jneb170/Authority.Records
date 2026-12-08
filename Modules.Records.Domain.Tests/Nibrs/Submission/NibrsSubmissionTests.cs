@@ -262,13 +262,34 @@ public sealed class NibrsSubmissionTests
         Assert.Equal("nibrs.submission.nothing-to-send", Assert.Throws<DomainException>(() => allHeld.RecordSent(Today, Today, null, Clerk, Now)).Code);
     }
 
-    [Fact]
-    public void A_file_name_names_no_folder()
+    [Theory]
+    [InlineData("../x.txt")]
+    [InlineData("a\\b.txt")]
+    [InlineData("eds\r\nSet-Cookie: x.txt")]
+    [InlineData("say \"hi\".txt")]
+    public void A_file_name_names_no_folder_and_carries_no_quote_or_control_character(string name)
     {
         var submission = Preparing();
         submission.AddItem(NewReport(1, 1));
         Assert.Equal("nibrs.submission.file-name", Assert.Throws<DomainException>(() =>
-            submission.MarkPrepared(new NibrsSubmissionFileContent("../x.txt", [1], 1), Now)).Code);
+            submission.MarkPrepared(new NibrsSubmissionFileContent(name, [1], 1), Now)).Code);
+    }
+
+    [Fact]
+    public void Only_a_file_with_a_group_a_report_keeps_the_long_administrative_segment()
+    {
+        // Group B reports and a zero report carry no Level 1, so such a file binds nothing to 0088 (D8).
+        var groupB = Preparing(cargoTheft: true, zeroReport: true);
+        groupB.AddItem(Deletion(1));
+        groupB.AddItem(new NibrsSubmissionEntry { Action = NibrsSubmissionAction.ZeroReport, FirstLine = 2, LastLine = 2 });
+        groupB.MarkPrepared(File(2), Now);
+        Assert.False(groupB.ReportsCargoTheft);
+
+        var groupA = Preparing(cargoTheft: true);
+        groupA.AddItem(NewReport(1, 4));
+        groupA.AddItem(HeldReport("101"));
+        groupA.MarkPrepared(File(4), Now);
+        Assert.True(groupA.ReportsCargoTheft);
     }
 
     [Fact]
@@ -557,6 +578,27 @@ public sealed class NibrsSubmissionTests
         Assert.Equal((NibrsSubmissionStatus.Closed, 2, 0), (submission.Status, submission.AcceptedCount, submission.RejectedCount));
         // The acceptance stays recorded on the report, so its own response is not removed.
         Assert.Equal("nibrs.submission.response-reached-reports", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
+    }
+
+    [Fact]
+    public void Removing_a_response_whose_acceptance_a_hand_rejection_replaced_drops_it_unless_it_reached_the_report()
+    {
+        // Not recorded on the report: removing the response drops the acceptance, and the clerk's rejection stands alone.
+        var (submission, report, _) = Sent();
+        var eds = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, eds, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, null, Now);
+        submission.RemoveResponse(eds, Clerk, Now);
+        Assert.Equal((NibrsSubmissionOutcome.Rejected, false, (NibrsSubmissionOutcome?)null, (Guid?)null),
+            (report.Outcome, report.RejectedAfterAcceptance, report.PriorOutcome, report.PriorOutcomeResponseId));
+
+        // Recorded on the report: the response is not removed, so the report state never keeps an acceptance from nothing.
+        var (reached, reachedReport, _) = Sent();
+        var accepted = reached.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+        reached.RecordOutcome(reachedReport.Id, NibrsSubmissionOutcome.Accepted, accepted, Now);
+        reached.MarkReportStateUpdated(reachedReport.Id, Now);
+        reached.RecordOutcome(reachedReport.Id, NibrsSubmissionOutcome.Rejected, null, Now);
+        Assert.Equal("nibrs.submission.response-reached-reports", Assert.Throws<DomainException>(() => reached.RemoveResponse(accepted, Clerk, Now)).Code);
     }
 
     [Fact]

@@ -47,8 +47,11 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     public string Ori { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The Level 1 form the file uses (D8): 0088 with DE 2A when true (setting <c>NibrsReportsCargoTheft</c> Yes when
-    /// prepared), else 0087. Once a sent submission used 0088 the agency can no longer set it to No (errors 178, 284, 584).
+    /// The file carries Administrative Segments in the 0088 form, with DE 2A (D8): the setting <c>NibrsReportsCargoTheft</c>
+    /// Yes when prepared, and some Group A report (a first report, a replacement or a delete, each with a Level 1 line)
+    /// written. A file of Group B reports or a zero report alone has no Level 1, so binds nothing. Once a sent submission
+    /// used 0088 the agency can no longer set it to No (errors 178, 284, 584). A standalone Segment 9 counts as a Group A
+    /// report here, which errs on the side of keeping the long form.
     /// </summary>
     public bool ReportsCargoTheft { get; private set; }
 
@@ -201,6 +204,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         Status = NibrsSubmissionStatus.Prepared;
         PreparedAtUtc = nowUtc;
         FailureReason = null;
+        if (!written.Any(i => i.ReportType == NibrsReportType.GroupAIncident))
+            ReportsCargoTheft = false;
         Recount();
         AddDomainEvent(new NibrsSubmissionPreparedDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, NewReportCount, ReplacementCount, DeleteCount, HeldCount, FileLineCount));
@@ -359,9 +364,10 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>
     /// Removes a response loaded against the wrong expectation, while none of its outcomes has reached a report state: the
     /// outcomes it set go back to pending, and a rejection it made of a report already accepted (D15) gives the acceptance
-    /// back (the caller removes its result lines). Responses are removed latest first: a later response may have repeated
-    /// or replaced an outcome this one set, which removing this one first would lose. A closed submission whose items go
-    /// back to pending opens again.
+    /// back, which a rejection never reaching the report state allows (the caller removes its result lines). An acceptance
+    /// it set that a rejection recorded by hand has since replaced is dropped with it, unless that acceptance reached the
+    /// report state. Responses are removed latest first: a later response may have repeated or replaced an outcome this one
+    /// set, which removing this one first would lose. A closed submission whose items go back to pending opens again.
     /// </summary>
     public void RemoveResponse(NibrsSubmissionResponse response, Guid userId, DateTime nowUtc)
     {
@@ -374,7 +380,10 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
                 "Responses are removed latest first: remove the responses loaded after this one before it.");
         }
         var set = _items.Where(i => i.OutcomeResponseId == response.Id).ToList();
-        if (set.Any(i => !i.RestoresPriorOutcome && i.ReportStateUpdatedAtUtc is not null))
+        // An acceptance from this response that a rejection recorded by hand replaced since (D15).
+        var replaced = _items.Where(i => i.PriorOutcomeResponseId == response.Id).ToList();
+        if (set.Any(i => !i.RestoresPriorOutcome && i.ReportStateUpdatedAtUtc is not null)
+            || replaced.Any(i => i.ReportStateUpdatedAtUtc is not null))
         {
             throw new DomainException("nibrs.submission.response-reached-reports",
                 "Outcomes from this response are already recorded on the reports, so it can't be removed.");
@@ -395,6 +404,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
                 reopened++;
             }
         }
+        foreach (var item in replaced)
+            item.DropPriorOutcome();
         ItemChanges++;
         response.MarkRemoved(userId, nowUtc);
         ResponseCount--;
@@ -832,6 +843,13 @@ public sealed class NibrsSubmissionItem
         ClearPrior();
     }
 
+    /// <summary>The acceptance a rejection replaced came from a response now removed: the rejection stands alone.</summary>
+    internal void DropPriorOutcome()
+    {
+        RejectedAfterAcceptance = false;
+        ClearPrior();
+    }
+
     internal void RestorePriorOutcome()
     {
         Outcome = PriorOutcome!.Value;
@@ -934,15 +952,18 @@ public sealed class NibrsSubmissionStoredFile : IMultiTenant, IAgencyOwned
         CreatedAtUtc = nowUtc;
     }
 
-    /// <summary>A plain file name: no folder, at most <see cref="NibrsSubmissionFileContent.FileNameMaxLength"/> characters.</summary>
+    /// <summary>
+    /// A plain file name: no folder, quote or control character (a download names it in its header), at most
+    /// <see cref="NibrsSubmissionFileContent.FileNameMaxLength"/> characters.
+    /// </summary>
     internal static string CheckedName(string? fileName)
     {
         var name = fileName?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > NibrsSubmissionFileContent.FileNameMaxLength
-            || name.IndexOfAny(['/', '\\', '\0']) >= 0 || name is "." or "..")
+            || name.IndexOfAny(['/', '\\', '"']) >= 0 || name.Any(char.IsControl) || name is "." or "..")
         {
             throw new DomainException("nibrs.submission.file-name",
-                $"A file name is up to {NibrsSubmissionFileContent.FileNameMaxLength} characters, with no folder.");
+                $"A file name is up to {NibrsSubmissionFileContent.FileNameMaxLength} characters, with no folder, quote or control character.");
         }
         return name;
     }

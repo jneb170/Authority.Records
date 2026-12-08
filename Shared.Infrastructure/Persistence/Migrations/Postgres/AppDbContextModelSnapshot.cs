@@ -7572,6 +7572,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("SubmissionId", "LoadedAtUtc");
 
+                    b.HasIndex("SubmissionId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live")
+                        .HasFilter("\"RemovedAtUtc\" IS NULL");
+
                     b.ToTable("NibrsSubmissionResponses", (string)null);
                 });
 
