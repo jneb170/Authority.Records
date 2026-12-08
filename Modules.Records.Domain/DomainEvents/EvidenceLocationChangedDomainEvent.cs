@@ -18,6 +18,7 @@ public static class EvidenceLocationChanges
 /// <param name="Kind">The location's kind after the change.</param>
 /// <param name="ChangedFields">For <see cref="EvidenceLocationChanges.Updated"/>, the fields that changed, comma-separated.</param>
 /// <param name="ParentId">For <see cref="EvidenceLocationChanges.Created"/> and <see cref="EvidenceLocationChanges.Moved"/>, the location it is now under (null: the top).</param>
+/// <param name="PreviousCode">For an update that changed the code, the code it had: a label printed with it may still be on the shelf.</param>
 public sealed record EvidenceLocationChangedDomainEvent(
     Guid LocationId,
     Guid JurisdictionId,
@@ -26,5 +27,6 @@ public sealed record EvidenceLocationChangedDomainEvent(
     string Code,
     string Kind,
     string? ChangedFields = null,
-    Guid? ParentId = null)
+    Guid? ParentId = null,
+    string? PreviousCode = null)
     : DomainEvent;

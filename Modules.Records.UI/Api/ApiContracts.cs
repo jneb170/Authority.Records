@@ -486,7 +486,7 @@ public sealed record CreateEvidenceLocationRequest(
 
 /// <summary>
 /// Body of <c>PUT /api/v1/evidence-locations/{id}</c>: every field but the parent (a move is its own route), and the version the
-/// list returned.
+/// list returned. <c>kind</c>, <c>isTemporary</c> and <c>sortOrder</c> are required, so a partial body never clears a drop locker's flag.
 /// </summary>
 public sealed record UpdateEvidenceLocationRequest(
     string? Code, string? Name, Modules.Records.Domain.Entities.Evidence.EvidenceLocationKind? Kind, bool? IsTemporary, string? Address,

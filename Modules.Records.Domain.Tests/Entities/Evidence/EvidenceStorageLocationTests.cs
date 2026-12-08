@@ -186,8 +186,8 @@ public sealed class EvidenceStorageLocationTests
         facility.Update("hq-2", "Headquarters annex", EvidenceLocationKind.Facility, true, "9 Quiet Lane", 4);
 
         var updated = Assert.IsType<EvidenceLocationChangedDomainEvent>(Assert.Single(facility.DomainEvents));
-        Assert.Equal((EvidenceLocationChanges.Updated, "HQ-2", "code,name,temporary,address,order"),
-            (updated.Change, updated.Code, updated.ChangedFields));
+        Assert.Equal((EvidenceLocationChanges.Updated, "HQ-2", "code,name,temporary,address,order", "HQ"),
+            (updated.Change, updated.Code, updated.ChangedFields, updated.PreviousCode));
         Assert.DoesNotContain("Quiet", updated.ToString());
         Assert.DoesNotContain("annex", updated.ToString());
 

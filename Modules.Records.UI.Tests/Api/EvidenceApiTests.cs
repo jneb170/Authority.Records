@@ -156,8 +156,14 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("evidence-location.active-children", Problem.Code(children));
 
         var stale = await Problem.ReadAsync(await tech.PutAsync($"/api/v1/evidence-locations/{room}",
-            new { code = "HQ-1", name = "Room one", kind = Room, expectedVersion = VersionOf(locations, room) + 5 }), (HttpStatusCode)422);
+            new { code = "HQ-1", name = "Room one", kind = Room, isTemporary = false, sortOrder = 0, expectedVersion = VersionOf(locations, room) + 5 }),
+            (HttpStatusCode)422);
         Assert.Equal("refused", Problem.Code(stale));
+
+        // A save replaces every field, so a body that leaves out the temporary flag never clears a drop locker's.
+        var partial = await Problem.ReadAsync(await tech.PutAsync($"/api/v1/evidence-locations/{room}",
+            new { code = "HQ-1", name = "Room one", kind = Room, expectedVersion = VersionOf(locations, room) }), HttpStatusCode.BadRequest);
+        Assert.True(partial.GetProperty("errors").TryGetProperty("isTemporary", out _), partial.GetRawText());
 
         // The kind is never assumed, and a code is letters, digits and dashes.
         var noKind = await Problem.ReadAsync(await tech.PostAsync("/api/v1/evidence-locations", new { code = "X1", name = "X" }), HttpStatusCode.BadRequest);
@@ -180,7 +186,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         foreach (var response in new[]
                  {
                      await tech.PostAsync("/api/v1/evidence-locations", new { code = "MINE", name = "Mine", kind = Shelf, parentId = theirs }),
-                     await tech.PutAsync($"/api/v1/evidence-locations/{theirs}", new { code = "MINE", name = "Mine", kind = Vault, expectedVersion = 1 }),
+                     await tech.PutAsync($"/api/v1/evidence-locations/{theirs}", new { code = "MINE", name = "Mine", kind = Vault, isTemporary = false, sortOrder = 0, expectedVersion = 1 }),
                      await tech.PostAsync($"/api/v1/evidence-locations/{theirs}/move", new { parentId = (Guid?)null, expectedVersion = 1 }),
                      await tech.PostAsync($"/api/v1/evidence-locations/{theirs}/deactivate"),
                      await tech.PostAsync($"/api/v1/evidence-locations/{theirs}/reactivate"),
@@ -215,7 +221,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         foreach (var response in new[]
                  {
                      await client.PostAsync("/api/v1/evidence-locations", new { code = "V2", name = "Vault 2", kind = Vault }),
-                     await client.PutAsync($"/api/v1/evidence-locations/{vault}", new { code = "V1", name = "Mine", kind = Vault, expectedVersion = 1 }),
+                     await client.PutAsync($"/api/v1/evidence-locations/{vault}", new { code = "V1", name = "Mine", kind = Vault, isTemporary = false, sortOrder = 0, expectedVersion = 1 }),
                      await client.PostAsync($"/api/v1/evidence-locations/{vault}/move", new { parentId = (Guid?)null, expectedVersion = 1 }),
                      await client.PostAsync($"/api/v1/evidence-locations/{vault}/deactivate"),
                      await client.PostAsync($"/api/v1/evidence-locations/{vault}/reactivate"),
@@ -250,7 +256,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                  {
                      await client.GetAsync("/api/v1/evidence-locations"),
                      await client.PostAsync("/api/v1/evidence-locations", new { code = "V1", name = "Vault", kind = Vault }),
-                     await client.PutAsync($"/api/v1/evidence-locations/{id}", new { code = "V1", name = "Vault", kind = Vault, expectedVersion = 1 }),
+                     await client.PutAsync($"/api/v1/evidence-locations/{id}", new { code = "V1", name = "Vault", kind = Vault, isTemporary = false, sortOrder = 0, expectedVersion = 1 }),
                      await client.PostAsync($"/api/v1/evidence-locations/{id}/move", new { parentId = (Guid?)null, expectedVersion = 1 }),
                      await client.PostAsync($"/api/v1/evidence-locations/{id}/deactivate"),
                      await client.PostAsync($"/api/v1/evidence-locations/{id}/reactivate"),
@@ -290,7 +296,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      {
                          await tech.GetAsync("/api/v1/evidence-locations"),
                          await tech.PostAsync("/api/v1/evidence-locations", new { code = "V2", name = "Vault 2", kind = Vault }),
-                         await tech.PutAsync($"/api/v1/evidence-locations/{vault}", new { code = "V1", name = "Mine", kind = Vault, expectedVersion = 1 }),
+                         await tech.PutAsync($"/api/v1/evidence-locations/{vault}", new { code = "V1", name = "Mine", kind = Vault, isTemporary = false, sortOrder = 0, expectedVersion = 1 }),
                          await tech.PostAsync($"/api/v1/evidence-locations/{vault}/move", new { parentId = (Guid?)null, expectedVersion = 1 }),
                          await tech.PostAsync($"/api/v1/evidence-locations/{vault}/deactivate"),
                          await tech.PostAsync($"/api/v1/evidence-locations/{vault}/reactivate"),
@@ -320,10 +326,11 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var facility = await CreateAsync(tech, "ANNEX", "Annex", Facility, address: "77 Unusual Annex Road");
         var locations = await LocationsAsync(tech);
         await JsonAsync(await tech.PutAsync($"/api/v1/evidence-locations/{facility}",
-            new { code = "ANNEX", name = "North annex", kind = Facility, address = "78 Unusual Annex Road", expectedVersion = VersionOf(locations, facility) }));
+            new { code = "ANNEX-N", name = "North annex", kind = Facility, isTemporary = false, sortOrder = 0, address = "78 Unusual Annex Road",
+                expectedVersion = VersionOf(locations, facility) }));
 
         Assert.Equal(0, await host.AuditRowsContainingAsync("Unusual Annex Road"));
         Assert.True(await host.AuditRowsContainingAsync("Evidence location ANNEX (Facility) created.") >= 1);
-        Assert.True(await host.AuditRowsContainingAsync("Evidence location ANNEX (Facility) updated (name, address).") >= 1);
+        Assert.True(await host.AuditRowsContainingAsync("Evidence location ANNEX-N (Facility) updated (code, name, address), was ANNEX.") >= 1);
     }
 }

@@ -34,10 +34,11 @@ public static class EvidenceApiEndpoints
                 + "address only for a facility. At most six levels.");
         locations.MapPut("/{id:guid}", async (Guid id, UpdateEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateEvidenceLocationCommand(
-                    id, body.Code ?? "", body.Name ?? "", Required(body.Kind, "kind"), body.IsTemporary ?? false, body.Address,
-                    body.SortOrder ?? 0, body.ExpectedVersion), ct)))
+                    id, body.Code ?? "", body.Name ?? "", Required(body.Kind, "kind"), Required(body.IsTemporary, "isTemporary"), body.Address,
+                    Required(body.SortOrder, "sortOrder"), body.ExpectedVersion), ct)))
             .WithSummary("Change a storage location's code, name, kind, temporary flag, address or order")
-            .WithDescription("Replaces every field but the parent. Send back the version the list returned.");
+            .WithDescription("Replaces every field but the parent: kind, isTemporary and sortOrder are required, and a missing address "
+                + "clears it. Send back the version the list returned.");
         locations.MapPost("/{id:guid}/move", async (Guid id, MoveEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new MoveEvidenceLocationCommand(id, body.ParentId, body.ExpectedVersion), ct)))
             .WithSummary("Move a storage location, with the locations beneath it, under another or to the top")

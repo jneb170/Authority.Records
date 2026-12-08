@@ -38257,7 +38257,7 @@
     },
     "/api/v1/evidence-locations/{id}": {
       "put": {
-        "description": "Replaces every field but the parent. Send back the version the list returned.",
+        "description": "Replaces every field but the parent: kind, isTemporary and sortOrder are required, and a missing address clears it. Send back the version the list returned.",
         "parameters": [
           {
             "in": "path",

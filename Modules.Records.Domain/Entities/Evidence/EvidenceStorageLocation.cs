@@ -146,7 +146,8 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
             return;
 
         AddDomainEvent(new EvidenceLocationChangedDomainEvent(Id, JurisdictionId, AgencyId,
-            EvidenceLocationChanges.Updated, Code, Kind.ToString(), ChangedFields: string.Join(",", changed)));
+            EvidenceLocationChanges.Updated, Code, Kind.ToString(), ChangedFields: string.Join(",", changed),
+            PreviousCode: before.Code != Code ? before.Code : null));
     }
 
     /// <summary>
