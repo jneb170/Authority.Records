@@ -713,12 +713,68 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", NibrsReportRecordType, "Deleted", Truncate(
                     $"{DescribeNibrsReport(reportDeleted.ReportType, reportDeleted.SourceKind, reportDeleted.SourceRecordNumber)} recorded as deleted by the state on {reportDeleted.DeletedOn:yyyy-MM-dd} (was {DescribeNibrsStatus(reportDeleted.PreviousStatus)}).",
                     AuditMessageMaxLength));
+            case NibrsReportStateCopyRecordedDomainEvent copy:
+            {
+                var again = copy.PreviousStatus is null ? string.Empty : $" (was {DescribeNibrsStatus(copy.PreviousStatus.Value)})";
+                return new AuditLogMetadata("Warning", NibrsReportRecordType, "StateCopyRecorded", Truncate(
+                    $"{DescribeNibrsReport(copy.ReportType, copy.SourceKind, copy.SourceRecordNumber)}: the state holds a copy this agency did not record, learned on {copy.RecordedOn:yyyy-MM-dd}; the next submission replaces it{again}.",
+                    AuditMessageMaxLength));
+            }
             case NibrsReportStatusChangedDomainEvent status:
             {
                 var why = string.IsNullOrEmpty(status.ChangeSummary) ? string.Empty : " " + status.ChangeSummary;
                 return new AuditLogMetadata(status.Status == NibrsReportStatus.Accepted ? "Information" : "Warning", NibrsReportRecordType, "StatusChanged", Truncate(
                     $"{DescribeNibrsReport(status.ReportType, status.SourceKind, status.SourceRecordNumber)} now {DescribeNibrsStatus(status.Status)} (was {DescribeNibrsStatus(status.PreviousStatus)}).{why}",
                     AuditMessageMaxLength));
+            }
+        }
+
+        // NIBRS submissions (roadmap 1.15): the month, the sequence and counts, a record by its kind and record number,
+        // never a value from a report; the state's batch reference is scrubbed as a confirmation number is.
+        switch (domainEvent)
+        {
+            case NibrsSubmissionRequestedDomainEvent requested:
+                return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "PreparationRequested",
+                    $"{DescribeSubmission(requested.ReportingYear, requested.ReportingMonth, requested.Sequence)} preparation requested{(requested.ZeroReportRequested ? ", with a zero report" : string.Empty)}.");
+            case NibrsSubmissionPreparedDomainEvent prepared:
+                return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "Prepared", Truncate(
+                    $"{DescribeSubmission(prepared.ReportingYear, prepared.ReportingMonth, prepared.Sequence)} prepared: {prepared.NewReports} new, {prepared.Replacements} replaced, {prepared.Deletes} deleted, {prepared.Held} held; {prepared.LineCount} lines.",
+                    AuditMessageMaxLength));
+            case NibrsSubmissionFailedDomainEvent failed:
+                return new AuditLogMetadata("Warning", NibrsSubmissionRecordType, "Failed", Truncate(
+                    $"{DescribeSubmission(failed.ReportingYear, failed.ReportingMonth, failed.Sequence)} failed to prepare: {Scrubbed(failed.Reason, tokenizer)}",
+                    AuditMessageMaxLength));
+            case NibrsSubmissionDiscardedDomainEvent discarded:
+                return new AuditLogMetadata(discarded.FileWasDownloaded ? "Warning" : "Information", NibrsSubmissionRecordType, "Discarded",
+                    $"{DescribeSubmission(discarded.ReportingYear, discarded.ReportingMonth, discarded.Sequence)} discarded{(discarded.FileWasDownloaded ? " after its file was downloaded, confirmed not uploaded" : string.Empty)}.");
+            case NibrsSubmissionSentDomainEvent sent:
+            {
+                var reference = sent.StateReference is null ? string.Empty : $", state reference {Scrubbed(sent.StateReference, tokenizer)}";
+                return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "Sent", Truncate(
+                    $"{DescribeSubmission(sent.ReportingYear, sent.ReportingMonth, sent.Sequence)} recorded as sent on {sent.SentOn:yyyy-MM-dd} ({sent.Items} reports{reference}).",
+                    AuditMessageMaxLength));
+            }
+            case NibrsSubmissionWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Warning", NibrsSubmissionRecordType, "Withdrawn",
+                    $"{DescribeSubmission(withdrawn.ReportingYear, withdrawn.ReportingMonth, withdrawn.Sequence)} withdrawn: the state did not process it; its {withdrawn.Items} reports are due again.");
+            case NibrsSubmissionResponseLoadedDomainEvent loaded:
+                return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "ResponseLoaded",
+                    $"{DescribeSubmission(loaded.ReportingYear, loaded.ReportingMonth, loaded.Sequence)} response loaded ({loaded.Kind}{(loaded.HasEndingRecord ? ", with its ending record" : string.Empty)}): {loaded.Matched} lines matched, {loaded.Unmatched} unmatched.");
+            case NibrsSubmissionResponseRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", NibrsSubmissionRecordType, "ResponseRemoved",
+                    $"{DescribeSubmission(removed.ReportingYear, removed.ReportingMonth, removed.Sequence)} response removed; {removed.OutcomesReset} outcomes back to pending{(removed.AcceptancesRestored > 0 ? $", {removed.AcceptancesRestored} acceptances given back" : string.Empty)}.");
+            case NibrsSubmissionClosedDomainEvent closed:
+                return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "Closed",
+                    $"{DescribeSubmission(closed.ReportingYear, closed.ReportingMonth, closed.Sequence)} closed: {closed.Accepted} accepted, {closed.AcceptedWithWarnings} accepted with warnings, {closed.Rejected} rejected.");
+            case NibrsSubmissionItemOutcomeDomainEvent outcome:
+            {
+                var what = outcome.SourceKind is { } kind && outcome.SourceRecordNumber is { } number
+                    ? $"{outcome.Action} of {kind} record {number}"
+                    : "Zero report";
+                return new AuditLogMetadata(outcome.Outcome == NibrsSubmissionOutcome.Rejected ? "Warning" : "Information",
+                    NibrsSubmissionRecordType, "Outcome" + outcome.Outcome, Truncate(
+                        $"{DescribeSubmission(outcome.ReportingYear, outcome.ReportingMonth, outcome.Sequence)}: {what} {DescribeOutcome(outcome.Outcome)} (was {DescribeOutcome(outcome.PreviousOutcome)}), {(outcome.Source == NibrsOutcomeSource.Response ? "from a response" : "recorded by hand")}.",
+                        AuditMessageMaxLength));
             }
         }
 
@@ -1216,6 +1272,19 @@ internal static partial class AuditLogEntryFactory
 
     private static string DescribeNibrsReport(NibrsReportType type, NibrsReportSourceKind kind, long recordNumber) =>
         $"{(type == NibrsReportType.GroupAIncident ? "NIBRS Group A incident report" : "NIBRS Group B arrest report")} of {kind} record {recordNumber}";
+
+    /// <summary>The audit record type of a NIBRS submission (roadmap 1.15).</summary>
+    private const string NibrsSubmissionRecordType = "NibrsSubmission";
+
+    /// <summary>"NIBRS submission 2 for November 2026".</summary>
+    private static string DescribeSubmission(int year, int month, int sequence) =>
+        $"NIBRS submission {sequence} for {new DateOnly(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}";
+
+    private static string DescribeOutcome(NibrsSubmissionOutcome outcome) => outcome switch
+    {
+        NibrsSubmissionOutcome.AcceptedWithWarnings => "accepted with warnings",
+        _ => outcome.ToString().ToLowerInvariant(),
+    };
 
     private static string DescribeNibrsStatus(NibrsReportStatus status) => status switch
     {

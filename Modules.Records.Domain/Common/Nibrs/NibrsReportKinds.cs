@@ -32,7 +32,10 @@ public enum NibrsReportStatus
     /// <summary>What the state accepted is what the record reports now.</summary>
     Accepted,
 
-    /// <summary>A reportable field changed since the state accepted the report: resubmit it.</summary>
+    /// <summary>
+    /// A reportable field changed since the state accepted the report, or the state holds a copy this agency did not record
+    /// (roadmap 1.15, 056 and 759): resubmit it, a delete and then the whole report.
+    /// </summary>
     ChangedSinceAcceptance,
 
     /// <summary>

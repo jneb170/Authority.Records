@@ -122,6 +122,8 @@ public static class DeletedRecordCatalog
             "A media blotter or public statistics table prepared for release (1.21, D40): kept with its decisions, never deleted; a correction is prepared afresh."),
         new("IssuedPublicOutput", Kind.NotARecord, null, null, null,
             "What left the agency (1.21, D40): the issued output, its records and its cells, kept with its stored file and never deleted."),
+        new("NibrsSubmission", Kind.NotARecord, null, null, null,
+            "A log of what was sent to the state program (1.15, D1, D24): a month's NIBRS submission with its items, file and responses, discarded or withdrawn but never deleted."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

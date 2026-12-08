@@ -75,6 +75,7 @@ public static class PermissionCatalog
         new(Permissions.CourtOrderConfirm, "Court orders", "Confirm, as a second person, the records a court order covers"),
         new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
+        new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
         new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
         new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),

@@ -172,6 +172,14 @@ public static class Permissions
     /// </summary>
     public const string NibrsReport = "nibrs.report";
 
+    /// <summary>
+    /// Prepare, discard, download and send the agency's monthly NIBRS submission, and load the state's responses and record
+    /// outcomes (roadmap 1.15, D23). Restricted access (<see cref="RolePermissions.RestrictedAccess"/>) and agency-wide only
+    /// (<see cref="PermissionScopes.AgencyWideOnly"/>): the file is the agency's whole report for the month, so it holds the
+    /// reportable data of every record in it, juvenile, sensitive and internal records included.
+    /// </summary>
+    public const string NibrsSubmit = "nibrs.submit";
+
     // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
     // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
     // widens what a user can see.
@@ -290,7 +298,7 @@ public static class Permissions
         RecordsRead, RecordsWrite, RecordsDelete, RecordsRoute, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
-        NibrsReport,
+        NibrsReport, NibrsSubmit,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
         RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,

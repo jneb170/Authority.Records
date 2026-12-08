@@ -62,16 +62,30 @@ public static class EditedRoleDefaultsGrant
     /// Gives each edited role what it lacks of <see cref="Grants"/>, saving each jurisdiction's under its tenant so their change
     /// rows go to it. Returns the roles changed with what each was given. The caller saves and commits the step's mark.
     /// </summary>
-    internal static async Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
+    internal static Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
         AppDbContext db, ITenantProvider tenant, ILogger logger, CancellationToken cancellationToken)
+        => GrantAsync(db, tenant, logger, Grants, cancellationToken);
+
+    /// <summary>
+    /// Gives each edited role what it lacks of <paramref name="grants"/> (a role, a permission, and a permission the role must
+    /// hold for it), as described above; shared with later steps of the same kind (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>).
+    /// </summary>
+    /// <param name="onlyWithAgencyWide">
+    /// The permission a role must hold counts only when held agency-wide: a role the agency narrowed to part of it is left
+    /// out, with a warning (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>: an agency-wide permission is not given to a role
+    /// the agency limited).
+    /// </param>
+    internal static async Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
+        AppDbContext db, ITenantProvider tenant, ILogger logger, IReadOnlyList<(string Role, string Permission, string? OnlyWith)> grants,
+        CancellationToken cancellationToken, bool onlyWithAgencyWide = false)
     {
-        var roleNames = Grants.Select(g => g.Role).Distinct().ToList();
+        var roleNames = grants.Select(g => g.Role).Distinct().ToList();
         // Past every filter: no user is signed in, and the step covers every jurisdiction.
         var edited = await db.AgencyRoles.IgnoreQueryFilters()
             .Where(r => roleNames.Contains(r.RoleName) && !r.IsDeleted && r.Permissions != null)
             .ToListAsync(cancellationToken);
         var removed = await OneTimeDataStep.RemovedFromRolesAsync(
-            db, edited.Select(r => r.Id).ToList(), Grants.Select(g => g.Permission).Distinct().ToList(), cancellationToken);
+            db, edited.Select(r => r.Id).ToList(), grants.Select(g => g.Permission).Distinct().ToList(), cancellationToken);
 
         var granted = new List<(AgencyRole, IReadOnlyList<string>)>();
         foreach (var jurisdiction in edited.GroupBy(r => r.JurisdictionId))
@@ -83,10 +97,18 @@ public static class EditedRoleDefaultsGrant
                 var stored = role.EffectiveGrants(defaults);
                 var held = stored.Select(AgencyRole.PermissionOf).ToHashSet(StringComparer.Ordinal);
                 var add = new List<string>();
-                foreach (var (_, permission, onlyWith) in Grants.Where(g => g.Role == role.RoleName))
+                foreach (var (_, permission, onlyWith) in grants.Where(g => g.Role == role.RoleName))
                 {
                     if (held.Contains(permission) || (onlyWith is not null && !held.Contains(onlyWith)))
                         continue;
+                    // A grant stored without a scope is agency-wide (PermissionScopes.Grant).
+                    if (onlyWithAgencyWide && onlyWith is not null && !stored.Contains(onlyWith))
+                    {
+                        logger.LogWarning(
+                            "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: it holds {OnlyWith} only at a narrower scope.",
+                            permission, role.RoleName, role.AgencyId, onlyWith);
+                        continue;
+                    }
                     if (removed.TryGetValue(role.Id, out var takenOff) && takenOff.Contains(permission))
                     {
                         logger.LogWarning(

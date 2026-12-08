@@ -20,7 +20,8 @@ internal sealed record ConfigurationTarget(
     AgencySettings Settings,
     IReadOnlyList<StoredPicklistItem> PicklistItems,
     IReadOnlyDictionary<string, bool> PicklistRequired,
-    IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles)
+    IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles,
+    bool NibrsCargoTheftLocked = false)
 {
     public static async Task<ConfigurationTarget> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -47,7 +48,9 @@ internal sealed record ConfigurationTarget(
             required.GroupBy(s => s.PicklistType, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().IsRequired, StringComparer.Ordinal),
             // As the role cache reads them (RoleGrants.Held): agency permissions only, and the ones the role can never lose, each
             // as stored with its scope (roadmap 1.3, PR 5: a permission alone at agency scope, permission@scope otherwise).
-            roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal));
+            roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal),
+            // Roadmap 1.15, D8: NibrsReportsCargoTheft can no longer be set to No once a sent file reported cargo theft.
+            await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken));
     }
 
     /// <summary>

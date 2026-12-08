@@ -106,6 +106,19 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_file_switching_cargo_theft_off_is_refused_once_a_nibrs_file_reports_it()
+    {
+        // Roadmap 1.15, D8: the import runs the same rule as the set command.
+        var document = Document((ConfigurationKeys.NibrsReportsCargoTheft, "No"));
+        var sent = Target(Stored()) with { NibrsCargoTheftLocked = true };
+
+        var refused = Row(Plan(document, sent), ConfigurationKeys.NibrsReportsCargoTheft);
+        Assert.Equal(ImportRowKind.Refused, refused.Kind);
+        Assert.Contains("error 178", refused.Reason);
+        Assert.Equal(ImportRowKind.Add, Row(Plan(document, Target(Stored())), ConfigurationKeys.NibrsReportsCargoTheft).Kind);
+    }
+
+    [Fact]
     public void An_old_kept_list_the_rules_refuse_is_refused_under_its_new_key()
     {
         var preview = Plan(Document(("IncidentPrintSections", "weather")), Stored());
