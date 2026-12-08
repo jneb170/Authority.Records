@@ -441,13 +441,14 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        // 358: a completed 240 with a Stolen segment that counts no vehicle (DE 18 blank: D5 counts only vehicle codes).
+        // 358: a completed 240 with a Stolen segment that counts no vehicle (DE 18 blank: D5 counts only vehicle codes). The
+        // FBI's text asks DE 18 only of C, so an unfounded 240 is not read as completed here (D21 names 074 to 081).
         if (stolen is { StolenVehicles: null }
-            && offenses.FirstOrDefault(o => o.OffenseCode == NibrsPropertySegments.MotorVehicleTheft && CountsAsCompleted(o.AttemptedCompleted))
+            && offenses.FirstOrDefault(o => o.OffenseCode == NibrsPropertySegments.MotorVehicleTheft && o.AttemptedCompleted == "C")
                 is { } vehicleTheft)
         {
             Add(findings, "358", PropertySegment, vehicleTheft.Id, OffenseLabel(vehicleTheft),
-                $"{OffenseLabel(vehicleTheft)} is {CompletedLabel(vehicleTheft)}, so the report gives the number of vehicles stolen, and no "
+                $"{OffenseLabel(vehicleTheft)} is completed, so the report gives the number of vehicles stolen, and no "
                 + "stolen item is a vehicle (03, 05, 24, 28 or 37). Report the stolen vehicle in the Stolen role under its vehicle "
                 + "description; if only its contents or parts were taken, the offense is 23F or 23G, and if no vehicle was taken, mark "
                 + "the 240 attempted.");

@@ -6,8 +6,8 @@ namespace Modules.Records.Domain.Tests.Nibrs;
 
 /// <summary>
 /// The Property Segment's FBI errors and warnings of roadmap 1.10N PRs 4a and 4b (specification "The rules (PR 4)"): one
-/// test or more per rule number, named after it, each with a case the FBI accepts and one it flags. Only the property findings are read: the incidents carry no victim
-/// or offender, whose rules have their own tests.
+/// test or more per rule number, named after it, each with a case the FBI accepts and one it flags. Only the property
+/// findings are read: the incidents carry no victim or offender, whose rules have their own tests.
 /// </summary>
 public sealed class NibrsPropertyCheckTests
 {
@@ -528,9 +528,12 @@ public sealed class NibrsPropertyCheckTests
 
         None(PropertyFindings(vehicleTheft, [Entry(Stolen, "03", 9_000), Entry(Stolen, "38", 300)]));
 
-        // An attempted 240 reports no vehicle count, beside a completed theft of parts.
+        // An attempted 240 reports no vehicle count, beside a completed theft of parts; the FBI asks it only of C, so not of an
+        // unfounded 240 either.
         var (parts, _) = IncidentWith(("240", "A"), ("23G", "C"));
         None(PropertyFindings(parts, [Entry(Stolen, "38", 300)]));
+        var (unfounded, _) = IncidentWith(("240", "U"));
+        None(PropertyFindings(unfounded, [Entry(Stolen, "38", 300)]));
     }
 
     [Fact]
