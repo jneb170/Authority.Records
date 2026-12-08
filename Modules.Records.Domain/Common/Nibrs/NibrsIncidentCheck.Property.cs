@@ -785,8 +785,8 @@ public static partial class NibrsIncidentCheck
                     var unknown = partly.Where(e => e.IsValueUnknown).OrderBy(e => e.ItemNumber).ToList();
                     var known = partly.Where(HasRecordedValue).ToList();
                     AddPropertyDescription(findings, entries, "RMS-014", segment, description,
-                        $"The value of {Items(unknown.Select(e => e.ItemNumber))} is unknown and that of {Items(known.Select(e => e.ItemNumber))} "
-                        + $"is known. NIBRS takes one value per description, so the report counts only the known values "
+                        $"The value is unknown for {Items(unknown.Select(e => e.ItemNumber))} and known for {Items(known.Select(e => e.ItemNumber))}. "
+                        + $"NIBRS takes one value per description, so the report counts only the known values "
                         + $"({Dollars(known.Sum(e => e.Value!.Value))}). Record a value or an estimate on the {(unknown.Count == 1 ? "item" : "items")} "
                         + "whose value is unknown if one can be made.",
                         unknown);

@@ -913,7 +913,7 @@ public sealed class NibrsPropertyCheckTests
         var watch = Entry(Stolen, "17", unknown: true);
 
         var finding = Flags(PropertyFindings(burglary, [ring, watch]), "RMS-014", NibrsFindingSeverity.Warning, watch.InvolvementId);
-        Assert.Contains($"The value of item {watch.ItemNumber} is unknown and that of item {ring.ItemNumber} is known", finding.Message);
+        Assert.Contains($"The value is unknown for item {watch.ItemNumber} and known for item {ring.ItemNumber}.", finding.Message);
         Assert.Contains("($400)", finding.Message);
 
         // All known, all unknown ($1), or a code whose value the FBI fixes (RMS-015's): nothing to say.
