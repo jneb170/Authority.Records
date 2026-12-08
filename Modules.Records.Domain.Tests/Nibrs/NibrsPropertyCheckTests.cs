@@ -933,6 +933,23 @@ public sealed class NibrsPropertyCheckTests
     }
 
     [Fact]
+    public void Rms014_reads_a_folded_77_code_by_code()
+    {
+        var (burglary, _) = IncidentWith(("220", "C"));
+        // Eleven descriptions: 01 and 02, the cheapest, are reported as 77 Other (D2). 01 is partly unknown; 02 is all unknown ($1).
+        string[] codes = ["04", "06", "07", "08", "11", "12", "14", "15", "16"];
+        var kept = codes.Select((c, i) => Entry(Stolen, c, 1_000 + i)).ToArray();
+        var known = Entry(Stolen, "01", 50);
+        var unknown = Entry(Stolen, "01", unknown: true);
+        var allUnknown = Entry(Stolen, "02", unknown: true);
+
+        var finding = Flags(PropertyFindings(burglary, [.. kept, known, unknown, allUnknown]), "RMS-014", NibrsFindingSeverity.Warning,
+            unknown.InvolvementId);
+        Assert.Equal($"Stolen, 77 Other: item {unknown.ItemNumber}", finding.ItemLabel);
+        Assert.Contains("($50)", finding.Message);
+    }
+
+    [Fact]
     public void Rms015_a_value_recorded_on_a_description_the_fbi_fixes_is_not_reported()
     {
         var (burglary, _) = IncidentWith(("220", "C"));
