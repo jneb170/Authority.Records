@@ -64,10 +64,11 @@ whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`).
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
 Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor, EvidenceTechnician, InternalAffairs,
 Analyst, Auditor), each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
-(`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents `@assigned`, Supervisor's acts on records
-`@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
+(`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents, arrests and citations `@assigned`, Supervisor's
+acts on records `@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
 investigations supervisor, not the patrol supervisor; a dispatcher reads the indices but no report; internal affairs holds
-both `record.restrict` and `restricted.internal`, so it can lift Internal, while Command sees Internal records and marks
+`record.restrict` with `restricted.internal` and `restricted.sensitive`, so it can lift Internal and Sensitive and mark
+Internal on a sensitive record (the owner's decision of 8 December 2026), while Command sees Internal records and marks
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
 audit log only; the evidence technician reads until 1.11 adds custody. An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
@@ -289,7 +290,10 @@ whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile
 output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
 records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
-record it names (a record the user cannot see is "not found" first); a queue applies its permission's scope itself
+record it names (a record the user cannot see is "not found" first), except the incident an arrest or citation is linked
+to, unlinked from or reported as the arrestee of, which needs only to be readable (`RecordTarget.ReadSuffices`, the owner's
+decision of 8 December 2026: a second officer, or the case's investigator, makes the arrest on another officer's report;
+`RecordScopeCoverageTests` pins the requests that do this); a queue applies its permission's scope itself
 (`[ScopeCheckedInHandler]`); a handler that asks a second permission on a record asks its scope too
 (`RecordScopeCheck.HoldsForAsync`); and `RecordScopeCoverageTests` fails for a request that does none of these. A new
 command on a record names its targets; a new queue filters with `WhereInScope(access, access.ScopeFor(permission), ...)`.
