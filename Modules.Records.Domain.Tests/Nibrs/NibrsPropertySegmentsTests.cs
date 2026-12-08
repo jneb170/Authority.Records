@@ -274,6 +274,22 @@ public sealed class NibrsPropertySegmentsTests
     }
 
     [Fact]
+    public void D2_with_a_completed_240_a_vehicle_code_still_folds_in_another_loss_type()
+    {
+        // DE 18 and DE 19 count only the Stolen and Recovered segments, so a damaged trailer is folded like anything else.
+        var incident = IncidentWith(("240", "C"), ("290", "C"));
+        var entries = new[] { "01", "02", "04", "06", "07", "08", "11", "12", "13", "14", "15" }
+            .Select(c => Entry(Damaged, c, 5_000))
+            .Append(Entry(Damaged, "24", 10))
+            .ToArray();
+
+        var damaged = Only(Build(incident, entries), Damaged);
+
+        Assert.DoesNotContain(damaged.Descriptions, d => d.Code == "24");
+        Assert.Equal(10, damaged.Descriptions.Count);
+    }
+
+    [Fact]
     public void D2_without_a_completed_240_a_vehicle_code_folds_like_any_other()
     {
         var incident = IncidentWith(("23H", "C"));
