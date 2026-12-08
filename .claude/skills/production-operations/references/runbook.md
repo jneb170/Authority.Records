@@ -425,9 +425,10 @@ image from before it; nothing needs a migration or a data step.
 **Audit integrity (roadmap 1.4 PR 5a).** Every audit row is MAC'd with the installation's integrity key, generated on
 first start and stored in the accounts database (`auth.AuditKeys`) protected by the Data Protection keys; chain heads
 are in the accounts database too. The first start of the version that brings it MACs every audit row already there, as a
-legacy entry, before the app serves anything: about 1 ms a row (6,800 rows added 8 s on a local copy of the demo), so
-time it on a copy of realistic size before deploying to a large database; the deploy's health wait is about three
-minutes (some 150,000 rows at that rate). A first start that stops partway (the container restarted, the database went
+legacy entry, before the app serves anything. Since 1.4 PR 5d it is set-based (one `UPDATE` per 100 rows, read from
+where the last batch stopped): about 0.1 ms a row on PostgreSQL (100,000 rows in 9 s locally; it was about 1 ms a row),
+so the deploy's health wait of about three minutes covers some 1.8 million rows. Time it on a copy of realistic size before
+deploying to a larger database. A first start that stops partway (the container restarted, the database went
 away) leaves its epoch's window open, and the next start finishes it and says so in its `EpochStarted` row. So the Data Protection keys volume (`app-keys`) is now also what makes the audit trail
 verifiable: back it up with the databases, and never restore one database without the other and the keys unless you
 expect the verifier to report it. `Audit__IntegrityKey` in `app.env` (base64, at least 32 bytes) overrides the
@@ -447,6 +448,32 @@ protect against a copy or restore of one database, not against someone holding t
 the seconds before the sealer reaches it leaves no trace. Someone holding the role still cannot MAC a row without the
 Data Protection keys: deleting the epochs is reported (`EpochsMissing`) and opens no legacy window, unless every other
 trace of integrity is wiped too, which the next start's "Audit integrity began" row then records.
+
+**Audit retention (roadmap 1.4 PR 5d).** Once a day (first 20 minutes after a start) `AuditRetention` removes each
+agency's access entries older than its `AuditAccessRetentionDays` (default 1,095 days; never under 365), and the system's
+access log's under the default; change, account and integrity entries are never removed. It writes a MAC'd checkpoint in
+`auth.AuditChainCheckpoints` before it removes anything, so the verifier continues each chain from there; a run that stops
+partway leaves entries the checkpoint covers, which the next run removes. Nothing is removed in the first 30 days after
+the version that brings it: a chain with no retention state yet keeps everything, and the saved period waits 30 days, as
+any cut does. It stops at the first entry that does not check out or that the sealer flagged (an unauthenticated
+insert, as after a rollback to an image from before 1.4 PR 5a), so a break's evidence stays until the break is dealt with, and that agency's log then grows past its period; the
+verifier reports the break. A cut of the period waits 30 days from the first run that sees it (an Integrity
+`RetentionChanged` row says when it applies), a longer period applies at once, and `AuditPurgeSuspended` keeps
+everything (a hold for litigation or an investigation); lifting the hold waits 30 days, as a cut does. Each run logs `Audit retention: N entries removed from M access
+chains`; each chain's removal is a `RetentionApplied` row. Rows deleted from the start of a chain by hand, with no
+checkpoint of the application's, are reported as missing rows; a checkpoint changed in `auth.db` fails its MAC and is
+reported (`AlteredHead`). Restoring `auth.db` from before a purge makes the verifier report the purged rows as missing;
+restore the databases together. A rollback to an image from before 1.4 PR 5d after retention has removed anything
+(at the earliest 30 days after that deploy) makes the older verifier report each trimmed chain's start as missing rows:
+it knows no checkpoint. A retention state put back from an older copy of the accounts database no longer matches the
+trail's last `RetentionChanged` row (its period, its cut waiting and since when; the row itself must check out, and no
+newer change row may be missing; this holds against a copy of the accounts database, not against someone who can also
+change the records database, accepted until 1.6I) and is reported with a critical `Audit retention of chain …` line, and retention starts
+again keeping everything. A failed audit write or state save between a change's row and its state is reported the same
+way on the next run; that report is expected after such a failure. After the Data Protection keys are lost, each chain retention had shortened is reported
+as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key
+sealed until the break is dealt with (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
+updates, each write one `MaintenanceUpdate` Integrity row naming the job and how many rows it changed.
 
 ## Background processing
 

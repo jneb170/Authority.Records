@@ -210,6 +210,48 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.ToTable("AuditChainBreaks", "auth");
                 });
 
+            modelBuilder.Entity("Shared.Infrastructure.Audit.Integrity.AuditChainCheckpoint", b =>
+                {
+                    b.Property<string>("ChainId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<int>("Epoch")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("PurgedThroughSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CutoffUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("HashAtSequence")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("KeyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Mac")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("PurgedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RetentionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("RowsPurged")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ChainId", "Epoch", "PurgedThroughSequence");
+
+                    b.ToTable("AuditChainCheckpoints", "auth");
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Audit.Integrity.AuditChainHead", b =>
                 {
                     b.Property<string>("ChainId")
@@ -350,6 +392,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasFilter("\"RetiredUtc\" IS NULL");
 
                     b.ToTable("AuditKeys", "auth");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.Audit.Integrity.AuditRetentionState", b =>
+                {
+                    b.Property<string>("ChainId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<int>("AppliedDays")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("KeyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Mac")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("PendingDays")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PendingSinceUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ChainId");
+
+                    b.ToTable("AuditRetentionStates", "auth");
                 });
 
             modelBuilder.Entity("Shared.Infrastructure.Identity.Agency", b =>

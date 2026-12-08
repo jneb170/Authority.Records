@@ -16,6 +16,7 @@ using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -90,6 +91,59 @@ public sealed class AuditSettingsTests : IDisposable
         Assert.Equal(2, changes.Count);
         Assert.All(changes, c => Assert.Equal(attempt.CorrelationId, c.CorrelationId));
     }
+
+    /// <summary>
+    /// PR 5d: AuditRecordReferenceReads acts. A successful reference read is recorded while it is on, from the next read after
+    /// the change (the pipeline's cache of it is dropped by the command), and not once it is off again.
+    /// </summary>
+    [Fact]
+    public async Task Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off()
+    {
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        Assert.Empty(await ReferenceRowsAsync());
+
+        await Send(_admin, new SetAuditSettingsCommand(RecordReferenceReads: true));
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        var row = Assert.Single(await ReferenceRowsAsync());
+        Assert.Equal((AuditOutcomes.Succeeded, _agencyId, _userId), (row.Outcome, row.AgencyId, row.UserId));
+
+        await Send(_admin, new SetAuditSettingsCommand(RecordReferenceReads: false));
+        await Send(_admin, new GetPicklistItemsQuery("Race"));
+        Assert.Single(await ReferenceRowsAsync());
+    }
+
+    /// <summary>
+    /// Retention is the only thing that removes audit entries (spec, "Retention"; PR 5d): the read-model rebuild and the outbox
+    /// cleanup, run over a trail that holds change and access rows, leave every one of them.
+    /// </summary>
+    [Fact]
+    public async Task The_read_model_rebuild_and_the_outbox_cleanup_leave_every_audit_entry()
+    {
+        await Send(_admin, new SetAuditSettingsCommand(AccessRetentionDays: 730, PurgeSuspended: true));
+        await Send(_admin, new GetPicklistItemsQuery("Sex"));
+        List<Guid> before;
+        await using (var db = Db())
+            before = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Id).ToListAsync();
+        Assert.NotEmpty(before);
+
+        await Send(_admin, new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand());
+        using (var scope = _admin.CreateScope())
+        {
+            await new Shared.Infrastructure.Outbox.OutboxCleanupProcessor(
+                    scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Shared.Infrastructure.Outbox.OutboxCleanupProcessor>.Instance)
+                .CleanupAsync(TimeSpan.Zero);
+        }
+
+        await using (var db = Db())
+        {
+            var after = await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Id).ToListAsync();
+            Assert.All(before, id => Assert.Contains(id, after));
+        }
+    }
+
+    private async Task<List<AuditLogReadModel>> ReferenceRowsAsync() =>
+        (await RowsAsync(AuditCategories.Of(AuditKind.Reference))).Where(r => r.RequestName == nameof(GetPicklistItemsQuery)).ToList();
 
     [Fact]
     public async Task A_change_updates_the_stored_value_and_saving_the_same_value_or_an_unset_default_records_no_change()

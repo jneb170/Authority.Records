@@ -125,6 +125,71 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_successful_reference_read_is_recorded_where_the_agency_records_every_read_and_coalesced_as_a_view()
+    {
+        var on = new ReferenceReads(true);
+        await Referencing<ReferenceThing, int>(on).Handle(new ReferenceThing(), _ => Task.FromResult(5), default);
+        await Referencing<ReferenceThing, int>(on).Handle(new ReferenceThing(), _ => Task.FromResult(5), default);
+
+        var row = Assert.Single(_writer.Entries);
+        Assert.Equal((AuditOutcomes.Succeeded, nameof(AuditKind.Reference), Agency), (row.Outcome, row.ActionType, row.AgencyId));
+        Assert.Equal([Agency, Agency], on.AskedFor);
+    }
+
+    [Fact]
+    public async Task Two_different_reference_reads_are_two_rows_however_close_together()
+    {
+        var on = new ReferenceReads(true);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Sex"), _ => Task.FromResult(1), default);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Race"), _ => Task.FromResult(1), default);
+        await Referencing<ReferenceLookup, int>(on).Handle(new ReferenceLookup("Race"), _ => Task.FromResult(1), default);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.DoesNotContain("Race", e.Payload));
+    }
+
+    [Fact]
+    public async Task A_successful_reference_read_writes_nothing_where_the_agency_did_not_ask_and_a_reference_command_never_does()
+    {
+        await Referencing<ReferenceThing, int>(new ReferenceReads(false)).Handle(new ReferenceThing(), _ => Task.FromResult(5), default);
+        await Referencing<RenewThingCommand, Unit>(new ReferenceReads(true)).Handle(new RenewThingCommand(), _ => Task.FromResult(Unit.Value), default);
+
+        Assert.Empty(_writer.Entries);
+    }
+
+    [Fact]
+    public async Task A_reference_read_whose_agency_setting_cannot_be_read_is_recorded()
+    {
+        var broken = new ReferenceReads(null);
+        Assert.Equal(5, await Referencing<ReferenceThing, int>(broken).Handle(new ReferenceThing(), _ => Task.FromResult(5), default));
+        Assert.Single(_writer.Entries);
+    }
+
+    [Fact]
+    public async Task A_recorded_reference_read_whose_row_cannot_be_written_is_refused()
+    {
+        _writer.FailWith = new InvalidOperationException("The audit store is down.");
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Referencing<ReferenceThing, int>(new ReferenceReads(true)).Handle(new ReferenceThing(), _ => Task.FromResult(5), default));
+    }
+
+    private AuditBehavior<TRequest, TResponse> Referencing<TRequest, TResponse>(IAuditReferenceReads referenceReads) where TRequest : notnull =>
+        new(_writer, new Origin(), new Tenant(Jurisdiction, Agency, User), new NoAuditIdentifierTokenizer(), _coalescer, null, null, referenceReads);
+
+    /// <summary>An agency's AuditRecordReferenceReads: on, off, or (null) one that cannot be read.</summary>
+    private sealed class ReferenceReads(bool? recorded) : IAuditReferenceReads
+    {
+        public List<Guid> AskedFor { get; } = [];
+
+        public ValueTask<bool> RecordedForAsync(Guid agencyId, CancellationToken cancellationToken)
+        {
+            AskedFor.Add(agencyId);
+            return recorded is { } value ? ValueTask.FromResult(value) : throw new InvalidOperationException("The settings cannot be read.");
+        }
+    }
+
+    [Fact]
     public async Task A_refused_reference_lookup_is_recorded()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -1252,6 +1317,12 @@ public sealed record PrintThing(long RecordNumber) : IRequest<byte[]>;
 
 [Audited(AuditKind.Reference)]
 public sealed record ReferenceThing : IRequest<int>;
+
+[Audited(AuditKind.Reference)]
+public sealed record RenewThingCommand : IRequest<Unit>;
+
+[Audited(AuditKind.Reference)]
+public sealed record ReferenceLookup(string Type) : IRequest<int>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record ChangeThing(Guid Id) : IRequest<Unit>;

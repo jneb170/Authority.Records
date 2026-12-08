@@ -61,6 +61,21 @@ public static class IntegrityActions
     /// tokens made with it can no longer be matched.
     /// </summary>
     public const string KeyReplaced = "KeyReplaced";
+
+    /// <summary>Retention removed the oldest entries of an agency's access log (PR 5d), leaving a checkpoint.</summary>
+    public const string RetentionApplied = "RetentionApplied";
+
+    /// <summary>
+    /// The retention an access log is kept under changed (PR 5d): a longer period applied, a cut was saved and waits 30
+    /// days, a cut applied once it had waited, or a waiting cut was withdrawn.
+    /// </summary>
+    public const string RetentionChanged = "RetentionChanged";
+
+    /// <summary>
+    /// A background job changed records with a set-based update that writes no change rows (PR 5d): the job and how many
+    /// rows it changed.
+    /// </summary>
+    public const string MaintenanceUpdate = "MaintenanceUpdate";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

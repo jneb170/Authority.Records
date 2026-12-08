@@ -23,8 +23,8 @@ public sealed record AuditVerificationResult(int Chains, long Entries, int FullC
 /// </summary>
 /// <remarks>
 /// For each chain it checks that every row's content matches its digest, that every row MAC and chain hash recomputes with
-/// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 without a
-/// gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
+/// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 (or from the
+/// entry after the chain's retention checkpoint, PR 5d) without a gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
 /// ahead of the table is a deleted tail, a head whose chain is gone a deleted chain. Each break is reported once
 /// (<see cref="AuditBreakReporter"/>); every row before and after it is still checked.
 /// </remarks>
@@ -51,6 +51,23 @@ public sealed class AuditChainVerifier(
         try
         {
             return await VerifyOnceAsync(forceFull, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> while no verification runs in this process: retention removes the start of a chain, and a
+    /// run reading that chain meanwhile would take the rows going for missing ones.
+    /// </summary>
+    internal async Task<T> ExclusiveAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await work();
         }
         finally
         {
@@ -157,12 +174,27 @@ public sealed class AuditChainVerifier(
             .Where(h => h.ChainId == chainId && h.Epoch < run.Epoch && h.Epoch >= lineageStart)
             .ToListAsync(cancellationToken);
 
+        // Where retention removed the chain's start (PR 5d): entries up to the checkpoint may be gone, and the first left
+        // continues from the hash it names. One that cannot be trusted is reported and passed over, so the rows it would
+        // cover are missing rows.
+        var checkpoint = await AuditCheckpoints.TrustedAsync(auth, keys, chainId, run.Epoch, lineageStart,
+            untrusted => FoundAsync(run, chainId, untrusted.Checkpoint.PurgedThroughSequence, untrusted.Detail, untrusted.Kind, cancellationToken),
+            cancellationToken);
+        var purgedThrough = checkpoint?.PurgedThroughSequence ?? 0;
+        var purgedHash = checkpoint?.HashAtSequence;
+        if (checkpoint is not null && head is not null && head.Sequence == purgedThrough && !AuditCanonical.Same(head.Hash, purgedHash))
+            await FoundAsync(run, chainId, purgedThrough, "Its head in the accounts database differs from the retention checkpoint at the same entry.", AuditBreakKinds.AlteredHead, cancellationToken);
+
         var count = await rows.LongCountAsync(cancellationToken);
         if (count == 0)
         {
             var reached = Math.Max(head?.Sequence ?? 0, Math.Max(verifiedThrough, earlierHeads.Select(h => h.Sequence).DefaultIfEmpty(0).Max()));
-            if (reached > 0)
+            if (reached > purgedThrough && purgedThrough == 0)
                 await FoundAsync(run, chainId, 1, $"The chain had reached entry {reached}, and none of its entries is left.", AuditBreakKinds.DeletedChain, cancellationToken);
+            else if (reached > purgedThrough)
+                await FoundAsync(run, chainId, purgedThrough + 1,
+                    $"The chain had reached entry {reached}; retention removed it through entry {purgedThrough}, and none of its entries after is left.",
+                    AuditBreakKinds.DeletedTail, cancellationToken);
             return;
         }
 
@@ -173,9 +205,15 @@ public sealed class AuditChainVerifier(
         };
         // Distinct sequences, so a shared one cannot make up for a missing one in the count below.
         var distinct = await rows.Select(r => r.ChainSequence).Distinct().LongCountAsync(cancellationToken);
-        // A chain with no gap starts at its first entry and has one row per sequence up to its last: anything else sends
-        // the daily run back to the start, so a deleted row is found the next day, not only at the weekly check.
-        var unbroken = stats.First == 1 && count == distinct && distinct == stats.Last;
+        // A chain with no gap starts at its first entry (or the one after its checkpoint) and has one row per sequence up to
+        // its last: anything else sends the daily run back to the start, so a deleted row is found the next day, not only at
+        // the weekly check. Rows a checkpoint covers that are still there (a purge stopped partway) send it back too.
+        var unbroken = stats.First == purgedThrough + 1 && count == distinct && distinct == stats.Last - purgedThrough;
+        // The first entry from 1 on: where a check in full starts when rows a checkpoint covers are still there.
+        var firstPlaced = stats.First >= 1
+            ? stats.First
+            : await rows.Where(r => r.ChainSequence >= 1).MinAsync(r => r.ChainSequence, cancellationToken) ?? 0;
+        var leftover = firstPlaced >= 1 && firstPlaced <= purgedThrough;
 
         // The sealer gives sequences from 1. A row below that was placed in the chain from outside, where the walk below,
         // which starts at 1, would never read it: it is reported here, once for all of them, at the lowest.
@@ -200,15 +238,34 @@ public sealed class AuditChainVerifier(
             || now - progress!.FullVerifiedUtc >= FullEvery
             || progress.VerifiedSequence > stats.Last;
 
-        // From the chain's start (its first entry follows none), or from the last entry an earlier run checked.
+        // From the chain's start (its first entry follows none), from the checkpoint retention left (the entry after it
+        // follows the hash it names), or from the last entry an earlier run checked. Rows a checkpoint covers that are still
+        // there (a purge stopped partway) are checked from the first of them, which follows a removed one, and the one at the
+        // checkpoint must be the entry it names.
         if (full)
             run.Full++;
-        var expected = full ? 1 : progress!.VerifiedSequence + 1;
-        var previous = full ? null : progress!.VerifiedHash;
+        long expected;
+        string? previous;
         var previousKnown = true;
+        if (full && leftover)
+        {
+            expected = firstPlaced;
+            previous = null;
+            previousKnown = firstPlaced == 1;
+        }
+        else if (full || progress!.VerifiedSequence < purgedThrough)
+        {
+            expected = purgedThrough + 1;
+            previous = purgedHash;
+        }
+        else
+        {
+            expected = progress.VerifiedSequence + 1;
+            previous = progress.VerifiedHash;
+        }
 
-        var lastSequence = full ? 0 : progress!.VerifiedSequence;
-        var lastHash = full ? null : progress!.VerifiedHash;
+        var lastSequence = expected - 1;
+        var lastHash = previousKnown ? previous : null;
         var unavailableRun = false;
         var unknownRun = false;
         var unauthenticatedRun = false;
@@ -259,6 +316,8 @@ public sealed class AuditChainVerifier(
                 unauthenticatedRun = row.SealFlag == AuditSealFlags.Unauthenticated;
                 if (head is not null && sequence == head.Sequence && !AuditCanonical.Same(row.Hash, head.Hash))
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head in the accounts database.", AuditBreakKinds.AlteredRow, cancellationToken);
+                if (checkpoint is not null && sequence == purgedThrough && !AuditCanonical.Same(row.Hash, purgedHash))
+                    await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the retention checkpoint at the same entry.", AuditBreakKinds.AlteredRow, cancellationToken);
                 foreach (var earlier in earlierHeads.Where(h => h.Sequence == sequence && !AuditCanonical.Same(row.Hash, h.Hash)))
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head of epoch {earlier.Epoch}.", AuditBreakKinds.AlteredRow, cancellationToken);
 
@@ -305,7 +364,7 @@ public sealed class AuditChainVerifier(
                     $"The chain ends at entry {stats.Last}; its head in the accounts database is at entry {head.Sequence}.",
                     AuditBreakKinds.DeletedTail, cancellationToken);
             }
-            else if (head.Sequence > 0 && head.Sequence < (full ? 1 : progress!.VerifiedSequence + 1))
+            else if (head.Sequence > 0 && head.Sequence < (full ? 1 : Math.Max(progress!.VerifiedSequence, purgedThrough) + 1))
             {
                 // The head's row was checked by an earlier run: it must still be the row the head names.
                 var at = await rows.Where(r => r.ChainSequence == head.Sequence).Select(r => new { r.Id, r.Hash }).FirstOrDefaultAsync(cancellationToken);
@@ -421,12 +480,12 @@ public sealed class AuditChainVerifier(
     /// A page of a chain's rows from <paramref name="from"/>, in order: each row's id and sequence (always readable), and
     /// the row itself unless a value in it is one the application cannot read, in which case it is null, so the run goes on.
     /// </summary>
-    private static async Task<(List<(Guid Id, long Sequence, AuditLogReadModel? Row)> Page, int Unreadable)> ReadPageAsync(
-        IQueryable<AuditLogReadModel> rows, long from, CancellationToken cancellationToken)
+    internal static async Task<(List<(Guid Id, long Sequence, AuditLogReadModel? Row)> Page, int Unreadable)> ReadPageAsync(
+        IQueryable<AuditLogReadModel> rows, long from, CancellationToken cancellationToken, int pageSize = PageSize)
     {
         var places = await rows.Where(r => r.ChainSequence >= from)
             .OrderBy(r => r.ChainSequence)
-            .Take(PageSize)
+            .Take(pageSize)
             .Select(r => new { r.Id, Sequence = r.ChainSequence!.Value })
             .ToListAsync(cancellationToken);
         var ids = places.Select(p => p.Id).ToList();

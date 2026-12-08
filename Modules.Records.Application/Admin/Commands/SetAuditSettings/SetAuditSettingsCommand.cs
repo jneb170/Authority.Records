@@ -61,7 +61,7 @@ public sealed class SetAuditSettingsCommandValidator : AbstractValidator<SetAudi
     }
 }
 
-public sealed class SetAuditSettingsHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class SetAuditSettingsHandler(IApplicationDbContext db, ITenantProvider tenant, Common.Audit.AuditReferenceReadCache referenceReads)
     : IRequestHandler<SetAuditSettingsCommand, AuditSettings>
 {
     public async Task<AuditSettings> Handle(SetAuditSettingsCommand request, CancellationToken cancellationToken)
@@ -100,6 +100,8 @@ public sealed class SetAuditSettingsHandler(IApplicationDbContext db, ITenantPro
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        // The pipeline reads AuditRecordReferenceReads from a cache: the next reference read follows the change.
+        referenceReads.Invalidate(agencyId);
         return await AuditSettings.ReadAsync(db, agencyId, cancellationToken);
     }
 }

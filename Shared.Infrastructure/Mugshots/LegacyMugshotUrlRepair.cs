@@ -13,8 +13,9 @@ namespace Shared.Infrastructure.Mugshots;
 /// Name/Arrest read models that denormalize the primary mugshot URL.
 /// </summary>
 /// <remarks>
-/// Uses set-based updates that bypass the change tracker (no audit, outbox or domain
-/// events): this is a data-format migration, not a change to the record. Query filters are
+/// Uses set-based updates that bypass the change tracker (no change rows, outbox or domain
+/// events): this is a data-format migration, not a change to the record. One
+/// <c>MaintenanceUpdate</c> Integrity row names the job and the count (roadmap 1.4 PR 5d). Query filters are
 /// ignored because it runs at startup, outside any tenant. Once no legacy URLs remain,
 /// each boot costs a single query.
 /// </remarks>
@@ -38,6 +39,11 @@ public static class LegacyMugshotUrlRepair
                     "Rewrote {Count} legacy mugshot URL(s) from {LegacyPrefix}... to the authorized mugshot endpoint.",
                     repaired,
                     MugshotUrls.LegacyUrlPrefix);
+                // Set-based updates write no change rows: one Integrity row names the job and the count (roadmap 1.4 PR 5d).
+                await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(LegacyMugshotUrlRepair),
+                    $"Maintenance: the stored address of {repaired:N0} mugshot{(repaired == 1 ? "" : "s")} uploaded as public files was rewritten to the authorized endpoint, with set-based updates that write no change rows.",
+                    new { job = nameof(LegacyMugshotUrlRepair), mugshots = repaired },
+                    cancellationToken);
             }
         }
         catch (Exception ex)

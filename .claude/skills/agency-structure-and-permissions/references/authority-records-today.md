@@ -379,7 +379,8 @@ user, agency and jurisdiction management services (PR 4b). Since PR 4c a refusal
 any request runs is a `Denied` row as well: a page's or endpoint's `[Authorize]` policy, and the
 router refusing a page (`PageRefusalAuditRecorder`). A new page, endpoint or file stream loads its
 data through an audited request; `UiDataAccessArchitectureTests` lists the only UI code that may
-take a database context. Tamper evidence, retention and audit search are later slices of
+take a database context. Tamper evidence (1.4 PR 5a) and the retention of access rows behind
+checkpoints (PR 5d) are built; alerting and audit search are later slices of
 `Documents/specs/1.4-complete-audit.md`.
 
 ## Gaps against an agency's needs
@@ -391,7 +392,7 @@ take a database context. Tamper evidence, retention and audit search are later s
 | No organisation structure | No routing of approvals, no unit queues |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
-| No tamper evidence or retention for the audit trail yet (1.4 PR 5) | Every request, refusal, sign-in and account change is recorded (1.4 PR 3 to 4c), but an altered or deleted row is not detected, and access rows have no stated retention |
+| No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
 | Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
 

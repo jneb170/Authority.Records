@@ -115,6 +115,16 @@ internal static class AuditIntegrityReads
 /// <summary>Writes the Integrity rows (roadmap 1.4 PR 5): in the records database, MAC'd and sealed like any other row.</summary>
 internal static class AuditIntegrityRows
 {
+    /// <summary>
+    /// The <see cref="IntegrityActions.MaintenanceUpdate"/> row of a background job that changed records with set-based
+    /// updates, which write no change rows (roadmap 1.4 PR 5d): in the system's chain, naming the job and its counts. Never
+    /// throws; a row that cannot be written is logged.
+    /// </summary>
+    public static Task WriteMaintenanceAsync(
+        IServiceProvider services, ILogger logger, string job, string message, object payload, CancellationToken cancellationToken) =>
+        WriteAsync(services.GetRequiredService<IServiceScopeFactory>(), logger, IntegrityActions.MaintenanceUpdate, job, "Information",
+            null, null, message, payload, cancellationToken);
+
     public static async Task WriteAsync(
         IServiceScopeFactory scopes, ILogger logger, string action, string writer, string severity,
         Guid? jurisdictionId, Guid? agencyId, string message, object payload, CancellationToken cancellationToken)

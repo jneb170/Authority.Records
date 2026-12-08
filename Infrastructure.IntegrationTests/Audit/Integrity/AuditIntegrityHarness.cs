@@ -50,6 +50,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
 
     public AuditChainSealer Sealer => Services.GetRequiredService<AuditChainSealer>();
     public AuditChainVerifier Verifier => Services.GetRequiredService<AuditChainVerifier>();
+    public AuditRetention Retention => Services.GetRequiredService<AuditRetention>();
     public AuditKeyRing Keys => Services.GetRequiredService<AuditKeyRing>();
     public AuditIdentifierKeyRing IdentifierKeys => Services.GetRequiredService<AuditIdentifierKeyRing>();
     public AuditUserNameKeyRing UserNameKeys => Services.GetRequiredService<AuditUserNameKeyRing>();
@@ -129,6 +130,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditBreakReporter>();
         services.AddSingleton<AuditChainSealer>();
         services.AddSingleton<AuditChainVerifier>();
+        services.AddSingleton<AuditRetention>();
         services.AddSingleton<AuditIdentifierKeyRing>();
         services.AddSingleton<AuditUserNameKeyRing>();
         services.AddSingleton<AuditIdentifierTokenizer>();
@@ -198,9 +200,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     /// at least a millisecond after the one before: the sealer orders a chain by the time, cut to the millisecond, and then
     /// by the row's random id, so rows written within one millisecond would take their places at random.
     /// </summary>
-    public async Task<Guid> WriteAccessAsync(Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}")
+    public async Task<Guid> WriteAccessAsync(
+        Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}", DateTime? at = null)
     {
-        var occurredOnUtc = DateTime.UtcNow;
+        var occurredOnUtc = at ?? DateTime.UtcNow;
         if (occurredOnUtc < _lastAccessUtc.AddMilliseconds(1))
             occurredOnUtc = _lastAccessUtc.AddMilliseconds(1);
         _lastAccessUtc = occurredOnUtc;
@@ -255,6 +258,45 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         db.AuditLogReadModels.Add(row);
         await db.SaveChangesAsync();
         return row.Id;
+    }
+
+    /// <summary>
+    /// Many access rows with no MAC, as a records database from before integrity holds them: agency A's, three to each
+    /// millisecond from <paramref name="from"/> (so a batch can end inside one), and every seventh with two listed subjects.
+    /// </summary>
+    public async Task<List<Guid>> InsertManyWithoutMacAsync(int count, DateTime from)
+    {
+        var ids = new List<Guid>(count);
+        await using var db = RawRecords();
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new AuditAccessEntry
+            {
+                Category = AuditCategories.Of(AuditKind.View),
+                ActionType = nameof(AuditKind.View),
+                EventType = "ViewThing",
+                Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information",
+                OccurredOnUtc = from.AddMilliseconds(i / 3),
+                JurisdictionId = Jurisdiction,
+                AgencyId = AgencyA,
+                UserId = User,
+                Source = AuditSources.Web,
+                SessionId = "sid-legacy",
+                CorrelationId = Guid.NewGuid(),
+                RequestName = "ViewThingQuery",
+                Message = $"Viewed thing {i}.",
+                Payload = "{}",
+                Subjects = i % 7 == 0
+                    ? [new AuditSubject(AuditSubjects.Name, Guid.NewGuid(), i), new AuditSubject(AuditSubjects.Incident, null, 10_000 + i)]
+                    : [],
+            };
+            var row = AuditLogReadModel.CreateAccess(entry, "Officer Tester", includeSubjects: true);
+            db.AuditLogReadModels.Add(row);
+            ids.Add(row.Id);
+        }
+        await db.SaveChangesAsync();
+        return ids;
     }
 
     private static AuditLogReadModel ChangeRow(DateTime? at) => AuditLogReadModel.Create(

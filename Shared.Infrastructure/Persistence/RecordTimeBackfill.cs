@@ -25,7 +25,8 @@ namespace Shared.Infrastructure.Persistence;
 /// writer wrote, and two instances can run it at once. A row whose own zone this host does not know is skipped and
 /// logged, not read in another zone. It runs in batches, one transaction each (if a batch fails it is written again row by row, so one bad
 /// row is logged and skipped), and never throws. It writes with <c>ExecuteUpdate</c>, so it raises no domain events,
-/// writes no audit rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit.
+/// writes no change rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit. A run that changed
+/// anything writes one <c>MaintenanceUpdate</c> Integrity row naming the job and its counts (roadmap 1.4 PR 5d).
 /// </para>
 /// <para>
 /// <see cref="RecordTimeBackfillService"/> runs it in the background once the host has started, so a large database
@@ -41,9 +42,32 @@ public static class RecordTimeBackfill
     {
         try
         {
-            using var scope = services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
+            RecordTimeBackfillResult result;
+            using (var scope = services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                result = await RunAsync(db, logger, DefaultBatchSize, cancellationToken);
+            }
+
+            // ExecuteUpdate writes no change rows: one Integrity row names the job and the count (roadmap 1.4 PR 5d).
+            if (result.Changed > 0)
+            {
+                // The records themselves, not their read-model copies, which the payload counts apart.
+                var records = result.Incidents.Filled + result.Arrests.Filled + result.Citations.Filled;
+                var readModels = result.IncidentReadModels.Filled + result.ArrestReadModels.Filled + result.CitationReadModels.Filled;
+                await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(RecordTimeBackfill),
+                    $"Maintenance: the UTC, offset and zone of {records:N0} record time{(records == 1 ? " was" : "s were")} filled from the old local-time columns (#134), and of {readModels:N0} read-model {(readModels == 1 ? "row" : "rows")}, with set-based updates that write no change rows.",
+                    new
+                    {
+                        job = nameof(RecordTimeBackfill),
+                        incidents = result.Incidents.Filled,
+                        arrests = result.Arrests.Filled,
+                        citations = result.Citations.Filled,
+                        readModels,
+                        skipped = result.Failed,
+                    },
+                    cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
