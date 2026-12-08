@@ -265,28 +265,42 @@ public sealed class CommandScopeTests : OrganizationHarness
     }
 
     [Fact]
-    public async Task A_link_needs_its_permissions_scope_to_cover_both_records()
+    public async Task A_link_needs_its_permissions_scope_to_cover_the_citation_and_the_incident_only_to_be_read()
     {
         var layout = await LayoutAsync();
         await UnitsOnAsync();
         await RoleHoldsAtAsync(RoleNames.Officer, PermissionScope.Unit, Permissions.CitationWrite);
-        ActAs(OfficerA, AgencyA, RoleNames.Officer);
-        var number = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
-        Guid citation;
-        await using (var db = CreateDb())
-            citation = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
-
-        // Officer A's own citation (North) to a Vice incident: the incident is outside their citation.write.
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new LinkCitationToIncidentCommand(citation, layout.ByA3)));
-        Assert.Contains(Permissions.CitationWrite, refused.Message);
-        await Send(new LinkCitationToIncidentCommand(citation, layout.ByA));
-
-        // A new citation naming a Vice incident by its number is refused too: the link reaches an existing record.
+        var vices = await CitationByAsync(OfficerA3);
+        var citation = await CitationByAsync(OfficerA);
         long viceNumber;
         await using (var db = CreateDb())
             viceNumber = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => i.RecordNumber).SingleAsync();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+
+        // Officer A's own citation (North) to a Vice incident: the incident is outside their citation.write, and they read it,
+        // which is enough for the incident a citation is linked to (the owner's decision of 8 December 2026).
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new LinkCitationToIncidentCommand(citation, layout.ByA3));
+        await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [viceNumber]));
+        // The citation itself must be within it: a Vice officer's citation is not, whichever incident it is linked to.
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new LinkCitationToIncidentCommand(vices, layout.ByA)));
+        Assert.Contains(Permissions.CitationWrite, refused.Message);
+
+        // Incidents read at own scope: the Vice incident is not there for Officer A, so it is not found.
+        AsAdminA();
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, RolePermissions.For(RoleNames.Officer).Union(RolePermissions.Legacy(RoleNames.Officer))
+            .Select(p => p switch
+            {
+                Permissions.IncidentRead or Permissions.IncidentWrite => PermissionScopes.Grant(p, PermissionScope.Own),
+                Permissions.CitationWrite => PermissionScopes.Grant(p, PermissionScope.Unit),
+                _ => p,
+            }).ToList());
+        var other = await CitationByAsync(OfficerA);
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var notFound = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkCitationToIncidentCommand(other, layout.ByA3)));
+        Assert.Equal("Incident not found.", notFound.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [viceNumber])));
+        await Send(new LinkCitationToIncidentCommand(other, layout.ByA));
     }
 
     [Fact]
@@ -538,6 +552,15 @@ public sealed class CommandScopeTests : OrganizationHarness
         AsAdminA();
         await using var db = CreateDb();
         return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == record).Select(a => a.Id).SingleAsync();
+    }
+
+    private async Task<Guid> CitationByAsync(Guid author)
+    {
+        ActAs(author, AgencyA, RoleNames.Officer);
+        var record = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
+        AsAdminA();
+        await using var db = CreateDb();
+        return await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == record).Select(c => c.Id).SingleAsync();
     }
 
     private async Task<Guid> OpenCaseAsync(Guid incidentId, Guid investigator)

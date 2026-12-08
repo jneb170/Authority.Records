@@ -6,7 +6,6 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
-using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -66,11 +65,10 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
                 .WhereVisibleTo(_dbContext.Access)
                 .AnyAsync(i => i.Id == primaryIncidentId.Value && i.JurisdictionId == jurisdictionId, cancellationToken);
 
+            // Reading it is enough: arrest.write's scope covers the arrest, not the incident it is linked to (roadmap 1.3; the
+            // owner's decision of 8 December 2026).
             if (!incidentExists)
                 throw new InvalidOperationException("Primary incident not found.");
-            // A link names both records: arrest.write's scope must cover the incident chosen (roadmap 1.3, PR 5).
-            await RecordScopeCheck.EnsureCoversAsync(
-                _dbContext, Permissions.ArrestWrite, [RecordTarget.Incident(primaryIncidentId.Value)], cancellationToken);
         }
 
         arrest.SetLocation(request.LocationId, _modificationContext);
