@@ -544,4 +544,82 @@ public sealed class NibrsPropertySegmentsTests
 
         Assert.Empty(Build(incident));
     }
+
+    // ---------------------------------------------------------------------
+    // The views' helpers (1.10N PR 3): what Build derived, and from which entries
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void DerivesNone_agrees_with_the_none_segment_build_derives()
+    {
+        var attempted = IncidentWith(("220", "A"), ("23H", "A"));
+        Assert.True(NibrsPropertySegments.DerivesNone(attempted, []));
+        Assert.Equal("1", Assert.Single(Build(attempted)).LossType);
+
+        // A local role is no property reported, so the None is still derived.
+        Assert.True(NibrsPropertySegments.DerivesNone(attempted, [Entry("EV", "13", 10)]));
+
+        // An item reported, an answer given, or a completed property offense: not derived.
+        Assert.False(NibrsPropertySegments.DerivesNone(attempted, [Entry(Stolen, "13", 10)]));
+        var answered = IncidentWith(("220", "A"));
+        answered.SetOffensePropertyLoss(answered.Offenses.Single().Id, "8", null, Context);
+        Assert.False(NibrsPropertySegments.DerivesNone(answered, []));
+        Assert.False(NibrsPropertySegments.DerivesNone(IncidentWith(("220", "A"), ("23H", "C")), []));
+        Assert.False(NibrsPropertySegments.DerivesNone(IncidentWith(("13B", "A")), []));
+    }
+
+    [Fact]
+    public void EntriesOf_names_the_items_of_each_description_and_those_folded_into_77()
+    {
+        // The User Manual's 14-item burglary: nine descriptions kept and the rest folded into 77 Other.
+        var entries = FourteenItemBurglary();
+        var stolen = Only(Build(Burglary(), entries), Stolen);
+        var reported = stolen.Descriptions.Select(d => d.Code).ToHashSet();
+
+        var all = new List<NibrsPropertyEntry>();
+        foreach (var description in stolen.Descriptions)
+        {
+            var of = NibrsPropertySegments.EntriesOf(stolen, description, entries);
+            Assert.NotEmpty(of);
+            Assert.All(of, e => Assert.True(e.DescriptionCode == description.Code
+                                            || (description.Code == "77" && !reported.Contains(e.DescriptionCode))));
+            Assert.Equal(of.OrderBy(e => e.ItemNumber), of);
+            all.AddRange(of);
+        }
+
+        // Every stolen item is under exactly one description.
+        Assert.Equal(entries.Where(e => e.LossType == Stolen).Select(e => e.InvolvementId).Order(), all.Select(e => e.InvolvementId).Order());
+    }
+
+    [Fact]
+    public void EntriesOf_reads_only_the_segments_own_loss_type()
+    {
+        var entries = new[] { Entry(Stolen, "13", 100), Entry(Recovered, "13", 100, on: new DateOnly(2026, 6, 2)), Entry("EV", "13", 5) };
+        var segments = Build(Burglary(), entries);
+        var recovered = Only(segments, Recovered);
+
+        var of = NibrsPropertySegments.EntriesOf(recovered, Assert.Single(recovered.Descriptions), entries);
+
+        Assert.Equal(entries[1].InvolvementId, Assert.Single(of).InvolvementId);
+    }
+
+    [Fact]
+    public void SeizedDrugEntries_are_the_seized_drugs_of_a_drug_case_only()
+    {
+        NibrsPropertyEntry Drugs(string lossType, params NibrsPropertyDrugLine[] lines) =>
+            new(Guid.NewGuid(), Interlocked.Increment(ref _itemNumber), lossType, "10", "10", null, false, null, lines);
+        var entries = new[]
+        {
+            Drugs(Seized, new NibrsPropertyDrugLine("E", 2.125m, "LB")),
+            Drugs(Seized, new NibrsPropertyDrugLine("A", 1.5m, "KG")),
+            // Drugs held as evidence, or stolen, are kept on the record and not reported (D6).
+            Drugs("EV", new NibrsPropertyDrugLine("H", 1m, "GM")),
+            Drugs(Stolen, new NibrsPropertyDrugLine("D", 1m, "GM")),
+        };
+
+        var drugCase = IncidentWith(("35A", "C"));
+        Assert.Equal(["A", "E"], NibrsPropertySegments.SeizedDrugEntries(drugCase, entries).Select(d => d.DrugType).Order());
+        Assert.Empty(NibrsPropertySegments.SeizedDrugEntries(IncidentWith(("35A", "A")), entries));
+        Assert.Empty(NibrsPropertySegments.SeizedDrugEntries(Burglary(), entries));
+    }
 }

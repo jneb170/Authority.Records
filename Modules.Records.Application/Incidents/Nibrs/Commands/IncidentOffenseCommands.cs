@@ -54,6 +54,9 @@ internal static class NibrsListShape
     public const string Message = "Leave out an empty list entry.";
 
     public static bool HasNoNull<T>(IReadOnlyList<T>? list) where T : class => list is not null && list.All(item => item is not null);
+
+    /// <summary>A list of codes that may be left out (null clears it), but whose entries are each a code.</summary>
+    public static bool NoBlankEntry(IReadOnlyList<string>? codes) => codes is null || codes.All(c => !string.IsNullOrWhiteSpace(c));
 }
 
 public sealed class SaveIncidentOffenseHandler(
@@ -141,6 +144,7 @@ public sealed class SetOffensePropertyLossValidator : AbstractValidator<SetOffen
 
         // D10: the shape of the drug types not seized. Whether the offense is a 35A is the incident's to say.
         RuleFor(x => x.DrugTypesNotSeized)
+            .Must(NibrsListShape.NoBlankEntry).WithMessage(NibrsListShape.Message)
             .Must(drugs => Codes(drugs).Count <= NibrsPropertyDrugs.MaxReported)
             .WithMessage($"Give at most {NibrsPropertyDrugs.MaxReported} drug types that were not seized.")
             .Must(drugs => Codes(drugs).All(c => NibrsCodes.DrugType.Contains(c)))
@@ -192,6 +196,7 @@ public sealed class SetIncidentDrugPriorityValidator : AbstractValidator<SetInci
     {
         RuleFor(x => x.IncidentId).NotEmpty();
         RuleFor(x => x.DrugTypes)
+            .Must(NibrsListShape.NoBlankEntry).WithMessage(NibrsListShape.Message)
             .Must(drugs => Codes(drugs).Count <= NibrsDrugPriorities.MaxIncidentChoice)
             .WithMessage($"Choose at most {NibrsDrugPriorities.MaxIncidentChoice} drug types to report first.")
             .Must(drugs => Codes(drugs).All(c => NibrsDrugPriorities.ReportableCodes.Contains(c)))

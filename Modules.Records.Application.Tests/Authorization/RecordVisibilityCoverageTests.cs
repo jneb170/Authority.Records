@@ -268,6 +268,10 @@ public sealed class RecordVisibilityCoverageTests
         // The audit viewers find the incidents an arrest is linked to, whatever the reader may see, only to decide whether a
         // row about a part of the arrest is withheld for a victim pseudonym (roadmap 1.27 PR 3); only ids are read.
         ["Admin/Queries/GetAuditLogs/AuditLogPseudonyms.cs"] = 1,
+        // The NIBRS check's count of property on an incident's linked arrests and citations (RMS-019, roadmap 1.10N D12): the
+        // same for every reader, so past their scope and restrictions; it counts official-role entries, and nothing of those
+        // records is read or shown (D15: counts are not reduced).
+        ["Incidents/Nibrs/IncidentNibrsProperty.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);
