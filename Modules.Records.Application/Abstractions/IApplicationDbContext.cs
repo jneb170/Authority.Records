@@ -128,6 +128,9 @@ public interface IApplicationDbContext
 
     /// <summary>The agency's structure (roadmap 1.3): units, shifts and each user's dated assignments.</summary>
     DbSet<OrgUnit> OrgUnits { get; }
+
+    /// <summary>The agency's evidence storage locations (roadmap 1.11, D10).</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

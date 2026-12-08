@@ -86,6 +86,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AgencyRole> AgencyRoles { get; set; } = null!;
     public DbSet<AgencyModule> AgencyModules { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();

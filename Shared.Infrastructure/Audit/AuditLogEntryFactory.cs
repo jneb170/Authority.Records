@@ -609,6 +609,17 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));
         }
 
+        // Evidence storage locations (1.11, D10): the code and kind, and an update's changed fields; never a name or address
+        // someone typed (the spec's "What rows hold").
+        if (domainEvent is EvidenceLocationChangedDomainEvent location)
+        {
+            var severity = location.Change is EvidenceLocationChanges.Deactivated or EvidenceLocationChanges.Moved ? "Warning" : "Information";
+            var fields = string.IsNullOrEmpty(location.ChangedFields) ? "" : $" ({location.ChangedFields.Replace(",", ", ")})";
+            var was = location.PreviousCode is null ? "" : $", was {location.PreviousCode}";
+            return new AuditLogMetadata(severity, "EvidenceLocation", location.Change,
+                Truncate($"Evidence location {location.Code} ({location.Kind}) {location.Change.ToLowerInvariant()}{fields}{was}.", AuditMessageMaxLength));
+        }
+
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,

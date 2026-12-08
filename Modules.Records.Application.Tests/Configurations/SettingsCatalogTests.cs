@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Vehicles;
@@ -555,6 +556,15 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
         { ConfigurationKeys.JuvenileRestrictionRoles, null }, { ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Arrestee" },
         { ConfigurationKeys.JuvenileRestrictionRoles, " Victim " }, { ConfigurationKeys.JuvenileRestrictionRoles, "Runaway,Suspect" },
+        // Evidence custody (roadmap 1.11, D27): read from its intake (PR 3) through the domain's parse functions.
+        { ConfigurationKeys.EvidenceTagSource, null }, { ConfigurationKeys.EvidenceTagSource, " PrePrinted " }, { ConfigurationKeys.EvidenceTagSource, "Scanned" },
+        { ConfigurationKeys.EvidenceTagFormat, null }, { ConfigurationKeys.EvidenceTagFormat, " PE-yy-xxxx " },
+        { ConfigurationKeys.EvidenceTagFormat, "EV:yyyy-xxxx" }, { ConfigurationKeys.EvidenceTagFormat, "ev-yyyy-xxxx" },
+        { ConfigurationKeys.EvidenceIntakeWitness, null }, { ConfigurationKeys.EvidenceIntakeWitness, "firearm, currency" },
+        { ConfigurationKeys.EvidenceIntakeWitness, "None" }, { ConfigurationKeys.EvidenceIntakeWitness, "Guns" },
+        { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
+        { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
+        { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
         // The NIBRS submission's settings (roadmap 1.15), read by its preparation through NibrsSettings. A start month after
         // the current month is refused when set, so never stored: the reader need not know the clock.
         { ConfigurationKeys.NibrsSubmissionStartMonth, null }, { ConfigurationKeys.NibrsSubmissionStartMonth, " 2026-01 " },
@@ -606,6 +616,16 @@ public sealed class SettingsCatalogTests
                 break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
+            case ConfigurationKeys.EvidenceTagSource: Assert.Equal(EvidenceTagSources.FromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceTagFormat: Assert.Equal(EvidenceTags.FormatFromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceIntakeWitness:
+            {
+                var classes = EvidenceIntakeWitness.FromSetting(stored);
+                Assert.Equal(classes.Count == 0 ? EvidenceRetentionClasses.None : string.Join(",", classes), resolved);
+                break;
+            }
+            case ConfigurationKeys.EvidenceCategoryClasses:
+                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.NibrsSubmissionStartMonth:
                 Assert.Equal(NibrsSettings.TryParseStartMonth(stored, out var first) ? NibrsSettings.StartMonth(first) : null, resolved); break;
             case ConfigurationKeys.NibrsHoldReportsWithErrors:

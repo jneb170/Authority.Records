@@ -37,6 +37,7 @@ public static class ModuleCatalog
     public const string Names = "names";
     public const string Locations = "locations";
     public const string Property = "property";
+    public const string Evidence = "evidence";
     public const string Vehicles = "vehicles";
     public const string ProtectionOrders = "protection-orders";
     public const string Warrants = "warrants";
@@ -62,6 +63,10 @@ public static class ModuleCatalog
         new(Locations, "Locations", ["location"], Switchable: false, [], "The location index, shared by the agencies of the jurisdiction."),
         new(Property, "Property index", ["property"], Switchable: false, [], "The property index, shared by the agencies of the jurisdiction."),
         new(Vehicles, "Vehicle index", ["vehicle"], Switchable: false, [], "The vehicle index, shared by the agencies of the jurisdiction."),
+        // Roadmap 1.11 (D23). Switchable, depending on none: custody is one agency's fact about a shared property item, and
+        // switching it off refuses every evidence request and keeps the data.
+        new(Evidence, "Property and evidence", ["evidence"], Switchable: true, [],
+            "Evidence custody: storage locations, intake, the chain of custody, holds, disposition and audits."),
         new(Records, "On every record", ["records", "nibrs"], Switchable: false, [], "Narratives, people on reports, mugshots, related records, NIBRS report status, the dashboard and map."),
         new(Restricted, "Restricted records", ["restricted", "record"], Switchable: false, [],
             "Who sees juvenile, sensitive and internal records without taking part in them, and who marks a record Sensitive or Internal."),

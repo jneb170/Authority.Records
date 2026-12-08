@@ -10,6 +10,7 @@ using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Warrants;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -610,6 +611,74 @@ public static class SettingsCatalog
             DefaultFor = _ => PropertyStolenNoticeModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
+        },
+
+        // ---- Property and evidence (1.11, D27) ----
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceTagSource,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence tag numbers",
+            Description = "Where an evidence item's tag number comes from. Generated numbers each item from the tag format below; " +
+                          "PrePrinted takes the number printed on the agency's pre-numbered tamper-evident bag, typed or scanned (4 to 30 " +
+                          "letters, digits and dashes). Either way a tag is never reused or changed. Not acted on yet: evidence intake " +
+                          "comes with a later part of roadmap 1.11.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceTagSources.Generated, "Generated from the tag format"),
+                                    (EvidenceTagSources.PrePrinted, "The number on a pre-numbered bag")),
+            DefaultFor = _ => EvidenceTagSources.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceTagSource, EvidenceTagSources.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceTagFormat,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence tag format",
+            Description = "How a generated tag number is written: yyyy or yy is the year, mm the month, dd the day, and one run of x the " +
+                          "sequence, zero-padded to its length; the sequence restarts every year. Otherwise only capital letters, digits " +
+                          "and dashes, 4 to 30 characters, so a tag prints on a label and travels in a link. Existing tags never change. " +
+                          "Not acted on yet: evidence intake comes with a later part of roadmap 1.11.",
+            Kind = SettingKind.NumberFormat,
+            DefaultFor = _ => ConfigurationKeys.DefaultEvidenceTagFormat,
+            ToCanonical = Trim,
+            Check = v => EvidenceTags.FormatProblem(v) is { } problem ? $"{ConfigurationKeys.EvidenceTagFormat}: {problem}" : null,
+            // The tag generator uses a stored format that passes the check, and the default otherwise (EvidenceTags.FormatFromSetting).
+            ResolveWith = (stored, _state) => EvidenceTags.FormatFromSetting(stored),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceIntakeWitness,
+            Area = SettingAreas.Evidence,
+            Title = "Witnessed intake",
+            Description = "The retention classes whose submission into evidence names a second person present, who confirms it in " +
+                          "their own session before a custodian accepts the item. Two-person counts of currency and drugs are common " +
+                          "policy. Needs evidence.manage as well. Not acted on yet: evidence intake comes with a later part of " +
+                          "roadmap 1.11.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
+            DefaultFor = _ => EvidenceIntakeWitness.DefaultValue,
+            ToCanonical = v => EvidenceRetentionClasses.TryParseList(v, out var codes, out _) ? JoinOrNone(codes, EvidenceRetentionClasses.None) : v,
+            Check = v => EvidenceRetentionClasses.TryParseList(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceIntakeWitness}: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(EvidenceIntakeWitness.FromSetting(stored), EvidenceRetentionClasses.None),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceCategoryClasses,
+            Area = SettingAreas.Evidence,
+            Title = "Retention class of each evidence category",
+            Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
+                          "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
+                          "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. Needs evidence.manage " +
+                          "as well. Not acted on yet: evidence intake comes with a later part of roadmap 1.11.",
+            Kind = SettingKind.Structured,
+            AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
+            DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
+            ToCanonical = v => EvidenceCategoryClasses.TryParse(v, out var mapping, out _) ? EvidenceCategoryClasses.Write(mapping) : v,
+            Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
+            ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
+            Permission = Abstractions.Permissions.EvidenceManage,
         },
 
         // ---- Vehicles (1.9) ----

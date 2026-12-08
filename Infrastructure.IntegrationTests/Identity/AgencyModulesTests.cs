@@ -161,7 +161,7 @@ public sealed class AgencyModulesTests : IDisposable
     public async Task An_unknown_module_is_refused()
     {
         ActAs(RoleNames.Admin, AgencyA);
-        await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyModuleCommand("evidence", false, 0)));
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyModuleCommand("no-such-module", false, 0)));
     }
 
     [Fact]

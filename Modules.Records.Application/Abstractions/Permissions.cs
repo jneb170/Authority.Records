@@ -71,6 +71,35 @@ public static class Permissions
     /// <summary>Delete and restore property items. Supervisory: an item may be on another agency's report.</summary>
     public const string PropertyDelete = "property.delete";
 
+    // Property and evidence custody (roadmap 1.11, Documents/specs/1.11-evidence-custody.md, D23): what the agency holds
+    // of a property item, where it is, who has had it and what became of it. Split by who does what in a property room, so
+    // the person who moves an item is never the one who approves its disposal (D15). Custody, approval and holds are
+    // restricted access (RolePermissions.RestrictedAccess): duties kept apart from administration.
+    /// <summary>
+    /// View evidence items, their chains of custody and the storage locations. Takes a scope (D23): own (items the user
+    /// submitted, holds, or must receive or confirm), assigned (items on a report whose case is assigned to them), unit,
+    /// division or agency; the storage location tree, which holds no item, is the same at every scope.
+    /// </summary>
+    public const string EvidenceRead = "evidence.read";
+    /// <summary>Submit an item into evidence, hand over, withdraw and return what one holds, and confirm as a witness or receiver.</summary>
+    public const string EvidenceIntake = "evidence.intake";
+    /// <summary>
+    /// The custodian's work: accept or reject a submission, move, check out and in, record hand-offs to outside parties,
+    /// recount, report missing and found, correct, count a location, and request and carry out dispositions.
+    /// </summary>
+    public const string EvidenceCustody = "evidence.custody";
+    /// <summary>Approve or deny a disposition, confirm a change of reason or class, and confirm an item missing (D15).</summary>
+    public const string EvidenceApproveDisposition = "evidence.approve-disposition";
+    /// <summary>Place and lift holds on an item or a report, and release the holds a voided report or a prosecution places (D11).</summary>
+    public const string EvidenceHold = "evidence.hold";
+    /// <summary>Conduct an audit of a storage location, independent of those who moved its items (D19).</summary>
+    public const string EvidenceAudit = "evidence.audit";
+    /// <summary>
+    /// Manage the storage locations and the evidence settings (D10, D27). An evidence setting also needs
+    /// <see cref="AdminConfig"/>, the settings command's own permission.
+    /// </summary>
+    public const string EvidenceManage = "evidence.manage";
+
     // Master vehicle index (roadmap 1.9). What a vehicle did on a report (suspect vehicle, towed) is the
     // report's and needs records.write; a stolen or recovered vehicle is property (1.9, D24).
     public const string VehicleRead = "vehicle.read";
@@ -292,6 +321,7 @@ public static class Permissions
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
+        EvidenceRead, EvidenceIntake, EvidenceCustody, EvidenceApproveDisposition, EvidenceHold, EvidenceAudit, EvidenceManage,
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,

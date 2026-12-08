@@ -53,7 +53,11 @@ public sealed class PermissionCatalogTests
             || p is Permissions.ReportsRun or Permissions.ReportsBuild or Permissions.ReportsOfficer or Permissions.ReportsPublic
             || p is Permissions.RecordsPrint or Permissions.RecordsExport;
         Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.True(ChangesNothing(p), p));
-        Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p), p));
+        // Command oversees the property room (roadmap 1.11, D23): placing holds, approving a disposition and auditing a
+        // location are its acts on evidence, and it changes no record of its own.
+        static bool EvidenceOversight(string p) => p is Permissions.EvidenceHold or Permissions.EvidenceApproveDisposition or Permissions.EvidenceAudit;
+        Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p) || EvidenceOversight(p), p));
+        Assert.DoesNotContain(Permissions.EvidenceCustody, RolePermissions.For(RoleNames.Command));
         Assert.Contains(Permissions.AuditRead, RolePermissions.For(RoleNames.Command));
         Assert.DoesNotContain(Permissions.AuditRead, RolePermissions.For(RoleNames.Analyst));
     }

@@ -62,6 +62,14 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.DoesNotContain(types, OfficialPicklists.Contains);
         Assert.Equal(types.Order(), result.Defaults.PicklistsSeeded.Order());
         Assert.Empty(await read.AgencyRoles.IgnoreQueryFilters().Where(r => r.AgencyId == result.AgencyId).ToListAsync());
+
+        // The evidence picklists and the starter storage locations (roadmap 1.11, D10).
+        Assert.Contains(PicklistTypes.EvidenceCategory, types);
+        var locations = await read.EvidenceStorageLocations.IgnoreQueryFilters().Where(l => l.AgencyId == result.AgencyId).ToListAsync();
+        Assert.Equal(Modules.Records.Application.Evidence.Locations.EvidenceDefaults.StarterTree.Select(l => l.Code).Order(),
+            locations.Select(l => l.Code).Order());
+        Assert.Equal(locations.Count, result.Defaults.EvidenceLocationsSeeded);
+        Assert.All(locations, l => Assert.Equal(JurisdictionId, l.JurisdictionId));
     }
 
     [Fact]
@@ -101,6 +109,7 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.NotNull(again);
         Assert.Empty(again.SettingsWritten);
         Assert.Empty(again.PicklistsSeeded);
+        Assert.Equal(0, again.EvidenceLocationsSeeded);
         Assert.Equal(before, await CountsAsync(result.AgencyId));
         await using var read = CreateContext();
         var stored = await read.AgencyConfigurations.IgnoreQueryFilters().Where(c => c.AgencyId == result.AgencyId).ToListAsync();
@@ -121,7 +130,10 @@ public sealed class AgencySetupFlowTests : IDisposable
         Assert.NotNull(applied);
         Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId], applied.SettingsWritten);
         Assert.NotEmpty(applied.PicklistsSeeded);
+        // An existing agency's storage locations are its custodians' to add (SeedEvidenceDefaultsCommand, evidence.manage).
+        Assert.Equal(0, applied.EvidenceLocationsSeeded);
         await using var read = CreateContext();
+        Assert.Empty(await read.EvidenceStorageLocations.IgnoreQueryFilters().Where(l => l.AgencyId == agencyId).ToListAsync());
         var stored = await read.AgencyConfigurations.Where(c => c.AgencyId == agencyId).ToDictionaryAsync(c => c.Key, c => c.Value);
         Assert.Equal(ConfigurationKeys.DefaultAgencyState, stored[ConfigurationKeys.AgencyState]);
         Assert.Equal(ConfigurationKeys.DefaultTimeZoneId, stored[ConfigurationKeys.TimeZoneId]);
