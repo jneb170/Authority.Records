@@ -109,9 +109,10 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(x => x.Detail).HasMaxLength(512);
             e.Property(x => x.AcknowledgedReason).HasMaxLength(500);
             e.Property(x => x.EntryFingerprint).HasMaxLength(64);
-            e.Property(x => x.ScopeMac).HasMaxLength(64);
-            // Changes with every save (PR 5e), so an acknowledgement and a run that records the break further cannot overwrite
-            // each other's record.
+            // The two MACs change with every save that changes what they cover (PR 5e): the record's with an acknowledgement, the
+            // scope's with a run that records the break further. Both are concurrency tokens, so neither save overwrites the
+            // other's (review round 3).
+            e.Property(x => x.ScopeMac).HasMaxLength(64).IsConcurrencyToken();
             e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
             // A break is reported once, however many runs find it again.
             e.HasIndex(x => new { x.ChainId, x.Epoch, x.Sequence, x.Kind }).IsUnique();

@@ -278,6 +278,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasColumnType("character varying(64)");
 
                     b.Property<string>("ScopeMac")
+                        .IsConcurrencyToken()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 

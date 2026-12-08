@@ -226,8 +226,10 @@ public sealed class AuditChainSealer(
         // One break per run of rows flagged alike, at its first entry, however many rows it covers: a day of rows written by
         // an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand. A run is the
         // rows of one chain with one flag at consecutive entries, as the verifier and retention read it (PR 5e); one that goes
-        // on from the entry before this batch was reported at its start, so a run spanning batches is one break and one
-        // alert, not one for each batch (review round 1). Rows given a sequence from outside are one break per batch.
+        // on from the entry before this batch, whose run's break is still open, is part of that break, so a run spanning
+        // batches is one break and one alert (review round 1). Rows added after that break was acknowledged are a break of
+        // their own: an acknowledgement covers the run as it was (review round 3). Rows given a sequence from outside are one
+        // break per batch.
         foreach (var group in found.GroupBy(f => (f.ChainId, f.Kind)))
         {
             var flag = group.Key.Kind switch
@@ -239,7 +241,7 @@ public sealed class AuditChainSealer(
             foreach (var runOf in flag is null ? [group.ToList()] : Runs(group.ToList()))
             {
                 var first = runOf[0];
-                if (flag is not null && await FlagAtAsync(db, first.ChainId, first.Sequence - 1, cancellationToken) == flag)
+                if (flag is not null && await ContinuesOpenRunAsync(db, auth, first.ChainId, epoch.Number, first.Kind, flag, first.Sequence, cancellationToken))
                     continue;
                 var count = runOf.Count;
                 var detail = count == 1
@@ -269,14 +271,27 @@ public sealed class AuditChainSealer(
         }
     }
 
-    /// <summary>The seal flag of the chain's entry at <paramref name="sequence"/>, or null when there is none or it has none.</summary>
-    private static async Task<string?> FlagAtAsync(AppDbContext db, string chainId, long sequence, CancellationToken cancellationToken) =>
-        sequence < 1
-            ? null
-            : await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
-                .Where(r => r.ChainId == chainId && r.ChainSequence == sequence)
-                .Select(r => r.SealFlag)
-                .FirstOrDefaultAsync(cancellationToken);
+    /// <summary>
+    /// Whether the rows from <paramref name="from"/> go on from a run of rows flagged <paramref name="flag"/> whose break is
+    /// recorded inside it and still open: the nearest record of <paramref name="kind"/> before them, genuine and not
+    /// acknowledged, with every entry from it up to them flagged alike.
+    /// </summary>
+    private async Task<bool> ContinuesOpenRunAsync(
+        AppDbContext db, AuthDbContext auth, string chainId, int epoch, string kind, string flag, long from, CancellationToken cancellationToken)
+    {
+        var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking().Where(r => r.ChainId == chainId);
+        if (from < 2 || await rows.Where(r => r.ChainSequence == from - 1).Select(r => r.SealFlag).FirstOrDefaultAsync(cancellationToken) != flag)
+            return false;
+        var record = await auth.AuditChainBreaks.AsNoTracking()
+            .Where(b => b.ChainId == chainId && b.Epoch == epoch && b.Kind == kind && b.Sequence < from)
+            .OrderByDescending(b => b.Sequence)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (record is null || record.AcknowledgedUtc is not null || !await AuditBreakReporter.ChecksOutAsync(keys, record, cancellationToken))
+            return false;
+        var start = record.Sequence;
+        var flagged = await rows.LongCountAsync(r => r.ChainSequence >= start && r.ChainSequence < from && r.SealFlag == flag, cancellationToken);
+        return flagged == from - start;
+    }
 
     /// <summary>
     /// A head that failed its MAC was replaced, so a forged one cannot stay ahead of its chain and hide a deleted tail from

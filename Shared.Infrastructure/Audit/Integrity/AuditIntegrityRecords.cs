@@ -463,6 +463,17 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
         Sign(key);
     }
 
+    /// <summary>
+    /// A break not yet acknowledged whose scope does not check out (altered by hand, or never set: a record from before PR 5e):
+    /// its scope is set again from what was found now, never from the values it held, which cannot be trusted.
+    /// </summary>
+    public void ResetScope(long? throughSequence, string? entryFingerprint, AuditIntegrityKey key)
+    {
+        ThroughSequence = throughSequence;
+        EntryFingerprint = entryFingerprint;
+        Sign(key);
+    }
+
     /// <summary>A break not yet acknowledged found again with its rows in another state: recorded as they are now.</summary>
     public void Pin(string entryFingerprint, AuditIntegrityKey key)
     {

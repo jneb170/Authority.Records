@@ -478,7 +478,9 @@ change the records database, accepted until 1.6I) and is reported with a critica
 again keeping everything. A failed audit write or state save between a change's row and its state is reported the same
 way on the next run; that report is expected after such a failure. After the Data Protection keys are lost, each chain retention had shortened is reported
 as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key
-sealed until those breaks are acknowledged (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
+sealed until those breaks are acknowledged (1.4 PR 5e), and then until an entry sealed with the new key is past the
+cutoff: an entry whose key is lost goes only together with a later one that checks out, so a full retention period after
+the loss. `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
 updates, each write one `MaintenanceUpdate` Integrity row naming the job and how many rows it changed.
 
 **Audit alerts (roadmap 1.4 PR 5e; CJIS AU-5).** An alert opens in `auth.AuditAlerts` (so it survives a restart and does

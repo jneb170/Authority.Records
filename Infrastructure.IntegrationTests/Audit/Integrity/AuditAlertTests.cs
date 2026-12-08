@@ -440,6 +440,80 @@ public sealed class AuditAlertTests : IAsyncLifetime
         Assert.Equal(5L, Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 4).ThroughSequence);
     }
 
+    [Fact]
+    public async Task Rows_added_onto_an_acknowledged_run_are_a_break_of_their_own()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        await InsertUnauthenticatedAsync(2, Old.AddHours(1));
+        await _h.SealAllAsync();
+        await _h.VerifyAsync(full: true);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 3)).Id)).Outcome);
+
+        // More rows written outside the application, sealed right after the acknowledged run: the sealer reports them.
+        var added = await InsertUnauthenticatedAsync(2, Old.AddHours(2));
+        await _h.SealAllAsync();
+        var appended = Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 5);
+        Assert.Equal(AuditBreakKinds.UnauthenticatedInsert, appended.Kind);
+        Assert.Contains(await AlertsAsync(), a => a.BreakId == appended.Id && a.AcknowledgedUtc == null);
+        await WriteOldAsync(AgencyA, 1, Old.AddHours(3));
+        await _h.SealAllAsync();
+
+        // A full verification counts them as open, and retention stops at them, keeping the acknowledged run before them too.
+        var verified = await _h.VerifyAsync(full: true);
+        Assert.True(verified.Breaks > 0);
+        Assert.Equal(1, verified.Acknowledged);
+        await ArmAsync();
+        Assert.Equal(2, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(added, id => Assert.Contains(id, left));
+    }
+
+    [Fact]
+    public async Task A_second_entry_slipped_into_a_place_stops_retention_while_its_break_is_open()
+    {
+        var old = await WriteOldAsync(AgencyA, 4);
+        await _h.SealAllAsync();
+        AuditLogReadModel genuine;
+        await using (var read = _h.RawRecords())
+            genuine = await read.AuditLogReadModels.AsNoTracking().SingleAsync(r => r.ChainId == ChainA && r.ChainSequence == 2);
+        var inserted = await _h.InsertWithoutMacAsync(Old.AddSeconds(30));
+        await using (var db = _h.RawRecords())
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP INDEX \"IX_AuditTrailEntries_ChainId_ChainSequence\"");
+            await db.AuditLogReadModels.Where(r => r.Id == inserted).ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.ChainId, ChainA).SetProperty(r => r.ChainSequence, 2)
+                .SetProperty(r => r.PreviousHash, genuine.PreviousHash).SetProperty(r => r.Hash, genuine.Hash));
+        }
+        await _h.VerifyAsync(full: true);
+
+        // Every break at entry 2 acknowledged but the shared place.
+        var atTwo = (await _h.BreaksAsync()).Where(b => b.ChainId == ChainA && b.Sequence == 2).ToList();
+        Assert.Contains(atTwo, b => b.Kind == AuditBreakKinds.UnauthenticatedInsert);
+        foreach (var other in atTwo.Where(b => b.Kind != AuditBreakKinds.UnauthenticatedInsert))
+        {
+            var alert = Assert.Single(await AlertsAsync(), a => a.BreakId == other.Id);
+            Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, alert.Id)).Outcome);
+        }
+
+        await ArmAsync();
+        Assert.True((await RetainAsync()).Removed <= 2);
+        var left = await RowIdsAsync();
+        Assert.Contains(inserted, left);
+        Assert.All(old.Skip(2), id => Assert.Contains(id, left));
+    }
+
+    [Fact]
+    public void Each_of_a_breaks_two_MACs_is_a_concurrency_token()
+    {
+        // An acknowledgement changes the record's MAC; a run recording the break further changes only its scope's: each save
+        // must be refused when the other came first (review round 3).
+        using var auth = _h.RawAccounts();
+        var entity = auth.Model.FindEntityType(typeof(AuditChainBreak))!;
+        Assert.True(entity.FindProperty(nameof(AuditChainBreak.Mac))!.IsConcurrencyToken);
+        Assert.True(entity.FindProperty(nameof(AuditChainBreak.ScopeMac))!.IsConcurrencyToken);
+    }
+
     private async Task<List<Guid>> InsertUnauthenticatedAsync(int count, DateTime at)
     {
         var ids = new List<Guid>();

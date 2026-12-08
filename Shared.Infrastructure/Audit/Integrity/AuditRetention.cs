@@ -544,7 +544,8 @@ public sealed class AuditRetention(
     private const int DeleteChunk = 500;
 
     /// <summary>
-    /// Checks and removes the chain's oldest entries, about a page of them: from the first entry a checkpoint covers that is
+    /// Checks and removes the chain's oldest entries, about a page of them (and the entries of acknowledged breaks before the
+    /// next that checks out, which a later entry past the cutoff must exist for): from the first entry a checkpoint covers that is
     /// still there (a run that stopped partway), or else from the one after the checkpoint, up to the first that is not older
     /// than the cutoff, is past the head, or does not check out. Writes the checkpoint first, then removes the entries checked,
     /// by id, with their subjects.
@@ -633,6 +634,15 @@ public sealed class AuditRetention(
                 if (problems.Count > 0)
                 {
                     known ??= await KnownBreaks.ReadAsync(auth, keys, chainId, epoch, cancellationToken);
+                    // Entries begin to wait for a later one that checks out past the cutoff: when none could (none after them
+                    // is past the cutoff, unflagged, under keys that can be read, as after a lost key until the new key's
+                    // entries are old enough), the walk stops here rather than read the rest of a long run every day for
+                    // nothing (review round 3).
+                    if (waiting.Count == 0 && !await LaterCandidateAsync(rows, sequence, cutoff, cancellationToken))
+                    {
+                        stopped = true;
+                        break;
+                    }
                     // The rows at this place as they are now, where a break is recorded here: an acknowledgement covers them only
                     // as they were (review round 2).
                     var fingerprint = known.RecordedAt(sequence)
@@ -731,6 +741,17 @@ public sealed class AuditRetention(
     }
 
     /// <summary>
+    /// Whether an entry after <paramref name="sequence"/> could check out and is past the cutoff: unflagged, MAC'd and chained
+    /// under keys that can be read now. Only such an entry lets the entries of an acknowledged break before it go.
+    /// </summary>
+    private async Task<bool> LaterCandidateAsync(IQueryable<AuditLogReadModel> rows, long sequence, DateTime cutoff, CancellationToken cancellationToken)
+    {
+        var readable = (await keys.ReadableAsync(cancellationToken)).Select(k => (Guid?)k.Id).ToList();
+        return await rows.AnyAsync(r => r.ChainSequence > sequence && r.OccurredOnUtc < cutoff && r.SealFlag == null
+            && readable.Contains(r.RowMacKeyId) && readable.Contains(r.HashKeyId), cancellationToken);
+    }
+
+    /// <summary>
     /// One break an entry is the evidence of: its kind and place, how its record is found, and for a gap the last entry it
     /// takes in.
     /// </summary>
@@ -764,8 +785,12 @@ public sealed class AuditRetention(
         string? previous, bool previousKnown, string? checkpointHash, long firstSealedThisEpoch, CancellationToken cancellationToken)
     {
         var problems = new List<Problem>();
-        if (sequence != expected)
+        if (sequence > expected)
             problems.Add(new Problem(AuditBreakKinds.MissingRows, expected, Matching.Place, sequence - 1));
+        else if (sequence < expected)
+            // A second entry at a place already walked (the unique index dropped to insert it): the verifier reports the place
+            // as shared (review round 3).
+            problems.Add(new Problem(AuditBreakKinds.UnauthenticatedInsert, sequence, Matching.Place));
         if (row is null)
         {
             // A value in it is one the application never stores: an altered row, at its own place.
@@ -859,6 +884,8 @@ public sealed class AuditRetention(
         {
             if (problem.Kind == AuditBreakKinds.MissingRows)
             {
+                if (problem.Through < problem.Sequence)
+                    return false;
                 for (var from = problem.Sequence; from <= problem.Through;)
                 {
                     var covered = records

@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
 {
     [DbContext(typeof(AuthDbContext))]
-    [Migration("20261208192109_AuditAlerts")]
+    [Migration("20261208195142_AuditAlerts")]
     partial class AuditAlerts
     {
         /// <inheritdoc />
@@ -281,6 +281,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasColumnType("character varying(64)");
 
                     b.Property<string>("ScopeMac")
+                        .IsConcurrencyToken()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 

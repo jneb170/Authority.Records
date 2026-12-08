@@ -288,12 +288,22 @@ public sealed class AuditBreakReporter(
             }
             else if (genuine.Count > 0)
             {
-                // Still open: the same break, recorded as far as it now reaches and with its rows as they are now.
+                // Still open: the same break, recorded as far as it now reaches and with its rows as they are now. A scope that
+                // does not check out (never set, or altered) is set again from what was found, and said only in the log: the
+                // break grew only when its recorded extent could be trusted (review round 3).
                 var (open, scopeChecksOut) = genuine[0];
-                var grew = gap && through is { } reach && reach > open.ThroughWhen(scopeChecksOut);
-                if (grew)
+                var grew = scopeChecksOut && gap && through is { } reach && reach > open.ThroughWhen(scopeChecksOut);
+                if (!scopeChecksOut)
+                {
+                    if (open.ScopeMac is not null)
+                        logger.LogWarning(
+                            "The scope of the audit break in chain {ChainId} at entry {Sequence} ({Kind}) does not match its MAC; it is recorded again as found.",
+                            chainId, sequence, kind);
+                    open.ResetScope(gap ? through : null, gap ? null : fingerprint, key);
+                }
+                else if (grew)
                     open.Extend(through!.Value, key);
-                else if (!gap && fingerprint is not null && (!scopeChecksOut || open.EntryFingerprint != fingerprint))
+                else if (!gap && fingerprint is not null && open.EntryFingerprint != fingerprint)
                     open.Pin(fingerprint, key);
                 if (auth.ChangeTracker.HasChanges())
                     await auth.SaveChangesAsync(cancellationToken);

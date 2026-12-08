@@ -237,7 +237,16 @@ public sealed class AuditChainVerifier(
         if (checkpoint is not null && head is not null && head.Sequence == purgedThrough && !AuditCanonical.Same(head.Hash, purgedHash))
             await FoundAsync(run, chainId, purgedThrough, "Its head in the accounts database differs from the retention checkpoint at the same entry.", AuditBreakKinds.AlteredHead, cancellationToken);
 
-        var count = await rows.LongCountAsync(cancellationToken);
+        // An on-demand run reads a chain only on from trusted progress: one with none is the scheduled run's, before the chain is
+        // counted in full (review round 3).
+        if (onDemand && !progressTrusted)
+            return;
+
+        // Counted in full only by the scheduled run: an on-demand one reads no more than what is new (its gaps and shared places
+        // are the scheduled run's to find).
+        if (onDemand && !await rows.AnyAsync(cancellationToken))
+            return;
+        var count = onDemand ? 1 : await rows.LongCountAsync(cancellationToken);
         if (count == 0)
         {
             var reached = Math.Max(head?.Sequence ?? 0, Math.Max(verifiedThrough, earlierHeads.Select(h => h.Sequence).DefaultIfEmpty(0).Max()));
@@ -256,7 +265,7 @@ public sealed class AuditChainVerifier(
             Last = (await rows.MaxAsync(r => r.ChainSequence, cancellationToken))!.Value,
         };
         // Distinct sequences, so a shared one cannot make up for a missing one in the count below.
-        var distinct = await rows.Select(r => r.ChainSequence).Distinct().LongCountAsync(cancellationToken);
+        var distinct = onDemand ? count : await rows.Select(r => r.ChainSequence).Distinct().LongCountAsync(cancellationToken);
         // A chain with no gap starts at its first entry (or the one after its checkpoint) and has one row per sequence up to
         // its last: anything else sends the daily run back to the start, so a deleted row is found the next day, not only at
         // the weekly check. Rows a checkpoint covers that are still there (a purge stopped partway) send it back too.
@@ -488,9 +497,8 @@ public sealed class AuditChainVerifier(
             run.UnauthenticatedAcknowledged = await FoundAsync(run, chainId, sequence, $"Entries from {sequence} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken)
                 == AuditBreakReport.Acknowledged;
 
-        else if (row.SealFlag == AuditSealFlags.Unauthenticated && run.UnauthenticatedAcknowledged)
-            run.Acknowledged++;
-        else if (row.SealFlag == AuditSealFlags.Unauthenticated)
+        // The rest of an acknowledged run is that one acknowledged break (counted at its start); of an open one, each row counts.
+        else if (row.SealFlag == AuditSealFlags.Unauthenticated && !run.UnauthenticatedAcknowledged)
             run.Breaks++;
 
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))

@@ -30,6 +30,21 @@ internal sealed class AuditIntegrityService(
     /// <summary>Breaks read for a status, of those not acknowledged and of those acknowledged each, newest first.</summary>
     internal const int BreaksRead = 2000;
 
+    /// <summary>Alerts read for a status, of those open and of those acknowledged lately each, newest first.</summary>
+    internal const int AlertsRead = 1000;
+
+    /// <summary>The alerts a scope reads, narrowed in the query as <see cref="Readable"/> narrows the breaks.</summary>
+    private static IQueryable<AuditAlert> ReadableAlerts(IQueryable<AuditAlert> alerts, AuditIntegrityScope scope)
+    {
+        if (scope.IsEverything)
+            return alerts;
+        var own = AuditChains.For(AuditCategories.AuditRead, scope.JurisdictionId, scope.AgencyId);
+        var records = AuditChains.For(AuditCategories.Change, scope.JurisdictionId, null);
+        return alerts.Where(a => a.ChainId == null || a.ChainId == own || a.ChainId == records
+            || !(a.ChainId.StartsWith("records:") || a.ChainId.StartsWith("access:"))
+            || a.ChainId == AuditChainNames.RecordsSystem || a.ChainId == AuditChainNames.AccessSystem);
+    }
+
     /// <summary>
     /// The breaks a scope reads, narrowed in the query: an agency's own access log and the logs it shares (its jurisdiction's
     /// change log, the system's logs, the integrity records); <see cref="AuditIntegrityScope.Reads"/> is applied again after.
@@ -106,10 +121,13 @@ internal sealed class AuditIntegrityService(
         }).ToList();
 
         var readBack = now - AcknowledgedReadBack;
-        var alertRecords = (await auth.AuditAlerts.AsNoTracking()
-                .Where(a => a.AcknowledgedUtc == null || a.AcknowledgedUtc >= readBack)
-                .OrderByDescending(a => a.OpenedUtc)
-                .ToListAsync(cancellationToken))
+        // Open alerts, and those acknowledged lately (to check their MAC), newest first and bounded (review round 3): a break's
+        // alert stands beside its break, whose count keeps the log's health whatever is read here.
+        var scopedAlerts = ReadableAlerts(auth.AuditAlerts.AsNoTracking(), scope);
+        var alertRecords = (await scopedAlerts.Where(a => a.AcknowledgedUtc == null)
+                    .OrderByDescending(a => a.OpenedUtc).Take(AlertsRead).ToListAsync(cancellationToken))
+            .Concat(await scopedAlerts.Where(a => a.AcknowledgedUtc != null && a.AcknowledgedUtc >= readBack)
+                    .OrderByDescending(a => a.AcknowledgedUtc).Take(AlertsRead).ToListAsync(cancellationToken))
             .Where(a => scope.Reads(a.ChainId)).ToList();
         var alerts = new List<AuditAlertState>();
         foreach (var alert in alertRecords)
