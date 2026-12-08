@@ -363,6 +363,21 @@ public static partial class NibrsIncidentCheck
     }
 
     /// <summary>
+    /// The crimes against property on the incident when every one is in Table 3-28, in code order, so error 390 reads them;
+    /// otherwise none (no such offense, or one the table does not list, which bypasses the edit).
+    /// </summary>
+    private static IReadOnlyList<string> Table328Offenses(Incident incident)
+    {
+        var codes = incident.Offenses.Where(o => o.Offense.CrimeAgainst == "Property").Select(o => o.OffenseCode)
+            .Distinct().Order(StringComparer.Ordinal).ToList();
+        return codes.All(IllogicalDescriptions.ContainsKey) ? codes : [];
+    }
+
+    /// <summary>A description error 390 reports: illogical for every one of <paramref name="offenses"/> (<see cref="Table328Offenses"/>).</summary>
+    private static bool IsIllogical(IReadOnlyList<string> offenses, string code) =>
+        offenses.Count > 0 && offenses.All(c => IllogicalDescriptions[c].Contains(code));
+
+    /// <summary>
     /// 305, 306, 351, 358, 387, 390 and 392 (specification 1.10N, "The rules (PR 4)"), on the segments the projection reports.
     /// The "Construction" rows hold by how <see cref="NibrsPropertySegments.Build"/> derives the segments, and 367 is the
     /// property save's (1.10).
@@ -377,15 +392,18 @@ public static partial class NibrsIncidentCheck
         var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
         var none = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossNone);
 
-        // 305: DE 17, the description's earliest recovery (D4), earlier than DE 3 or after today.
+        // 305: DE 17, the description's earliest recovery (D4), earlier than DE 3 or after today. The finding names the items
+        // whose date is wrong, not every item of the description.
         foreach (var description in recovered?.Descriptions ?? [])
         {
             if (description.DateRecovered is not { } on)
                 continue;
+            var items = NibrsPropertySegments.EntriesOf(recovered!, description, entries);
             if (on > context.Today)
             {
                 AddPropertyDescription(findings, entries, "305", recovered!, description,
-                    $"Recovered on {on:yyyy-MM-dd}, which is after today. Correct the recovery date on the items.");
+                    $"Recovered on {on:yyyy-MM-dd}, which is after today. Correct the recovery date on the items.",
+                    items.Where(e => e.InvolvedOn > context.Today).ToList());
             }
             else if (context.IncidentDate is { } occurred && on < occurred)
             {
@@ -395,7 +413,8 @@ public static partial class NibrsIncidentCheck
                         ? $"the date the report was taken ({occurred:yyyy-MM-dd}), which NIBRS reports as the incident date (DE 3) while when it occurred is unknown"
                         : $"the incident date ({occurred:yyyy-MM-dd}, DE 3)")
                     + ". Property is recovered on or after the incident: correct the recovery date on the items, or the incident date. "
-                    + "If the theft is on another of the agency's incidents, record the recovery on that incident.");
+                    + "If the theft is on another of the agency's incidents, record the recovery on that incident.",
+                    items.Where(e => e.InvolvedOn < occurred).ToList());
             }
         }
 
@@ -475,12 +494,12 @@ public static partial class NibrsIncidentCheck
 
         // 390: a stolen or recovered description illogical for every crime against property on the incident (Table 3-28),
         // skipped when one of them is not in the table.
-        var againstProperty = offenses.Where(o => o.Offense.CrimeAgainst == "Property").Select(o => o.OffenseCode).Distinct().Order(StringComparer.Ordinal).ToList();
-        if (againstProperty.Count > 0 && againstProperty.All(IllogicalDescriptions.ContainsKey))
+        var againstProperty = Table328Offenses(incident);
+        if (againstProperty.Count > 0)
         {
             foreach (var segment in new[] { stolen, recovered }.OfType<NibrsPropertySegment>())
             {
-                foreach (var description in segment.Descriptions.Where(d => againstProperty.All(c => IllogicalDescriptions[c].Contains(d.Code))))
+                foreach (var description in segment.Descriptions.Where(d => IsIllogical(againstProperty, d.Code)))
                 {
                     AddPropertyDescription(findings, entries, "390", segment, description,
                         $"NIBRS does not accept {DescriptionLabel(description.Code)} {LossLabel(segment.LossType).ToLowerInvariant()} in "
@@ -537,10 +556,12 @@ public static partial class NibrsIncidentCheck
         var recovered = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossRecovered);
         var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
         var stolenDescriptions = stolen?.Descriptions ?? [];
+        var table328 = Table328Offenses(incident);
 
+        // 1304, 1305 and 1306 leave out a description error 390 already rejects: "not accepted" beside "uncommon" is noise.
         void Stolen(string number, Func<NibrsPropertyDescription, bool> matches, Func<NibrsPropertyDescription, string> message)
         {
-            foreach (var description in stolenDescriptions.Where(matches))
+            foreach (var description in stolenDescriptions.Where(d => matches(d) && !IsIllogical(table328, d.Code)))
                 AddPropertyDescription(findings, entries, number, stolen!, description, message(description));
         }
 
@@ -605,8 +626,9 @@ public static partial class NibrsIncidentCheck
                 + "equipment fixed in the vehicle is 38 Vehicle Parts/Accessories; keep 26 for equipment that was loose in it.");
         }
 
-        // 1314: 35B possessing or concealing (DE 12 P), and the report says no property was involved.
-        if (segments.Any(s => s.LossType == NibrsCodes.LossNone))
+        // 1314: 35B possessing or concealing (DE 12 P), and the report says no property was involved. P "typically" goes with
+        // Recovered or Seized, so the warning is left out when either is reported (a None from another offense's answer).
+        if (segments.Any(s => s.LossType == NibrsCodes.LossNone) && recovered is null && seized is null)
         {
             foreach (var equipment in offenses.Where(o => o.OffenseCode == "35B" && o.CriminalActivityCodes.Contains("P")))
             {
@@ -639,10 +661,12 @@ public static partial class NibrsIncidentCheck
                 + "nothing was taken to recover. Check the offenses, or give the items a local role such as Found, which NIBRS does not report.");
         }
 
-        // 1318: 35B with property seized at $1 (unknown value).
+        // 1318: 35B with property seized at $1 (unknown value). 88 Pending Inventory is always $1 (D3), which a value recorded
+        // on the items cannot change, so it is left out.
         if (codes.Contains("35B") && seized is not null)
         {
-            foreach (var description in seized.Descriptions.Where(d => d.Value == NibrsPropertySegments.UnknownValue))
+            foreach (var description in seized.Descriptions.Where(d => d.Value == NibrsPropertySegments.UnknownValue
+                                                                         && !NibrsPropertySegments.FixedValues.ContainsKey(d.Code)))
             {
                 AddPropertyDescription(findings, entries, "1318", seized, description,
                     "Reported seized at $1 (value unknown) beside a 35B Drug Equipment Violation. Record the value on the items if it "
@@ -675,11 +699,14 @@ public static partial class NibrsIncidentCheck
         }
     }
 
-    /// <summary>A finding about one description (D18): the loss type, the code and the report's items, pointing at the first.</summary>
+    /// <summary>
+    /// A finding about one description (D18): the loss type, the code and the report's items, pointing at the first; or only
+    /// <paramref name="items"/>, when the finding is about some of them.
+    /// </summary>
     private static void AddPropertyDescription(List<NibrsFinding> findings, IReadOnlyList<NibrsPropertyEntry> entries, string number,
-        NibrsPropertySegment segment, NibrsPropertyDescription description, string message)
+        NibrsPropertySegment segment, NibrsPropertyDescription description, string message, IReadOnlyList<NibrsPropertyEntry>? items = null)
     {
-        var items = NibrsPropertySegments.EntriesOf(segment, description, entries);
+        items ??= NibrsPropertySegments.EntriesOf(segment, description, entries);
         Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
             $"{LossLabel(segment.LossType)}, {DescriptionLabel(description.Code)}{ItemsSuffix(items)}", message);
     }

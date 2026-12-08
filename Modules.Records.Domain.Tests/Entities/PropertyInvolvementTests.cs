@@ -63,6 +63,17 @@ public sealed class PropertyInvolvementTests
         }, "07", User));
     }
 
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(PropertyInvolvement.ValueMax + 1)]
+    public void AValue_IsWholeDollarsFromZeroToNineDigits(long value)
+    {
+        // An item's DE 16 fits its nine digits and is never negative (FBI error 302); a description's total is RMS-016's.
+        AssertRefused(new PropertyInvolvementFacts { Value = value }, "07");
+        PropertyInvolvement.Validate(new PropertyInvolvementFacts { Value = 0 }, "07");
+        PropertyInvolvement.Validate(new PropertyInvolvementFacts { Value = PropertyInvolvement.ValueMax }, "07");
+    }
+
     [Fact]
     public void AValueAndUnknown_AreNotBoth() =>
         AssertRefused(new PropertyInvolvementFacts { Value = 5, IsValueUnknown = true }, "07");

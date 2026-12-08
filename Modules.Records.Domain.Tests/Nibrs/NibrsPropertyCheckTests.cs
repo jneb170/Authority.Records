@@ -455,6 +455,12 @@ public sealed class NibrsPropertyCheckTests
             Only(PropertyFindings(burglary, [stolen, early], incidentDate: IncidentDay, isReportDate: true), "305").Message);
 
         None(PropertyFindings(burglary, [stolen, Entry(Recovered, "07", 300, on: IncidentDay)], incidentDate: IncidentDay));
+
+        // Of two recoveries reported as one description, only the one dated too early is named and pointed at.
+        var onTime = Entry(Recovered, "07", 100, on: new DateOnly(2026, 6, 20));
+        var tooEarly = Entry(Recovered, "07", 100, on: new DateOnly(2026, 6, 5));
+        var named = Only(PropertyFindings(burglary, [stolen, onTime, tooEarly], incidentDate: IncidentDay), "305");
+        Assert.Equal((tooEarly.InvolvementId, $"Recovered, 07 Computer Hardware/Software: item {tooEarly.ItemNumber}"), (named.ItemId, named.ItemLabel));
     }
 
     [Fact]
@@ -656,6 +662,10 @@ public sealed class NibrsPropertyCheckTests
 
         var (robbery, _) = IncidentWith(("120", "C"));
         None(PropertyFindings(robbery, [aircraft]));
+
+        // Where 390 already rejects the description (an aircraft cannot be shoplifted), the warning is left out.
+        var (shoplifting, _) = IncidentWith(("23C", "C"));
+        Only(PropertyFindings(shoplifting, [aircraft]), "390");
     }
 
     [Fact]
@@ -678,6 +688,10 @@ public sealed class NibrsPropertyCheckTests
 
         // 34 Storage is not on the warning's list.
         None(PropertyFindings(larceny, [Entry(Stolen, "34", 4_000)]));
+
+        // Where 390 already rejects the structure (23E's row), neither 1305 nor 1306 is added.
+        var (coinMachine, _) = IncidentWith(("23E", "C"));
+        Only(PropertyFindings(coinMachine, [shed]), "390");
     }
 
     [Fact]
@@ -723,6 +737,13 @@ public sealed class NibrsPropertyCheckTests
         var used = consuming.AddOffense("35B", Offense(activities: ["U"]), Context);
         consuming.SetOffensePropertyLoss(used.Id, "1", null, Context);
         None(PropertyFindings(consuming, []));
+
+        // The None is another offense's (drugs flushed) and the pipe is seized: what P typically goes with is reported.
+        var both = Create();
+        var drugs = both.AddOffense("35A", Offense(), Context);
+        both.AddOffense("35B", Offense(activities: ["P"]), Context);
+        both.SetOffensePropertyLoss(drugs.Id, "1", ["E"], Context);
+        None(PropertyFindings(both, [Entry(Seized, "11", 20)]));
     }
 
     [Fact]
@@ -756,6 +777,9 @@ public sealed class NibrsPropertyCheckTests
 
         Warns(PropertyFindings(equipmentCase, [pipe]), "1318", pipe.InvolvementId);
         None(PropertyFindings(equipmentCase, [Entry(Seized, "11", 20)]));
+
+        // 88 Pending Inventory is always reported at $1 (D3): no value recorded on the items can change it.
+        None(PropertyFindings(equipmentCase, [Entry(Seized, "88", 500)]));
     }
 
     [Fact]
