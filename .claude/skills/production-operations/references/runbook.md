@@ -467,7 +467,8 @@ restore the databases together. A rollback to an image from before 1.4 PR 5d aft
 (at the earliest 30 days after that deploy) makes the older verifier report each trimmed chain's start as missing rows:
 it knows no checkpoint. A retention state put back from an older copy of the accounts database no longer matches the
 trail's last `RetentionChanged` row (its period, its cut waiting and since when; the row itself must check out, and no
-newer change row may be missing) and is reported with a critical `Audit retention of chain …` line, and retention starts
+newer change row may be missing; this holds against a copy of the accounts database, not against someone who can also
+change the records database, accepted until 1.6I) and is reported with a critical `Audit retention of chain …` line, and retention starts
 again keeping everything. A failed audit write or state save between a change's row and its state is reported the same
 way on the next run; that report is expected after such a failure. After the Data Protection keys are lost, each chain retention had shortened is reported
 as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key

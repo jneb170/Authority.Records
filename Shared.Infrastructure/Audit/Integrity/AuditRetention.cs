@@ -40,6 +40,12 @@ public enum AuditRetentionChange
 
     /// <summary>A shorter period that was waiting is no longer saved.</summary>
     CutWithdrawn,
+
+    /// <summary>
+    /// Nothing changed, but the audit trail held no record of the state (a records database created afresh or restored):
+    /// it is recorded again, so the next run can hold the state to it.
+    /// </summary>
+    Restated,
 }
 
 /// <summary>The retention a chain is kept under after a run, and how it changed.</summary>
@@ -293,7 +299,10 @@ public sealed class AuditRetention(
             // no version), which would let a cut apply at once: it must match the trail's last record of it, the latest
             // RetentionChanged row, in the records database, in full (period, cut waiting and since when), and that row must
             // itself check out (review rounds 3 and 4).
-            if (trusted is not null && await AnchorProblemAsync(auth, epoch, jurisdictionId, agencyId, chainId, trusted, cancellationToken) is { } problem)
+            var (problem, restate) = trusted is null
+                ? (null, false)
+                : await AnchorProblemAsync(auth, epoch, jurisdictionId, agencyId, chainId, trusted, cancellationToken);
+            if (problem is not null)
             {
                 trusted = null;
                 // Logged every time, though a break of this kind is recorded once an epoch until 5e acknowledges it.
@@ -304,6 +313,8 @@ public sealed class AuditRetention(
             }
 
             decision = Decide(trusted, suspended ? ConfigurationKeys.MaxAuditAccessRetentionDays : storedDays, now);
+            if (restate && decision.Change == AuditRetentionChange.None)
+                decision = decision with { Change = AuditRetentionChange.Restated };
             if (decision.Change != AuditRetentionChange.None)
                 await RecordChangeAsync(chainId, jurisdictionId, agencyId, decision, suspended);
             var unchanged = trusted is not null
@@ -329,13 +340,26 @@ public sealed class AuditRetention(
     /// Why the trusted state cannot stand against the trail's last record of it, or null when it matches or there is no
     /// record to hold it to. The record is the chain's latest <see cref="IntegrityActions.RetentionChanged"/> row: it must say
     /// the same period, cut waiting and since when; it must check out as the application wrote it (its content digest and
-    /// MAC, with a key that can be read, and not flagged by the sealer); and once sealed, its change log must run without a
-    /// gap from it to the log's end, so a newer record cannot have been removed to bring an older one to the top. With no
-    /// record at all, a chain retention has removed from (it has checkpoints over this records database) had one, so that
-    /// does not stand either; one that never had any (before retention, or a records database created afresh) is held to
-    /// nothing. A record that cannot be read is a problem, not a pass (review round 4).
+    /// MAC, with a key that can be read, and not flagged by the sealer); once sealed, its chain hash must check out in the
+    /// chain its columns name, and its change log must run without a gap from it to the log's end, so a newer record cannot
+    /// have been removed to bring an older one to the top; still unsealed, nothing in that log may have occurred well after
+    /// it. With no record at all, a chain retention has removed from (it has checkpoints over this records database) had one,
+    /// so that does not stand either; one that never had any (before retention, or a records database created afresh) is
+    /// held to nothing, and the run records the state again (<c>NoRecord</c>). A record that cannot be read is a problem, not
+    /// a pass (review rounds 4 and 5).
     /// </summary>
-    private async Task<string?> AnchorProblemAsync(
+    /// <remarks>
+    /// This stops someone holding only the accounts database, who cannot touch the records. Someone holding both databases,
+    /// even without the Data Protection keys, can still get past it, by changing the newer change rows (their time, kind or
+    /// owner) so that they no longer read as records of the state: those rows then fail their MAC, which the verifier
+    /// reports, but only after the entries are gone. Checking every change row since the record on every run is the
+    /// verifier's work, not retention's; the owner accepted that someone holding both databases can hide changes until 1.6I
+    /// (the ruling on #517).
+    /// </remarks>
+    /// <summary>How far behind newer sealed entries an unsealed record may sit: rows saved within moments of each other.</summary>
+    private static readonly TimeSpan UnsealedSlack = TimeSpan.FromHours(1);
+
+    private async Task<(string? Problem, bool NoRecord)> AnchorProblemAsync(
         AuthDbContext auth, int epoch, Guid? jurisdictionId, Guid? agencyId, string chainId, AuditRetentionState state,
         CancellationToken cancellationToken)
     {
@@ -355,7 +379,7 @@ public sealed class AuditRetention(
         }
         catch (Exception exception) when (AuditIntegrityReads.IsUnreadableValue(exception))
         {
-            return "The audit trail's last record of its retention state cannot be read.";
+            return ("The audit trail's last record of its retention state cannot be read.", false);
         }
 
         AuditLogReadModel? record = null;
@@ -364,7 +388,7 @@ public sealed class AuditRetention(
         {
             var (rows, unreadable) = await AuditIntegrityReads.ReadRowsAsync(db, [id], cancellationToken);
             if (unreadable.Count > 0 || rows.Count == 0)
-                return "The audit trail's last record of its retention state cannot be read.";
+                return ("The audit trail's last record of its retention state cannot be read.", false);
             try
             {
                 payload = System.Text.Json.JsonDocument.Parse(rows[0].Payload).RootElement.Clone();
@@ -373,7 +397,7 @@ public sealed class AuditRetention(
             }
             catch (Exception exception) when (exception is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                return "The audit trail's last record of its retention state cannot be read.";
+                return ("The audit trail's last record of its retention state cannot be read.", false);
             }
             record = rows[0];
             break;
@@ -382,9 +406,11 @@ public sealed class AuditRetention(
         if (record is null)
         {
             var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch, cancellationToken);
-            return await AuditCheckpoints.AnyAsync(auth, chainId, epoch, lineageStart, cancellationToken)
-                ? "The audit trail holds no record of its retention state, though retention has removed entries from it."
-                : null;
+            if (await AuditCheckpoints.AnyAsync(auth, chainId, epoch, lineageStart, cancellationToken))
+                return ("The audit trail holds no record of its retention state, though retention has removed entries from it.", false);
+            // Nothing to hold it to (a records database created afresh, or restored): the run records the state again, so it
+            // is anchored from here on (review round 5).
+            return (null, true);
         }
 
         // As the application wrote it: its digest and MAC check out with a key that can be read, and the sealer flagged nothing.
@@ -396,10 +422,34 @@ public sealed class AuditRetention(
             || keyState != AuditKeyState.Available
             || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(record, subjects.GetValueOrDefault(record.Id, []))), record.ContentDigest)
             || !key!.Verifies(AuditCanonical.Row(record, record.ContentDigest!, record.RowMacKeyId!.Value), record.RowMac))
-            return $"The audit trail's last record of its retention state (entry {record.Id:D}) does not check out as the application wrote it.";
+            return ($"The audit trail's last record of its retention state (entry {record.Id:D}) does not check out as the application wrote it.", false);
+
+        // Its place in its change log is the sealer's: once sealed, its chain hash (which binds its chain, place and seal
+        // flag) checks out in the chain its own columns name; still unsealed, nothing in that log occurred well after it, as
+        // the sealer takes rows oldest first. A forged record sealed as an unauthenticated insert with its flag then cleared,
+        // or an older record taken out of the log to sit at its end again, is caught here (review round 5).
+        var expectedLog = AuditChains.For(record.Category, record.JurisdictionId, record.AgencyId);
+        if (record.ChainSequence is { } sealedAt)
+        {
+            var (hashState, hashKey) = await keys.FindAsync(record.HashKeyId, cancellationToken);
+            if (hashState == AuditKeyState.Unknown)
+                (hashState, hashKey) = await keys.FindAsync(record.HashKeyId, refreshNow: true, cancellationToken);
+            if (!string.Equals(record.ChainId, expectedLog, StringComparison.Ordinal)
+                || hashState != AuditKeyState.Available
+                || !hashKey!.Verifies(
+                    AuditCanonical.Chain(expectedLog, sealedAt, record.PreviousHash, record.RowMac, record.RowMacKeyId, record.SealFlag, record.HashKeyId!.Value),
+                    record.Hash))
+                return ($"The audit trail's last record of its retention state (entry {record.Id:D}) does not check out as the application sealed it.", false);
+        }
+        else
+        {
+            var sealedAfter = record.OccurredOnUtc + UnsealedSlack;
+            if (await audit.AnyAsync(r => r.ChainId == expectedLog && r.ChainSequence != null && r.OccurredOnUtc > sealedAfter, cancellationToken))
+                return ($"The audit trail's last record of its retention state (entry {record.Id:D}) is unsealed behind newer sealed entries of its change log.", false);
+        }
 
         // Once sealed, nothing after it in its change log is missing: a newer record taken out to bring this one to the top
-        // would leave a gap (short of removing every change since, which the head in this database and the verifier see).
+        // would leave a gap. The rows in between are counted, not checked (see the remarks).
         if (record.ChainSequence is { } at && record.ChainId is { } log)
         {
             var head = await auth.AuditChainHeads.AsNoTracking().FirstOrDefaultAsync(h => h.ChainId == log && h.Epoch == epoch, cancellationToken);
@@ -407,7 +457,7 @@ public sealed class AuditRetention(
             var end = Math.Max(last, head?.Sequence ?? 0);
             var present = await audit.LongCountAsync(r => r.ChainId == log && r.ChainSequence >= at && r.ChainSequence <= end, cancellationToken);
             if (present != end - at + 1)
-                return $"Entries of the change log after the audit trail's last record of its retention state (entry {at}) are missing.";
+                return ($"Entries of the change log after the audit trail's last record of its retention state (entry {at}) are missing.", false);
         }
 
         try
@@ -419,15 +469,15 @@ public sealed class AuditRetention(
             var recordedDays = payload.GetProperty("retentionDays").GetInt32();
             if (recordedDays == state.AppliedDays && recordedPending == state.PendingDays
                 && recordedSince?.Ticks == state.PendingSinceUtc?.Ticks)
-                return null;
+                return (null, false);
 
-            return $"Its retention state in the accounts database (kept {state.AppliedDays:N0} days, waiting {Waiting(state.PendingDays, state.PendingSinceUtc)}) " +
+            return ($"Its retention state in the accounts database (kept {state.AppliedDays:N0} days, waiting {Waiting(state.PendingDays, state.PendingSinceUtc)}) " +
                    $"does not match the audit trail's last record of it (kept {recordedDays:N0} days, waiting {Waiting(recordedPending, recordedSince)}): " +
-                   "an older state was put back, or the last change's row or the state's save failed.";
+                   "an older state was put back, or the last change's row or the state's save failed.", false);
         }
         catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            return "The audit trail's last record of its retention state cannot be read.";
+            return ("The audit trail's last record of its retention state cannot be read.", false);
         }
 
         static string Waiting(int? days, DateTime? since) => days is { } d
@@ -458,11 +508,15 @@ public sealed class AuditRetention(
                 $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then {(keptEverything ? "none is removed" : $"they are kept {decision.AppliedDays:N0} days")}.",
             AuditRetentionChange.CutApplied =>
                 $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}): the period has waited 30 days.",
+            AuditRetentionChange.Restated =>
+                $"Access entries are kept {decision.AppliedDays:N0} days" +
+                (decision.PendingDays is { } pendingDays ? $", and {pendingDays:N0} days apply from {Day(decision.PendingSinceUtc!.Value + CutDelay)}" : "") +
+                ": recorded again, since the audit trail held no record of it.",
             _ => $"The shorter retention waiting to apply is no longer saved: access entries are still kept {decision.AppliedDays:N0} days.",
         };
         logger.LogWarning("Audit retention of chain {ChainId}: {Message}", chainId, message);
         await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionChanged, Writer,
-            decision.Change == AuditRetentionChange.Began ? "Information" : "Warning",
+            decision.Change is AuditRetentionChange.Began or AuditRetentionChange.Restated ? "Information" : "Warning",
             jurisdictionId, agencyId, message,
             new
             {

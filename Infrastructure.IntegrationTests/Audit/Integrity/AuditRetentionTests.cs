@@ -594,6 +594,29 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         Assert.Empty(await _h.BreaksAsync());
     }
 
+    [Fact]
+    public async Task A_state_carried_into_a_records_database_created_afresh_is_recorded_again_and_held_to_it()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        await ArmAsync();
+        Assert.Equal(2, (await RetainAsync()).Removed);
+
+        await _h.RecreateRecordsDatabaseAsync();
+        await _h.RestartAsync();
+        await _h.StartAsync(recordsDatabaseEmpty: true);
+        await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-2000));
+        await _h.SealAllAsync();
+
+        // The state has nothing to be held to in the new database: it is recorded again, and its period applies. Once
+        // retention has removed entries there (a checkpoint), the next run holds the state to that record: no false break
+        // (review round 5).
+        Assert.Equal(2, (await RetainAsync()).Removed);
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("recorded again"));
+        await RetainAsync();
+        Assert.Empty(await _h.BreaksAsync());
+    }
+
     /// <summary>Copies a chain's retention state as it stands, and puts a copy back over it, as someone holding the accounts database could.</summary>
     private async Task<AuditRetentionState> CopyStateAsync()
     {
@@ -659,6 +682,113 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         }
 
         await AssertKeptAndReportedAsync(kept, "cannot be read");
+    }
+
+    /// <summary>
+    /// The put-back of a copied state, with the agency kept ten years since and 1,095 saved again, as in the tests above: the
+    /// entries of four years must stay. Returns them and the copy, the trail's records sealed.
+    /// </summary>
+    private async Task<(List<Guid> Kept, AuditRetentionState Copy)> CopyLengthenAndCutAsync()
+    {
+        var kept = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-1500));
+        await _h.SealAllAsync();
+        await RetainAsync();
+        var copy = await CopyStateAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "3650");
+        await RetainAsync();
+        _h.Clock.Now += TimeSpan.FromDays(31);
+        await RetainAsync();
+        await _h.SealAllAsync();
+        await PutBackAsync(copy);
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "1095");
+        return (kept, copy);
+    }
+
+    private static string RecordOf(AuditRetentionState copy) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        chainId = ChainA,
+        change = "Began",
+        retentionDays = copy.AppliedDays,
+        pendingDays = copy.PendingDays,
+        pendingSinceUtc = copy.PendingSinceUtc,
+    });
+
+    [Fact]
+    public async Task A_record_rewritten_to_match_a_copied_state_does_not_check_out()
+    {
+        var (kept, copy) = await CopyLengthenAndCutAsync();
+        var latest = (await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged)).OrderBy(r => r.ChainSequence).Last();
+        await using (var db = _h.RawRecords())
+        {
+            // The digest is a plain SHA-256, so it is recomputed as anyone could: only the MAC is left to catch it.
+            await db.AuditLogReadModels.Where(r => r.Id == latest.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.Payload, RecordOf(copy)));
+            var rewritten = await db.AuditLogReadModels.AsNoTracking().SingleAsync(r => r.Id == latest.Id);
+            var digest = AuditCanonical.Sha256(AuditCanonical.Content(rewritten, []));
+            await db.AuditLogReadModels.Where(r => r.Id == latest.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.ContentDigest, digest));
+        }
+
+        await AssertKeptAndReportedAsync(kept, "does not check out as the application wrote it");
+    }
+
+    [Fact]
+    public async Task A_forged_record_sealed_as_an_unauthenticated_insert_with_its_flag_cleared_does_not_check_out()
+    {
+        // Someone with both databases but not the Data Protection keys adds a record matching the copy; the sealer seals it,
+        // MAC'd as found and flagged; the flag is then cleared. Its chain hash binds the flag (review round 5).
+        var (kept, copy) = await CopyLengthenAndCutAsync();
+        var forged = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = IntegrityActions.RetentionChanged, EventType = AuditRetention.Writer,
+            Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = DateTime.UtcNow.AddMinutes(1),
+            JurisdictionId = AuditIntegrityHarness.Jurisdiction, AgencyId = AgencyA, Source = AuditSources.System,
+            Message = "Access entries are to be kept 1,095 days.", Payload = RecordOf(copy),
+        }, null);
+        await using (var db = _h.RawRecords())
+        {
+            db.AuditLogReadModels.Add(forged);
+            await db.SaveChangesAsync();
+        }
+        await _h.SealAllAsync();
+        Assert.Equal(AuditSealFlags.Unauthenticated, (await _h.RowAsync(forged.Id)).SealFlag);
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == forged.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.SealFlag, (string?)null));
+
+        await AssertKeptAndReportedAsync(kept, "does not check out as the application sealed it");
+    }
+
+    [Fact]
+    public async Task An_older_record_taken_out_of_its_change_log_to_sit_at_its_end_is_found()
+    {
+        // The newer records deleted and the copy's record unsealed, so no gap after it is counted; the sealer would seal it
+        // again at the log's end. It sits unsealed behind newer sealed entries, which the sealer never leaves (review round 5).
+        var (kept, copy) = await CopyLengthenAndCutAsync();
+        await _h.WriteChangeAsync(DateTime.UtcNow.AddHours(2));
+        await _h.SealAllAsync();
+        var records = (await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged)).OrderBy(r => r.ChainSequence).ToList();
+        await using (var db = _h.RawRecords())
+        {
+            await db.AuditLogReadModels.Where(r => r.ActionType == IntegrityActions.RetentionChanged && r.Id != records[0].Id).ExecuteDeleteAsync();
+            await db.AuditLogReadModels.Where(r => r.Id == records[0].Id).ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.ChainSequence, (long?)null)
+                .SetProperty(r => r.ChainId, (string?)null));
+        }
+
+        await AssertKeptAndReportedAsync(kept, "unsealed behind newer sealed entries");
+    }
+
+    [Fact]
+    public async Task No_record_of_the_state_on_a_chain_retention_has_removed_from_is_found()
+    {
+        var old = await WriteOldAsync(AgencyA, 2);
+        var kept = await WriteOldAsync(AgencyA, 1, DateTime.UtcNow.AddDays(-400));
+        await _h.SealAllAsync();
+        await ArmAsync();
+        Assert.Equal(2, (await RetainAsync()).Removed);
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ActionType == IntegrityActions.RetentionChanged).ExecuteDeleteAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "365");
+
+        await AssertKeptAndReportedAsync(kept, "holds no record of its retention state");
     }
 
     [Fact]
