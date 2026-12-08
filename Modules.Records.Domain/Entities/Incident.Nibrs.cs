@@ -183,9 +183,8 @@ public sealed partial class Incident
             return;
 
         NibrsDrugPriority = value;
-        // The audit trail names the change, not the drugs (events hold no drug type).
-        RaiseNibrsChanged(IncidentNibrsSegments.Property, Id, IncidentNibrsChanges.Updated,
-            value is null ? "Drugs reported first: choice cleared" : "Drugs reported first: chosen", context);
+        // The audit trail names the change, not the drugs (events hold no drug type): "Drugs reported first (DE 20) updated."
+        RaiseNibrsChanged(IncidentNibrsSegments.Property, Id, IncidentNibrsChanges.Updated, "Drugs reported first (DE 20)", context);
     }
 
     /// <summary>Removes an offense and disconnects every victim from it.</summary>

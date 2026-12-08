@@ -923,7 +923,7 @@ public sealed class IncidentNibrsDrugTests
         var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
         Assert.Equal((IncidentNibrsSegments.Property, incident.Id, IncidentNibrsChanges.Updated), (evt.Segment, evt.ItemId, evt.Change));
         // The audit trail names the change, not the drugs.
-        Assert.Equal("Drugs reported first: chosen", evt.Label);
+        Assert.Equal("Drugs reported first (DE 20)", evt.Label);
     }
 
     [Fact]

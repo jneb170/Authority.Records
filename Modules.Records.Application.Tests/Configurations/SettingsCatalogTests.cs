@@ -92,7 +92,7 @@ public sealed class SettingsCatalogTests
         Assert.Equal(Modules.Records.Domain.Common.Nibrs.NibrsDrugPriorities.ReportableCodes, definition.AllowedValues.Select(c => c.Code));
         Assert.Equal("D,H,P,A,B,L,F,G,J,I,K,M,N,O,C,E,U", definition.Default(StateProfile.Texas));
         Assert.Equal("D,H,A,B,L,F,G,J,I,K,M,N,O,P,C,E,U", definition.Default(new StateProfile("OK")));
-        Assert.Equal(Permissions.AdminConfig, definition.Permission);
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminConfig, definition.Permission);
     }
 
     [Fact]

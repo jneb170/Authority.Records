@@ -239,7 +239,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var attempt = KnifeAssault with { AttemptedCompleted = "A", Weapons = [] };
         var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "120", attempt));
 
-        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8"));
+        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8", null));
         Assert.Equal("8", await StoredPropertyLossAsync(incidentId));
 
         await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "120", attempt with { LocationType = "13" }));
@@ -248,9 +248,9 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "13A", KnifeAssault));
         Assert.Null(await StoredPropertyLossAsync(incidentId));
 
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
         Assert.Equal(Incident.PropertyLossNotUsedRefusal, refused.Code);
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "7")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "7", null)));
     }
 
     [Fact]
@@ -322,11 +322,11 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "220", KnifeAssault with { Weapons = [] }));
         await Send(new Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock.ReleaseIncidentLockCommand(incidentId));
 
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
         Assert.Equal("record.lock.required", ex.Code);
 
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
     }
 
     [Fact]

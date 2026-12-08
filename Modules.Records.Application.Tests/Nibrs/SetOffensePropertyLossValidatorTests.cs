@@ -17,7 +17,7 @@ public sealed class SetOffensePropertyLossValidatorTests
     [InlineData(null)]
     [InlineData("")]
     public void None_unknown_or_no_answer_is_valid(string? answer) =>
-        Assert.True(_validator.Validate(new SetOffensePropertyLossCommand(Guid.NewGuid(), Guid.NewGuid(), answer)).IsValid);
+        Assert.True(_validator.Validate(new SetOffensePropertyLossCommand(Guid.NewGuid(), Guid.NewGuid(), answer, null)).IsValid);
 
     [Theory]
     [InlineData("7")]
@@ -26,7 +26,7 @@ public sealed class SetOffensePropertyLossValidatorTests
     [InlineData("81")]
     public void Any_other_answer_is_refused(string answer)
     {
-        var result = _validator.Validate(new SetOffensePropertyLossCommand(Guid.NewGuid(), Guid.NewGuid(), answer));
+        var result = _validator.Validate(new SetOffensePropertyLossCommand(Guid.NewGuid(), Guid.NewGuid(), answer, null));
 
         Assert.Equal(nameof(SetOffensePropertyLossCommand.PropertyLoss), Assert.Single(result.Errors).PropertyName);
     }
@@ -34,7 +34,7 @@ public sealed class SetOffensePropertyLossValidatorTests
     [Fact]
     public void The_incident_and_the_offense_are_required()
     {
-        var result = _validator.Validate(new SetOffensePropertyLossCommand(Guid.Empty, Guid.Empty, "1"));
+        var result = _validator.Validate(new SetOffensePropertyLossCommand(Guid.Empty, Guid.Empty, "1", null));
 
         Assert.Equal(
             [nameof(SetOffensePropertyLossCommand.IncidentId), nameof(SetOffensePropertyLossCommand.OffenseId)],

@@ -163,8 +163,8 @@ public static class SettingsCatalog
             Description = "The order in which the agency ranks the drug types it seizes, for NIBRS data element 20: the codes A to P and U, " +
                           "each once, separated by commas. NIBRS reports up to three drug entries; past three it reports the two most " +
                           "important, \"as determined by the reporting agency based on the quantity, value, and deadliness\", then X = Over 3 " +
-                          "Drug Types. Those two are the first in this order, unless the records clerk chooses them on the incident. A " +
-                          "change re-evaluates the agency's accepted reports.",
+                          "Drug Types. Those two are the first in this order, unless the records clerk chooses them on the incident.",
+            // Roadmap 1.10N D14: the tracker re-evaluates the agency's accepted reports on a change from PR 3; say so here then.
             Kind = SettingKind.Structured,
             // The page's hint lists the codes with short names; the full DE 20 meanings are in the code lists.
             AllowedValues = Choices(("A", "crack cocaine"), ("B", "cocaine"), ("C", "hashish"), ("D", "heroin"), ("E", "marijuana"),

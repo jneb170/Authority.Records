@@ -58,7 +58,7 @@ public sealed partial class IncidentReviewFlowTests
         {
             act();
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
-            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
                 new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
@@ -93,7 +93,7 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
         // Roadmap 1.10N, D16: no exemption for the property answer, which is what the report says.
-        await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1"));
+        await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1", null));
         // Nor for the drug types reported first, which decide what the report says past three drug entries.
         await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E", "A"]));
 
@@ -127,7 +127,7 @@ public sealed partial class IncidentReviewFlowTests
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
         var offenseId = await RobberyOffenseIdAsync(incidentId);
-        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
