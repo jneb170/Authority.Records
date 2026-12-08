@@ -904,6 +904,13 @@ public sealed class NibrsPropertyCheckTests
         incident.SetOffensePropertyLoss(drugs.Id, null, null, Context);
         None(PropertyFindings(incident, [bag]));
 
+        // With no drug types not seized, 392 asks for them, and says to clear the answer instead if the drugs were all seized.
+        var (lone, l) = IncidentWith(("35A", "C"));
+        lone.SetOffensePropertyLoss(l[0].Id, "1", null, Context);
+        var both = PropertyFindings(lone, [bag]);
+        Assert.Equal(["392", "RMS-013"], both.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Contains("clear the answer instead", Assert.Single(both, f => f.ErrorNumber == "392").Message);
+
         // An attempted 35A answered None: 077 says the attempt reports no seized property, and RMS-013 adds nothing.
         var (attempt, offenses) = IncidentWith(("35A", "A"));
         attempt.SetOffensePropertyLoss(offenses[0].Id, "1", ["E"], Context);
@@ -927,6 +934,11 @@ public sealed class NibrsPropertyCheckTests
         None(PropertyFindings(burglary, [Entry(Stolen, "17", 400), Entry(Stolen, "17", 100)]));
         None(PropertyFindings(burglary, [Entry(Stolen, "17", unknown: true), Entry(Stolen, "17", unknown: true)]));
         None(PropertyFindings(burglary, [Entry(Stolen, "09", unknown: true), Entry(Stolen, "09", 0)]));
+
+        // A value not recorded beside a known one is left out of the total as well.
+        var blank = Entry(Stolen, "17");
+        var notRecorded = Flags(PropertyFindings(burglary, [ring, blank]), "RMS-014", NibrsFindingSeverity.Warning, blank.InvolvementId);
+        Assert.Contains($"The value is not recorded for item {blank.ItemNumber} and known for item {ring.ItemNumber}.", notRecorded.Message);
 
         // Two codes, one known and one unknown, are two descriptions, each with its own value.
         None(PropertyFindings(burglary, [Entry(Stolen, "17", 400), Entry(Stolen, "07", unknown: true)]));
@@ -1061,6 +1073,13 @@ public sealed class NibrsPropertyCheckTests
         None(PropertyFindings(drugCase, [atTheLab]));
         None(PropertyFindings(drugCase, [weighed, Entry(Seized, "10", drugs: [new("A", null, "XX")])]));
 
+        // Outside Texas, a drug type past the first two of more than three entries is reported only as X: nothing of it is
+        // reported, so there is nothing to say. In Texas, Segment 8 reports it (D19).
+        var four = Entry(Seized, "10", drugs:
+            [new("D", 1m, "GM"), new("H", 1m, "GM"), new("I", 1m, "GM"), new("C", 2m, "GM"), new("C", null, "XX")]);
+        None(PropertyFindings(drugCase, [four]));
+        Flags(PropertyFindings(drugCase, [four], state: StateProfile.Texas), "RMS-018", NibrsFindingSeverity.Warning, four.InvolvementId);
+
         // Outside a drug case no drug line is reported (D6), so there is nothing to say about one.
         var (attempt, _) = IncidentWith(("35A", "A"));
         Assert.DoesNotContain(PropertyFindings(attempt, [weighed, atTheLab]), f => f.ErrorNumber == "RMS-018");
@@ -1076,7 +1095,9 @@ public sealed class NibrsPropertyCheckTests
         Assert.Equal(["074", "RMS-019"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
         var finding = Assert.Single(findings, f => f.ErrorNumber == "RMS-019");
         Assert.Equal((NibrsFindingSeverity.Warning, (Guid?)null), (finding.Severity, finding.ItemId));
-        Assert.StartsWith("2 items on the arrests and citations", finding.Message);
+        // The count, taken past the arrests' and citations' restrictions (D12), stays out of the message.
+        Assert.StartsWith("Property on an arrest or citation linked to this incident", finding.Message);
+        Assert.DoesNotContain("2", finding.Message);
 
         None(PropertyFindings(robbery, [Entry(Stolen, "20", 300)]));
         Only(PropertyFindings(robbery, [Entry(Stolen, "20", 300)], linkedRecordProperty: 1), "RMS-019");
@@ -1119,7 +1140,7 @@ public sealed class NibrsPropertyCheckTests
         var incident = Create();
         var drugs = incident.AddOffense("35A", Offense(), Context);
         incident.AddOffense("35B", Offense(), Context);
-        incident.SetOffensePropertyLoss(drugs.Id, "1", ["E"], Context);
+        incident.SetOffensePropertyLoss(drugs.Id, "1", null, Context);
 
         // The pipe is the 35B's (387); seized cash could be either offense's.
         None(PropertyFindings(incident, [Entry(Seized, "11", 20)]));
@@ -1133,5 +1154,11 @@ public sealed class NibrsPropertyCheckTests
         var (lone35B, b) = IncidentWith(("35B", "C"));
         lone35B.SetOffensePropertyLoss(b[0].Id, "1", null, Context);
         Only(PropertyFindings(lone35B, [Entry(Seized, "10", 50)]), "387");
+
+        // A 35A whose None lists the drugs not seized answers for those drugs (D10): the buyer's cash seized in a reverse sting
+        // stands beside it.
+        var (sting, c) = IncidentWith(("35A", "C"));
+        sting.SetOffensePropertyLoss(c[0].Id, "1", ["C"], Context);
+        None(PropertyFindings(sting, [Entry(Seized, "20", 900)]));
     }
 }

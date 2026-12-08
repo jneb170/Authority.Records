@@ -524,9 +524,12 @@ public static partial class NibrsIncidentCheck
             Add(findings, "392", PropertySegment, drugs.Id, OffenseLabel(drugs),
                 $"{OffenseLabel(drugs)} reports no drugs seized (None), and NIBRS then needs the types of the drugs involved that were not "
                 + "seized (destroyed, consumed, or used in an undercover purchase, for example). "
-                + (drugs.PropertyLoss == NibrsCodes.LossNone
-                    ? "Add them to the offense's answer."
-                    : "Answer None on the offense and add them."));
+                + (drugs.PropertyLoss != NibrsCodes.LossNone
+                    ? "Answer None on the offense and add them."
+                    : entries.Any(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs)
+                        ? "Add them to the offense's answer; if the drugs on the report were seized in this offense and none was "
+                          + "destroyed or used, clear the answer instead."
+                        : "Add them to the offense's answer."));
         }
     }
 
@@ -751,17 +754,19 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        // RMS-013: a 35A answered None beside seized drugs. One 35A per incident (262), so the answer or the items are wrong.
-        // An attempted 35A is left to 077 or 081, one of which reports the Seized segment then.
+        // RMS-013: a completed 35A answered None beside seized drugs (one 35A per incident, 262). Usually the answer is a
+        // mistake; it is right only when part of the drugs was seized and the rest destroyed or used, which the answer's drug
+        // types not seized say (D10). An attempted 35A answers None as 077 asks; a blank DE 7 is 201's.
         if (seizedDrugItems.Count > 0)
         {
             foreach (var drugs in propertyOffenses.Where(o => o.OffenseCode == NibrsPropertySegments.DrugViolations
-                                                              && o.PropertyLoss == NibrsCodes.LossNone && !IsAttempted(o.AttemptedCompleted)))
+                                                              && o.PropertyLoss == NibrsCodes.LossNone && CountsAsCompleted(o.AttemptedCompleted)))
             {
                 Add(findings, "RMS-013", PropertySegment, drugs.Id, OffenseLabel(drugs),
                     $"{OffenseLabel(drugs)} is answered None (no drugs seized), but the report has drugs seized "
-                    + $"({Items(seizedDrugItems.Select(e => e.ItemNumber))}). Clear the answer if the drugs were seized in this offense; "
-                    + "if they were not, give the items a local role such as Evidence, which NIBRS does not report.");
+                    + $"({Items(seizedDrugItems.Select(e => e.ItemNumber))}). Clear the answer if it was given by mistake. Keep it only "
+                    + "if part of the drugs was not seized (destroyed or used, for example) and the answer lists their drug types; if the "
+                    + "items were not seized in this offense, give them a local role such as Evidence, which NIBRS does not report.");
             }
         }
 
@@ -774,24 +779,28 @@ public static partial class NibrsIncidentCheck
                     continue;
                 var described = NibrsPropertySegments.EntriesOf(segment, description, entries);
 
-                // RMS-014: a code with some values unknown and some known reports the known total (D3). A folded 77 is read
-                // code by code, as D2 totals it; the codes whose value the FBI fixes are RMS-015's.
+                // RMS-014: a code with some values known and others unknown or not recorded reports the known total (D3). A
+                // folded 77 is read code by code, as D2 totals it; the codes whose value the FBI fixes are RMS-015's.
                 var partly = described
                     .Where(e => !NibrsPropertySegments.FixedValues.ContainsKey(e.DescriptionCode))
                     .GroupBy(e => e.DescriptionCode, StringComparer.Ordinal)
-                    .Where(g => g.Any(e => e.IsValueUnknown) && g.Any(HasRecordedValue))
+                    .Where(g => g.Any(HasRecordedValue) && !g.All(HasRecordedValue))
                     .SelectMany(g => g)
                     .ToList();
                 if (partly.Count > 0)
                 {
-                    var unknown = partly.Where(e => e.IsValueUnknown).OrderBy(e => e.ItemNumber).ToList();
+                    var missing = partly.Where(e => !HasRecordedValue(e)).OrderBy(e => e.ItemNumber).ToList();
+                    var unknown = missing.Where(e => e.IsValueUnknown).Select(e => e.ItemNumber).ToList();
+                    var blank = missing.Where(e => !e.IsValueUnknown).Select(e => e.ItemNumber).ToList();
                     var known = partly.Where(HasRecordedValue).ToList();
+                    var parts = new[] { (unknown, "unknown"), (blank, "not recorded") }.Where(p => p.Item1.Count > 0)
+                        .Select(p => $"{p.Item2} for {Items(p.Item1)}");
                     AddPropertyDescription(findings, entries, "RMS-014", segment, description,
-                        $"The value is unknown for {Items(unknown.Select(e => e.ItemNumber))} and known for {Items(known.Select(e => e.ItemNumber))}. "
+                        $"The value is {string.Join(", ", parts)} and known for {Items(known.Select(e => e.ItemNumber))}. "
                         + $"NIBRS takes one value per description, so the report counts only the known values "
-                        + $"({Dollars(known.Sum(e => e.Value!.Value))}). Record a value or an estimate on the {(unknown.Count == 1 ? "item" : "items")} "
-                        + "whose value is unknown if one can be made.",
-                        unknown);
+                        + $"({Dollars(known.Sum(e => e.Value!.Value))}). Record a value or an estimate on the {(missing.Count == 1 ? "item" : "items")} "
+                        + "without one if it can be made.",
+                        missing);
                 }
 
                 // RMS-015: a value recorded on a code whose value the FBI fixes (D3), which the report does not send.
@@ -839,7 +848,10 @@ public static partial class NibrsIncidentCheck
                     + (category is "Weight" or "Capacity"
                         ? "; recorded in a larger unit (KG rather than GM, for example), the same amount takes fewer digits."
                         : "."),
-                    DrugItems(seizedDrugItems, l => l.DrugType == drug.DrugType && NibrsCodes.MeasurementCategory(l.Measurement) == category));
+                    DrugItems(seizedDrugItems, l => l.DrugType == drug.DrugType
+                                                    && (category is "Weight" or "Capacity"
+                                                        ? NibrsCodes.MeasurementCategory(l.Measurement) == category
+                                                        : l.Measurement == drug.Measurement)));
             }
         }
 
@@ -854,10 +866,13 @@ public static partial class NibrsIncidentCheck
         }
 
         // RMS-018: a drug type partly at the lab (XX) and partly measured, in a drug case: only the measured quantity is
-        // reported (D6). The finding names the items holding the XX lines, which are the ones to update.
+        // reported (D6). Outside Texas a drug type past the first two of more than three entries is only part of the X, so
+        // nothing of it is reported and there is nothing to say. The finding names the items holding the XX lines.
         if (drugCase && seized is not null && seizedDrugs is not null)
         {
-            foreach (var drugType in NibrsPropertyDrugs.PartlyAtTheLab(seizedDrugItems.SelectMany(e => e.DrugLineList)))
+            var reportedTypes = seized.Drugs.Select(d => d.DrugType).ToHashSet(StringComparer.Ordinal);
+            foreach (var drugType in NibrsPropertyDrugs.PartlyAtTheLab(seizedDrugItems.SelectMany(e => e.DrugLineList))
+                         .Where(t => texas || reportedTypes.Contains(t)))
             {
                 var atTheLab = DrugItems(seizedDrugItems, l => l.DrugType == drugType && l.Measurement == NibrsCodes.MeasurementNotReported);
                 AddPropertyDescription(findings, entries, "RMS-018", seized, seizedDrugs,
@@ -874,15 +889,17 @@ public static partial class NibrsIncidentCheck
         var linked = context.LinkedRecordPropertyCount;
         if (linked > 0 && propertyOffenses.Count > 0)
         {
+            // The count stays out of the message: it is taken past the arrests' and citations' restrictions (D12).
             Add(findings, "RMS-019", PropertySegment, null, "Linked arrests and citations",
-                $"{Count(linked, "item on an arrest or citation linked to this incident is", "items on the arrests and citations linked to this incident are")} "
-                + "in a NIBRS role (stolen, recovered or seized, for example), and NIBRS reports only the incident's own property. If "
-                + "the property belongs to an offense on this incident, add it to the incident's property as well.");
+                "Property on an arrest or citation linked to this incident is in a NIBRS role (stolen, recovered or seized, for "
+                + "example), and NIBRS reports only the incident's own property. If the property belongs to an offense on this "
+                + "incident, add it to the incident's property as well.");
         }
 
         // RMS-020: an answer of None or Unknown on a completed offense beside reported items of a loss type the offense allows
         // (078's lists). Only the officer knows whether both are right (D8). An answer 081 rejects, and a 35A answered None
-        // beside seized drugs (RMS-013), are reported there. Seized items another drug offense on the incident accounts for by
+        // beside seized drugs (RMS-013), are reported there; a 35A whose None lists the drugs not seized (D10) answers for those
+        // drugs, whatever else was seized (the buyer's cash in a reverse sting, for example). Seized items another drug offense on the incident accounts for by
         // their description (387's reading: drug equipment is the 35B's, drugs the 35A's) are not read against the other, nor
         // the ones 387 reports when the 35A or 35B is the only offense that involves property.
         var codes = offenses.Select(o => o.OffenseCode).ToHashSet(StringComparer.Ordinal);
@@ -890,8 +907,9 @@ public static partial class NibrsIncidentCheck
         foreach (var offense in propertyOffenses.Where(o => (o.PropertyLoss is NibrsCodes.LossNone or NibrsCodes.LossUnknown)
                                                             && CountsAsCompleted(o.AttemptedCompleted)))
         {
+            var drugsNone = offense.OffenseCode == NibrsPropertySegments.DrugViolations && offense.PropertyLoss == NibrsCodes.LossNone;
             if (!NibrsOffenseFields.PropertyLossAnswers(offense.OffenseCode, offense.AttemptedCompleted).Any(c => c.Code == offense.PropertyLoss)
-                || (offense.OffenseCode == NibrsPropertySegments.DrugViolations && offense.PropertyLoss == NibrsCodes.LossNone && seizedDrugItems.Count > 0)
+                || (drugsNone && (seizedDrugItems.Count > 0 || offense.DrugTypesNotSeizedCodes.Count > 0))
                 || !CompletedOffenseLossTypes.TryGetValue(offense.OffenseCode, out var allowed))
                 continue;
             var othersCode = offense.OffenseCode switch

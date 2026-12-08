@@ -194,6 +194,11 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(stolen, Assert.Single(context.Property!).InvolvementId);
         Assert.Equal(1, context.LinkedRecordPropertyCount);
 
+        // An item the incident reports itself is not counted again: the laptop, stolen on the incident, seized at the arrest.
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, laptop, await Role("6"), null,
+            new ReportPropertyFactsInput { Value = 1_000 }));
+        Assert.Equal(1, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
+
         // The same for a reader the arrest is hidden from (restricted Sensitive, which they do not qualify for), and for the
         // outbox processor (D12): counted from the links, past the arrests' Visibility filter.
         ActWith(new HashSet<string> { Permissions.ArrestRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
