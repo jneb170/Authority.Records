@@ -5225,6 +5225,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("NibrsDrugPriority")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("timestamp with time zone");
 
@@ -11306,6 +11310,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .IsRequired()
                                 .HasMaxLength(10)
                                 .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("DrugTypesNotSeized")
+                                .HasMaxLength(5)
+                                .HasColumnType("character varying(5)");
 
                             b1.Property<Guid>("IncidentId")
                                 .HasColumnType("uuid");

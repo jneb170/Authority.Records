@@ -239,7 +239,7 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var attempt = KnifeAssault with { AttemptedCompleted = "A", Weapons = [] };
         var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "120", attempt));
 
-        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8"));
+        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8", null));
         Assert.Equal("8", await StoredPropertyLossAsync(incidentId));
 
         await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "120", attempt with { LocationType = "13" }));
@@ -248,9 +248,82 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "13A", KnifeAssault));
         Assert.Null(await StoredPropertyLossAsync(incidentId));
 
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
         Assert.Equal(Incident.PropertyLossNotUsedRefusal, refused.Code);
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "7")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "7", null)));
+    }
+
+    [Fact]
+    public async Task A_35as_drug_types_not_seized_are_saved_with_its_answer_kept_by_the_offense_save_and_cleared_on_reclassification()
+    {
+        // Roadmap 1.10N, D10: through the property answer's own command, so the offense save leaves them alone.
+        var incidentId = await CreateIncidentAsync(open: false);
+        var drugCase = new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], LocationType = "13", CriminalActivities = ["P"] };
+        var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "35A", drugCase));
+
+        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", ["e", "A"]));
+        Assert.Equal(("1", "A,E"), await StoredAnswerAsync(incidentId));
+
+        await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "35A", drugCase with { LocationType = "18" }));
+        Assert.Equal(("1", "A,E"), await StoredAnswerAsync(incidentId));
+
+        await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "35B", drugCase));
+        Assert.Equal(("1", (string?)null), await StoredAnswerAsync(incidentId));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", ["E"])));
+        Assert.Equal(Incident.DrugsNotSeizedNotAllowedRefusal, refused.Code);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8", ["E"])));
+    }
+
+    private async Task<(string? Loss, string? DrugTypes)> StoredAnswerAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var offense = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Offenses.Single();
+        return (offense.PropertyLoss, offense.DrugTypesNotSeized);
+    }
+
+    [Fact]
+    public async Task The_drug_types_reported_first_are_saved_needing_the_editors_lock_and_stay_in_their_agency()
+    {
+        // Roadmap 1.10N, D7 and D16.
+        var incidentId = await CreateIncidentAsync(open: true);
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E", "a"]));
+        Assert.Equal("E,A", await StoredDrugPriorityAsync(incidentId));
+
+        await Send(new Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock.ReleaseIncidentLockCommand(incidentId));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, [])));
+        Assert.Equal("record.lock.required", ex.Code);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["X"])));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, [])));
+        Assert.Equal("E,A", await StoredDrugPriorityAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task The_nibrs_context_carries_the_agencys_drug_order_and_otherwise_the_states_default()
+    {
+        // Roadmap 1.10N, D7: the projection ranks drug entries past three by this order, after the incident's choice.
+        var incidentId = await CreateIncidentAsync(open: false);
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+
+        Assert.Equal(NibrsDrugPriorities.Texas, (await Modules.Records.Application.Incidents.Nibrs.IncidentNibrsContext.BuildAsync(db, incident, default)).DrugPriority);
+
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.NibrsDrugPriority, "E,A,B,C,D,F,G,H,I,J,K,L,M,N,O,P,U"));
+        // Another agency's order is never read.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.NibrsDrugPriority, "U,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P"));
+        await db.SaveChangesAsync();
+
+        var context = await Modules.Records.Application.Incidents.Nibrs.IncidentNibrsContext.BuildAsync(db, incident, default);
+        Assert.Equal(["E", "A", "B"], context.DrugPriorityList.Take(3));
+    }
+
+    private async Task<string?> StoredDrugPriorityAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).NibrsDrugPriority;
     }
 
     private async Task<string?> StoredPropertyLossAsync(Guid incidentId)
@@ -268,11 +341,11 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "220", KnifeAssault with { Weapons = [] }));
         await Send(new Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock.ReleaseIncidentLockCommand(incidentId));
 
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
         Assert.Equal("record.lock.required", ex.Code);
 
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null)));
     }
 
     [Fact]

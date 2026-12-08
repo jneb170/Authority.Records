@@ -37,7 +37,7 @@ public sealed class NibrsPropertySegmentsTests
     private static Incident Burglary(string attemptedCompleted = "C") => IncidentWith(("220", attemptedCompleted));
 
     private static IReadOnlyList<NibrsPropertySegment> Build(Incident incident, params NibrsPropertyEntry[] entries) =>
-        NibrsPropertySegments.Build(incident, entries);
+        NibrsPropertySegments.Build(incident, entries, NibrsDrugPriorities.National);
 
     private static NibrsPropertySegment Only(IReadOnlyList<NibrsPropertySegment> segments, string lossType) =>
         Assert.Single(segments, s => s.LossType == lossType);
@@ -465,9 +465,9 @@ public sealed class NibrsPropertySegmentsTests
     {
         var incident = IncidentWith(("220", "C"), ("23H", "A"), ("120", "A"));
         var offenses = incident.Offenses.ToDictionary(o => o.OffenseCode);
-        incident.SetOffensePropertyLoss(offenses["220"].Id, "1", Context);
-        incident.SetOffensePropertyLoss(offenses["23H"].Id, "8", Context);
-        incident.SetOffensePropertyLoss(offenses["120"].Id, "8", Context);
+        incident.SetOffensePropertyLoss(offenses["220"].Id, "1", null, Context);
+        incident.SetOffensePropertyLoss(offenses["23H"].Id, "8", null, Context);
+        incident.SetOffensePropertyLoss(offenses["120"].Id, "8", null, Context);
 
         var segments = Build(incident, Entry(Counterfeited, "22", 0));
 
@@ -511,7 +511,7 @@ public sealed class NibrsPropertySegmentsTests
     public void D9_an_explicit_answer_replaces_the_derived_none()
     {
         var incident = IncidentWith(("220", "A"));
-        incident.SetOffensePropertyLoss(incident.Offenses.Single().Id, "8", Context);
+        incident.SetOffensePropertyLoss(incident.Offenses.Single().Id, "8", null, Context);
 
         Assert.Equal(["8"], Build(incident).Select(s => s.LossType));
     }

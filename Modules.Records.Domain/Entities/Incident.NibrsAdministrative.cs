@@ -17,12 +17,15 @@ public sealed partial class Incident
     public const int ClearanceReasonMaxLength = 500;
 
     /// <summary>
-    /// The administrative segment's columns and the Texas family violence override: saved by their own commands
-    /// (the NIBRS section, an exceptional clearance), not by the incident's save, so they do not move its content
-    /// version (1.25 PR 5).
+    /// The administrative segment's columns, the Texas family violence override and the drug types reported first
+    /// (roadmap 1.10N): saved by their own commands (the NIBRS section, an exceptional clearance), not by the incident's
+    /// save, so they do not move its content version (1.25 PR 5).
     /// </summary>
     private static readonly HashSet<string> NibrsAdministrativeColumns =
-        [nameof(CargoTheft), nameof(ExceptionalClearance), nameof(ExceptionalClearanceDate), nameof(TexasFamilyViolenceOverride)];
+    [
+        nameof(CargoTheft), nameof(ExceptionalClearance), nameof(ExceptionalClearanceDate), nameof(TexasFamilyViolenceOverride),
+        nameof(NibrsDrugPriority),
+    ];
 
     /// <summary>
     /// The review columns (roadmap 1.1): a review step, or a change in an amendment sending the report back for approval

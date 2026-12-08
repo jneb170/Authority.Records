@@ -5,8 +5,9 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// <summary>
 /// Derives an incident's Property Segments (Level 3, DE 14 to DE 19) from the property on the report and the offenses'
 /// answers (roadmap 1.10N, specification "From property entries to Property Segments", decisions D1 to D5, D8 and D9).
-/// Pure: it reads the incident's offenses and the entries the application layer loads (D11, D12), nothing else. The drug
-/// entries (DE 20 to 22, D6, D7, D10) are 1.10N PR 2b's; until then every segment's <c>Drugs</c> is empty.
+/// Pure: it reads the incident's offenses, their answers and its drug choice, the entries and the agency's drug order the
+/// application layer loads (D11, D12), nothing else. The drug entries (DE 20 to 22, D6, D7, D10) come from
+/// <see cref="NibrsPropertyDrugs"/>.
 /// </summary>
 public static class NibrsPropertySegments
 {
@@ -40,12 +41,18 @@ public static class NibrsPropertySegments
     /// <summary>
     /// The incident's Property Segments, one per loss type in DE 14 order: those of <paramref name="entries"/> in an
     /// official role (D1), and the None and Unknown segments of the offenses' answers (D8) or, when every property offense
-    /// is attempted and nothing else applies, the derived None (D9). Empty when the incident reports no property.
+    /// is attempted and nothing else applies, the derived None (D9). Empty when the incident reports no property. In a drug
+    /// case the Seized segment carries the drug entries of its seized drugs (D6), past three the two first in the
+    /// incident's choice and then <paramref name="drugPriority"/>, the agency's order (D7); the None segment of a 35A
+    /// answered None carries the drug types it did not seize (D10).
     /// </summary>
-    public static IReadOnlyList<NibrsPropertySegment> Build(Incident incident, IReadOnlyList<NibrsPropertyEntry> entries)
+    public static IReadOnlyList<NibrsPropertySegment> Build(
+        Incident incident, IReadOnlyList<NibrsPropertyEntry> entries, IReadOnlyList<string> drugPriority)
     {
         ArgumentNullException.ThrowIfNull(incident);
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(drugPriority);
+        var priority = NibrsDrugPriorities.Effective(incident.NibrsDrugPriorityCodes, drugPriority);
 
         var propertyOffenses = incident.Offenses.Where(o => NibrsIncidentCheck.PropertyOffenses.Contains(o.OffenseCode)).ToList();
         var stolenVehicleCase = HasCompleted(incident, MotorVehicleTheft);
@@ -67,7 +74,7 @@ public static class NibrsPropertySegments
         IReadOnlySet<string> stolenReported = NoCodes;
         if (byLoss.TryGetValue(NibrsCodes.LossStolen, out var stolen))
         {
-            var stolenSegment = Segment(NibrsCodes.LossStolen, stolen, stolenVehicleCase, drugCase, NoCodes, NoCodes, out stolenFolded);
+            var stolenSegment = Segment(NibrsCodes.LossStolen, stolen, stolenVehicleCase, drugCase, priority, NoCodes, NoCodes, out stolenFolded);
             segments[NibrsCodes.LossStolen] = stolenSegment;
             stolenReported = stolenSegment.Descriptions.Select(d => d.Code).Where(c => c != OtherDescription).ToHashSet(StringComparer.Ordinal);
         }
@@ -77,7 +84,7 @@ public static class NibrsPropertySegments
             if (lossType == NibrsCodes.LossStolen)
                 continue;
             var recovered = lossType == NibrsCodes.LossRecovered;
-            segments[lossType] = Segment(lossType, lossEntries, stolenVehicleCase, drugCase,
+            segments[lossType] = Segment(lossType, lossEntries, stolenVehicleCase, drugCase, priority,
                 recovered ? stolenFolded : NoCodes, recovered ? stolenReported : NoCodes, out _);
         }
 
@@ -90,6 +97,14 @@ public static class NibrsPropertySegments
             .ToList();
         foreach (var answer in answers)
             segments[answer!] = NotInvolved(answer!);
+
+        // D10: a 35A answered None reports the drug types it did not seize on the None segment (352, 392). The answer is
+        // read only from a 35A answered None, whatever else stored it.
+        if (segments.TryGetValue(NibrsCodes.LossNone, out var none)
+            && propertyOffenses.FirstOrDefault(o => o.OffenseCode == DrugViolations && o.PropertyLoss == NibrsCodes.LossNone) is { } notSeized)
+        {
+            segments[NibrsCodes.LossNone] = none with { Drugs = NibrsPropertyDrugs.NotSeized(notSeized.DrugTypesNotSeizedCodes) };
+        }
 
         // D9: every property offense attempted, nothing reported and nothing answered: an attempt took nothing (077).
         if (segments.Count == 0 && propertyOffenses.Count > 0 && propertyOffenses.All(o => NibrsIncidentCheck.IsAttempted(o.AttemptedCompleted)))
@@ -112,6 +127,7 @@ public static class NibrsPropertySegments
         IReadOnlyList<NibrsPropertyEntry> entries,
         bool stolenVehicleCase,
         bool drugCase,
+        IReadOnlyList<string> drugPriority,
         IReadOnlySet<string> foldFirst,
         IReadOnlySet<string> foldLast,
         out IReadOnlySet<string> folded)
@@ -140,12 +156,20 @@ public static class NibrsPropertySegments
             return count > 0 ? count : null;
         }
 
+        // D6: DE 20 to 22 only in the Seized segment's description 10 while a completed 35A is on the incident; drug lines
+        // anywhere else are kept on the record and not reported.
+        IReadOnlyList<NibrsDrugEntry> drugs = drugCase && lossType == NibrsCodes.LossSeized
+            ? NibrsPropertyDrugs.Reported(
+                NibrsPropertyDrugs.Entries(entries.Where(e => e.DescriptionCode == NibrsCodes.PropertyDrugs).SelectMany(e => e.DrugLineList)),
+                drugPriority)
+            : [];
+
         return new NibrsPropertySegment(
             lossType,
             reported.OrderBy(d => d.Code, StringComparer.Ordinal).ToList(),
             Vehicles(NibrsCodes.LossStolen),
             Vehicles(NibrsCodes.LossRecovered),
-            []);
+            drugs);
     }
 
     /// <summary>One description (DE 15) of a loss type: the total value (D3) and, for a recovery, the earliest date (D4).</summary>
