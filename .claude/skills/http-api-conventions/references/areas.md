@@ -187,5 +187,11 @@ The general rules in `SKILL.md` apply to all of them.
   `NibrsOffenseFields`, `TexasNibrsCodes`), never copied into the endpoint or the screen; its `texas` part is null outside
   Texas. A new rule a screen needs goes into those tables and this read, not into the client. Each finding's
   `sourceLabel` (`NibrsRules.Describe`) names its source.
+- **Property** (roadmap 1.10N PR 3): the view's `property` needs `property.read` and is `withheld: true` with no segments
+  without it, never an empty list; the offenses' answers stay. `PUT .../offenses/{offenseId}/property-loss` and `PUT
+  .../drug-priority` follow the segment rules above (lock, review freeze, a child not on the incident a 404); their list
+  entries are codes, a blank one a 400. `POST /nibrs/reports/recheck` re-evaluates the reports the caller's work queue
+  reaches (`nibrs.report`) and answers `checked` and `changed`. A report drawing on property items gives its
+  `currentFingerprint`, and takes an acceptance, only from a reader of property.
 - **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
   the API earlier as a number.

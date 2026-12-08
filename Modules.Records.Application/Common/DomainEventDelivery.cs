@@ -34,6 +34,13 @@ public static class DomainEventDelivery
     }
 
     /// <summary>
+    /// True while a save delivers its own events (in the saving user's scope); false in the outbox processor's delivery and
+    /// anywhere else. A handler whose work is too large for the saving request (the NIBRS tracker re-checking an agency's
+    /// reports after a setting change) leaves it to the processor with <see cref="LeaveToOutbox"/> when this is true.
+    /// </summary>
+    public static bool InSaveDelivery => Current.Value is not null;
+
+    /// <summary>
     /// Called by a handler that could not do all of the event's work in this scope: the event is left in the outbox
     /// for the processor to deliver again.
     /// </summary>

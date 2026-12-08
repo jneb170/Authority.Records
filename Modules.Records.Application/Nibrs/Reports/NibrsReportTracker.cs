@@ -19,6 +19,8 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// (<see cref="NibrsReportState.ApplyCurrent"/>). The reports an arrest's or citation's event affects are the Group B
 /// report of its apprehension and every incident any record of the apprehension is linked to, since DE 40 and DE 44
 /// can change on all of them; an incident's event affects its own report and, through its linked records, the same.
+/// An incident's property event affects its own report (roadmap 1.10N, D14), and a change of the setting that orders the
+/// drugs reported first, or of the state whose default it is, every accepted report of the agency.
 /// </summary>
 /// <remarks>
 /// <para>Idempotent: it compares fingerprints and never counts events, so a second delivery by the outbox processor,
@@ -76,7 +78,16 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     INotificationHandler<CitationLinkedToIncidentDomainEvent>,
     INotificationHandler<CitationUnlinkedFromIncidentDomainEvent>,
     INotificationHandler<IncidentArrestLinkReportingChangedDomainEvent>,
-    INotificationHandler<IncidentCitationLinkReportingChangedDomainEvent>
+    INotificationHandler<IncidentCitationLinkReportingChangedDomainEvent>,
+    // Property (roadmap 1.10N, D14): an incident's property entries; the offense answers and the drug choice raise
+    // IncidentNibrsSegmentChangedDomainEvent. The agency's drug order, and its state, whose default order it follows.
+    INotificationHandler<InvolvementLinkedDomainEvent>,
+    INotificationHandler<InvolvementUnlinkedDomainEvent>,
+    INotificationHandler<InvolvementUpdatedDomainEvent>,
+    INotificationHandler<PropertyInvolvementDetailsUpdatedDomainEvent>,
+    INotificationHandler<ReportPropertySnapshotRefreshedDomainEvent>,
+    INotificationHandler<AgencyConfigurationSetDomainEvent>,
+    INotificationHandler<AgencyConfigurationDeletedDomainEvent>
 {
     public Task Handle(IncidentNibrsSegmentChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentDetailsUpdatedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
@@ -126,6 +137,96 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     public Task Handle(CitationUnlinkedFromIncidentDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], citations: [e.CitationId], ct: ct);
     public Task Handle(IncidentArrestLinkReportingChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], arrests: [e.ArrestId], ct: ct);
     public Task Handle(IncidentCitationLinkReportingChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], citations: [e.CitationId], ct: ct);
+
+    // ---- Property (roadmap 1.10N, D14) ----
+
+    /// <summary>An item linked to a report, or moved to another role (which links a new involvement and unlinks the old).</summary>
+    public Task Handle(InvolvementLinkedDomainEvent e, CancellationToken ct) => IncidentPropertyAsync(e.IndexType, e.OwnerType, e.OwnerId, ct);
+
+    public Task Handle(InvolvementUnlinkedDomainEvent e, CancellationToken ct) => IncidentPropertyAsync(e.IndexType, e.OwnerType, e.OwnerId, ct);
+
+    public Task Handle(PropertyInvolvementDetailsUpdatedDomainEvent e, CancellationToken ct) =>
+        IncidentPropertyAsync(MasterIndexTypes.Property, e.OwnerType, e.OwnerId, ct);
+
+    public Task Handle(ReportPropertySnapshotRefreshedDomainEvent e, CancellationToken ct) =>
+        IncidentPropertyAsync(MasterIndexTypes.Property, e.OwnerType, e.OwnerId, ct);
+
+    /// <summary>
+    /// An entry's date changed (DE 17 for a recovery). The event names no report, so the involvement is read by its id
+    /// (unlinked ones too, through the jurisdiction and, in a request, the agency filter) to find it. One the request cannot
+    /// read is another agency's: its share is the outbox processor's.
+    /// </summary>
+    public async Task Handle(InvolvementUpdatedDomainEvent e, CancellationToken ct)
+    {
+        if (e.IndexType != MasterIndexTypes.Property)
+            return;
+
+        var jurisdictionId = tenant.GetJurisdictionId();
+        var owner = await db.PropertyInvolvements.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => x.Id == e.InvolvementId && x.JurisdictionId == jurisdictionId)
+            .Select(x => new { x.OwnerType, x.OwnerId })
+            .FirstOrDefaultAsync(ct);
+        if (owner is null)
+        {
+            DomainEventDelivery.LeaveToOutbox();
+            return;
+        }
+
+        await IncidentPropertyAsync(MasterIndexTypes.Property, owner.OwnerType, owner.OwnerId, ct);
+    }
+
+    /// <summary>
+    /// A property event re-evaluates its incident's report (D14). Property on an arrest or a citation is never reported (D1),
+    /// so an event about it does nothing; nor does an event of another index.
+    /// </summary>
+    private Task IncidentPropertyAsync(string indexType, string ownerType, Guid ownerId, CancellationToken ct) =>
+        indexType == MasterIndexTypes.Property && ownerType == InvolvementOwnerTypes.Incident
+            ? TrackAsync(incidents: [ownerId], ct: ct)
+            : Task.CompletedTask;
+
+    public Task Handle(AgencyConfigurationSetDomainEvent e, CancellationToken ct) =>
+        SettingAsync(e.JurisdictionId, e.AgencyId, e.Key, e.Value, e.PreviousValue, ct);
+
+    public Task Handle(AgencyConfigurationDeletedDomainEvent e, CancellationToken ct) =>
+        SettingAsync(e.JurisdictionId, e.AgencyId, e.Key, null, e.PreviousValue, ct);
+
+    /// <summary>The settings a change of which re-evaluates every accepted report of the agency.</summary>
+    public static readonly IReadOnlySet<string> SettingsEveryReportFollows = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // Unlike the ORI, the effective drug order is part of the projection (D7, D14): it picks the two drug types
+        // reported first past three drug entries.
+        ConfigurationKeys.NibrsDrugPriority,
+        // The state: its profile is the drug order's default while the agency sets none (D14), and it decides the Texas
+        // segments. Any change is re-checked, whether or not the agency sets its own order: a report whose projection
+        // did not move is left as it is.
+        ConfigurationKeys.AgencyState,
+    };
+
+    /// <summary>
+    /// A setting the projection reads changed: every accepted report of that agency is re-evaluated, as the re-check
+    /// command does (D14). That is the agency's whole set of reports, too much for the saving request, so a save's own
+    /// delivery leaves it to the outbox processor, which runs it in the background, jurisdiction-wide and inside the
+    /// setting's agency (<see cref="DomainEventDelivery.LeaveToOutbox"/>).
+    /// </summary>
+    private async Task SettingAsync(Guid jurisdictionId, Guid agencyId, string key, string? value, string? previous, CancellationToken ct)
+    {
+        if (!SettingsEveryReportFollows.Contains(key) || string.Equals(value, previous, StringComparison.Ordinal))
+            return;
+
+        // An agency the state accepted no report of (most, until 1.15 sends files) has nothing to re-check. Asked past the
+        // agency filter, which in a request is the saving user's: it decides, and reads nothing of the rows.
+        if (!await db.NibrsReportStates.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && s.Status != NibrsReportStatus.Deleted, ct))
+            return;
+
+        if (DomainEventDelivery.InSaveDelivery)
+        {
+            DomainEventDelivery.LeaveToOutbox();
+            return;
+        }
+
+        await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, ct);
+    }
 
     private async Task TrackAsync(Guid[]? incidents = null, Guid[]? arrests = null, Guid[]? citations = null, CancellationToken ct = default)
     {
