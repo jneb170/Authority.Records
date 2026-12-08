@@ -20,7 +20,8 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// report of its apprehension and every incident any record of the apprehension is linked to, since DE 40 and DE 44
 /// can change on all of them; an incident's event affects its own report and, through its linked records, the same.
 /// An incident's property event affects its own report (roadmap 1.10N, D14), and a change of the setting that orders the
-/// drugs reported first, or of the state whose default it is, every accepted report of the agency.
+/// drugs reported first, of the state whose default it is, or of another setting the projection reads (cargo theft, the
+/// time zone, the arrest type map: <see cref="SettingsEveryReportFollows"/>), every accepted report of the agency.
 /// </summary>
 /// <remarks>
 /// <para>Idempotent: it compares fingerprints and never counts events, so a second delivery by the outbox processor,
@@ -200,6 +201,12 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
         // segments. Any change is re-checked, whether or not the agency sets its own order: a report whose projection
         // did not move is left as it is.
         ConfigurationKeys.AgencyState,
+        // The other settings AgencyNibrsSettings gives the projection (every change that can alter a projection must
+        // reach the tracker, 1.2 section 5): DE 2A is reported only while the agency reports cargo theft, the time zone
+        // decides an agency-local DE 3 (and the arrest dates), and the arrest type map decides DE 43.
+        ConfigurationKeys.NibrsReportsCargoTheft,
+        ConfigurationKeys.TimeZoneId,
+        ConfigurationKeys.NibrsArrestTypeMap,
     };
 
     /// <summary>

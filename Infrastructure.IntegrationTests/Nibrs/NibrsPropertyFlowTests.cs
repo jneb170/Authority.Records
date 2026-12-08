@@ -361,6 +361,23 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
     }
 
+    [Fact]
+    public async Task A_change_of_another_setting_the_projection_reads_re_evaluates_the_agencys_reports()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await Send(new SetIncidentCargoTheftCommand(incidentId, false));
+        await AcceptAsync(incidentId);
+
+        // DE 2A is reported only while the agency reports cargo theft: turning it off changes the Administrative Segment.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "No"));
+        await DeliverOutboxAsync();
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(incidentId)).Status);
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "Yes"));
+        await DeliverOutboxAsync();
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
+    }
+
     // ---------------------------------------------------------------------
     // The re-check (D14)
     // ---------------------------------------------------------------------

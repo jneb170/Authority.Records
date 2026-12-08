@@ -1389,6 +1389,9 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var first = await JsonAsync(await client.PostAsync("/api/v1/nibrs/reports/recheck"));
         Assert.Equal((1, 0), (first.GetProperty("checked").GetInt32(), first.GetProperty("changed").GetInt32()));
         Assert.Equal("Accepted", (await ReportStatusAsync(client, id)).GetProperty("status").GetString());
+
+        var second = await JsonAsync(await client.PostAsync("/api/v1/nibrs/reports/recheck"));
+        Assert.Equal((1, 0), (second.GetProperty("checked").GetInt32(), second.GetProperty("changed").GetInt32()));
     }
 
     [Fact]
