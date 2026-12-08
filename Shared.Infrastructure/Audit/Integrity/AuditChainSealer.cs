@@ -72,13 +72,24 @@ public sealed class AuditChainSealer(
         public long? FirstInBatch { get; set; }
     }
 
+    private long _caughtUpTicks = time.GetUtcNow().UtcDateTime.Ticks;
+
+    /// <summary>
+    /// When a batch last found less than a full batch to deal with, so nothing more was waiting (roadmap 1.4 PR 5e): rows
+    /// waiting more than 15 minutes while this is older open an alert. Counted from the start of the process.
+    /// </summary>
+    public DateTime CaughtUpUtc => new(Interlocked.Read(ref _caughtUpTicks), DateTimeKind.Utc);
+
     /// <summary>Seals up to <see cref="BatchSize"/> rows; returns how many it dealt with. A full batch means there may be more.</summary>
     public async Task<int> SealBatchAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            return await SealOnceAsync(cancellationToken);
+            var dealt = await SealOnceAsync(cancellationToken);
+            if (dealt < BatchSize)
+                Interlocked.Exchange(ref _caughtUpTicks, time.GetUtcNow().UtcDateTime.Ticks);
+            return dealt;
         }
         finally
         {
@@ -212,18 +223,74 @@ public sealed class AuditChainSealer(
 
         await MoveHeadsAsync(auth, tails, alteredHeads, epoch.Number, key, cancellationToken);
         await ReportAlteredHeadsAsync(alteredHeads, epoch.Number, cancellationToken);
-        // One break per chain and kind in a batch, at its first entry, however many rows it covers: a day of rows written
-        // by an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand.
+        // One break per run of rows flagged alike, at its first entry, however many rows it covers: a day of rows written by
+        // an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand. A run is the
+        // rows of one chain with one flag at consecutive entries, as the verifier and retention read it (PR 5e); one that goes
+        // on from the entry before this batch, whose run's break is still open, is part of that break, so a run spanning
+        // batches is one break and one alert (review round 1). Rows added after that break was acknowledged are a break of
+        // their own: an acknowledgement covers the run as it was (review round 3). Rows given a sequence from outside are one
+        // break per batch.
         foreach (var group in found.GroupBy(f => (f.ChainId, f.Kind)))
         {
-            var first = group.First();
-            var count = group.Count();
-            var detail = count == 1
-                ? first.Detail
-                : $"{count} entries, from {first.Sequence} to {group.Last().Sequence}. The first: {first.Detail}";
-            await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken);
+            var flag = group.Key.Kind switch
+            {
+                AuditBreakKinds.UnauthenticatedInsert => AuditSealFlags.Unauthenticated,
+                AuditBreakKinds.KeyUnavailable => AuditSealFlags.Unverified,
+                _ => null,
+            };
+            foreach (var runOf in flag is null ? [group.ToList()] : Runs(group.ToList()))
+            {
+                var first = runOf[0];
+                if (flag is not null && await ContinuesOpenRunAsync(db, auth, first.ChainId, epoch.Number, first.Kind, flag, first.Sequence, cancellationToken))
+                    continue;
+                var count = runOf.Count;
+                var detail = count == 1
+                    ? first.Detail
+                    : $"{count} entries, from {first.Sequence} to {runOf[^1].Sequence}. The first: {first.Detail}";
+                await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken,
+                    fingerprint: await AuditIntegrityReads.FingerprintAtAsync(db, first.ChainId, first.Sequence, cancellationToken));
+            }
         }
         return ids.Count;
+
+        static IEnumerable<List<(string ChainId, long Sequence, string Kind, string Detail)>> Runs(
+            List<(string ChainId, long Sequence, string Kind, string Detail)> rows)
+        {
+            var current = new List<(string ChainId, long Sequence, string Kind, string Detail)>();
+            foreach (var row in rows.OrderBy(r => r.Sequence))
+            {
+                if (current.Count > 0 && row.Sequence != current[^1].Sequence + 1)
+                {
+                    yield return current;
+                    current = [];
+                }
+                current.Add(row);
+            }
+            if (current.Count > 0)
+                yield return current;
+        }
+    }
+
+    /// <summary>
+    /// Whether the rows from <paramref name="from"/> go on from a run of rows flagged <paramref name="flag"/> whose break is
+    /// recorded inside it and still open: the nearest record of <paramref name="kind"/> before them, genuine and not
+    /// acknowledged, with every entry from it up to them flagged alike.
+    /// </summary>
+    private async Task<bool> ContinuesOpenRunAsync(
+        AppDbContext db, AuthDbContext auth, string chainId, int epoch, string kind, string flag, long from, CancellationToken cancellationToken)
+    {
+        var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking().Where(r => r.ChainId == chainId);
+        if (from < 2 || await rows.Where(r => r.ChainSequence == from - 1).Select(r => r.SealFlag).FirstOrDefaultAsync(cancellationToken) != flag)
+            return false;
+        var record = await auth.AuditChainBreaks.AsNoTracking()
+            .Where(b => b.ChainId == chainId && b.Epoch == epoch && b.Kind == kind && b.Sequence < from)
+            .OrderByDescending(b => b.Sequence)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (record is null || record.AcknowledgedUtc is not null || !await AuditBreakReporter.ChecksOutAsync(keys, record, cancellationToken))
+            return false;
+        var start = record.Sequence;
+        var flagged = await rows.LongCountAsync(r => r.ChainSequence >= start && r.ChainSequence < from && r.SealFlag == flag, cancellationToken);
+        return flagged == from - start;
     }
 
     /// <summary>

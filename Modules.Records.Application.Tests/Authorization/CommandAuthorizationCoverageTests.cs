@@ -43,13 +43,20 @@ public sealed class CommandAuthorizationCoverageTests
     [MemberData(nameof(Queries))]
     public void Every_query_requires_a_known_permission(Type query) => Every_command_requires_a_known_permission(query);
 
+    /// <summary>
+    /// Super's requests: the cross-jurisdiction audit log and its integrity status (reads), and acknowledging an alert on a
+    /// log the agencies share (roadmap 1.4 PR 5e, D20). Each needs a super.* permission only Super holds.
+    /// </summary>
+    private static readonly string[] SuperRequests =
+        ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand"];
+
     [Theory]
     [MemberData(nameof(Queries))]
     public void Only_the_super_audit_log_admits_Super(Type query)
     {
-        // Super's only read is the cross-jurisdiction audit log; agency records stay with agency staff.
+        // Super's only reads are the cross-jurisdiction audit log and its integrity; agency records stay with agency staff.
         var roles = RolePermissions.RolesWith(PermissionOf(query) ?? "");
-        if (query.Name == "GetSuperAuditLogsQuery")
+        if (SuperRequests.Contains(query.Name))
             Assert.Equal([RoleNames.Super], roles);
         else
             Assert.DoesNotContain(RoleNames.Super, roles);
@@ -70,8 +77,13 @@ public sealed class CommandAuthorizationCoverageTests
     [MemberData(nameof(Commands))]
     public void No_command_admits_Super(Type command)
     {
-        // Super provisions jurisdictions; it has no agency records access of its own.
-        Assert.DoesNotContain(RoleNames.Super, RolePermissions.RolesWith(PermissionOf(command) ?? ""));
+        // Super provisions jurisdictions; it has no agency records access of its own. Its one command acknowledges an alert on
+        // a log the agencies share, which no agency may silence (D20), and only Super holds its permission.
+        var roles = RolePermissions.RolesWith(PermissionOf(command) ?? "");
+        if (SuperRequests.Contains(command.Name))
+            Assert.Equal([RoleNames.Super], roles);
+        else
+            Assert.DoesNotContain(RoleNames.Super, roles);
     }
 
     public static TheoryData<Type> AllRequests()
@@ -89,8 +101,10 @@ public sealed class CommandAuthorizationCoverageTests
         // The command and query theories above only see the .Commands. and .Queries. folders; requests such as
         // the lock-takeover and driver-licence-scan ones live elsewhere and must meet the same rules.
         Every_command_requires_a_known_permission(request);
-        if (request.Name != "GetSuperAuditLogsQuery")
+        if (!SuperRequests.Contains(request.Name))
             Assert.DoesNotContain(RoleNames.Super, RolePermissions.RolesWith(PermissionOf(request)!));
+        else
+            Assert.Equal([RoleNames.Super], RolePermissions.RolesWith(PermissionOf(request)!));
     }
 
     [Fact]

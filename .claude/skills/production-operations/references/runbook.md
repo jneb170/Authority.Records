@@ -405,6 +405,7 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
+| `Audit alert opened: …` (critical) | An audit alert opened (1.4 PR 5e): an audit row could not be written (`WriteFailed`), rows waited more than 15 minutes for the sealer (`SealerBehind`), a break (`Break`), an audit key that cannot be read (`KeyUnavailable`), or no completed verification in 48 hours (`VerifierOverdue`). It is in `auth.AuditAlerts` and stays open until acknowledged; see "Audit alerts" below |
 | `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IntegrityKey` was changed or removed (a deliberate change logs this too): a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume, or the earlier configured key, if that was not intended |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
@@ -441,9 +442,11 @@ first start stops before the app is up. Changing `Audit__IntegrityKey` to anothe
 rows the earlier key sealed are then reported once per run as `KeyUnavailable`. `deploy.sh undo-reset` puts the set-aside
 records database back while the accounts database keeps the reset's epoch: the verifier then reports the put-back
 chains against the reset's heads (altered rows, deleted tails). That is what a records database restored on its own
-looks like, so it is expected after an undo; acknowledging breaks arrives with 1.4 PR 5e. Until then a break, once
-found, counts on every daily run: the run logs it as critical again, writes no `VerificationPassed` row for any chain, and
-checks a chain with a gap in full each day. The demo's nightly reset starts a new epoch, which clears it there. Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads
+looks like, so it is expected after an undo. A break, once found, counts on every daily run until it is acknowledged as a
+known exception (1.4 PR 5e, "Audit alerts" below): the run logs it as critical again, writes no `VerificationPassed` row for
+any chain, and checks a chain with a gap in full each day. An acknowledged break is still checked and reported as
+acknowledged, and no longer keeps the run from passing. The demo's nightly reset starts a new epoch, which clears the
+breaks there (their alerts stay open until acknowledged). Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads
 protect against a copy or restore of one database, not against someone holding the role (1.6 and 1.6I); a row deleted in
 the seconds before the sealer reaches it leaves no trace. Someone holding the role still cannot MAC a row without the
 Data Protection keys: deleting the epochs is reported (`EpochsMissing`) and opens no legacy window, unless every other
@@ -456,8 +459,11 @@ access log's under the default; change, account and integrity entries are never 
 partway leaves entries the checkpoint covers, which the next run removes. Nothing is removed in the first 30 days after
 the version that brings it: a chain with no retention state yet keeps everything, and the saved period waits 30 days, as
 any cut does. It stops at the first entry that does not check out or that the sealer flagged (an unauthenticated
-insert, as after a rollback to an image from before 1.4 PR 5a), so a break's evidence stays until the break is dealt with, and that agency's log then grows past its period; the
-verifier reports the break. A cut of the period waits 30 days from the first run that sees it (an Integrity
+insert, as after a rollback to an image from before 1.4 PR 5a), so a break's evidence stays until the break is acknowledged,
+and that agency's log then grows past its period; the verifier reports the break. Once it is acknowledged (1.4 PR 5e),
+retention goes past it and removes the entries after it that are past the cutoff, and the break's own entries only together
+with a later entry that checks out and is past the cutoff (an altered entry's own time cannot be trusted); the break's
+record and its `BreakDetected` row stay, and the `RetentionApplied` row counts the break's entries it removed. A cut of the period waits 30 days from the first run that sees it (an Integrity
 `RetentionChanged` row says when it applies), a longer period applies at once, and `AuditPurgeSuspended` keeps
 everything (a hold for litigation or an investigation); lifting the hold waits 30 days, as a cut does. Each run logs `Audit retention: N entries removed from M access
 chains`; each chain's removal is a `RetentionApplied` row. Rows deleted from the start of a chain by hand, with no
@@ -472,8 +478,39 @@ change the records database, accepted until 1.6I) and is reported with a critica
 again keeping everything. A failed audit write or state save between a change's row and its state is reported the same
 way on the next run; that report is expected after such a failure. After the Data Protection keys are lost, each chain retention had shortened is reported
 as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key
-sealed until the break is dealt with (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
+sealed until those breaks are acknowledged (1.4 PR 5e), and then until an entry sealed with the new key is past the
+cutoff: an entry whose key is lost goes only together with a later one that checks out, so a full retention period after
+the loss. `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
 updates, each write one `MaintenanceUpdate` Integrity row naming the job and how many rows it changed.
+
+**Audit alerts (roadmap 1.4 PR 5e; CJIS AU-5).** An alert opens in `auth.AuditAlerts` (so it survives a restart and does
+not depend on the records database), or is refreshed (its count and when it was last seen) while one of the same kind is
+open for the same log, for: an audit row that could not be written (`WriteFailed`, on the failed row's log: a read refused
+or a change that went on without its access row), rows waiting more than 15 minutes for the sealer (`SealerBehind`), each
+break (`Break`, one per break record), an audit key that cannot be read (`KeyUnavailable`: the integrity key at a start, or
+an identifier or user-name key), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
+`auth.AuditVerifierRuns`, or from the epoch's start). Each opening logs `Audit alert opened: …` as critical and, but for a
+break (whose `BreakDetected` row stands for it), writes an `AlertOpened` `Integrity` row. A failed write's alert is written
+by the alert monitor within seconds, not on the request's path. `Audit__AlertWebhookUrl` in `app.env` (an absolute http or
+https address; nothing is posted without it) gets a JSON `POST` within a minute of each opening, holding only the alert's
+kind, when it opened and the host's name (`Audit__AlertHostName`, or the container's name), never which log, agency or
+entry; a post that fails is tried again after 30 seconds, doubling up to an hour between tries, while the alert is open.
+Redirects are not followed. Who receives it is the agency's procedure. An alert stays open until acknowledged with a reason
+of 10 to 500 characters, which is recorded first (an `AlertAcknowledged` `Integrity` row in the never-purged change log):
+an agency's audit managers (`audit.manage`) acknowledge the alerts on their own access log, Super (`super.audit-manage`)
+those on the shared logs and on the audit trail as a whole. Acknowledging a break's alert records the break as a known
+exception (retention above). The requests exist from PR 5e (`AcknowledgeAuditAlertCommand`, `GetAuditStatusQuery`,
+`VerifyAuditIntegrityCommand`); the Logs page's integrity panel and `/api/v1/audit` that send them come with PR 6, so until
+then no screen acknowledges an alert, and each stays open (and in the log) once raised. A gap (missing rows, a deleted tail
+or chain) is acknowledged only as far as it reached when recorded: entries deleted next to it later are a new break, with
+its own alert; a break at an entry is acknowledged with the entry as it was, and the entry changed afterwards reopens it
+(a critical line, a `BreakDetected` row saying it "is open again", a new alert). A rollback to the image from before 1.4
+PR 5e keeps every break record valid for it (the scope these use has a MAC of its own); it knows no alert, and after it
+the alerts acknowledged meanwhile stay as they were. `/health`, `/health/live` and `/health/ready` do not change: they are anonymous and must not say whether
+tampering was seen. A record altered in `auth.AuditAlerts` by hand fails its MAC and reads as open while it is open or was
+acknowledged in the last 30 days; someone holding the accounts database can still delete an alert row, or mark one
+acknowledged with an older date (the break records, MAC'd, and the trail's rows remain), accepted until 1.6I. After the
+Data Protection keys are lost, the alerts acknowledged in the last 30 days read as open again, for Super to close.
 
 ## Background processing
 

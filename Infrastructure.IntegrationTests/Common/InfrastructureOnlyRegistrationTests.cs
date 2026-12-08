@@ -44,8 +44,9 @@ public sealed class InfrastructureOnlyRegistrationTests
     }
 
     /// <summary>
-    /// Audit integrity (roadmap 1.4 PR 5a) runs as two hosted services in any host that adds the infrastructure, and what
-    /// they run resolves; the test hosts remove hosted services, so nothing else would notice one dropped.
+    /// Audit integrity (roadmap 1.4 PR 5a) runs as hosted services in any host that adds the infrastructure (the sealer, the
+    /// verifier, retention, and from PR 5e the alert monitor), and what they run resolves; the test hosts remove hosted
+    /// services, so nothing else would notice one dropped.
     /// </summary>
     [Fact]
     public void AddInfrastructureAlone_RunsTheAuditSealerVerifierAndRetention()
@@ -56,6 +57,14 @@ public sealed class InfrastructureOnlyRegistrationTests
         Assert.Contains(typeof(AuditChainSealerService), hosted);
         Assert.Contains(typeof(AuditVerificationService), hosted);
         Assert.Contains(typeof(AuditRetentionService), hosted);
+        Assert.Contains(typeof(AuditAlertService), hosted);
+        Assert.NotNull(provider.GetRequiredService<AuditAlertMonitor>());
+        // The writer that opens an alert on a failed row, and the integrity the audit requests read (resolved with the
+        // application's services, which this host leaves out).
+        Assert.Equal(typeof(AlertingAuditWriter),
+            services.Last(d => d.ServiceType == typeof(Modules.Records.Application.Abstractions.Audit.IAuditWriter)).ImplementationType);
+        Assert.Equal(typeof(AuditIntegrityService),
+            services.Last(d => d.ServiceType == typeof(Modules.Records.Application.Abstractions.Audit.IAuditIntegrity)).ImplementationType);
         Assert.NotNull(provider.GetRequiredService<AuditChainSealer>());
         Assert.NotNull(provider.GetRequiredService<AuditRetention>());
         Assert.NotNull(provider.GetRequiredService<AuditChainVerifier>());

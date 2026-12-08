@@ -26,7 +26,8 @@ public sealed record AuditEpochState(int Number, bool MacValid);
 /// begins when the current key could not be read and a new one was made, and the first when integrity began.
 /// </summary>
 public sealed class AuditEpochService(
-    IServiceScopeFactory scopes, AuditKeyRing keys, AuditBreakReporter breaks, TimeProvider time, ILogger<AuditEpochService> logger)
+    IServiceScopeFactory scopes, AuditKeyRing keys, AuditBreakReporter breaks, AuditAlertBook alerts, TimeProvider time,
+    ILogger<AuditEpochService> logger)
 {
     public const string Writer = "AuditIntegrityStartup";
 
@@ -131,6 +132,13 @@ public sealed class AuditEpochService(
         }
 
         logger.LogWarning("Audit integrity epoch {Epoch} started: {Reason}.", started.Number, started.Reason);
+        if (started.Reason == AuditEpochReasons.KeyUnavailable)
+        {
+            // CJIS AU-5: the entries the lost key sealed can no longer be verified, which audit staff must hear of (PR 5e).
+            await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, AuditChainNames.Key(AuditKeyPurposes.Integrity),
+                $"The audit integrity key could not be read, so a new one began epoch {started.Number}. Entries sealed with the old key can no longer be verified.",
+                cancellationToken);
+        }
         if (started.Reason == AuditEpochReasons.EpochsMissing)
         {
             await breaks.ReportAsync(AuditChainVerifier.EpochsChain, started.Number, started.Number,
