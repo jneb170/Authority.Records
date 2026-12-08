@@ -28,7 +28,10 @@ namespace Modules.Records.Application.Common.Scopes;
 /// </remarks>
 internal static class RecordScopeCheck
 {
-    /// <summary>Refuses unless the user's scope for <paramref name="permission"/> covers every one of <paramref name="targets"/>.</summary>
+    /// <summary>
+    /// Refuses unless the user's scope for <paramref name="permission"/> covers every one of <paramref name="targets"/>, except
+    /// a target named for reading only (<see cref="RecordTarget.ReadSuffices"/>), which must only be one the user can read.
+    /// </summary>
     public static async Task EnsureCoversAsync(
         IApplicationDbContext db, string permission, IEnumerable<RecordTarget> targets, CancellationToken cancellationToken)
     {
