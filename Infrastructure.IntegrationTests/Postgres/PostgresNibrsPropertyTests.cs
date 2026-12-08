@@ -97,7 +97,7 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
         }
 
         await using var read = Database.CreateAppContext();
-        var (entries, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, CancellationToken.None);
+        var (entries, _, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, CancellationToken.None);
 
         Assert.Equal([(1, "7", "07", "07", (long?)1_200), (2, "6", "10", "10", null)],
             entries.Select(e => (e.ItemNumber, e.LossType, e.DescriptionCode, e.ItemDescriptionCode!, e.Value)));

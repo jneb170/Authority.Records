@@ -140,6 +140,8 @@ public static partial class NibrsIncidentCheck
 
         CheckArrestees(incident, offenses, offenders, context, findings);
 
+        CheckProperty(incident, context, findings);
+
         if (texas)
         {
             CheckTexasSegments(offenses, victims, offenders, findings);

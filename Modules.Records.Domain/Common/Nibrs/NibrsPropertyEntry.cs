@@ -32,3 +32,13 @@ public sealed record NibrsPropertyEntry(
 /// <summary>A drug line of a property entry (DE 20 to 22 as recorded): the drug type, the quantity and the measurement.</summary>
 /// <param name="Quantity">The quantity with up to three decimals; null for XX = Not Reported.</param>
 public sealed record NibrsPropertyDrugLine(string DrugType, decimal? Quantity, string Measurement);
+
+/// <summary>
+/// A property entry of the incident in a local role (Evidence, Found, an agency's own), which NIBRS never reports (D1). The
+/// check names it in a finding's message when an offense lacks the property it needs (074, 078), since an item held as
+/// Evidence on a drug or gambling incident is the usual cause (D18). Nothing reported is read from it.
+/// </summary>
+/// <param name="InvolvementId">The property involvement.</param>
+/// <param name="ItemNumber">The item's number on the report.</param>
+/// <param name="Role">The role's label in the agency's picklist, as the report shows it.</param>
+public sealed record NibrsLocalPropertyEntry(Guid InvolvementId, int ItemNumber, string Role);
