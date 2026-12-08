@@ -33,6 +33,7 @@ public static class DemoSeeder
 
             await EnsureRoleAsync(roleMgr, RoleNames.Admin);
             await EnsureRoleAsync(roleMgr, DemoUserDefaults.Role);
+            await EnsureRoleAsync(roleMgr, DemoUserDefaults.CaseRole);
 
             // One-time cleanup: the demo user used to carry a read-only "Demo"
             // role enforced by a write guard. That concept is gone. Strip any
@@ -58,6 +59,7 @@ public static class DemoSeeder
                 jurisdictionId: jurisdiction.Id,
                 agencyId: agency.Id);
             await EnsureUserAgencyAsync(authDb, demoUser.Id, agency.Id);
+            await EnsureCaseRoleAsync(userMgr, authDb, demoUser);
 
             // The shared demo account's password is published, so lockout protects nothing and would
             // only let a stranger break the documented sign-in for everyone else. Real accounts,
@@ -132,6 +134,30 @@ public static class DemoSeeder
         {
             logger.LogError(ex, "Demo seeding failed; the Try-the-demo button will not work until this is resolved.");
         }
+    }
+
+    /// <summary>
+    /// Gives the shared demo account, and each demo visitor's account, the investigations supervisor role beside the
+    /// patrol supervisor's (roadmap 1.3 PR 6): cases are screened, assigned and supervised by that role now, so the case
+    /// screening the demo shows keeps working. The accounts live in the accounts database, which the nightly reset keeps, so
+    /// those made before PR 6 get it here; a visitor made after copies the demo account's roles. Only an account that holds
+    /// the demo account's role (<see cref="DemoUserDefaults.Role"/>): one an admin gave another role is left alone.
+    /// </summary>
+    private static async Task EnsureCaseRoleAsync(UserManager<ApplicationUser> userMgr, AuthDbContext authDb, ApplicationUser demoUser)
+    {
+        var visitorIds = await authDb.UserClaims.AsNoTracking()
+            .Where(c => c.ClaimType == Modules.Records.Application.Common.DemoUserMatching.DemoVisitorClaimType)
+            .Select(c => c.UserId)
+            .Distinct()
+            .ToListAsync();
+        var accounts = new List<ApplicationUser> { demoUser };
+        foreach (var id in visitorIds.Where(id => id != demoUser.Id))
+            if (await userMgr.FindByIdAsync(id) is { } visitor)
+                accounts.Add(visitor);
+
+        foreach (var account in accounts)
+            if (await userMgr.IsInRoleAsync(account, DemoUserDefaults.Role) && !await userMgr.IsInRoleAsync(account, DemoUserDefaults.CaseRole))
+                await userMgr.AddToRoleAsync(account, DemoUserDefaults.CaseRole);
     }
 
     /// <summary>

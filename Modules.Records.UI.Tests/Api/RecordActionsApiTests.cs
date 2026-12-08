@@ -157,6 +157,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
     public async Task AReviewedReport_IsSubmittedNotOpened_AndItsReviewActionsAreTheReviews()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await CreateCompleteIncidentAsync(officer);
@@ -196,6 +197,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
     public async Task AnArrestsActions_FollowItsLifecycle_AndAgreeWithItsCommands()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var path = $"/api/v1/arrests/{await CreateArrestAsync(officer)}";
@@ -274,6 +276,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
     public async Task TheActions_NeedTheRecordsRead_AndAreNotFoundOutsideTheCallersReach()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         const string role = RoleNames.Analyst;
         await host.SetAgencyRolePermissionsAsync(agency, role, [Permissions.RecordsRead]);
         using var noReader = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
@@ -317,6 +320,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
     private async Task<Guid> AgencyOpeningReportsDirectlyAsync()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
         return agency;
     }

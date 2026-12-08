@@ -20,6 +20,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task Lists_my_locks_with_their_times_and_nothing_of_a_colleagues()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var incident = await CreateIncidentAsync(officer, "Bicycle taken from a porch");
@@ -50,6 +51,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task Lists_the_other_lockable_record_types_and_releases_each_through_its_own_route()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var incident = await CreateIncidentAsync(clerk);
@@ -90,6 +92,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_narrative_on_a_record_the_user_may_not_see_is_left_out()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var incident = await CreateIncidentAsync(officer);
         var narrative = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incident}/narratives", new { title = "Hidden account", content = "Text" }),
@@ -108,6 +111,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_lock_on_a_type_the_user_may_no_longer_read_is_left_out()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var property = await CreatePropertyItemAsync(clerk);
@@ -132,6 +136,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task Releasing_through_the_records_own_route_takes_it_off_the_list_and_a_colleague_cannot_release_it()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var id = await CreateIncidentAsync(officer);
@@ -148,6 +153,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_lock_past_the_agencys_timeout_is_not_listed()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.LockTimeoutSeconds, "1");
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var id = await CreateIncidentAsync(officer);
@@ -161,6 +167,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_restricted_record_the_user_may_not_see_is_left_out()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var hidden = await CreateIncidentAsync(officer, "Restricted, no part in it");
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{hidden}/lock")).StatusCode);
@@ -176,6 +183,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_record_type_the_user_cannot_read_is_left_out()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var incident = await CreateIncidentAsync(officer);
         var name = await CreatePersonAsync(officer);
@@ -194,6 +202,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_role_without_records_read_is_refused_and_the_audit_row_names_exactly_the_rows_returned()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         var account = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var officer = await host.SignedInAsync(account);
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));

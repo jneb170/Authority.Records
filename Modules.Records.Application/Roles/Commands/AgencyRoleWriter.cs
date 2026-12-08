@@ -67,7 +67,8 @@ internal static class AgencyRoleWriter
         }
         else
         {
-            row.SetPermissions(grants, defaults);
+            // A role on its legacy basis (1.3 PR 6, D26) holds its legacy set as well: a change is recorded against that.
+            row.SetPermissions(grants, defaults, RoleGrants.StoredFallback(row));
         }
 
         try

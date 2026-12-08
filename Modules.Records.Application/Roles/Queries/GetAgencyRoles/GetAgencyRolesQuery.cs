@@ -16,7 +16,10 @@ public sealed record GetAgencyRolesQuery : IRequest<IReadOnlyList<AgencyRoleDto>
 /// One of the agency's roles. <see cref="Version"/> is what <c>SetAgencyRolePermissionsCommand</c>,
 /// <c>SetAgencyRoleGrantsCommand</c> and <c>ResetAgencyRoleCommand</c> expect back, so a save does not overwrite a change
 /// someone else made in the meantime; 0 for a role never changed. <see cref="Grants"/> is <see cref="Permissions"/> with the
-/// scope each is held at (roadmap 1.3, PR 5); every default grant is agency-wide.
+/// scope each is held at (roadmap 1.3, PR 5); the default role set holds some narrower than agency (PR 6).
+/// <see cref="DisplayName"/> is what people read for the role (PR 6). A role kept on its legacy basis (<see cref="Basis"/>
+/// <c>Legacy</c>, D26) holds more than its default, so it shows as changed (<see cref="IsCustomized"/>), and a reset puts it
+/// on the default.
 /// </summary>
 public sealed record AgencyRoleDto(
     string Name,
@@ -26,7 +29,9 @@ public sealed record AgencyRoleDto(
     IReadOnlyList<string> LockedPermissions,
     bool IsCustomized,
     long Version,
-    IReadOnlyList<RoleGrantDto> Grants);
+    IReadOnlyList<RoleGrantDto> Grants,
+    string DisplayName,
+    string? Basis);
 
 /// <summary>A permission a role holds and the scope it holds it at: <c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c> or <c>agency</c>.</summary>
 public sealed record RoleGrantDto(string Permission, string Scope);

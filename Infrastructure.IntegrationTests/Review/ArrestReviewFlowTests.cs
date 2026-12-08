@@ -145,11 +145,11 @@ public sealed partial class IncidentReviewFlowTests
             (await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)))).Code);
 
         // Another supervisor in the agency decides it; one in another agency doesn't find it.
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty((await Send(new GetArrestsAwaitingReviewQuery())).Items);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)));
 
-        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single((await Send(new GetArrestsAwaitingReviewQuery())).Items);
         await Send(new ApproveArrestReportCommand(arrest.Id, reviewId));
         Assert.Equal(ReviewStatuses.Approved, (await StoredArrestAsync(arrest.Id)).ReviewStatus);
@@ -176,7 +176,7 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Empty((await Send(new GetArrestsReturnedToMeQuery())).Items);
 
         // A reader who is neither author nor reviewer sees that it was returned, not why.
-        ActAs(Dispatcher, AgencyA, RoleNames.Dispatcher);
+        ActAs(Dispatcher, AgencyA, RoleNames.Analyst); // A reader who neither wrote nor reviews it (since 1.3 PR 6 a default dispatcher reads no report).
         var asReader = await Send(new GetArrestReviewQuery(arrest.Id));
         var round = asReader.History.Single(h => h.ReviewId == reviewId);
         Assert.Null(round.Comments);

@@ -30,7 +30,7 @@ public sealed partial class IncidentReviewFlowTests
 {
     private static readonly Guid Lieutenant = Guid.NewGuid();
 
-    private void ActAsLieutenant() => ActAs(Lieutenant, AgencyA, RoleNames.Supervisor);
+    private void ActAsLieutenant() => ActAs(Lieutenant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
     /// <summary>An approved, open report with a supplement the sergeant wrote on its case; the supplement's narrative id.</summary>
     private async Task<(Incident Incident, Guid NarrativeId)> ApprovedWithSupplementAsync(string text = "Spoke to the witness again.")
@@ -48,6 +48,31 @@ public sealed partial class IncidentReviewFlowTests
     {
         await using var db = CreateDb();
         return await db.NarrativeLinks.AsNoTracking().SingleAsync(l => l.OwnerId == incidentId && l.NarrativeId == narrativeId);
+    }
+
+    [Fact]
+    public async Task Opening_a_supplement_for_editing_and_changing_nothing_is_no_part_in_the_report()
+    {
+        // #512's class of bug, for a supplement (roadmap 1.3 PR 6's review): taking its lock moves the link's concurrency
+        // token, which must not make the taker a contributor to the report.
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        async Task<bool> LieutenantContributesAsync()
+        {
+            await using var db = CreateDb();
+            return await db.RecordAccessGrants.IgnoreQueryFilters()
+                .AnyAsync(g => g.RecordId == incident.Id && g.UserId == Lieutenant && g.Reason == RecordAccessReason.Contributor);
+        }
+        Assert.False(await LieutenantContributesAsync());
+
+        ActAsLieutenant();
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        await Send(new ReleaseNarrativeLockCommand(narrativeId));
+
+        Assert.False(await LieutenantContributesAsync());
+
+        // Changing it does.
+        await EditSupplementAsync(narrativeId, "Spoke to the witness a third time.");
+        Assert.True(await LieutenantContributesAsync());
     }
 
     private async Task EditSupplementAsync(Guid narrativeId, string text)

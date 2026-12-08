@@ -549,17 +549,19 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
-    public async Task A_role_that_may_write_requests_but_not_read_them_can_log_one_but_finds_none_to_change()
+    public async Task A_role_without_release_read_holds_no_release_write_and_logs_nothing()
     {
+        // D34 (roadmap 1.3 PR 6): release.write is held only with release.read.
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ReleaseRead).ToList());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
 
-        var requestId = await LogAsync(writer);
+        var requestId = await LogAsync(clerk);
         Assert.Equal(HttpStatusCode.Forbidden, (await writer.GetAsync($"/api/v1/release-requests/{requestId}")).StatusCode);
-        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
-            await writer.PostAsync($"/api/v1/release-requests/{requestId}/assign", new { userId = (Guid?)null }), HttpStatusCode.NotFound)));
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await writer.PostAsync($"/api/v1/release-requests/{requestId}/assign", new { userId = (Guid?)null })).StatusCode);
     }
 
     [Fact]

@@ -487,7 +487,9 @@ restores the role: take a snapshot, then delete that agency's row for the role f
 `"AgencyRoles"` in the records database (`docker compose exec db psql -U postgres -d authority_app`, then
 `DELETE FROM "AgencyRoles" WHERE "AgencyId" = '<agency id>' AND "RoleName" = '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
 recommended default. Record who asked, why, and the row's `Permissions` value before deleting
-it; the audit trail keeps the role's earlier changes. An agency whose Admin role was edited before roadmap 1.4 PR 5c
+it; the audit trail keeps the role's earlier changes. Deleting the row of a role on its legacy basis (`"Basis"` =
+`Legacy`, roadmap 1.3 PR 6) puts it on today's default, which may be narrower than what it held: say so to whoever asked.
+An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
 took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
 log names each) is restored this way if the agency asks.

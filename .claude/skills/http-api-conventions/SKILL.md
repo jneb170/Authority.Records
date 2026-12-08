@@ -166,10 +166,11 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   rules). A client reads which modules are off from `GET /api/v1/auth/me`
   (`switchedOffModules`) and what the user holds from its permissions, and hides what it
   cannot use.
-- Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
-  not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
-  and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
-  than a 403 for a change that was made.
+- A write can succeed for a user who cannot read the record back: no role holds a write
+  without its area's read (1.3 PR 6, D34), but the read may reach fewer records than the
+  write (its scope, or a restriction). After a write, read the record back with
+  `ApiRecordWrites.ReadBackAsync` and answer success without the body (201 with
+  `CreatedRecordResponse`, or 204) rather than a 403 for a change that was made.
 - Visibility rules belong in the query, so the API cannot widen them. Where a request
   type has a flag that would (the charge search's `IncludeOtherStates`,
   `IncludeInactive`), the endpoint fixes it to the page's value and does not expose it
@@ -259,10 +260,11 @@ Rules for new errors:
   endpoint returns carries it masked (`***-**-1234`, `SsnMask`), as the pages show it, and
   a save that sends the masked value back keeps the stored number
   (`NameApiEndpoints.SaveAsync`). That is the API's half of what the page's `SsnField`
-  does, not a business rule: the number itself is still checked by the validator. A role
-  that may save names but not read them cannot use the mask (its read is refused, so
-  nothing is kept and the mask fails the SSN rule); it sends the number, or leaves it out,
-  which clears it. A new endpoint that returns names masks them the same way.
+  does, not a business rule: the number itself is still checked by the validator. Since
+  1.3 PR 6 (D34) no role saves names without reading them, so a save whose read is refused
+  (the name is restricted from the user) is the only case where the mask is not kept: it
+  fails the SSN rule, and the client sends the number or leaves it out, which clears it.
+  A new endpoint that returns names masks them the same way.
 - Every API response is `Cache-Control: no-store` (`ApiErrorMiddleware`): responses carry
   criminal justice information.
 

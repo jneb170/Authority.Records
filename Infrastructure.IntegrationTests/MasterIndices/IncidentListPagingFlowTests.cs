@@ -135,7 +135,7 @@ public sealed class IncidentListPagingFlowTests : MasterIndexHarness
     {
         var permission = typeof(GetDeletedIncidentsPageQuery).GetCustomAttribute<RequiresPermissionAttribute>()!.Permission;
         Assert.Equal(Permissions.IncidentDelete, permission);
-        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor], RolePermissions.RolesWith(permission));
+        Assert.Equal([RoleNames.Admin, RoleNames.Supervisor, RoleNames.RecordsSupervisor], RolePermissions.RolesWith(permission));
     }
 
     [Fact]

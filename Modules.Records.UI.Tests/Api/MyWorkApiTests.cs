@@ -102,6 +102,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         // The product default: every incident report is reviewed.
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
 
@@ -133,6 +134,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     public async Task A_returned_report_that_can_no_longer_be_resubmitted_is_not_waiting_on_anyone()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await CreateCompleteIncidentAsync(officer);
@@ -286,8 +288,9 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // shown none.
         await host.RestrictRecordAsync(hidden, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
         await host.RestrictRecordAsync(kept, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: false);
-        await host.SendAsAsync(admin, new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
-            RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestRead)], 0));
+        // arrest.write goes with it: a role holds it only with arrest.read (D34, 1.3 PR 6).
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.Legacy(RoleNames.Officer).Where(p => p is not (Permissions.ArrestRead or Permissions.ArrestWrite))]);
 
         var work = await JsonAsync(await officer.GetAsync(Route));
 
@@ -299,6 +302,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     public async Task A_report_returned_to_the_officer_who_only_submitted_it_is_theirs_too()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var author = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var submitterAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var submitter = await host.SignedInAsync(submitterAccount);
@@ -325,13 +329,15 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     public async Task Without_incident_read_or_name_read_neither_is_listed()
     {
         var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            [.. RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.IncidentRead and not Permissions.NameRead)]);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         Assert.Equal(HttpStatusCode.Created, (await officer.PostAsync("/api/v1/incidents", new { description = "Unread" })).StatusCode);
         var name = await officer.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = $"Unread{Guid.NewGuid():N}" });
         Assert.True(name.IsSuccessStatusCode, await name.Content.ReadAsStringAsync());
         var citation = await CreateCitationAsync(officer);
+        // Then the agency takes the reads away, and the writes with them (D34, 1.3 PR 6: a write is held only with its read).
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.Legacy(RoleNames.Officer).Where(p => p is not (Permissions.IncidentRead or Permissions.IncidentWrite
+                or Permissions.NameRead or Permissions.NameWrite))]);
 
         var work = await JsonAsync(await officer.GetAsync(Route));
 
@@ -359,18 +365,17 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     [Fact]
     public async Task A_record_type_appears_only_to_holders_of_its_read_permission()
     {
-        // The agency's officers may write arrests and citations but not read them (roadmap 1.3R lets an agency do so).
+        // The agency's officers wrote arrests and citations, then lost the right to read them (and so to write them: D34,
+        // 1.3 PR 6).
         var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            [.. RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.ArrestRead and not Permissions.CitationRead)]);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var incident = await CreateIncidentAsync(officer);
         var arrestee = await CreatePersonAsync(officer);
-        // A role that cannot read what it created is answered with the record number only.
-        var arrest = await host.ArrestIdAsync((await JsonAsync(await officer.PostAsync("/api/v1/arrests",
-            new { nameId = arrestee, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created)).GetProperty("recordNumber").GetInt64());
-        var citation = await host.CitationIdAsync((await JsonAsync(await officer.PostAsync("/api/v1/citations",
-            new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Created)).GetProperty("recordNumber").GetInt64());
+        var arrest = await CreateArrestAsync(officer, nameId: arrestee);
+        var citation = await CreateCitationAsync(officer);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.Legacy(RoleNames.Officer).Where(p => p is not (Permissions.ArrestRead or Permissions.ArrestWrite
+                or Permissions.CitationRead or Permissions.CitationWrite))]);
 
         var work = await JsonAsync(await officer.GetAsync(Route));
 
@@ -553,6 +558,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         // Reports open without review, so a test can open one directly.
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
         return agency;
     }

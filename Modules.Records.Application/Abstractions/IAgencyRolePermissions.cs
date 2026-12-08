@@ -36,17 +36,19 @@ public interface IAgencyRolePermissions
     /// <summary>
     /// Every permission the roles a user is in (asked through <paramref name="isInRole"/>) grant in
     /// <paramref name="agencyId"/>, as the roles are stored, before module switches and unit limits: what the user
-    /// holds by their roles, which is what D37 ("nobody grants what they do not hold") compares a grant with. Not an
-    /// access check: ask <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> for that.
+    /// holds by their roles, which is what D37 ("nobody grants what they do not hold") compares a grant with, less a permission
+    /// held without what it requires (D34), which they do not hold. Not an access check: ask
+    /// <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> for that.
     /// </summary>
     IReadOnlySet<string> GrantedBy(Guid agencyId, Func<string, bool> isInRole)
-        => RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal);
+        => WithRequirements(RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal));
 
     /// <summary>
     /// The scope at which <paramref name="role"/> holds each of its permissions in <paramref name="agencyId"/> (roadmap 1.3,
-    /// PR 5): what <see cref="For"/> answers, each with its scope. A permission stored without one is held agency-wide (D24),
-    /// and the default roles hold every permission agency-wide. The default answers agency scope for each, which is what
-    /// every role stored before scopes holds.
+    /// PR 5): what <see cref="For"/> answers, each with its scope. A permission stored without one is held agency-wide (D24);
+    /// the default role set holds some narrower (PR 6, <see cref="RolePermissions.ScopeFor"/>). This default implementation
+    /// answers agency scope for each, which is what every role stored before scopes holds; <c>AgencyRolePermissions</c>
+    /// answers the stored and default scopes.
     /// </summary>
     IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
         => For(agencyId, role).ToDictionary(p => p, _ => PermissionScope.Agency, StringComparer.Ordinal);
@@ -69,7 +71,8 @@ public interface IAgencyRolePermissions
 
     /// <summary>
     /// <see cref="GrantedBy"/> with the widest scope each permission is held at: what D37 compares a grant's scope with
-    /// (nobody grants wider than they hold). As the roles are stored, before module switches and unit limits.
+    /// (nobody grants wider than they hold). As the roles are stored, before module switches and unit limits, less a
+    /// permission held without what it requires (D34).
     /// </summary>
     IReadOnlyDictionary<string, PermissionScope> ScopesGrantedBy(Guid agencyId, Func<string, bool> isInRole)
     {
@@ -78,7 +81,19 @@ public interface IAgencyRolePermissions
             foreach (var (permission, scope) in GrantsFor(agencyId, role))
                 if (!widest.TryGetValue(permission, out var held) || scope > held)
                     widest[permission] = scope;
+        foreach (var permission in widest.Keys.Where(p => !PermissionCatalog.Requires(p).All(widest.ContainsKey)).ToList())
+            widest.Remove(permission);
         return widest;
+    }
+
+    /// <summary>
+    /// <paramref name="held"/> less each permission held without what it requires (roadmap 1.3, D34): what the user holds, as
+    /// <see cref="IsGranted(Guid, string, Func{string, bool})"/> holds it, for D37's comparisons.
+    /// </summary>
+    private static IReadOnlySet<string> WithRequirements(HashSet<string> held)
+    {
+        held.RemoveWhere(p => !PermissionCatalog.Requires(p).All(held.Contains));
+        return held;
     }
 
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>

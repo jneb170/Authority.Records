@@ -15,9 +15,14 @@ public sealed class ReportPermissionDefaultsTests
     {
         {
             Permissions.ReportsRun,
-            [RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Records, RoleNames.Analyst]
+            // Every role that reads records (1.3 PR 6 adds four), not Dispatcher or Auditor, which read none.
+            [RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Records, RoleNames.Analyst,
+             RoleNames.InvestigationsSupervisor, RoleNames.RecordsSupervisor, RoleNames.EvidenceTechnician, RoleNames.InternalAffairs]
         },
-        { Permissions.ReportsBuild, [RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor, RoleNames.Records, RoleNames.Analyst] },
+        {
+            Permissions.ReportsBuild,
+            [RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor, RoleNames.Records, RoleNames.Analyst, RoleNames.RecordsSupervisor]
+        },
         { Permissions.ReportsOfficer, [RoleNames.Command, RoleNames.Supervisor] },
         { Permissions.ReportsPublic, [RoleNames.Command] },
     };

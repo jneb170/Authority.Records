@@ -25,10 +25,11 @@ public sealed class ArrestReviewDataTests
     {
         Assert.Equal(Permissions.ArrestApprove, ArrestReviewData.Permission);
         Assert.Contains($"% {ArrestReviewData.Permission} %", ArrestReviewData.Audit);
-        // The defaults that gain arrest.approve are exactly those that delete arrests, as the step chooses.
+        // The defaults of the time (frozen as the legacy sets, 1.3 PR 6) that gained arrest.approve are exactly those that
+        // deleted arrests, as the step chooses. (The records supervisor of PR 6 deletes arrests and approves none.)
         Assert.Equal(
-            RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.ArrestDelete)).Order(StringComparer.Ordinal),
-            RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.ArrestApprove)).Order(StringComparer.Ordinal));
+            RoleNames.BeforeDefaultRoleSet.Where(r => RolePermissions.Legacy(r).Contains(Permissions.ArrestDelete)).Order(StringComparer.Ordinal),
+            RoleNames.BeforeDefaultRoleSet.Where(r => RolePermissions.Legacy(r).Contains(Permissions.ArrestApprove)).Order(StringComparer.Ordinal));
         // The status is compared by its stored number.
         Assert.Equal(0, (int)RecordStatus.Draft);
     }
@@ -81,9 +82,11 @@ public sealed class ArrestReviewDataTests
         Assert.Equal(2, database.Query("SELECT count(*)::text FROM \"AuditTrailEntries\" WHERE \"EventType\" = 'AgencyRolePermissionsChanged'").Select(int.Parse).Single());
         Assert.Equal("arrest.approve arrest.delete arrest.read incident.read", Stored(database, supervisor));
 
-        // The application reads the stored role as holding it.
+        // The application reads the stored role as holding it, once the database is upgraded to the model it reads with (later
+        // migrations add columns to the table, such as 1.3 PR 6's Basis).
         await using (var db = database.CreateAppContext())
         {
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync();
             var stored = await db.AgencyRoles.IgnoreQueryFilters().SingleAsync(r => r.Id == supervisor);
             Assert.Contains(Permissions.ArrestApprove, stored.EffectivePermissions([]));
         }

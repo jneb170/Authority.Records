@@ -45,7 +45,7 @@ public sealed partial class CaseManagementFlowTests
     private async Task<FilingSetup> FilingSetupAsync(string chargeState = UsStates.Texas)
     {
         var (incident, caseId) = await AssignedCaseAsync(DetectiveA);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.ProsecutorOffice));
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.FilingChecklistItem));
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.NameInvolvementRole));
@@ -102,7 +102,7 @@ public sealed partial class CaseManagementFlowTests
 
         // An agency can take arrest.read from a role (roadmap 1.3). The arrest waiting to be filed is then not the
         // reader's to see, so it puts nothing in their "To file" queue or its count.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Withheld = [Permissions.ArrestRead];
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
         Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).ToFile);
@@ -141,7 +141,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var filingId = await StartFilingAsync(s);
 
-        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor);
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Scopes[Permissions.ArrestRead] = PermissionScope.Own;
         var hidden = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
         Assert.Equal(((Guid?)null, true), (hidden.ArrestId, hidden.NamesHiddenArrest));
@@ -211,7 +211,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var s = await FilingSetupAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var waiting = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
         Assert.NotNull(waiting.UnfiledArrestAtUtc);
         Assert.Equal(1, (await Send(new GetCaseQueueCountsQuery())).ToFile);
@@ -318,7 +318,7 @@ public sealed partial class CaseManagementFlowTests
             [new FilingChargeInput(s.ChargeId)], [new FilingChecklistInput("LabResults", CaseFilings.ChecklistPending, "Prints at DPS")]));
         await Send(new FileCaseCommand(filingId, CaseFilings.Portal, true));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new RecordFilingDecisionCommand(filingId, CaseFilings.Returned, Note: "Need the print comparison report.",
             TaskTypeCode: "LabSubmission", TaskDueOn: AgencyToday().AddDays(7)));
 
@@ -336,7 +336,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal((2, (int?)1), (refiled.Number, refiled.RefilesNumber));
         Assert.Equal(CaseFilings.ChecklistPending, refiled.Checklist.Single(c => c.ItemCode == "LabResults").Answer);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.False(Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing))).FilingNeedsRefiling);
     }
 
@@ -348,7 +348,7 @@ public sealed partial class CaseManagementFlowTests
         var filingId = await StartFilingAsync(s);
         await Send(new FileCaseCommand(filingId, CaseFilings.HandDelivery, true));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(s.CaseId, CaseDispositions.ClearedByArrest, "Arrested and filed.")));
         Assert.Equal("case.open-filings", ex.Code);
@@ -618,7 +618,7 @@ public sealed partial class CaseManagementFlowTests
             await db.SaveChangesAsync();
             texasTrespass = charge.Id;
         }
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordFilingDecisionCommand(draft, CaseFilings.Accepted,
             AcceptedCharges: [new FilingChargeInput(texasTrespass)])));
 
@@ -705,7 +705,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new FileCaseCommand(draft, CaseFilings.Portal, true));
 
         // Returned, it is refiled on the same charges.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new RecordFilingDecisionCommand(draft, CaseFilings.Returned, Note: "Need the bank records."));
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         var refiled = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond,
@@ -728,7 +728,7 @@ public sealed partial class CaseManagementFlowTests
         var returned = await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
             [new FilingChargeInput(s.ChargeId), new FilingChargeInput(fraud)]));
         await Send(new FileCaseCommand(returned, CaseFilings.Portal, true));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new RecordFilingDecisionCommand(returned, CaseFilings.Returned, Note: "Need the bank records."));
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
 
@@ -869,7 +869,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task Deleting_the_arrest_takes_the_case_out_of_To_file()
     {
         var s = await FilingSetupAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
 
         await Send(new SoftDeleteArrestCommand(s.ArrestId));
@@ -898,7 +898,7 @@ public sealed partial class CaseManagementFlowTests
             Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, null, s.OfficeId, CaseFilings.OnBond, [new FilingChargeInput(Guid.NewGuid())])));
 
         var filingId = await StartFilingAsync(s);
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DiscardCaseFilingCommand(filingId)));
         Assert.Null(await Send(new GetCaseFilingsQuery(s.CaseId)));
 
@@ -967,7 +967,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.True(preview.IsPreview);
         Assert.Null(preview.Statement);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var counts = await Send(new GetCaseQueueCountsQuery());
         Assert.Equal((1, 1, 1), (counts.ToFile, counts.ToFileInCustodyOverdue, counts.InCustodyFilingDays));
         var before = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
@@ -975,7 +975,7 @@ public sealed partial class CaseManagementFlowTests
 
         ActAs(Sergeant, AgencyA, RoleNames.Admin);
         await Send(new RebuildReadModelsCommand());
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var after = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
         Assert.Equal(
             (before.FilingDraftCount, before.FilingInCustodySinceUtc, before.UnfiledArrestAtUtc, before.IsInCustodyFilingOverdue),

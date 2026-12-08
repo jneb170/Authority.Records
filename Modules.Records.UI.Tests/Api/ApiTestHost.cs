@@ -93,6 +93,42 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         foreach (var agency in new[] { AgencyA, AgencyB })
             await SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
                 Modules.Records.Domain.Common.ReportApprovalTypes.None);
+
+        // The test agencies had data before the default role set (roadmap 1.3 PR 6, D26): their eight older roles are kept on
+        // their legacy basis, as the upgrade keeps an existing agency's, so these tests of the routes start from every grant
+        // agency-wide. A test of the new defaults uses an agency of its own (NewAgency).
+        foreach (var agency in new[] { AgencyA, AgencyB })
+            await KeepRolesOnLegacyBasisAsync(agency);
+    }
+
+    /// <summary>An agency with no stored roles: it holds the default role set of 1.3 PR 6, with its scopes.</summary>
+    public static readonly Guid NewAgency = Guid.NewGuid();
+
+    /// <summary>Test arrangement only: keeps <paramref name="agencyId"/>'s eight older roles on their legacy basis (D26).</summary>
+    public async Task KeepRolesOnLegacyBasisAsync(Guid agencyId)
+    {
+        await using (var connection = new SqliteConnection(AppConnection))
+        {
+            await connection.OpenAsync();
+            await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                    .UseSqlite(connection).Options,
+                new FixedTenant(JurisdictionId, agencyId),
+                new NoDispatch());
+            var stored = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                System.Linq.Queryable.Select(System.Linq.Queryable.Where(db.AgencyRoles, r => r.AgencyId == agencyId), r => r.RoleName));
+            // A role the test already stored keeps its own list.
+            foreach (var role in RoleNames.BeforeDefaultRoleSet.Except(stored))
+            {
+                var row = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
+                row.KeepOnLegacyBasis([]);
+                row.ClearDomainEvents();
+                db.AgencyRoles.Add(row);
+            }
+            await db.SaveChangesAsync();
+        }
+        using var scope = Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
 
     /// <summary>
@@ -181,7 +217,10 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
             db.AgencyRoles.Add(agencyRole);
         }
-        agencyRole.SetPermissions(permissions, RolePermissions.For(role));
+        // Against the default grants as stored (1.3 PR 6 narrows some) and what a legacy role holds: a list of names is the
+        // role held agency-wide.
+        agencyRole.SetPermissions(permissions, Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role),
+            Modules.Records.Application.Roles.RoleGrants.StoredFallback(agencyRole));
         await db.SaveChangesAsync();
 
         // Written around the roles command, so drop the agency's cached roles as it does.

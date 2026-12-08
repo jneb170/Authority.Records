@@ -77,10 +77,148 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public void A_new_agency_resolves_every_role_to_the_default_role_set()
+    {
+        // Roadmap 1.3 PR 6: an agency with no role rows (a new one, or the demo after its reset) holds the new defaults,
+        // with their scopes.
+        var agency = Guid.NewGuid();
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+
+        Assert.Equal(13, RoleNames.Agency.Count);
+        foreach (var role in RoleNames.Agency)
+        {
+            Assert.True(roles.For(agency, role).SetEquals(RolePermissions.For(role)), role);
+            Assert.Equal(
+                Modules.Records.Application.Roles.RoleGrants.Defaults(role).OrderBy(g => g.Key, StringComparer.Ordinal),
+                roles.GrantsFor(agency, role).OrderBy(g => g.Key, StringComparer.Ordinal));
+        }
+        Assert.Equal(PermissionScope.Own, roles.ScopeOf(agency, Guid.NewGuid(), Permissions.IncidentWrite, r => r == RoleNames.Officer));
+        Assert.Equal(PermissionScope.Unit, roles.ScopeOf(agency, Guid.NewGuid(), Permissions.CaseSupervise, r => r == RoleNames.InvestigationsSupervisor));
+        Assert.Null(roles.ScopeOf(agency, Guid.NewGuid(), Permissions.CaseSupervise, r => r == RoleNames.Supervisor));
+        Assert.False(roles.IsGranted(agency, Permissions.IncidentRead, r => r == RoleNames.Dispatcher));
+        // The demo account holds both supervisors, so it still screens cases (the demo script).
+        Assert.True(roles.IsGranted(agency, Permissions.CaseSupervise, r => r is RoleNames.Supervisor or RoleNames.InvestigationsSupervisor));
+    }
+
+    [Fact]
+    public async Task A_legacy_role_holds_what_it_held_before_the_default_role_set_until_it_is_reset()
+    {
+        // D26: kept on its legacy basis by the upgrade (LegacyRoleBasis), with no list of its own.
+        long version;
+        await using (var db = CreateDb())
+        {
+            foreach (var role in new[] { RoleNames.Officer, RoleNames.Supervisor, RoleNames.Dispatcher })
+            {
+                var row = AgencyRole.Create(JurisdictionId, AgencyA, role);
+                Assert.True(row.KeepOnLegacyBasis(Modules.Records.Application.Roles.RoleGrants.KeptByLegacyBasis(role)));
+                db.AgencyRoles.Add(row);
+            }
+            await db.SaveChangesAsync();
+            version = (await db.AgencyRoles.SingleAsync(r => r.RoleName == RoleNames.Officer)).Version;
+        }
+
+        using (var scope = _provider.CreateScope())
+        {
+            var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+            Assert.True(roles.For(AgencyA, RoleNames.Officer).SetEquals(RolePermissions.Legacy(RoleNames.Officer).Union(RolePermissions.For(RoleNames.Officer))));
+            Assert.Equal(PermissionScope.Agency, roles.ScopeOf(AgencyA, Guid.NewGuid(), Permissions.IncidentWrite, r => r == RoleNames.Officer));
+            Assert.Equal(PermissionScope.Agency, roles.ScopeOf(AgencyA, Guid.NewGuid(), Permissions.CaseSupervise, r => r == RoleNames.Supervisor));
+            Assert.True(roles.IsGranted(AgencyA, Permissions.IncidentRead, r => r == RoleNames.Dispatcher));
+            // Another agency, with no rows, has the new defaults.
+            Assert.Equal(PermissionScope.Own, roles.ScopeOf(AgencyB, Guid.NewGuid(), Permissions.IncidentWrite, r => r == RoleNames.Officer));
+            Assert.False(roles.IsGranted(AgencyB, Permissions.IncidentRead, r => r == RoleNames.Dispatcher));
+        }
+
+        // The Roles page shows it as changed, on its legacy basis; saving it as it stands keeps it so.
+        ActAs(RoleNames.Admin, AgencyA);
+        var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
+        Assert.True(officer.IsCustomized);
+        Assert.Equal(AgencyRole.LegacyBasis, officer.Basis);
+        Assert.Equal("Patrol officer", officer.DisplayName);
+        Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "agency"), officer.Grants);
+        Assert.Equal(version, await SetOfficer(officer.Permissions, version));
+        await using (var db = CreateDb())
+            Assert.True((await db.AgencyRoles.SingleAsync(r => r.RoleName == RoleNames.Officer)).IsLegacy);
+
+        // A reset puts it on the new default, recorded as removing what it kept.
+        await Send(new Modules.Records.Application.Roles.Commands.ResetAgencyRole.ResetAgencyRoleCommand(RoleNames.Officer, version));
+        officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
+        Assert.False(officer.IsCustomized);
+        Assert.Null(officer.Basis);
+        Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "own"), officer.Grants);
+        await using (var db = CreateDb())
+        {
+            var message = await db.AuditLogReadModels.Where(a => a.RecordType == "Role" && a.ActionType == "PermissionsChanged")
+                .Select(a => a.Message).SingleAsync();
+            Assert.StartsWith("Role Officer changed: added arrest.write@own", message);
+            Assert.Contains("removed arrest.write", message);
+            Assert.EndsWith("It now follows the default.", message);
+        }
+    }
+
+    [Fact]
+    public async Task A_permission_is_held_only_with_what_it_requires_and_a_role_is_saved_only_with_it()
+    {
+        // D34: a row stored around the command (by hand, or before D34) with incident.write and no incident.read.
+        await using (var db = CreateDb())
+        {
+            var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
+            officer.SetPermissions([Permissions.IncidentWrite, Permissions.NameRead, Permissions.NameWrite], RolePermissions.For(RoleNames.Officer).ToArray());
+            db.AgencyRoles.Add(officer);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(RoleNames.Officer, AgencyA);
+        Assert.False(CurrentUserHas(Permissions.IncidentWrite)); // only the dependent permission is lost
+        Assert.True(CurrentUserHas(Permissions.NameWrite));
+        Assert.True(CurrentUserHas(Permissions.NameRead));
+
+        // The Roles page cannot store such a role; the refusal names both.
+        ActAs(RoleNames.Admin, AgencyB);
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => SetOfficer([Permissions.IncidentWrite, Permissions.NameRead], 0));
+        Assert.Contains("incident.write needs incident.read", refused.Message);
+    }
+
+    [Fact]
+    public async Task A_permission_ticked_back_on_the_Roles_page_takes_its_default_scope()
+    {
+        // 1.3 PR 6's review: the Officer's default holds incident.write at own scope; taking it off and putting it back on the
+        // Roles page, which chooses no scope, must not give it agency-wide.
+        ActAs(RoleNames.Admin, AgencyB);
+        var version = await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite), expectedVersion: 0);
+        await SetOfficer(RolePermissions.For(RoleNames.Officer), version);
+
+        var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
+        Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "own"), officer.Grants);
+        Assert.False(officer.IsCustomized);
+    }
+
+    [Fact]
+    public async Task An_editor_who_holds_a_write_without_its_read_does_not_hold_it_to_give()
+    {
+        // D34 with D37: the editor's own role, stored around the command, holds name.write without name.read, so the editor
+        // holds no name.write and may not give it.
+        await using (var db = CreateDb())
+        {
+            var admin = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
+            admin.SetPermissions([Permissions.AdminRoles, Permissions.AdminUsers, Permissions.NameWrite], RolePermissions.For(RoleNames.Admin).ToArray());
+            db.AgencyRoles.Add(admin);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(RoleNames.Admin, AgencyA);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher).Where(p => p is Permissions.NameRead), Permissions.NameWrite], 0)));
+        Assert.Contains(Permissions.NameWrite, refused.Message);
+    }
+
+    [Fact]
     public async Task Taking_a_permission_from_a_role_refuses_it_in_that_agency_only()
     {
         ActAs(RoleNames.Admin, AgencyA);
-        await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead), expectedVersion: 0);
+        // incident.write goes with it: a role holds it only with incident.read (D34).
+        await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.IncidentRead or Permissions.IncidentWrite)), expectedVersion: 0);
 
         ActAs(RoleNames.Officer, AgencyA);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
@@ -312,7 +450,7 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     public async Task The_HTTP_current_user_asks_the_agency_in_its_claim_and_Super_keeps_its_own_powers()
     {
         ActAs(RoleNames.Admin, AgencyA);
-        await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead), expectedVersion: 0);
+        await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsPrint), expectedVersion: 0);
 
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
@@ -327,9 +465,9 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var signedOut = new HttpCurrentUserContext(
             new FixedHttpContext(new DefaultHttpContext()), roles, new ConfigurationBuilder().Build());
 
-        Assert.False(officerInA.HasPermission(Permissions.IncidentRead));
+        Assert.False(officerInA.HasPermission(Permissions.RecordsPrint));
         Assert.True(officerInA.HasPermission(Permissions.IncidentWrite));
-        Assert.True(officerInB.HasPermission(Permissions.IncidentRead));
+        Assert.True(officerInB.HasPermission(Permissions.RecordsPrint));
         Assert.True(super.HasPermission(Permissions.SuperJurisdictions));
         Assert.False(super.HasPermission(Permissions.IncidentRead));
         Assert.False(signedOut.HasPermission(Permissions.IncidentRead));
@@ -352,8 +490,11 @@ public sealed class AgencyRolePermissionsTests : IDisposable
 
         // A takeover also needs records.read (1.25 PR 15): a role that edits records without it is refused too.
         var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
+        // records.write and records.delete go with it: a role holds them only with records.read (D34).
         await Send(new SetAgencyRolePermissionsCommand(
-            RoleNames.Supervisor, supervisor.Permissions.Where(p => p != Permissions.RecordsRead).ToList(), supervisor.Version));
+            RoleNames.Supervisor,
+            supervisor.Permissions.Where(p => p is not (Permissions.RecordsRead or Permissions.RecordsWrite or Permissions.RecordsDelete)).ToList(),
+            supervisor.Version));
         var withoutRead = await Assert.ThrowsAsync<ValidationException>(() => Send(setting));
         Assert.Contains("Supervisor cannot edit records or see who holds a lock in this agency", withoutRead.Message);
     }

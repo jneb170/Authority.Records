@@ -6,19 +6,56 @@ namespace Modules.Records.Application.Tests.Authorization;
 
 /// <summary>
 /// Roadmap 1.3, PR 5: a role's grant carries a scope, stored as <c>permission@scope</c> beside the permission alone, which
-/// is agency scope (D24). Every role stored before scopes, and every default role, therefore holds each permission
-/// agency-wide: existing agencies and roles keep exactly the access they have. Only permissions on the agency's own records
-/// can be scoped (D25), and in this release only the reads of incidents, arrests, citations and cases, the ones the
-/// visibility rule enforces.
+/// is agency scope (D24). Every role stored before scopes therefore holds each permission agency-wide, and so does every
+/// role an existing agency kept on its legacy basis (PR 6, D26): existing agencies and roles keep exactly the access they
+/// have. The default role set (PR 6) holds some narrower, each at a scope it may be held at. Only permissions on the
+/// agency's own records can be scoped (D25).
 /// </summary>
 public sealed class PermissionScopeTests
 {
     [Fact]
-    public void Every_default_role_holds_every_permission_agency_wide()
+    public void Every_legacy_role_holds_every_permission_agency_wide()
+    {
+        foreach (var role in RoleNames.BeforeDefaultRoleSet)
+        {
+            Assert.NotEmpty(RolePermissions.Legacy(role));
+            foreach (var (permission, scope) in RoleGrants.LegacyDefaults(role).Where(g => RolePermissions.Legacy(role).Contains(g.Key)))
+                Assert.True(scope == PermissionScope.Agency, $"{role} holds {permission} at {scope} on its legacy basis.");
+        }
+    }
+
+    [Fact]
+    public void Every_default_grant_is_at_a_scope_its_permission_may_be_held_at()
     {
         foreach (var role in RoleNames.All)
             foreach (var (permission, scope) in RoleGrants.Defaults(role))
-                Assert.True(scope == PermissionScope.Agency, $"{role} holds {permission} at {scope} by default.");
+                Assert.True(PermissionScopes.AllowedFor(permission).Contains(scope), $"{role} holds {permission} at {scope} by default.");
+    }
+
+    [Fact]
+    public void The_default_role_set_narrows_what_the_table_narrows_and_nothing_else()
+    {
+        // Documents/specs/1.3-permissions-remaining.md, "Default roles": scope agency unless shown.
+        var narrower = RoleNames.All
+            .SelectMany(role => RoleGrants.Defaults(role).Where(g => g.Value != PermissionScope.Agency)
+                .Select(g => $"{role} {g.Key}@{PermissionScopes.NameOf(g.Value)}"))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(new[]
+        {
+            "InternalAffairs incident.write@own",
+            "Investigator arrest.write@own", "Investigator case.work@assigned", "Investigator citation.write@own",
+            "Investigator incident.write@assigned",
+            "InvestigationsSupervisor case.supervise@unit", "InvestigationsSupervisor case.work@unit",
+            "InvestigationsSupervisor restricted.juvenile@unit",
+            "Officer arrest.write@own", "Officer case.work@assigned", "Officer citation.write@own", "Officer incident.write@own",
+            "Supervisor arrest.approve@unit", "Supervisor arrest.delete@unit", "Supervisor arrest.write@unit",
+            "Supervisor case.work@assigned", "Supervisor citation.delete@unit", "Supervisor citation.write@unit",
+            "Supervisor incident.approve@unit", "Supervisor incident.archive@unit", "Supervisor incident.clear@unit",
+            "Supervisor incident.delete@unit", "Supervisor incident.reopen@unit", "Supervisor incident.void@unit",
+            "Supervisor incident.write@unit", "Supervisor record.restrict@unit", "Supervisor records.delete@unit",
+            "Supervisor records.route@unit", "Supervisor restricted.juvenile@unit", "Supervisor restricted.sensitive@unit",
+        }.Order(StringComparer.Ordinal), narrower);
     }
 
     [Fact]
@@ -29,7 +66,7 @@ public sealed class PermissionScopeTests
         {
             var row = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), role);
             var chosen = RolePermissions.For(role).Where(p => p != Permissions.IncidentDelete).ToList();
-            row.SetPermissions(chosen, RolePermissions.For(role));
+            row.SetPermissions(chosen, RoleGrants.StoredDefaults(role));
 
             var held = RoleGrants.Held(row);
 

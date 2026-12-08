@@ -66,13 +66,33 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Admin)]
     [InlineData(RoleNames.Supervisor)]
     [InlineData(RoleNames.Officer)]
-    [InlineData(RoleNames.Dispatcher)]
     [InlineData(RoleNames.Records)]
+    [InlineData(RoleNames.InvestigationsSupervisor)]
+    [InlineData(RoleNames.RecordsSupervisor)]
+    [InlineData(RoleNames.EvidenceTechnician)]
+    [InlineData(RoleNames.InternalAffairs)]
     public async Task Agency_staff_can_read_records(string role)
     {
         Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role, demo: false));
         Assert.True(await Run(new GetIncidentByIdQuery(Guid.NewGuid()), role, demo: false));
         Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), role, demo: false));
+    }
+
+    [Fact]
+    public async Task A_dispatcher_looks_up_names_but_reads_no_reports_by_default()
+    {
+        // The default role set (roadmap 1.3 PR 6): a dispatcher reads the shared indices, not incidents.
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Dispatcher, demo: false));
+        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+    }
+
+    [Fact]
+    public async Task An_auditor_reads_no_records()
+    {
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Auditor, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Auditor, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Auditor, demo: false));
     }
 
     [Theory]
@@ -166,9 +186,15 @@ public sealed class AuthorizationBehaviorTests
             .ToList();
 
         Assert.NotEmpty(commands);
-        Assert.All(commands, t => Assert.Equal(
-            [RoleNames.Admin, RoleNames.Supervisor],
-            RolePermissions.RolesWith(((RequiresPermissionAttribute)Attribute.GetCustomAttribute(t, typeof(RequiresPermissionAttribute))!).Permission)));
+        // The records supervisor deletes and restores incidents, arrests and citations (roadmap 1.3 PR 6), not the indices.
+        Assert.All(commands, t =>
+        {
+            var roles = RolePermissions.RolesWith(((RequiresPermissionAttribute)Attribute.GetCustomAttribute(t, typeof(RequiresPermissionAttribute))!).Permission);
+            Assert.True(
+                roles.SequenceEqual([RoleNames.Admin, RoleNames.Supervisor])
+                || roles.SequenceEqual([RoleNames.Admin, RoleNames.Supervisor, RoleNames.RecordsSupervisor]),
+                $"{t.Name}: {string.Join(", ", roles)}");
+        });
     }
 
     [Theory]

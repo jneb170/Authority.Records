@@ -42,7 +42,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "The DA declined: the victim moved out of state.", Declined));
 
         var cleared = await IncidentAsync(incident.Id);
@@ -61,7 +61,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task Cleared_exceptionally_needs_the_reason_and_date_and_no_other_disposition_takes_them()
     {
         var (_, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.")));
@@ -89,7 +89,7 @@ public sealed partial class CaseManagementFlowTests
         // Asking needs no clearance permission; approving does.
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The offender died.", Declined with { Code = "A" }));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveCaseClosureCommand(caseId));
 
         var cleared = await IncidentAsync(incident.Id);
@@ -105,7 +105,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
         Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveCaseClosureCommand(caseId));
 
         var cleared = await IncidentAsync(incident.Id);
@@ -117,7 +117,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var future = Declined with { Date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3) };
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", future)));
@@ -151,7 +151,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         var reason = "The district attorney declined to prosecute. " + new string('x', 900);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, reason, Declined));
 
         Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
@@ -179,7 +179,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal((null, null), await ClearanceRefusalsAsync(incident.Id));
 
         // Once the case is closed, the records unit can correct the clearance directly.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
         ActAs(Sergeant, AgencyA, RoleNames.Records);
         Assert.Equal((null, null), await ClearanceRefusalsAsync(incident.Id));
@@ -191,11 +191,11 @@ public sealed partial class CaseManagementFlowTests
     public async Task The_cases_own_investigator_does_not_change_the_clearance_directly()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
 
         // Detective A holds incident.clear as well as working the case.
-        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new RemoveExceptionalClearanceCommand(incident.Id, "Changed my mind.")));
         Assert.Equal("nibrs.clearance.own-case", ex.Code);
@@ -207,10 +207,10 @@ public sealed partial class CaseManagementFlowTests
     public async Task The_cases_own_investigator_does_not_set_the_clearance_directly_on_a_closed_case()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
 
-        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause.")));
         Assert.Equal("nibrs.clearance.own-case", ex.Code);
@@ -227,10 +227,10 @@ public sealed partial class CaseManagementFlowTests
             await db.SaveChangesAsync();
         }
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
 
-        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause."));
         await Send(new RemoveExceptionalClearanceCommand(incident.Id, "Entered on the wrong incident."));
         Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
@@ -247,7 +247,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task A_clearance_set_by_someone_other_than_the_investigator_is_not_marked_self_approved()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
 
         ActAs(Sergeant, AgencyA, RoleNames.Records);
@@ -263,7 +263,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task After_the_case_is_reopened_the_clearance_can_be_removed_directly_but_not_set()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
         await Send(new ReopenCaseCommand(caseId, "New witness came forward."));
 
@@ -278,7 +278,7 @@ public sealed partial class CaseManagementFlowTests
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead), RoleNames.Supervisor);
         Assert.Null(await Send(new GetCaseByIncidentQuery(incident.RecordNumber)));
         Assert.Null(await Send(new Modules.Records.Application.Cases.Queries.GetCaseById.GetCaseByIdQuery(caseId)));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
 
         ActAs(Sergeant, AgencyA, RoleNames.Records);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
@@ -297,7 +297,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ApproveCaseClosureCommand(caseId));
 
         await using var db = CreateDb();
@@ -315,7 +315,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         _actor.Withheld = [Permissions.IncidentClear];
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ApproveCaseClosureCommand(caseId)));
 
@@ -335,7 +335,7 @@ public sealed partial class CaseManagementFlowTests
             await db.SaveChangesAsync();
         }
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", Declined)));
         Assert.Equal("record.voided", ex.Code);
@@ -359,7 +359,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var pending = (await Send(new Modules.Records.Application.Cases.Queries.GetCaseByIncident.GetCaseByIncidentQuery(incident.RecordNumber)))!.Approval!.Pending!;
         Assert.Equal(("D", ClearedOn), (pending.ExceptionalClearanceCode, pending.ExceptionalClearanceDate));
         Assert.StartsWith("D = Victim Refused", pending.ExceptionalClearanceLabel);
@@ -369,7 +369,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task Reopening_the_case_leaves_the_incident_cleared()
     {
         var (incident, caseId) = await AssignedToDetectiveAAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
 
         await Send(new ReopenCaseCommand(caseId, "New witness came forward."));

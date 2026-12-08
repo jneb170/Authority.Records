@@ -69,7 +69,7 @@ public sealed class NameMergeValidatorTests
     [InlineData(typeof(GetNameLinksQuery))]
     public void ChangingTheIndex_IsForAdminSupervisorAndRecords(Type request) =>
         Assert.Equal(
-            [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Records],
+            [RoleNames.Admin, RoleNames.Supervisor, RoleNames.Records, RoleNames.RecordsSupervisor],
             RolePermissions.RolesWith(request.GetCustomAttribute<RequiresPermissionAttribute>()!.Permission));
 
     [Fact]

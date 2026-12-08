@@ -210,27 +210,30 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
-    public async Task ARoleThatMaySaveButNotRead_CannotSendTheMaskBack()
+    public async Task AReadersMaskKeepsTheStoredNumber_AndARoleWithoutArrestReadHoldsNoArrestWrite()
     {
-        var agency = Guid.NewGuid();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestRead).ToArray());
-        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var nameId = await CreatePersonAsync(writer);
         var created = await JsonAsync(await writer.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created);
-        Assert.False(created.TryGetProperty("id", out _)); // may create, not read: only the record number
-        var recordNumber = created.GetProperty("recordNumber").GetInt64();
-        var id = await host.ArrestIdAsync(recordNumber);
+        var id = await host.ArrestIdAsync(created.GetProperty("recordNumber").GetInt64());
 
         object Save(string ssn) => new
         {
             nameId, arrestedAt = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
         };
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/arrests/{id}", Save("512-66-7393"))).StatusCode);
-        var masked = await Problem.ReadAsync(await writer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-7393")), HttpStatusCode.BadRequest);
-        Assert.True(masked.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), masked.GetRawText());
+        Assert.True((await writer.PutAsync($"/api/v1/arrests/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
+        // A reader is shown the mask, and sending it back keeps what is stored.
+        Assert.True((await writer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
         Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
+
+        // D34 (roadmap 1.3 PR 6): a role stored with arrest.write but not arrest.read holds no arrest.write.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await withoutRead.PostAsync("/api/v1/arrests", new { nameId = await CreatePersonAsync(withoutRead), arrestedAt = "2026-11-20T14:30:00" })).StatusCode);
     }
 
     [Fact]

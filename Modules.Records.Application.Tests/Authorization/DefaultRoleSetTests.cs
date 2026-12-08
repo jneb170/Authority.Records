@@ -1,0 +1,172 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
+using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
+using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+
+namespace Modules.Records.Application.Tests.Authorization;
+
+/// <summary>
+/// Roadmap 1.3 PR 6 (<c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles"): the thirteen default roles, their
+/// display names, the owner's rulings they carry, permissions that require another (D34) and the legacy basis (D26).
+/// </summary>
+public sealed class DefaultRoleSetTests
+{
+    [Fact]
+    public void There_are_thirteen_agency_roles_each_with_a_display_name_and_a_description()
+    {
+        Assert.Equal(13, RoleNames.Agency.Count);
+        Assert.Equal(RoleNames.All.Count, RoleNames.All.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(RoleNames.All, r => Assert.False(string.IsNullOrWhiteSpace(RoleNames.DisplayName(r))));
+        Assert.Equal(RoleNames.All.Count, RoleNames.All.Select(RoleNames.DisplayName).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(RoleNames.Agency, r => Assert.NotEqual(string.Empty, PermissionCatalog.DescribeRole(r)));
+        Assert.Equal("Internal affairs investigator", RoleNames.DisplayName(RoleNames.InternalAffairs));
+        Assert.Equal("Records clerk", RoleNames.DisplayName(RoleNames.Records));
+        Assert.Equal("Something else", RoleNames.DisplayName("Something else"));
+    }
+
+    [Fact]
+    public void The_eight_roles_from_before_keep_their_keys_and_have_a_legacy_set()
+    {
+        Assert.Equal(
+            [RoleNames.Admin, RoleNames.Command, RoleNames.Supervisor, RoleNames.Officer, RoleNames.Investigator, RoleNames.Dispatcher, RoleNames.Records, RoleNames.Analyst],
+            RoleNames.BeforeDefaultRoleSet);
+        Assert.All(RoleNames.BeforeDefaultRoleSet, r => Assert.Contains(r, RoleNames.Agency));
+        foreach (var role in RoleNames.Agency)
+        {
+            if (RoleNames.BeforeDefaultRoleSet.Contains(role))
+            {
+                Assert.NotEmpty(RolePermissions.Legacy(role));
+                Assert.All(RolePermissions.Legacy(role), p => Assert.Contains(p, Permissions.Agency));
+            }
+            else
+            {
+                Assert.Empty(RolePermissions.Legacy(role));
+            }
+        }
+    }
+
+    [Fact]
+    public void A_legacy_role_holds_its_default_and_its_legacy_set_each_at_the_wider_scope()
+    {
+        foreach (var role in RoleNames.BeforeDefaultRoleSet)
+        {
+            var legacy = RoleGrants.LegacyDefaults(role);
+            Assert.All(RoleGrants.Defaults(role), g => Assert.True(legacy[g.Key] >= g.Value, $"{role} {g.Key}"));
+            Assert.All(RolePermissions.Legacy(role), p => Assert.Equal(PermissionScope.Agency, legacy[p]));
+        }
+        // What the upgrade's change row names for the officer: the writes it keeps at agency scope, and its case work.
+        Assert.Equal(
+            [Permissions.ArrestWrite, Permissions.CaseWork, Permissions.CitationWrite, Permissions.IncidentWrite],
+            RoleGrants.KeptByLegacyBasis(RoleNames.Officer));
+        Assert.Contains(Permissions.CaseSupervise, RoleGrants.KeptByLegacyBasis(RoleNames.Supervisor));
+        Assert.Contains(Permissions.IncidentRead, RoleGrants.KeptByLegacyBasis(RoleNames.Dispatcher));
+        Assert.Empty(RoleGrants.KeptByLegacyBasis(RoleNames.Command));
+        Assert.Empty(RoleGrants.KeptByLegacyBasis(RoleNames.InternalAffairs));
+    }
+
+    [Fact]
+    public void Internal_affairs_lifts_Internal_and_command_only_sees_it()
+    {
+        // The owner's rulings of 6 December 2026: an internal affairs role holding both; Command keeps restricted.internal
+        // without record.restrict; record.restrict for the patrol supervisor (and internal affairs).
+        var internalAffairs = RolePermissions.For(RoleNames.InternalAffairs);
+        Assert.Contains(Permissions.RecordRestrict, internalAffairs);
+        Assert.Contains(Permissions.RestrictedInternal, internalAffairs);
+        Assert.Contains(Permissions.RestrictedInternal, RolePermissions.For(RoleNames.Command));
+        Assert.DoesNotContain(Permissions.RecordRestrict, RolePermissions.For(RoleNames.Command));
+        Assert.Equal([RoleNames.Supervisor, RoleNames.InternalAffairs], RolePermissions.RolesWith(Permissions.RecordRestrict));
+        Assert.Equal([RoleNames.Command, RoleNames.RecordsSupervisor, RoleNames.InternalAffairs], RolePermissions.RolesWith(Permissions.RestrictedInternal));
+        // At least one default role can lift Internal agency-wide.
+        Assert.Contains(RoleNames.Agency, r =>
+            RolePermissions.For(r).Contains(Permissions.RecordRestrict) && RolePermissions.For(r).Contains(Permissions.RestrictedInternal)
+            && RolePermissions.ScopeFor(r, Permissions.RecordRestrict) == PermissionScope.Agency);
+    }
+
+    [Fact]
+    public void The_records_supervisor_can_finish_a_court_order_that_reaches_another_persons_restricted_record()
+    {
+        // 3.3 Q11 (the owner's ruling of 6 December 2026): someone who works court orders and can open the sensitive and
+        // internal candidates, and confirm as a second person.
+        var held = RolePermissions.For(RoleNames.RecordsSupervisor);
+        foreach (var permission in new[]
+                 {
+                     Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
+                     Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
+                 })
+            Assert.Contains(permission, held);
+        Assert.True(RolePermissions.For(RoleNames.Records).IsSubsetOf(held));
+        Assert.DoesNotContain(Permissions.RecordRestrict, held);
+        Assert.Contains(Permissions.IncidentDelete, held);
+    }
+
+    [Fact]
+    public void The_spec_table_roles_hold_what_it_gives_them()
+    {
+        Assert.Equal(
+            [Permissions.AuditRead, Permissions.ConfigRead, Permissions.PicklistRead],
+            RolePermissions.For(RoleNames.Auditor).Order(StringComparer.Ordinal));
+        // The evidence technician reads until 1.11 adds the custody permissions; Records is the custodian until then.
+        Assert.DoesNotContain(RolePermissions.For(RoleNames.EvidenceTechnician), p => p.EndsWith(".write", StringComparison.Ordinal));
+        Assert.Contains(Permissions.IncidentRead, RolePermissions.For(RoleNames.EvidenceTechnician));
+        // A dispatcher looks up the indices and holds no report.
+        var dispatcher = RolePermissions.For(RoleNames.Dispatcher);
+        foreach (var read in new[] { Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead })
+            Assert.DoesNotContain(read, dispatcher);
+        Assert.Contains(Permissions.NameRead, dispatcher);
+        Assert.Contains(Permissions.RecordsRead, dispatcher);
+        // Cases are screened, assigned and supervised by the investigations supervisor.
+        Assert.DoesNotContain(Permissions.CaseSupervise, RolePermissions.For(RoleNames.Supervisor));
+        Assert.Equal(PermissionScope.Unit, RolePermissions.ScopeFor(RoleNames.InvestigationsSupervisor, Permissions.CaseSupervise));
+        Assert.Contains(RoleNames.InvestigationsSupervisor, RoleNames.CaseHolders);
+    }
+
+    [Fact]
+    public void Every_default_role_and_every_legacy_set_holds_what_each_of_its_permissions_requires()
+    {
+        foreach (var role in RoleNames.All)
+        {
+            Assert.Null(PermissionCatalog.MissingRequirements(RolePermissions.For(role)));
+            Assert.Null(PermissionCatalog.MissingRequirements(RolePermissions.Legacy(role)));
+        }
+    }
+
+    [Fact]
+    public void Each_write_delete_and_act_on_a_record_requires_its_areas_read()
+    {
+        Assert.Equal([Permissions.IncidentRead], PermissionCatalog.Requires(Permissions.IncidentWrite));
+        Assert.Equal([Permissions.IncidentRead], PermissionCatalog.Requires(Permissions.IncidentApprove));
+        Assert.Equal([Permissions.IncidentRead], PermissionCatalog.Requires(Permissions.IncidentVoid));
+        Assert.Equal([Permissions.ArrestRead], PermissionCatalog.Requires(Permissions.ArrestApprove));
+        Assert.Equal([Permissions.CaseRead], PermissionCatalog.Requires(Permissions.CaseWork));
+        Assert.Equal([Permissions.CaseRead], PermissionCatalog.Requires(Permissions.CaseSupervise));
+        Assert.Equal([Permissions.RecordsRead], PermissionCatalog.Requires(Permissions.RecordsDelete));
+        Assert.Equal([Permissions.CourtOrderRead], PermissionCatalog.Requires(Permissions.CourtOrderWrite));
+        Assert.Empty(PermissionCatalog.Requires(Permissions.IncidentRead));
+        Assert.Empty(PermissionCatalog.Requires(Permissions.NameMerge));
+        Assert.Empty(PermissionCatalog.Requires(Permissions.AdminRoles));
+        // Every write and delete of the catalogue has its area's read.
+        foreach (var permission in Permissions.Agency.Where(p => p.EndsWith(".write", StringComparison.Ordinal) || p.EndsWith(".delete", StringComparison.Ordinal)))
+            Assert.Equal([permission[..permission.IndexOf('.')] + ".read"], PermissionCatalog.Requires(permission));
+    }
+
+    [Fact]
+    public void A_role_is_refused_with_a_permission_but_not_what_it_requires_naming_both()
+    {
+        Assert.Equal(
+            "A role holds a permission only together with what it needs: case.work needs case.read; incident.write needs incident.read. Give the role both, or neither.",
+            PermissionCatalog.MissingRequirements([Permissions.IncidentWrite, Permissions.CaseWork, Permissions.NameRead]));
+
+        var permissions = new SetAgencyRolePermissionsValidator().Validate(
+            new SetAgencyRolePermissionsCommand(RoleNames.Officer, [Permissions.IncidentWrite, Permissions.NameRead], 0));
+        Assert.Contains(permissions.Errors, e => e.ErrorMessage.Contains("incident.write needs incident.read", StringComparison.Ordinal));
+        Assert.True(new SetAgencyRolePermissionsValidator().Validate(
+            new SetAgencyRolePermissionsCommand(RoleNames.Officer, [Permissions.IncidentWrite, Permissions.IncidentRead], 0)).IsValid);
+
+        // Grants: at any scope.
+        var grants = new SetAgencyRoleGrantsValidator().Validate(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
+            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.NameRead, "agency")], 0));
+        Assert.Contains(grants.Errors, e => e.ErrorMessage.Contains("incident.write needs incident.read", StringComparison.Ordinal));
+        Assert.True(new SetAgencyRoleGrantsValidator().Validate(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
+            [new RoleGrantInput(Permissions.IncidentWrite, "own"), new RoleGrantInput(Permissions.IncidentRead, "unit")], 0)).IsValid);
+    }
+}

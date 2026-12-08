@@ -287,6 +287,21 @@ await Shared.Infrastructure.Persistence.EditedAdminAuditManageGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedAdminAuditManageGrant)));
 
+// Once each (roadmap 1.3 PR 6), writing their change rows through the application, so after the audit key ring, and before
+// the demo seeder: existing agencies' unchanged roles kept on their legacy basis (D26; nothing on a records database empty at
+// this start, which gets the new defaults), the permissions later added to defaults given to edited roles (the owner's
+// rulings of 6 December 2026), and the contributor grants that only opening a narrative had written ended (#512).
+await Shared.Infrastructure.Persistence.LegacyRoleBasis.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.LegacyRoleBasis)),
+    recordsDatabaseEmpty);
+await Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant)));
+await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));
+
 {
     using var scope = app.Services.CreateScope();
     var maintenanceCoordinator = scope.ServiceProvider.GetRequiredService<ApplicationMaintenanceCoordinator>();

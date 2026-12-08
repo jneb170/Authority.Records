@@ -1,13 +1,17 @@
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
-/// The default role set: which permissions each role holds until an agency changes it (roadmap 1.3). The six
-/// roles that existed before permissions keep exactly the access their role lists gave (migration step 2;
-/// <c>RequestPermissionBaselineTests</c> proves it against a recorded baseline). Each agency may then change
-/// any role but <see cref="RoleNames.Super"/> (migration step 4): its changes are stored per agency and applied by
-/// <see cref="IAgencyRolePermissions"/>, and a role it never changed, or reset, follows this map.
+/// The default role set: which permissions each role holds until an agency changes it (roadmap 1.3), and at what scope. The
+/// thirteen agency roles are 1.3 PR 6's (<c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles"), with what
+/// later tracks added to each. Each agency may then change any role but <see cref="RoleNames.Super"/>: its changes are
+/// stored per agency and applied by <see cref="IAgencyRolePermissions"/>, and a role it never changed, or reset, follows
+/// this map. An agency that had data before PR 6 keeps its roles on their legacy basis (D26, <see cref="Legacy"/>).
 /// </summary>
-public static class RolePermissions
+/// <remarks>
+/// <c>RequestRolesBaseline.tsv</c> records, for each request, the roles that hold its permission by default and the scope
+/// of each that is narrower than agency, so a change here is a visible edit to that file.
+/// </remarks>
+public static partial class RolePermissions
 {
     private static readonly string[] Reads =
     [
@@ -16,10 +20,28 @@ public static class RolePermissions
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
+    /// <summary>
+    /// What a dispatcher reads (1.3 PR 6): the shared indices, warrants and orders on a person, mugshots on names
+    /// (<c>records.read</c>) and reference data, but no incident, arrest, citation or case, whose narratives and the like need
+    /// their owner's read permission (D5).
+    /// </summary>
+    private static readonly string[] IndexReads =
+    [
+        Permissions.NameRead, Permissions.LocationRead, Permissions.PropertyRead, Permissions.VehicleRead, Permissions.ProtectionOrderRead,
+        Permissions.WarrantRead, Permissions.RecordsRead, Permissions.ChargeRead, Permissions.PicklistRead, Permissions.ConfigRead,
+        Permissions.RecordsPrint,
+    ];
+
+    /// <summary>The writes on the shared indices and on what hangs off any record, and serving orders and warrants.</summary>
+    private static readonly string[] IndexWrites =
+    [
+        Permissions.NameWrite, Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.VehicleWrite, Permissions.ProtectionOrderServe,
+        Permissions.WarrantServe, Permissions.RecordsWrite,
+    ];
+
     private static readonly string[] Writes =
     [
-        Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.VehicleWrite, Permissions.ProtectionOrderServe, Permissions.WarrantServe, Permissions.RecordsWrite,
+        Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, .. IndexWrites,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -28,7 +50,7 @@ public static class RolePermissions
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentApprove, Permissions.IncidentClear, Permissions.NibrsReport,
         Permissions.ArrestDelete, Permissions.ArrestApprove, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
         // Moving a record to another unit (1.3, D38): supervisory once scopes apply, so not an officer's.
         Permissions.RecordsRoute,
@@ -41,9 +63,9 @@ public static class RolePermissions
     ];
 
     /// <summary>
-    /// Running and building reports (roadmap 1.21 and 1.28, D27): every role but Dispatcher runs them; Admin, Command,
-    /// Supervisor, Records and Analyst build them. Officer-level measures and public outputs are restricted access, given
-    /// role by role below.
+    /// Running and building reports (roadmap 1.21 and 1.28, D27): every role that reads records runs them; Admin, Command,
+    /// Supervisor, Records, the records supervisor and Analyst build them. Officer-level measures and public outputs are
+    /// restricted access, given role by role below.
     /// </summary>
     private static readonly string[] ReportRunning = [Permissions.ReportsRun];
 
@@ -58,25 +80,44 @@ public static class RolePermissions
         Permissions.AuditManage,
     ];
 
+    /// <summary>The records clerk's work (roadmap 1.9, 1.19, 1.20 and the rest): the records supervisor holds it too.</summary>
+    private static readonly string[] RecordsWork =
+    [
+        .. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
+        Permissions.RecordsRoute,
+        // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
+        Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
+        .. WarrantDesk, Permissions.WarrantConfidential,
+        Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
+        Permissions.RestrictedJuvenile,
+        // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
+        Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
+        .. ReportBuilding,
+    ];
+
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperAuditManage, Permissions.SuperJurisdictions),
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
-            // agency administrator gives users their roles, and may give only what they hold (D37).
-            // So it sees juvenile and sensitive records only where it took part in them (D16, D27); an agency that wants its
-            // administrators to see them adds the permission on its Roles page.
-            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+            // agency administrator gives users their roles, and may give only what they hold (D37; 1.3R's owner decision 10
+            // keeps this, where the 1.3 table had given Admin no records). So it sees juvenile and sensitive records only
+            // where it took part in them (D16, D27); an agency that wants its administrators to see them adds the permission
+            // on its Roles page.
+            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, Permissions.CaseSupervise, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
                 .. ReportBuilding]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
-                // Internal records (PR 4c): Command only by default, the narrowest role that oversees the whole agency.
-                // Command changes nothing, so lifting Internal waits for a role that holds both (PR 6's default roles).
+                // Internal records (PR 4c): Command sees them, the narrowest role that oversees the whole agency, and changes
+                // nothing, so it holds no record.restrict (the owner's ruling of 6 December 2026): lifting Internal is the
+                // internal affairs role's, which holds both.
                 Permissions.RestrictedInternal,
                 .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
+            // Cases are screened, assigned and supervised by the investigations supervisor (PR 6): a patrol supervisor works
+            // the cases they are assigned to.
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
@@ -85,19 +126,56 @@ public static class RolePermissions
                 .. ReportBuilding, Permissions.ReportsOfficer]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
-            // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
-                Permissions.RecordsRoute,
-                Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
-                .. WarrantDesk, Permissions.WarrantConfidential,
-                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
-                Permissions.RestrictedJuvenile,
-                // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
-                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
-                .. ReportBuilding]),
+            [RoleNames.InvestigationsSupervisor] = Set([.. Reads, .. IndexWrites, Permissions.CaseWork, Permissions.CaseSupervise,
+                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning]),
+            [RoleNames.Records] = Set(RecordsWork),
+            // The records clerk's work, plus deleting and restoring incidents, arrests and citations, and the restricted records a
+            // court order can reach: a court order's candidates that are sensitive or internal records of another person must
+            // be decided by someone who can open them (3.3 Q11, the owner's ruling of 6 December 2026). No record.restrict: the
+            // owner's ruling of the same day keeps marking records to the patrol supervisor and internal affairs.
+            [RoleNames.RecordsSupervisor] = Set([.. RecordsWork, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
+                Permissions.IncidentDelete, Permissions.ArrestDelete, Permissions.CitationDelete]),
+            // Evidence custody comes with roadmap 1.11, which gives this role its evidence permissions (its spec's
+            // "Permissions, scopes and visibility"); until then the Records role is the custodian.
+            [RoleNames.EvidenceTechnician] = Set([.. Reads, .. ReportRunning]),
+            // Holds both record.restrict and restricted.internal, so someone can lift Internal from a record (the owner's
+            // ruling of 6 December 2026, 15:36 UTC).
+            [RoleNames.InternalAffairs] = Set([.. Reads, Permissions.RecordsWrite, Permissions.IncidentWrite,
+                Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
-            [RoleNames.Dispatcher] = Set([.. Reads, Permissions.WarrantRecall]),
+            [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding]),
+            // The audit log, and what it needs to read its codes and settings; no record (1.3 PR 6).
+            [RoleNames.Auditor] = Set(Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead),
+        };
+
+    /// <summary>
+    /// The default grants held at a scope narrower than agency (1.3 PR 6, the table in "Default roles"). Unit and division
+    /// scope reach as far as agency until an agency sets <c>OrganizationScope</c> to <c>Units</c> (D8); own and assigned
+    /// apply whatever the setting.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, PermissionScope>> NarrowerByRole =
+        new Dictionary<string, IReadOnlyDictionary<string, PermissionScope>>(StringComparer.Ordinal)
+        {
+            // Incidents, arrests and citations and their supervisory acts, deleting what hangs off them, routing, marking
+            // and the restricted records of the supervisor's unit; the cases they are assigned to.
+            [RoleNames.Supervisor] = Scoped(PermissionScope.Unit,
+                    Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite,
+                    Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
+                    Permissions.IncidentApprove, Permissions.IncidentClear, Permissions.ArrestDelete, Permissions.ArrestApprove,
+                    Permissions.CitationDelete, Permissions.RecordsDelete, Permissions.RecordsRoute,
+                    Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RecordRestrict)
+                .With(Permissions.CaseWork, PermissionScope.Assigned),
+            // The reports, arrests and citations the officer wrote; the cases they are assigned to.
+            [RoleNames.Officer] = Scoped(PermissionScope.Own, Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite)
+                .With(Permissions.CaseWork, PermissionScope.Assigned),
+            // The incidents they wrote or are assigned to through a case; their own arrests and citations.
+            [RoleNames.Investigator] = Scoped(PermissionScope.Own, Permissions.ArrestWrite, Permissions.CitationWrite)
+                .With(Permissions.IncidentWrite, PermissionScope.Assigned)
+                .With(Permissions.CaseWork, PermissionScope.Assigned),
+            [RoleNames.InvestigationsSupervisor] = Scoped(PermissionScope.Unit,
+                Permissions.CaseWork, Permissions.CaseSupervise, Permissions.RestrictedJuvenile),
+            [RoleNames.InternalAffairs] = Scoped(PermissionScope.Own, Permissions.IncidentWrite),
         };
 
     /// <summary>
@@ -149,11 +227,12 @@ public static class RolePermissions
         => ByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
 
     /// <summary>
-    /// The scope at which <paramref name="role"/> holds <paramref name="permission"/> by default (roadmap 1.3, PR 5): agency
-    /// for every default grant, so the default roles reach exactly as far as they did before scopes. The default role set
-    /// (PR 6) may narrow some; <c>RequestRolesBaseline.tsv</c> names a narrower one beside the role.
+    /// The scope at which <paramref name="role"/> holds <paramref name="permission"/> by default (roadmap 1.3, PR 5 and PR 6):
+    /// agency unless the default role set narrows it; <c>RequestRolesBaseline.tsv</c> names a narrower one beside the role.
+    /// Meaningful only for a permission the role holds (<see cref="For"/>).
     /// </summary>
-    public static PermissionScope ScopeFor(string role, string permission) => PermissionScope.Agency;
+    public static PermissionScope ScopeFor(string role, string permission)
+        => NarrowerByRole.TryGetValue(role, out var narrower) && narrower.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
 
     /// <summary>The permissions an agency cannot take away from <paramref name="role"/>.</summary>
     public static IReadOnlySet<string> LockedFor(string role)
@@ -202,4 +281,13 @@ public static class RolePermissions
     private static readonly IReadOnlySet<string> EmptySet = new HashSet<string>();
 
     private static IReadOnlySet<string> Set(params string[] permissions) => new HashSet<string>(permissions, StringComparer.Ordinal);
+
+    private static Dictionary<string, PermissionScope> Scoped(PermissionScope scope, params string[] permissions)
+        => permissions.ToDictionary(p => p, _ => scope, StringComparer.Ordinal);
+
+    private static Dictionary<string, PermissionScope> With(this Dictionary<string, PermissionScope> grants, string permission, PermissionScope scope)
+    {
+        grants[permission] = scope;
+        return grants;
+    }
 }

@@ -67,7 +67,7 @@ public sealed class CaseUnitTests : OrganizationHarness
         var unit = await CreateUnitAsync("Property Crimes", code: "PropertyCrimes");
         var caseId = await OpenCaseAsync();
 
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, OfficerA, unit, "Rotation"));
 
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.All)));
@@ -82,7 +82,7 @@ public sealed class CaseUnitTests : OrganizationHarness
         var unit = await CreateUnitAsync("Narcotics");
         var caseId = await OpenCaseAsync();
 
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ScreenInCaseCommand(caseId, unit, InvestigatorUserId: null));
 
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Unassigned)));
@@ -98,7 +98,7 @@ public sealed class CaseUnitTests : OrganizationHarness
         var theirs = await CreateUnitAsync("Their burglary unit", agencyId: AgencyB);
         var caseId = await OpenCaseAsync();
 
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         foreach (var bad in new[] { retired, theirs, Guid.NewGuid() })
         {
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new AssignCaseCommand(caseId, OfficerA, bad, null)));
@@ -115,13 +115,13 @@ public sealed class CaseUnitTests : OrganizationHarness
     {
         var unit = await CreateUnitAsync("Auto Theft");
         var caseId = await OpenCaseAsync();
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, OfficerA, unit, null));
 
         AsAdminA();
         await Send(new DeactivateOrgUnitCommand(unit));
 
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal("Auto Theft", Assert.Single(await Send(new GetCasesQuery(CaseQueue.All))).AssignedUnitName);
     }
 
@@ -145,7 +145,7 @@ public sealed class CaseUnitTests : OrganizationHarness
 
         // The seeded units route cases like any other.
         var caseId = await OpenCaseAsync();
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, OfficerA, units.Single(u => u.Code == "PropertyCrimes").Id, null));
         Assert.Equal("Property Crimes", Assert.Single(await Send(new GetCasesQuery(CaseQueue.All))).AssignedUnitName);
     }
@@ -186,7 +186,7 @@ public sealed class CaseUnitTests : OrganizationHarness
     [Fact]
     public async Task Only_admin_org_holders_seed_the_default_units()
     {
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SeedDefaultOrgUnitsCommand()));
 
         await using var db = CreateDb();

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Review.Commands;
@@ -137,9 +138,11 @@ internal static class DemoRelease
     /// </summary>
     private static async Task GrantSupervisorAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
-        var defaults = RolePermissions.For(RoleNames.Supervisor).ToArray();
+        // The default grants as stored, scopes included (roadmap 1.3, PR 6 narrows some of the Supervisor's).
+        var defaults = RoleGrants.StoredDefaults(RoleNames.Supervisor).ToArray();
         var row = await db.AgencyRoles.FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor);
-        var current = row?.EffectivePermissions(defaults) ?? defaults.ToHashSet(StringComparer.Ordinal);
+        var fallback = row is null ? defaults : RoleGrants.StoredFallback(row).ToArray();
+        var current = row?.EffectivePermissions(fallback) ?? AgencyRolePermissionNames(defaults);
         if (SupervisorGains.All(current.Contains))
             return;
         if (row is null)
@@ -148,10 +151,13 @@ internal static class DemoRelease
             db.AgencyRoles.Add(row);
         }
         // The grants as stored, so a scope narrower than agency (roadmap 1.3, PR 5) is kept, not widened back.
-        row.SetPermissions([.. row.EffectiveGrants(defaults), .. SupervisorGains.Where(p => !current.Contains(p))], defaults);
+        row.SetPermissions([.. row.EffectiveGrants(fallback), .. SupervisorGains.Where(p => !current.Contains(p))], defaults, fallback);
         await db.SaveChangesAsync();
         sp.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
+
+    private static IReadOnlySet<string> AgencyRolePermissionNames(IEnumerable<string> grants)
+        => grants.Select(AgencyRole.PermissionOf).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// The stalking report, its victim and the former partner she names, approved. Made once and found after by its CAD

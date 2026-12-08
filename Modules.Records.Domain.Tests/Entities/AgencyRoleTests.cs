@@ -153,4 +153,107 @@ public sealed class AgencyRoleTests
         Assert.Throws<ArgumentException>(() => AgencyRole.Create(Guid.NewGuid(), Guid.Empty, "Officer"));
         Assert.Throws<ArgumentException>(() => AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), " "));
     }
+
+    // ---- The legacy basis (roadmap 1.3 PR 6, D26) ----
+
+    private static readonly string[] LegacyFallback = ["incident.read", "incident.write", "case.supervise"];
+
+    [Fact]
+    public void A_role_that_follows_its_default_is_kept_on_its_legacy_basis_once_and_records_what_it_keeps()
+    {
+        var role = NewRole();
+
+        Assert.True(role.KeepOnLegacyBasis(["case.supervise", "incident.write"]));
+
+        Assert.True(role.IsLegacy);
+        Assert.False(role.IsCustomized);
+        Assert.Null(role.Permissions);
+        Assert.Equal(AgencyRole.LegacyBasis, role.Basis);
+        var kept = Assert.IsType<AgencyRoleKeptOnLegacyBasisDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["case.supervise", "incident.write"], kept.Kept);
+        Assert.Equal("Officer", kept.RoleName);
+        Assert.True(role.EffectiveGrants(LegacyFallback).SetEquals(LegacyFallback));
+
+        Assert.False(role.KeepOnLegacyBasis([]));
+        Assert.Single(role.DomainEvents);
+    }
+
+    [Fact]
+    public void A_role_with_a_list_of_its_own_is_not_kept_on_the_legacy_basis()
+    {
+        var role = NewRole();
+        role.SetPermissions(["incident.read"], Defaults);
+
+        Assert.False(role.KeepOnLegacyBasis(["incident.write"]));
+        Assert.False(role.IsLegacy);
+        Assert.Null(role.Basis);
+    }
+
+    [Fact]
+    public void Saving_a_legacy_role_as_it_stands_keeps_it_on_its_basis()
+    {
+        var role = NewRole();
+        role.KeepOnLegacyBasis(["case.supervise"]);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(LegacyFallback, Defaults, LegacyFallback);
+
+        Assert.True(role.IsLegacy);
+        Assert.Null(role.Permissions);
+        Assert.Empty(role.DomainEvents);
+    }
+
+    [Fact]
+    public void Resetting_a_legacy_role_puts_it_on_the_default_and_records_what_it_loses()
+    {
+        var role = NewRole();
+        role.KeepOnLegacyBasis(["case.supervise"]);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(Defaults, Defaults, LegacyFallback);
+
+        Assert.False(role.IsLegacy);
+        Assert.Null(role.Basis);
+        Assert.Null(role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Empty(changed.Added);
+        Assert.Equal(["case.supervise"], changed.Removed);
+        Assert.True(changed.FollowsDefault);
+    }
+
+    [Fact]
+    public void Changing_a_legacy_role_stores_its_own_list_against_what_it_held()
+    {
+        var role = NewRole();
+        role.KeepOnLegacyBasis(["case.supervise"]);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(["incident.read", "case.supervise"], Defaults, LegacyFallback);
+
+        Assert.False(role.IsLegacy);
+        Assert.Null(role.Basis);
+        Assert.Equal("case.supervise incident.read", role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Empty(changed.Added);
+        Assert.Equal(["incident.write"], changed.Removed);
+    }
+
+    [Fact]
+    public void Resetting_a_legacy_role_whose_legacy_set_adds_nothing_still_puts_it_on_the_default()
+    {
+        // Admin, Command, Records and Analyst: their legacy set is today's default, so a reset changes no grant.
+        var role = NewRole();
+        role.KeepOnLegacyBasis([]);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(Defaults, Defaults, Defaults);
+
+        Assert.False(role.IsLegacy);
+        Assert.Null(role.Basis);
+        Assert.Null(role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Empty(changed.Added);
+        Assert.Empty(changed.Removed);
+        Assert.True(changed.FollowsDefault);
+    }
 }
