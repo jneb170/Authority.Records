@@ -70,6 +70,29 @@ public sealed partial class IncidentReviewFlowTests
         Assert.True((await db.IncidentArrestLinks.AsNoTracking().SingleAsync(l => l.ArrestId == arrestId)).ReportAsArrestee);
     }
 
+    /// <summary>The id of the robbery offense on <paramref name="incidentId"/>.</summary>
+    private async Task<Guid> RobberyOffenseIdAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).Offenses.Single().Id;
+    }
+
+    [Fact]
+    public async Task A_pending_reports_property_answers_are_frozen()
+    {
+        // Roadmap 1.10N, D16: the offense's property answer is what the report says, frozen like the rest of it.
+        var (incidentId, _) = await SubmittedRobberyWithArrestAsync();
+        var offenseId = await RobberyOffenseIdAsync(incidentId);
+
+        ActAsOfficer();
+        var answer = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        Assert.Equal("incident.review.pending", answer.Code);
+
+        await using var db = CreateDb();
+        var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Null(unchanged.Offenses.Single().PropertyLoss);
+    }
+
     [Fact]
     public async Task A_pending_reports_texas_addendum_is_frozen()
     {

@@ -11249,6 +11249,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<int?>("PremisesEntered")
                                 .HasColumnType("integer");
 
+                            b1.Property<string>("PropertyLoss")
+                                .HasMaxLength(1)
+                                .HasColumnType("character varying(1)");
+
                             b1.Property<string>("Weapons")
                                 .IsRequired()
                                 .HasMaxLength(20)
