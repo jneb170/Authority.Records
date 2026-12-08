@@ -293,6 +293,19 @@ The owner answered "All as recommended" on 7 December (14:10 CST) on the nine op
 
 The owner answered "All as recommended" on 7 December (17:20 CST). **A.** 3.3 open questions 12 and 13 (#593, `Documents/specs/3.3-sealing-and-expunction.md`): a sealed warrant is counted for a court-order clerk without `warrant.confidential`, and the records of a switched-off module are counted for everyone and hold the order until the module is on again; both kept as built. **B.** #594's questions (`Documents/specs/1.9-vehicle-index.md`, "Owner decisions"): the incident page's Vehicles card mount accepted; the property item for a stolen or recovered vehicle stays agency-kept; a recovery on a second report makes a second item; no extra review round. Queued: **B(3)**, a way to pick an existing property item for a vehicle recovery, once 1.10N's recovery handling needs the original item.
 
+## Owner decisions (8 December, about 04:10 UTC)
+
+The owner answered "All as recommended" on 8 December (22:10 CST on 7 December). **A.** #596 (1.4 PR 5d,
+`Documents/specs/1.4-complete-audit.md`, "Owner decisions"): one more independent Opus `xhigh` review of its last commit
+(76e1df59) before merge; D6 kept, with 1.17's disposal residue met through 1.20's tombstones, not audit retention (noted in
+`Documents/specs/1.17-field-interviews.md`); in PR 5e, acknowledging a chain break with a reason lets retention remove the
+entries after it once past the cutoff. **B.** #597 (1.3 PR 6, `Documents/specs/1.3-permissions-remaining.md`, "As built
+(PR 6)"): `records.route` for edited Supervisor, Admin and Records roles only, the records supervisor reading of 3.3 Q11,
+no `record.restrict` for RecordsSupervisor, and narrower defaults only in a new agency, all kept. Queued as one 1.3
+follow-up (Opus `xhigh`): B(5), an arrest or citation on another officer's incident in a new agency (Investigator gets
+`arrest.write` and `citation.write` at `assigned`), with flow tests, and B(6), Internal affairs also gets
+`restricted.sensitive`. A(3) is queued under 1.4 PR 5e.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
@@ -310,9 +323,10 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 1. **1.3: PR 5 second part (draft #519), PR 5 third part, PR 6, PR 7**
    (`Documents/specs/1.3-permissions-remaining.md`). `xhigh`.
    - PR 5 second part: scopes on restricted access. Third part: scopes on commands.
-   - PR 6: default roles ("who lifts Internal" is decided: see 6 December). Done. PR 7: separation of duties and user roles,
+   - PR 6: default roles ("who lifts Internal" is decided: see 6 December). Done. Queued after it: one follow-up
+     (Opus `xhigh`), B(5) and B(6) of 8 December. PR 7: separation of duties and user roles,
      then the final report.
-2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
+2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e (with A(3) of 8 December), then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
    for it is unclear.
 3. **3.3 (1.20): PR 4 onward** (PR 3b done). PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
