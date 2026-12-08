@@ -22,7 +22,10 @@ public static class RoleNames
     /// <summary>Records unit staff: index maintenance, state reporting, records release.</summary>
     public const string Records = "Records";
 
-    /// <summary>Follow-up investigators (detectives). Hold cases; otherwise the same record access as officers.</summary>
+    /// <summary>
+    /// Follow-up investigators (detectives). Hold cases, and write the incidents, arrests and citations they wrote or are
+    /// assigned to through a case (1.3 PR 6 and its follow-up of 8 December 2026); otherwise an officer's record access.
+    /// </summary>
     public const string Investigator = "Investigator";
 
     /// <summary>Command staff: view agency-wide and read the audit log; the approvals they give come with 1.1 and 1.19.</summary>
@@ -44,8 +47,9 @@ public static class RoleNames
     public const string EvidenceTechnician = "EvidenceTechnician";
 
     /// <summary>
-    /// Internal affairs investigators (1.3 PR 6): see and write Internal records, and hold both <c>record.restrict</c> and
-    /// <c>restricted.internal</c>, so someone can lift Internal from a record (the owner's ruling of 6 December 2026).
+    /// Internal affairs investigators (1.3 PR 6): see and write Internal and Sensitive records, and hold <c>record.restrict</c>
+    /// with <c>restricted.internal</c> and <c>restricted.sensitive</c>, so someone can lift Internal from a record (the owner's
+    /// ruling of 6 December 2026), and lift Sensitive or mark Internal on a sensitive one (the owner's decision of 8 December).
     /// </summary>
     public const string InternalAffairs = "InternalAffairs";
 
