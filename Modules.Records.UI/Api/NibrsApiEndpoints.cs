@@ -138,7 +138,8 @@ public static class NibrsApiEndpoints
                 + "read and your nibrs.report scope covers), deleted ones left out: each is rebuilt as the agency's report and its status "
                 + "and change summary corrected, as an edit of its record would. Run it after a release that changes what is projected; "
                 + "running it again changes nothing. checked counts the reports re-evaluated, changed those whose stored status or "
-                + "summary was out of date. A report changed by someone else meanwhile is a 409 concurrency: run it again.");
+                + "summary was out of date, failed those that could not be rebuilt (logged, and left as they were). A report changed by "
+                + "someone else meanwhile is a 409 concurrency: run it again.");
 
         api.MapGet("/nibrs/queue", QueueAsync).WithTags("NIBRS")
             .WithSummary("One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first")

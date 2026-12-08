@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -187,6 +188,23 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         context = await ContextAsync(incidentId);
         Assert.Equal(stolen, Assert.Single(context.Property!).InvolvementId);
         Assert.Equal(1, context.LinkedRecordPropertyCount);
+
+        // The same for a reader who may not open the arrest, and for the outbox processor (D12): counted from the links.
+        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        Assert.Equal(1, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
+        ActWith(null);
+        Assert.Equal(1, (await BackgroundContextAsync(incidentId)).LinkedRecordPropertyCount);
+
+        // A deleted arrest's property is not counted.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Arrests SET IsDeleted = 1 WHERE Id = {0}", arrestId));
+        Assert.Equal(0, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
+
+        // DE 15 is the report's copy; the live item's code is read beside it, for RMS-012.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE PropertyItems SET PropertyDescriptionCode = '13' WHERE Id = {0}", laptop));
+        entry = Assert.Single((await ContextAsync(incidentId)).Property!);
+        Assert.Equal(("07", "13"), (entry.DescriptionCode, entry.ItemDescriptionCode));
     }
 
     [Fact]
@@ -338,8 +356,8 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         AssertChangedInProperty(await StoredAsync(incidentId));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(theirs)).Status);
 
-        // Back to Texas's own order: accepted again.
-        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, string.Join(',', NibrsDrugPriorities.Texas)));
+        // Reset to the state's default (the setting's row removed): accepted again.
+        await Send(new ResetAgencySettingCommand(ConfigurationKeys.NibrsDrugPriority));
         await DeliverOutboxAsync();
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
     }

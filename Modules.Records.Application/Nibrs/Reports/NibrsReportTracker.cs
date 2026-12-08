@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
@@ -38,14 +39,15 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// when an event names a record the request cannot place (a merge that moves the person of another agency's arrest;
 /// another agency's arrest linked to this agency's incident), the tracker leaves the event to the outbox
 /// (<see cref="DomainEventDelivery.LeaveToOutbox"/>), and the processor's delivery does that agency's share. No
-/// filter is set aside for it, and no row of one agency is read or written for another.</para>
+/// filter is set aside for it, and no row of one agency is read or written for another. (A setting change asks, past the
+/// agency filter, only whether the setting's agency has any accepted report, to decide whether there is work at all.)</para>
 /// <para>A deleted record still names its neighbours: a deleted incident's links are read by its id, so the records
 /// linked to it are re-checked (an apprehension that was its arrestee is a Group B report again), and a deleted arrest's
 /// or citation's same-day records of the same person are re-checked (they form an apprehension of their own). It
 /// writes only report rows, never a record. Reading a record's NIBRS view recomputes its status as well, so an event
 /// missed here cannot show a wrong state there.</para>
 /// </remarks>
-public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider tenant) :
+public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider tenant, ILogger<NibrsReportTracker> logger) :
     // Incident: segments (offense, victim, offender, cargo theft, Texas), details, clearance, lifecycle, reopen,
     // void, delete and restore, and a victim's or offender's name link moving (Segment 9 reads the offender's person).
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
@@ -232,7 +234,7 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
             return;
         }
 
-        await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, ct);
+        await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, logger, ct);
     }
 
     private async Task TrackAsync(Guid[]? incidents = null, Guid[]? arrests = null, Guid[]? citations = null, CancellationToken ct = default)

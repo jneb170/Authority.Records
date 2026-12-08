@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
@@ -32,9 +33,10 @@ public sealed record RecheckNibrsReportsCommand : IRequest<NibrsReportsRechecked
 /// <summary>What a re-check did.</summary>
 /// <param name="Checked">The reports re-evaluated: the caller's agency's accepted reports, deleted ones left out, that the caller's work queue reaches.</param>
 /// <param name="Changed">How many of them had a stored status or change summary that was out of date, now corrected.</param>
-public sealed record NibrsReportsRecheckedDto(int Checked, int Changed);
+/// <param name="Failed">How many could not be rebuilt (logged with the report's id); their stored status is left as it was.</param>
+public sealed record NibrsReportsRecheckedDto(int Checked, int Changed, int Failed = 0);
 
-public sealed class RecheckNibrsReportsHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class RecheckNibrsReportsHandler(IApplicationDbContext db, ITenantProvider tenant, ILogger<RecheckNibrsReportsHandler> logger)
     : IRequestHandler<RecheckNibrsReportsCommand, NibrsReportsRecheckedDto>
 {
     public async Task<NibrsReportsRecheckedDto> Handle(RecheckNibrsReportsCommand request, CancellationToken cancellationToken)
@@ -54,8 +56,8 @@ public sealed class RecheckNibrsReportsHandler(IApplicationDbContext db, ITenant
             .Select(s => s.Id)
             .ToListAsync(cancellationToken);
 
-        var changed = await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, access.AgencyId, ids, cancellationToken);
-        return new NibrsReportsRecheckedDto(ids.Count, changed);
+        var (changed, failed) = await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, access.AgencyId, ids, logger, cancellationToken);
+        return new NibrsReportsRecheckedDto(ids.Count, changed, failed);
     }
 }
 
@@ -70,30 +72,33 @@ internal static class NibrsReportRecheck
     internal const int PageSize = 50;
 
     /// <summary>Every accepted report of the agency, deleted ones left out: the tracker's share of a setting change.</summary>
-    public static async Task<int> AgencyAsync(IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    public static async Task<(int Changed, int Failed)> AgencyAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger, CancellationToken cancellationToken)
     {
         var ids = await db.NibrsReportStates.AsNoTracking()
             .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && s.Status != NibrsReportStatus.Deleted)
             .OrderBy(s => s.Id)
             .Select(s => s.Id)
             .ToListAsync(cancellationToken);
-        return await ApplyAsync(db, jurisdictionId, agencyId, ids, cancellationToken);
+        return await ApplyAsync(db, jurisdictionId, agencyId, ids, logger, cancellationToken);
     }
 
     /// <summary>
     /// Rebuilds and applies the report of each row <paramref name="rowIds"/> names, read inside the agency; returns how many
     /// changed. Each report is the agency's, built from every record it draws on whatever the caller may see (system mode,
-    /// as the tracker's delivery runs), so the stored status is the same whoever ran it.
+    /// as the tracker's delivery runs), so the stored status is the same whoever ran it. A report that cannot be rebuilt is
+    /// logged and left as it was, so one bad record does not stop the agency's other reports from being re-checked.
     /// </summary>
-    public static async Task<int> ApplyAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyList<Guid> rowIds, CancellationToken cancellationToken)
+    public static async Task<(int Changed, int Failed)> ApplyAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyList<Guid> rowIds, ILogger logger, CancellationToken cancellationToken)
     {
         if (rowIds.Count == 0)
-            return 0;
+            return (0, 0);
 
         using var system = SystemAccess.Begin();
         var settings = await AgencyNibrsSettings.GetAsync(db, agencyId, cancellationToken);
         var changed = 0;
+        var failed = 0;
         foreach (var page in rowIds.Chunk(PageSize))
         {
             var rows = await db.NibrsReportStates
@@ -106,7 +111,20 @@ internal static class NibrsReportRecheck
             var pageChanged = 0;
             foreach (var row in rows)
             {
-                var current = await NibrsReportSources.CurrentAsync(db, row, _ => Task.FromResult(settings), cancellationToken);
+                NibrsReportAssessment current;
+                try
+                {
+                    current = await NibrsReportSources.CurrentAsync(db, row, _ => Task.FromResult(settings), cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Ids only: the log names the report row, never its data.
+                    logger.LogError(ex, "NIBRS re-check could not rebuild report {ReportStateId} ({SourceKind} {SourceId}); its stored status is left as it was.",
+                        row.Id, row.SourceKind, row.SourceId);
+                    failed++;
+                    continue;
+                }
+
                 if (row.ApplyCurrent(current, now))
                     pageChanged++;
             }
@@ -117,6 +135,6 @@ internal static class NibrsReportRecheck
             db.DetachAllTracked();
         }
 
-        return changed;
+        return (changed, failed);
     }
 }

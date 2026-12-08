@@ -16879,6 +16879,11 @@
           "checked": {
             "format": "int32",
             "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -46359,7 +46364,7 @@
     },
     "/api/v1/nibrs/reports/recheck": {
       "post": {
-        "description": "Needs nibrs.report. Re-checks the reports the work queue reaches for you (of your agency, whose record you may read and your nibrs.report scope covers), deleted ones left out: each is rebuilt as the agency's report and its status and change summary corrected, as an edit of its record would. Run it after a release that changes what is projected; running it again changes nothing. checked counts the reports re-evaluated, changed those whose stored status or summary was out of date. A report changed by someone else meanwhile is a 409 concurrency: run it again.",
+        "description": "Needs nibrs.report. Re-checks the reports the work queue reaches for you (of your agency, whose record you may read and your nibrs.report scope covers), deleted ones left out: each is rebuilt as the agency's report and its status and change summary corrected, as an edit of its record would. Run it after a release that changes what is projected; running it again changes nothing. checked counts the reports re-evaluated, changed those whose stored status or summary was out of date, failed those that could not be rebuilt (logged, and left as they were). A report changed by someone else meanwhile is a 409 concurrency: run it again.",
         "responses": {
           "200": {
             "content": {

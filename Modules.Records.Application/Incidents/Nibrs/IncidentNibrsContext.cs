@@ -28,7 +28,7 @@ public static class IncidentNibrsContext
         var waiting = arrests.WaitingOn(incident.Id).Select(a => a.Apprehension.Label).ToList();
 
         // Roadmap 1.10N PR 3 (D11, D12): the incident's property, read inside its agency whoever asks.
-        var (property, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(db, incident, arrests, cancellationToken);
+        var (property, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(db, incident, cancellationToken);
 
         var context = new NibrsCheckContext(
             settings.State,

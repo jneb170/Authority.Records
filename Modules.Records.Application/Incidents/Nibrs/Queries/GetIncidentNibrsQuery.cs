@@ -337,12 +337,13 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         // only to a reader of property (NibrsReportCommandSupport.OpensProperty, which acceptance also asks).
         var full = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
                        RecordTarget.NibrsSource(NibrsReportSourceKind.Incident, incident.Id), cancellationToken)
-                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader))
-                   && NibrsReportCommandSupport.OpensProperty(context, db.Access);
+                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
         var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
             NibrsReportSources.Assess(incident, context), state,
-            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense).
-            new NibrsReportDisclosure(Fingerprint: full, ReasonDetail: true, Arrestees: full));
+            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense). Which segment changed says
+            // nothing of the property's values, so only the fingerprint asks for property.read.
+            new NibrsReportDisclosure(Fingerprint: full && NibrsReportCommandSupport.OpensProperty(context, db.Access), ReasonDetail: true,
+                Arrestees: full));
 
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
             NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property);

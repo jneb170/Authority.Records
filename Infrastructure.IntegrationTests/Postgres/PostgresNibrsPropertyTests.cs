@@ -1,9 +1,7 @@
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Nibrs;
-using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -52,7 +50,8 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
             AgencyId = agency,
             Details = new IncidentDetails { IncidentNum = "26-PG0001", Description = "PostgreSQL property", LocalNum = string.Empty },
         });
-        var arrestId = Guid.NewGuid();
+        var arrest = new Arrest(tenant, agency, null, new DateTime(2026, 6, 16, 10, 0, 0), "AR-26-PG01", null, AgencyTimeZone.FromConfigValue(null));
+        var arrestId = arrest.Id;
         PicklistItem Pick(string type, string value) => new(tenant, agency, type, value, value, 0);
         var stolen = Pick(PicklistTypes.PropertyInvolvementRole, "7");
         var seized = Pick(PicklistTypes.PropertyInvolvementRole, "6");
@@ -85,16 +84,16 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
         await using (var write = Database.CreateAppContext())
         {
             write.Incidents.Add(incident);
+            write.Arrests.Add(arrest);
+            write.IncidentArrestLinks.Add(new IncidentArrestLink(tenant, incident.Id, arrestId, user));
             write.PicklistItems.AddRange(stolen, seized, evidence, marijuana, ounces);
             write.PropertyItems.AddRange(laptop, drugs, cash);
             write.PropertyInvolvements.AddRange(onIncident, seizedDrugs, held, onArrest);
             await write.SaveChangesAsync();
         }
 
-        var links = new NibrsArrestSet([], new Dictionary<Guid, NibrsLinkedIncident>(),
-            [new NibrsRecordLink(NibrsArrestSourceKind.Arrest, arrestId, Guid.NewGuid(), incident.Id, ReportAsArrestee: false)]);
         await using var read = Database.CreateAppContext();
-        var (entries, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, links, CancellationToken.None);
+        var (entries, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, CancellationToken.None);
 
         Assert.Equal([(1, "7", "07", "07", (long?)1_200), (2, "6", "10", "10", null)],
             entries.Select(e => (e.ItemNumber, e.LossType, e.DescriptionCode, e.ItemDescriptionCode!, e.Value)));
