@@ -61,17 +61,24 @@ public static class NibrsPropertySegments
         var segments = new Dictionary<string, NibrsPropertySegment>(StringComparer.Ordinal);
 
         // D2: Stolen is folded first and Recovered folds exactly the codes Stolen folded, so a recovered item is never
-        // reported under a code its theft was not (072, 084).
-        IReadOnlySet<string> stolenFolded = new HashSet<string>(StringComparer.Ordinal);
+        // reported under a code its theft was not (072, 084). If Recovered must fold further, the codes Stolen reports
+        // under their own code are the last to go, for the same reason.
+        IReadOnlySet<string> stolenFolded = NoCodes;
+        IReadOnlySet<string> stolenReported = NoCodes;
         if (byLoss.TryGetValue(NibrsCodes.LossStolen, out var stolen))
-            segments[NibrsCodes.LossStolen] = Segment(NibrsCodes.LossStolen, stolen, stolenVehicleCase, drugCase, NoCodes, out stolenFolded);
+        {
+            var stolenSegment = Segment(NibrsCodes.LossStolen, stolen, stolenVehicleCase, drugCase, NoCodes, NoCodes, out stolenFolded);
+            segments[NibrsCodes.LossStolen] = stolenSegment;
+            stolenReported = stolenSegment.Descriptions.Select(d => d.Code).Where(c => c != OtherDescription).ToHashSet(StringComparer.Ordinal);
+        }
 
         foreach (var (lossType, lossEntries) in byLoss)
         {
             if (lossType == NibrsCodes.LossStolen)
                 continue;
-            var foldFirst = lossType == NibrsCodes.LossRecovered ? stolenFolded : NoCodes;
-            segments[lossType] = Segment(lossType, lossEntries, stolenVehicleCase, drugCase, foldFirst, out _);
+            var recovered = lossType == NibrsCodes.LossRecovered;
+            segments[lossType] = Segment(lossType, lossEntries, stolenVehicleCase, drugCase,
+                recovered ? stolenFolded : NoCodes, recovered ? stolenReported : NoCodes, out _);
         }
 
         // D8: each answer adds a None or an Unknown segment, one of each at most (376). An answer on an offense that does
@@ -106,6 +113,7 @@ public static class NibrsPropertySegments
         bool stolenVehicleCase,
         bool drugCase,
         IReadOnlySet<string> foldFirst,
+        IReadOnlySet<string> foldLast,
         out IReadOnlySet<string> folded)
     {
         var descriptions = entries
@@ -120,7 +128,7 @@ public static class NibrsPropertySegments
             (drugCase && lossType == NibrsCodes.LossSeized && code == NibrsCodes.PropertyDrugs)
             || (vehicleCounted && NibrsCodes.MotorVehicleDescriptions.Contains(code));
 
-        var reported = Fold(descriptions, foldFirst, Kept, out folded);
+        var reported = Fold(descriptions, foldFirst, foldLast, Kept, out folded);
 
         // D5: DE 18 and DE 19 only with a completed 240, counting the vehicle-coded entries (1.10 D17 keeps a vehicle at
         // quantity 1). Never 00 = Unknown: no vehicle leaves the element blank, which 358 reports for DE 18.
@@ -175,12 +183,15 @@ public static class NibrsPropertySegments
     /// <summary>
     /// D2: folds descriptions into 77 Other. First the codes in <paramref name="foldFirst"/> (for Recovered, those Stolen
     /// folded); then, while more than ten remain, every code but the <paramref name="kept"/> ones and the nine most
-    /// valuable others (unknown counts as $1, a blank value as $0; ties by code). An existing 77 joins any fold. A folded
-    /// 77 reports the total of the folded values and, for a recovery, their earliest date.
+    /// valuable others (unknown counts as $1, a blank value as $0; ties by code), the codes in
+    /// <paramref name="foldLast"/> (for Recovered, those Stolen reports under their own code) ranking ahead of the rest.
+    /// An existing 77 joins any fold. A folded 77 reports the total of the folded values and, for a recovery, their
+    /// earliest date.
     /// </summary>
     private static IReadOnlyList<NibrsPropertyDescription> Fold(
         IReadOnlyList<NibrsPropertyDescription> descriptions,
         IReadOnlySet<string> foldFirst,
+        IReadOnlySet<string> foldLast,
         Func<string, bool> kept,
         out IReadOnlySet<string> folded)
     {
@@ -194,7 +205,8 @@ public static class NibrsPropertySegments
             var slots = MaxDescriptions - 1 - descriptions.Count(d => !toFold.Contains(d.Code) && kept(d.Code));
             var byValue = descriptions
                 .Where(d => !toFold.Contains(d.Code) && !kept(d.Code) && d.Code != OtherDescription)
-                .OrderByDescending(d => d.Value ?? 0)
+                .OrderBy(d => foldLast.Contains(d.Code) ? 0 : 1)
+                .ThenByDescending(d => d.Value ?? 0)
                 .ThenBy(d => d.Code, StringComparer.Ordinal);
             foreach (var description in byValue)
             {

@@ -189,6 +189,26 @@ public sealed class NibrsPropertySegmentsTests
     }
 
     [Fact]
+    public void D2_when_recovered_folds_further_the_codes_stolen_reports_are_the_last_to_go()
+    {
+        // A completed 280 recovers property not stolen in this incident (072's exception) beside a burglary's ten stolen
+        // descriptions: the costly codes with no theft here fold before the stolen codes, which keep their own code in
+        // both segments (072, 084).
+        var incident = IncidentWith(("220", "C"), ("280", "C"));
+        var stolenCodes = new[] { "01", "02", "04", "06", "07", "08", "11", "12", "13", "14" };
+        var stolen = stolenCodes.Select(c => Entry(Stolen, c, 100));
+        var recovered = stolenCodes.Take(9).Select(c => Entry(Recovered, c, 100, on: new DateOnly(2026, 6, 1)))
+            .Concat(new[] { "15", "16", "17" }.Select(c => Entry(Recovered, c, 50_000, on: new DateOnly(2026, 6, 1))));
+
+        var segments = Build(incident, [.. stolen, .. recovered]);
+
+        Assert.Equal(stolenCodes, Only(segments, Stolen).Descriptions.Select(d => d.Code));
+        var recoveredSegment = Only(segments, Recovered);
+        Assert.Equal([.. stolenCodes.Take(9), "77"], recoveredSegment.Descriptions.Select(d => d.Code));
+        Assert.Equal(150_000, recoveredSegment.Descriptions.Single(d => d.Code == "77").Value);
+    }
+
+    [Fact]
     public void D2_seized_drugs_in_a_drug_case_are_never_folded_and_take_their_slot_first()
     {
         var incident = IncidentWith(("35A", "C"));
