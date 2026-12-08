@@ -27,6 +27,13 @@ namespace Modules.Records.UI.Demo;
 /// Everything goes through the same commands a user's entry does, so every rule applies. Runs once
 /// per jurisdiction: when the index already has an item, it is left as it is, so a visitor's changes
 /// are kept and a restart adds nothing twice.
+/// <para>
+/// With them, the property the NIBRS property rules need (roadmap 1.10N PR 4d), so every seeded Group A incident with a
+/// property offense passes them: the cash and medication taken in the Walgreens burglary, the shoplifted goods stolen and
+/// recovered, and the glass pipe seized beside the marijuana. Like the rest, only on a fresh database, while the reports
+/// are drafts: on one seeded before, the reports are approved and would change only in an amendment, which the demo
+/// shows none of, so that database gains the property at its next reset (the nightly deploy is followed by one).
+/// </para>
 /// </summary>
 internal static class DemoProperty
 {
@@ -45,6 +52,7 @@ internal static class DemoProperty
 
             var seeding = new Seeding(sender, db);
             await seeding.RunAsync(logger);
+            await seeding.RunNibrsPropertyAsync(logger);
         }
         catch (Exception ex)
         {
@@ -177,6 +185,94 @@ internal static class DemoProperty
                 await LinkAsync(incident, bag, evidence, null, new()
                 {
                     Remarks = "Matches the bag in the store footage. Seized when the burglary warrant was served."
+                });
+            });
+        }
+
+        /// <summary>The property the NIBRS property rules need (roadmap 1.10N PR 4d), each item from the narrative.</summary>
+        public async Task RunNibrsPropertyAsync(ILogger logger)
+        {
+            const string registerCash = "Cash from the register drawer.";
+            const string medication = "Boxes of over-the-counter medication from the shelves.";
+            await TryAsync(logger, "26-004512", "the burglary's stolen property", async incident =>
+            {
+                var stolen = await RoleAsync("7", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var cash = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "20",
+                    IsIdentifiable = false,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = registerCash
+                });
+                // Over-the-counter drugs are 10 Drugs/Narcotics (DE 15 guidance); stolen, not seized, so no drug line.
+                var boxes = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "10",
+                    IsIdentifiable = false,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = medication
+                });
+                await LinkAsync(incident, cash, stolen, null, new()
+                {
+                    Value = 240, ValueSourceId = owner, Remarks = "The manager's count of the drawer at closing."
+                });
+                await LinkAsync(incident, boxes, stolen, null, new()
+                {
+                    Value = 150, ValueSourceId = owner, Remarks = "The store's estimate from its shelf inventory."
+                });
+            });
+
+            const string cosmetics = "Two cosmetics items.";
+            const string phoneCase = "Phone case.";
+            await TryAsync(logger, "26-004571", "the shoplifted goods", async incident =>
+            {
+                var stolen = await RoleAsync("7", incident);
+                var recovered = await RoleAsync("5", incident);
+                var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
+                var officer = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Officer", incident.AgencyId);
+                // Recovered undamaged the same day, by loss prevention.
+                var recoveredOn = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, CancellationToken.None)
+                    ?? DateTime.UtcNow.Date;
+                // Cosmetics are grooming products (08 Consumable Goods); a phone case has no more specific value than
+                // 19 Merchandise (DE 15 guidance). $64.18 at retail, in whole dollars.
+                foreach (var (code, description, quantity, value) in new[] { ("08", cosmetics, 2, 38L), ("19", phoneCase, 1, 26L) })
+                {
+                    var item = await CreateAsync(new PropertyItemDetailsInput
+                    {
+                        PropertyDescriptionCode = code,
+                        IsIdentifiable = false,
+                        SerialNumberState = PropertySerialStates.None,
+                        Description = description
+                    });
+                    await LinkAsync(incident, item, stolen, null, new()
+                    {
+                        Quantity = quantity, Value = value, ValueSourceId = owner, Remarks = "Retail price."
+                    });
+                    await LinkAsync(incident, item, recovered, recoveredOn, new()
+                    {
+                        Quantity = quantity, Value = value, ValueSourceId = officer,
+                        Remarks = "Recovered undamaged from the subject's purse by loss prevention."
+                    });
+                }
+            });
+
+            const string pipe = "Glass pipe.";
+            await TryAsync(logger, "26-004102", "the seized pipe", async incident =>
+            {
+                var seized = await RoleAsync("6", incident);
+                var officer = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Officer", incident.AgencyId);
+                var item = await CreateAsync(new PropertyItemDetailsInput
+                {
+                    PropertyDescriptionCode = "11",
+                    IsIdentifiable = false,
+                    SerialNumberState = PropertySerialStates.None,
+                    Description = pipe
+                });
+                // Seized equipment carries a value (error 301), unlike the drugs themselves in a drug case.
+                await LinkAsync(incident, item, seized, null, new()
+                {
+                    Value = 10, ValueSourceId = officer, Remarks = "Found with the marijuana. Tagged and submitted to the property room."
                 });
             });
         }
