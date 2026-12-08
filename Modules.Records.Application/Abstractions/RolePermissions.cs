@@ -139,9 +139,11 @@ public static partial class RolePermissions
             // "Permissions, scopes and visibility"); until then the Records role is the custodian.
             [RoleNames.EvidenceTechnician] = Set([.. Reads, .. ReportRunning]),
             // Holds both record.restrict and restricted.internal, so someone can lift Internal from a record (the owner's
-            // ruling of 6 December 2026, 15:36 UTC).
+            // ruling of 6 December 2026, 15:36 UTC), and restricted.sensitive, so it can also lift Sensitive and mark Internal
+            // on a record already Sensitive, since a change of restrictions needs every one the record carries (the owner's
+            // decision of 8 December 2026).
             [RoleNames.InternalAffairs] = Set([.. Reads, Permissions.RecordsWrite, Permissions.IncidentWrite,
-                Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
+                Permissions.RestrictedSensitive, Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding]),
@@ -169,9 +171,11 @@ public static partial class RolePermissions
             // The reports, arrests and citations the officer wrote; the cases they are assigned to.
             [RoleNames.Officer] = Scoped(PermissionScope.Own, Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite)
                 .With(Permissions.CaseWork, PermissionScope.Assigned),
-            // The incidents they wrote or are assigned to through a case; their own arrests and citations.
-            [RoleNames.Investigator] = Scoped(PermissionScope.Own, Permissions.ArrestWrite, Permissions.CitationWrite)
-                .With(Permissions.IncidentWrite, PermissionScope.Assigned)
+            // The incidents, arrests and citations they wrote or are assigned to through a case (a case's investigator and its
+            // task assignees hold a grant on the arrests and citations linked to its incident), so the investigator assigned
+            // the case records the arrest that clears it (the owner's decision of 8 December 2026).
+            [RoleNames.Investigator] = Scoped(PermissionScope.Assigned,
+                    Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite)
                 .With(Permissions.CaseWork, PermissionScope.Assigned),
             [RoleNames.InvestigationsSupervisor] = Scoped(PermissionScope.Unit,
                 Permissions.CaseWork, Permissions.CaseSupervise, Permissions.RestrictedJuvenile),

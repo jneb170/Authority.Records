@@ -26,8 +26,11 @@ public sealed record CreateCitationCommand(
     Guid? CourtId = null,
     IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
-    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
-    public IEnumerable<RecordTarget> Targets => [.. RecordTarget.IncidentNumbers(IncidentRecordNumbers)];
+    /// <summary>
+    /// The incidents it is linked to, each of which the user must be able to read; citation.write's scope need not reach them
+    /// (roadmap 1.3; the owner's decision of 8 December 2026).
+    /// </summary>
+    public IEnumerable<RecordTarget> Targets => [.. RecordTarget.LinkedIncidentNumbers(IncidentRecordNumbers)];
 
     /// <summary>The citation is new, so a refused one names the incidents it was to be linked to, as sent (roadmap 1.4, #500).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByNumbers(AuditSubjects.Incident, IncidentRecordNumbers);

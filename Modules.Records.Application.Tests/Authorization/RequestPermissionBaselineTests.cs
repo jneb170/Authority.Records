@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// The third column is the module the request's permission belongs to (<see cref="ModuleCatalog"/>, roadmap 1.3):
 /// switching that module off refuses the request for everyone in the agency, so moving a request to another module
 /// is a visible edit too. <c>-</c> marks a jurisdiction-level request outside every module. From 1.3 PR 5 a role that
-/// holds the permission by default at a scope narrower than agency is named with it (<c>Officer@own</c>); every default grant is
-/// agency-wide until the default roles change (PR 6), so no line names one yet.
+/// holds the permission by default at a scope narrower than agency is named with it (<c>Officer@own</c>), as the default role
+/// set (PR 6) holds it.
 /// </summary>
 public sealed class RequestPermissionBaselineTests
 {
