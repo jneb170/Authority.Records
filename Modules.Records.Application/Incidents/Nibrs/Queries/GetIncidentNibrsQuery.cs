@@ -268,7 +268,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             DrugTypesNotSeized = offense.DrugTypesNotSeizedCodes,
         }).ToList();
         var property = IncidentNibrsPropertyView.For(incident, context, canReadProperty);
-        var findings = NibrsArresteeViews.Redact(NibrsIncidentCheck.Run(incident, context), context.ArresteeList, arrests.WaitingOn(incident.Id), reader).ToList();
+        var findings = IncidentNibrsPropertyView.Reduce(
+            NibrsArresteeViews.Redact(NibrsIncidentCheck.Run(incident, context), context.ArresteeList, arrests.WaitingOn(incident.Id), reader),
+            canReadProperty).ToList();
 
         // RMS-008 (specification section 2A): a charge linked before the incident's date moved
         // outside its period keeps its link, and the view says so. Only a known occurrence date counts.

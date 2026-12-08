@@ -39,8 +39,9 @@ public sealed record NibrsRule(
 /// The rules <see cref="NibrsIncidentCheck"/> applies, keyed by number: FBI error and warning
 /// numbers (NIBRS Technical Specification 2025.0, sections 3.3 and 5), and RMS checks for what the
 /// sources leave unnumbered. Several FBI numbers are generic ("must contain data", 101, 201 and
-/// 401); the finding's message names the element. Rules that need structures not built yet, such
-/// as the Property Segment (074 to 084), are not listed. Source: the nibrs-ucr-reporting skill,
+/// 401); the finding's message names the element. Rules that need structures not built yet are not
+/// listed; the Property Segment's are added rule by rule (roadmap 1.10N PR 4, specification
+/// <c>Documents/specs/1.10N-nibrs-property-segment.md</c>, "The rules"). Source: the nibrs-ucr-reporting skill,
 /// <c>references/data-elements-*.md</c>, <c>references/error-codes-*.md</c> and
 /// <c>references/data-quality-warnings.md</c>; the roadmap 1.2 specification
 /// (<c>Documents/specs/1.2-nibrs-completion.md</c>) lists what is left out and why.
@@ -145,6 +146,20 @@ public static class NibrsRules
         new("RMS-005", W, "Arrestee", "DE 45", "Records reported as one apprehension have different arrest offenses: the primary record's is reported.", Rms),
         new("RMS-006", W, "Arrestee", "Segment 6, 7", "Several records are reported as one apprehension of the same person.", Rms),
         new("RMS-007", E, "Arrestee", "DE 41", "Another arrest or citation of the agency gives the same arrest transaction number.", Rms),
+
+        // Property Segment (roadmap 1.10N PR 4a). Their findings name the report's items (D18) and are reduced for a reader
+        // without property.read (D15): the segment name below is what the reduction keys on.
+        new("072", E, "Property", "DE 6, 14, 15", "Property reported recovered must also be reported stolen in the incident."),
+        new("073", E, "Property", "DE 18, 19", "The number of recovered vehicles cannot be more than the number stolen."),
+        new("074", E, "Property", "DE 6, Segment 3", "An offense that involves property needs a Property Segment."),
+        new("076", E, "Property", "DE 6, Segment 3", "A Property Segment needs an offense on the incident that involves property."),
+        new("077", E, "Property", "DE 6, 7, 14", "When every offense that involves property is attempted, the loss type is None or Unknown."),
+        new("078", E, "Property", "DE 6, 7, 14", "A completed offense needs a Property Segment of a loss type it allows."),
+        new("081", E, "Property", "DE 6, 7, 14", "The loss type needs an offense, attempted or completed, that allows it."),
+        new("084", E, "Property", "DE 6, 15, 16", "Recovered property cannot be worth more than the same property reported stolen."),
+        new("301", E, "Property", "DE 16, 20, 21, 22", "A mandatory property field is blank."),
+        new("356", E, "Property", "DE 16, 17", "A recovered description with a recovery date needs a value."),
+        new("382", E, "Property", "DE 6, 15, 16", "Drugs/Narcotics (10) need a value unless a 35A is on the incident."),
 
         // Group B Arrest Report Segment (roadmap 1.2).
         new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),

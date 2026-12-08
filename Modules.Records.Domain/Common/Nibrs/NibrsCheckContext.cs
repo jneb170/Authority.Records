@@ -50,6 +50,15 @@ public sealed record NibrsCheckContext(
     public IReadOnlyList<NibrsPropertyEntry>? Property { get; init; }
 
     /// <summary>
+    /// The incident's property entries in a local role (roadmap 1.10N, D1 and D18), loaded with <see cref="Property"/>: never
+    /// reported, only named by the messages of 074 and 078. Null where no loader ran.
+    /// </summary>
+    public IReadOnlyList<NibrsLocalPropertyEntry>? LocalProperty { get; init; }
+
+    /// <summary><see cref="LocalProperty"/>, or none.</summary>
+    public IReadOnlyList<NibrsLocalPropertyEntry> LocalPropertyList => LocalProperty ?? [];
+
+    /// <summary>
     /// How many property entries in an official role are on the arrests and citations linked to the incident, which NIBRS
     /// never reports (roadmap 1.10N, D1): RMS-019 points them out (1.10N PR 4). Loaded with <see cref="Property"/>, inside the
     /// incident's agency; 0 while <see cref="Property"/> is null.
@@ -75,12 +84,13 @@ public sealed record NibrsCheckContext(
     public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000",
         bool reportsCargoTheft = true, IReadOnlyList<NibrsArrestee>? arrestees = null, IReadOnlyList<string>? notYetReported = null,
         int? incidentHour = null, bool isReportDate = false, IReadOnlyList<NibrsPropertyEntry>? property = null,
-        IReadOnlyList<string>? drugPriority = null) =>
+        IReadOnlyList<string>? drugPriority = null, IReadOnlyList<NibrsLocalPropertyEntry>? localProperty = null) =>
         new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26), arrestees, notYetReported)
         {
             IncidentHour = incidentHour,
             IsReportDate = isReportDate,
             Property = property,
+            LocalProperty = localProperty,
             DrugPriority = drugPriority,
         };
 }

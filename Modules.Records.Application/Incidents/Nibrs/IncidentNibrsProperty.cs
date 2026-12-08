@@ -10,7 +10,8 @@ namespace Modules.Records.Application.Incidents.Nibrs;
 /// Loads an incident's property as the NIBRS check and the projection read it (roadmap 1.10N, D11 and D12): every property
 /// involvement on the incident, in the incident's agency, whoever is asking (the view, review, the tracker in a request, or
 /// the outbox processor with no user), so the projection cannot differ by viewer or by delivery path. Only entries in an
-/// official role are in the list (D1); local roles, unlinked entries and other records' property are left out.
+/// official role are in the list (D1); unlinked entries and other records' property are left out. Entries in a local role
+/// are returned apart, by item number and role label only, for the messages of 074 and 078 (D18).
 /// </summary>
 /// <remarks>
 /// Every read is pinned to the incident's jurisdiction and agency as well as going through the query filters, so the
@@ -22,8 +23,11 @@ namespace Modules.Records.Application.Incidents.Nibrs;
 /// </remarks>
 public static class IncidentNibrsProperty
 {
-    /// <summary>The incident's property entries and the count of official-role entries on its linked arrests and citations.</summary>
-    public static async Task<(IReadOnlyList<NibrsPropertyEntry> Entries, int LinkedRecordPropertyCount)> LoadAsync(
+    /// <summary>
+    /// The incident's property entries in an official role, those in a local role, and the count of official-role entries on
+    /// its linked arrests and citations.
+    /// </summary>
+    public static async Task<(IReadOnlyList<NibrsPropertyEntry> Entries, IReadOnlyList<NibrsLocalPropertyEntry> LocalEntries, int LinkedRecordPropertyCount)> LoadAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var jurisdictionId = incident.JurisdictionId;
@@ -44,6 +48,13 @@ public static class IncidentNibrsProperty
                     .Where(p => p.Id == x.RoleId && p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId
                                 && p.PicklistType == PicklistTypes.PropertyInvolvementRole)
                     .Select(p => p.Value)
+                    .FirstOrDefault(),
+                // D18: the role's label, for 074's and 078's messages about an item in a local role (a scalar read, as the
+                // value is: SQLite has no APPLY for a two-column one).
+                RoleLabel = db.PicklistItems
+                    .Where(p => p.Id == x.RoleId && p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId
+                                && p.PicklistType == PicklistTypes.PropertyInvolvementRole)
+                    .Select(p => p.Label)
                     .FirstOrDefault(),
                 Code = x.Snapshot == null ? null : x.Snapshot.PropertyDescriptionCode,
                 x.Value,
@@ -87,7 +98,16 @@ public static class IncidentNibrsProperty
             })
             .ToList();
 
-        return (entries, await LinkedRecordPropertyCountAsync(db, incident, cancellationToken));
+        // D18: a local role's entries are never reported; 074's and 078's messages name them (an item held as Evidence on a
+        // drug case is the usual cause). An entry whose role is not in the agency's picklist is left out.
+        var localEntries = rows
+            .Where(r => r.Role is not null && PropertyInvolvementRoles.LossTypeOf(r.Role) is null
+                        && !PropertyInvolvementRoles.NotItemRoles.Contains(r.Role))
+            .OrderBy(r => r.ItemNumber).ThenBy(r => r.Id)
+            .Select(r => new NibrsLocalPropertyEntry(r.Id, r.ItemNumber, string.IsNullOrWhiteSpace(r.RoleLabel) ? r.Role! : r.RoleLabel))
+            .ToList();
+
+        return (entries, localEntries, await LinkedRecordPropertyCountAsync(db, incident, cancellationToken));
     }
 
     /// <summary>

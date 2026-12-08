@@ -159,7 +159,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         var incidentId = await OpenRobberyAsync();
         var laptop = await ItemAsync(Laptop("C02XK0001"));
         var stolen = await LinkAsync(incidentId, laptop, "7", value: 1_200);
-        await LinkAsync(incidentId, await ItemAsync(Laptop("C02XK0002")), "EVIDENCE", value: 50);
+        var evidence = await LinkAsync(incidentId, await ItemAsync(Laptop("C02XK0002")), "EVIDENCE", value: 50);
         var unlinked = await LinkAsync(incidentId, await ItemAsync(Laptop("C02XK0003")), "7", value: 900);
         await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, unlinked));
 
@@ -179,6 +179,10 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         var entry = Assert.Single(context.Property!);
         Assert.Equal((stolen, "7", "07", "07", 1_200L, false), (entry.InvolvementId, entry.LossType, entry.DescriptionCode, entry.ItemDescriptionCode, entry.Value!.Value, entry.IsValueUnknown));
         Assert.Equal(0, context.LinkedRecordPropertyCount);
+
+        // The evidence is never reported, but 074's and 078's messages name it by its role's label (D18).
+        var local = Assert.Single(context.LocalProperty!);
+        Assert.Equal((evidence, "Evidence"), (local.InvolvementId, local.Role));
 
         // Linked to the incident, the arrest's seized cash is counted for RMS-019, its evidence is not, and neither is reported.
         await using (var db = CreateDb())
@@ -594,6 +598,21 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Null(narrowed.ReportStatus!.CurrentFingerprint);
         Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, narrowed.ReportStatus.Status);
         Assert.Contains("property", accept.Message);
+
+        // D15 and D18: a property finding names the items for a reader of property; anyone else keeps its number, severity
+        // and segment, with the rule's summary for its message, and the same counts.
+        var cash = await LinkAsync(incidentId, await ItemAsync(Cash()), "5", value: 40, on: new DateTime(2026, 6, 16));
+        var full = await Send(new GetIncidentNibrsQuery(incidentId));
+        var named = Assert.Single(full.Findings, f => f.ErrorNumber == "072");
+        Assert.Equal(cash, named.ItemId);
+        Assert.StartsWith("Recovered, 20 Money: item ", named.ItemLabel);
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.NibrsReport, Permissions.ArrestRead, Permissions.CitationRead });
+        var reduced = await Send(new GetIncidentNibrsQuery(incidentId));
+        ActWith(null);
+        var withheld = Assert.Single(reduced.Findings, f => f.ErrorNumber == "072");
+        Assert.Equal((null, NibrsIncidentCheck.PropertySegment, NibrsRules.Get("072").Summary, NibrsFindingSeverity.Error),
+            (withheld.ItemId, withheld.ItemLabel, withheld.Message, withheld.Severity));
+        Assert.Equal((full.ErrorCount, full.WarningCount), (reduced.ErrorCount, reduced.WarningCount));
     }
 
     [Fact]

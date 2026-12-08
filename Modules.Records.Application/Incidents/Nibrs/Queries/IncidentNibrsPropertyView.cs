@@ -139,6 +139,20 @@ internal static class IncidentNibrsPropertyView
                 reportedFirst.Select(IncidentNibrsDrugEntryDto.From).ToList()));
     }
 
+    /// <summary>
+    /// The findings for this reader (D15): without <c>property.read</c>, a property finding keeps its number, severity and
+    /// segment and loses its item and message, which name the report's items, values and roles (D18); the rule's summary
+    /// stands for the message. Nothing is dropped, so the counts stay what review and the error badge count.
+    /// </summary>
+    public static IReadOnlyList<NibrsFinding> Reduce(IReadOnlyList<NibrsFinding> findings, bool canReadProperty) =>
+        canReadProperty
+            ? findings
+            : findings
+                .Select(f => f.Segment == NibrsIncidentCheck.PropertySegment
+                    ? f with { ItemId = null, ItemLabel = NibrsIncidentCheck.PropertySegment, Message = NibrsRules.Get(f.ErrorNumber).Summary }
+                    : f)
+                .ToList();
+
     /// <summary>The None an offense reports without being asked (D9), for a reader who may see the property; otherwise null.</summary>
     public static string? DerivedLoss(Incident incident, IncidentOffense offense, NibrsCheckContext context, bool canReadProperty) =>
         canReadProperty

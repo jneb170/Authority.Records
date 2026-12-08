@@ -97,12 +97,16 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
         }
 
         await using var read = Database.CreateAppContext();
-        var (entries, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, CancellationToken.None);
+        var (entries, localEntries, linkedRecordProperty) = await IncidentNibrsProperty.LoadAsync(read, incident, CancellationToken.None);
 
         Assert.Equal([(1, "7", "07", "07", (long?)1_200), (2, "6", "10", "10", null)],
             entries.Select(e => (e.ItemNumber, e.LossType, e.DescriptionCode, e.ItemDescriptionCode!, e.Value)));
         var line = Assert.Single(entries[1].DrugLineList);
         Assert.Equal(("E", 0.6m, "OZ"), (line.DrugType, line.Quantity!.Value, line.Measurement));
         Assert.Equal(2, linkedRecordProperty);
+
+        // The item held as Evidence is never reported; 074's and 078's messages name it by its role's label (1.10N PR 4a).
+        var local = Assert.Single(localEntries);
+        Assert.Equal((held.Id, 3, evidence.Label), (local.InvolvementId, local.ItemNumber, local.Role));
     }
 }
