@@ -38,9 +38,9 @@ public sealed record SaveArrestPageCommand(
     bool RefreshAtTimeOfName = false) : IRequest, ITargetsRecords
 {
     /// <summary>
-    /// The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5). Not the primary incident: the page
-    /// sends it on every save, and an unchanged one (which may be deleted, hidden or beyond the user's scope) is kept as it
-    /// is; the handler checks one chosen in this save.
+    /// The arrest, which its permission's scope must cover, and the incidents the save adds or removes, which the user must be
+    /// able to read (roadmap 1.3). Not the primary incident: the page sends it on every save, and an unchanged one (which may
+    /// be deleted or hidden) is kept as it is; the handler checks that one chosen in this save is readable.
     /// </summary>
-    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), .. RecordTarget.Incidents(IncidentIdsToAdd), .. RecordTarget.Incidents(IncidentIdsToRemove)];
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), .. RecordTarget.LinkedIncidents(IncidentIdsToAdd), .. RecordTarget.LinkedIncidents(IncidentIdsToRemove)];
 }
