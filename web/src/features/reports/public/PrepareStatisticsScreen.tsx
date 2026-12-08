@@ -86,7 +86,7 @@ function StatisticsForm({
   const kinds = table.periods.filter((p): p is PeriodKind => p in offered);
   const [chosenKind, setKind] = useState<PeriodKind | undefined>(search.period);
   const kind: PeriodKind = chosenKind && kinds.includes(chosenKind) ? chosenKind : (kinds[0] ?? 'Year');
-  const periods = offeredPeriods(kind, today, offered[kind], search.start);
+  const periods = offeredPeriods(kind, today, offered[kind], kind === search.period ? search.start : undefined);
   const [chosenStart, setStart] = useState<string | undefined>(search.start);
   const start = periods.find((p) => p.start === chosenStart)?.start ?? periods[0]?.start ?? '';
   const [problem, setProblem] = useState<unknown>();

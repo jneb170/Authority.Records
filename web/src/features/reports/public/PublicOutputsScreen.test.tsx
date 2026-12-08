@@ -228,6 +228,18 @@ it('prepares a table for an ended period, from a correction’s link', async () 
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it('opens a correction of a period older than those offered on that period, for its own kind only', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.UTC(2026, 11, 8, 12));
+  const user = userEvent.setup();
+  mount(<PrepareStatisticsScreen search={{ table: 'offenses-by-month', period: 'Month', start: '2020-03-01' }} />);
+  await screen.findByText('Offenses: each NIBRS Group A offense.');
+  expect(screen.getByRole('button', { name: /Period/ })).toHaveTextContent('March 2020');
+  await user.click(screen.getByRole('button', { name: /For/ }));
+  await user.click(await screen.findByRole('option', { name: 'A quarter' }));
+  expect(screen.getByRole('button', { name: /Period/ })).toHaveTextContent('Q3 2026');
+});
+
 it('offers a demographic table for a year only, and the last year by default', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.UTC(2026, 11, 8, 12));

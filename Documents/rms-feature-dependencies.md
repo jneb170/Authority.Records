@@ -281,10 +281,10 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 1.19 Records release and redaction |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  | G |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.20 Sealing, nondisclosure, expunction |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.21 Standard reports and statistics |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | G |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |
-| 1.28 Custom report builder |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.23 Field-usable layout |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.25 Authenticated HTTP API over the MediatR requests |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | G |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.26 Agency configuration and setup |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| 1.28 Custom report builder |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2.2 "My work" queue |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2.3 Per-record access log |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 2.6 Completeness checklist before submit |  |  |  |  |  |  | E |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

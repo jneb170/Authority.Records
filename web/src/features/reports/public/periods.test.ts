@@ -53,6 +53,7 @@ describe('offeredPeriods', () => {
     // Already offered, not the first day of a quarter, in the future, or not a date: the list as it is.
     expect(offeredPeriods('Month', '2026-12-08', 2, '2026-11-01')).toHaveLength(2);
     expect(offeredPeriods('Quarter', '2026-12-08', 2, '2020-02-01')).toHaveLength(2);
+    expect(offeredPeriods('Quarter', '2026-12-08', 2, '2020-13-01')).toHaveLength(2);
     expect(offeredPeriods('Year', '2026-12-08', 2, '2027-01-01')).toHaveLength(2);
     expect(offeredPeriods('Year', '2026-12-08', 2, 'x')).toHaveLength(2);
     expect(offeredPeriods('Year', '2026-12-08', 2, '2010-01-01').map((p) => p.start)).toEqual([

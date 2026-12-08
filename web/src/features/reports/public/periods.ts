@@ -89,7 +89,12 @@ export function offeredPeriods(
   if (!start || periods.some((p) => p.start === start)) return periods;
   const m = /^(\d{4})-(\d{2})-01$/.exec(start);
   const month = m ? Number(m[2]) : 0;
-  const aligned = kind === 'Year' ? month === 1 : kind === 'Quarter' ? month % 3 === 1 : month >= 1 && month <= 12;
+  const aligned =
+    kind === 'Year'
+      ? month === 1
+      : kind === 'Quarter'
+        ? month >= 1 && month <= 12 && month % 3 === 1
+        : month >= 1 && month <= 12;
   const oldest = periods[periods.length - 1]?.start;
   return m && aligned && oldest && start < oldest ? [...periods, { start, label: periodLabel(kind, start) }] : periods;
 }
