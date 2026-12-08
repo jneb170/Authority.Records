@@ -160,6 +160,8 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             o.Property(x => x.Weapons).HasMaxLength(20).IsRequired();
             // DE 14 1 = None or 8 = Unknown, the offense's property answer (roadmap 1.10N, D8); null when not answered.
             o.Property(x => x.PropertyLoss).HasMaxLength(1);
+            // DE 20 of a 35A answered None: up to three codes joined with commas (roadmap 1.10N, D10); null when none.
+            o.Property(x => x.DrugTypesNotSeized).HasMaxLength(5);
         });
         builder.Navigation(x => x.Offenses).HasField("_offenses").UsePropertyAccessMode(PropertyAccessMode.Field);
 
@@ -207,6 +209,8 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
 
         // Texas DPS NIBRS addendum (roadmap 1.2): the family violence override and Segment 9 lines.
         builder.Property(x => x.TexasFamilyViolenceOverride);
+        // The drug types reported first past three drug entries: up to two DE 20 codes joined with a comma (roadmap 1.10N, D7).
+        builder.Property(x => x.NibrsDrugPriority).HasMaxLength(3);
         builder.OwnsMany(x => x.TexasSexOffenses, t =>
         {
             t.ToTable("IncidentTexasSexOffenses");

@@ -677,7 +677,7 @@ public sealed class IncidentNibrsTests
         var offense = incident.AddOffense("220", Offense(attemptedCompleted: "A", methodOfEntry: "F"), Context);
         incident.ClearDomainEvents();
 
-        incident.SetOffensePropertyLoss(offense.Id, answer, Context);
+        incident.SetOffensePropertyLoss(offense.Id, answer, null, Context);
 
         Assert.Equal(answer.Trim(), incident.Offenses.Single().PropertyLoss);
         var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
@@ -690,13 +690,13 @@ public sealed class IncidentNibrsTests
     {
         var incident = Create();
         var offense = incident.AddOffense("23H", Offense(attemptedCompleted: "A"), Context);
-        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
         incident.ClearDomainEvents();
 
-        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
         Assert.Empty(incident.DomainEvents);
 
-        incident.SetOffensePropertyLoss(offense.Id, "  ", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "  ", null, Context);
         Assert.Null(incident.Offenses.Single().PropertyLoss);
         Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
     }
@@ -711,7 +711,7 @@ public sealed class IncidentNibrsTests
         var incident = Create();
         var offense = incident.AddOffense("220", Offense(), Context);
 
-        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, answer, Context));
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, answer, null, Context));
 
         Assert.Equal(Incident.PropertyLossCodeRefusal, ex.Code);
         Assert.Null(incident.Offenses.Single().PropertyLoss);
@@ -726,12 +726,12 @@ public sealed class IncidentNibrsTests
         var incident = Create();
         var offense = incident.AddOffense(code, Offense(), Context);
 
-        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", Context));
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", null, Context));
 
         Assert.Equal(Incident.PropertyLossNotUsedRefusal, ex.Code);
         Assert.Contains("076", ex.Message);
         // Clearing is always allowed.
-        incident.SetOffensePropertyLoss(offense.Id, null, Context);
+        incident.SetOffensePropertyLoss(offense.Id, null, null, Context);
     }
 
     [Fact]
@@ -741,7 +741,7 @@ public sealed class IncidentNibrsTests
         var incident = Create();
         var offense = incident.AddOffense("23H", Offense(attemptedCompleted: "C"), Context);
 
-        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
 
         Assert.Equal("1", incident.Offenses.Single().PropertyLoss);
     }
@@ -751,7 +751,7 @@ public sealed class IncidentNibrsTests
     {
         var incident = Create();
 
-        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(Guid.NewGuid(), "1", Context));
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(Guid.NewGuid(), "1", null, Context));
 
         Assert.Equal(Incident.OffenseNotFoundCode, ex.Code);
     }
@@ -763,11 +763,11 @@ public sealed class IncidentNibrsTests
         var offense = incident.AddOffense("220", Offense(), Context);
         incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
 
-        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", Context));
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", null, Context));
         Assert.Equal("record.lock.required", ex.Code);
 
         incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
-        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
         Assert.Equal("1", incident.Offenses.Single().PropertyLoss);
     }
 
@@ -776,7 +776,7 @@ public sealed class IncidentNibrsTests
     {
         var incident = Create();
         var offense = incident.AddOffense("120", Offense(attemptedCompleted: "A"), Context);
-        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
 
         incident.UpdateOffense(offense.Id, "13A", Offense(weapons: ["12"]), Context);
 
@@ -790,10 +790,192 @@ public sealed class IncidentNibrsTests
     {
         var incident = Create();
         var offense = incident.AddOffense(from, Offense(attemptedCompleted: "A"), Context);
-        incident.SetOffensePropertyLoss(offense.Id, "8", Context);
+        incident.SetOffensePropertyLoss(offense.Id, "8", null, Context);
 
         incident.UpdateOffense(offense.Id, to, Offense(attemptedCompleted: "C"), Context);
 
         Assert.Equal("8", incident.Offenses.Single().PropertyLoss);
+    }
+}
+
+public sealed class IncidentNibrsDrugTests
+{
+    // ---------------------------------------------------------------------
+    // Drug types not seized (roadmap 1.10N, D10)
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void SetOffensePropertyLoss_StoresTheDrugTypesNotSeizedInCodeOrder()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("35A", Offense(attemptedCompleted: "C"), Context);
+        incident.ClearDomainEvents();
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["x", " E ", "A"], Context);
+
+        Assert.Equal("A,E,X", incident.Offenses.Single().DrugTypesNotSeized);
+        Assert.Equal(["A", "E", "X"], incident.Offenses.Single().DrugTypesNotSeizedCodes);
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+        // The event names the offense, never the drugs.
+        Assert.Equal((IncidentNibrsSegments.Offense, offense.Id, "35A property loss"), (evt.Segment, evt.ItemId, evt.Label));
+    }
+
+    [Fact]
+    public void SetOffensePropertyLoss_ReplacesTheDrugTypes_TheSameAgainChangesNothing_AndClearingClearsBoth()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("35A", Offense(attemptedCompleted: "C"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["E", "A"], Context);
+        incident.ClearDomainEvents();
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["A", "E"], Context);
+        Assert.Empty(incident.DomainEvents);
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["D"], Context);
+        Assert.Equal("D", incident.Offenses.Single().DrugTypesNotSeized);
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", null, Context);
+        Assert.Null(incident.Offenses.Single().DrugTypesNotSeized);
+        Assert.Equal("1", incident.Offenses.Single().PropertyLoss);
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["D"], Context);
+        incident.SetOffensePropertyLoss(offense.Id, null, [], Context);
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+        Assert.Null(incident.Offenses.Single().DrugTypesNotSeized);
+    }
+
+    [Theory]
+    [InlineData("35A", "8")]  // unknown: nothing to say was not seized
+    [InlineData("35A", null)]
+    [InlineData("35B", "1")]  // equipment, not drugs (365)
+    [InlineData("220", "1")]
+    public void SetOffensePropertyLoss_RefusesDrugTypesOnAnythingButA35aAnsweredNone(string code, string? answer)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense(code, Offense(attemptedCompleted: "C"), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, answer, ["E"], Context));
+
+        Assert.Equal(Incident.DrugsNotSeizedNotAllowedRefusal, ex.Code);
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+        Assert.Null(incident.Offenses.Single().DrugTypesNotSeized);
+    }
+
+    [Theory]
+    [InlineData(new[] { "X" }, Incident.DrugsNotSeizedOverThreeRefusal)]
+    [InlineData(new[] { "E", "X" }, Incident.DrugsNotSeizedOverThreeRefusal)]
+    [InlineData(new[] { "U", "U" }, "nibrs.value.duplicate")]       // U once (306)
+    [InlineData(new[] { "E", "e" }, "nibrs.value.duplicate")]
+    [InlineData(new[] { "A", "B", "C", "D" }, "nibrs.value.too-many")]
+    [InlineData(new[] { "Q" }, "nibrs.value.invalid")]
+    public void SetOffensePropertyLoss_RefusesDrugTypesTheFbiWouldReject(string[] drugs, string code)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("35A", Offense(attemptedCompleted: "C"), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", drugs, Context));
+
+        Assert.Equal(code, ex.Code);
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Theory]
+    [InlineData("35B")] // still uses property: the answer stays, the drug types go
+    [InlineData("13A")] // no property: both go
+    public void ReclassifyingA35a_ClearsTheDrugTypesNotSeized(string to)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("35A", Offense(attemptedCompleted: "C"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["E"], Context);
+
+        incident.UpdateOffense(offense.Id, to, Offense(attemptedCompleted: "C", weapons: to == "13A" ? new[] { "12" } : null), Context);
+
+        Assert.Null(incident.Offenses.Single().DrugTypesNotSeized);
+        Assert.Equal(to == "35B" ? "1" : null, incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Fact]
+    public void SavingA35a_KeepsTheDrugTypesNotSeized()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("35A", Offense(attemptedCompleted: "C"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", ["E"], Context);
+
+        incident.UpdateOffense(offense.Id, "35A", Offense(attemptedCompleted: "C", location: "13"), Context);
+
+        Assert.Equal("E", incident.Offenses.Single().DrugTypesNotSeized);
+    }
+
+    // ---------------------------------------------------------------------
+    // The drug types reported first (roadmap 1.10N, D7)
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void SetNibrsDrugPriority_StoresTheChoiceInItsOrderAndMarksThePropertyChanged()
+    {
+        var incident = Create();
+        incident.ClearDomainEvents();
+
+        incident.SetNibrsDrugPriority([" e", "A"], Context);
+
+        Assert.Equal("E,A", incident.NibrsDrugPriority);
+        Assert.Equal(["E", "A"], incident.NibrsDrugPriorityCodes);
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+        Assert.Equal((IncidentNibrsSegments.Property, incident.Id, IncidentNibrsChanges.Updated), (evt.Segment, evt.ItemId, evt.Change));
+        // The audit trail names the change, not the drugs.
+        Assert.Equal("Drugs reported first: chosen", evt.Label);
+    }
+
+    [Fact]
+    public void SetNibrsDrugPriority_TheSameChoiceAgainChangesNothing_AndNoneClearsIt()
+    {
+        var incident = Create();
+        incident.SetNibrsDrugPriority(["E", "A"], Context);
+        incident.ClearDomainEvents();
+
+        incident.SetNibrsDrugPriority(["E", "A"], Context);
+        Assert.Empty(incident.DomainEvents);
+
+        // The order is the choice: A then E is a different one.
+        incident.SetNibrsDrugPriority(["A", "E"], Context);
+        Assert.Equal("A,E", incident.NibrsDrugPriority);
+
+        incident.SetNibrsDrugPriority([" "], Context);
+        Assert.Null(incident.NibrsDrugPriority);
+        incident.SetNibrsDrugPriority(["A"], Context);
+        incident.SetNibrsDrugPriority(null, Context);
+        Assert.Null(incident.NibrsDrugPriority);
+    }
+
+    [Theory]
+    [InlineData("X")]      // reported by itself
+    [InlineData("A,X")]
+    [InlineData("Q")]
+    [InlineData("E,E")]
+    [InlineData("A,B,C")]  // two occurrences before X
+    public void SetNibrsDrugPriority_RefusesAnythingButUpToTwoDifferentDrugTypes(string drugs)
+    {
+        var incident = Create();
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetNibrsDrugPriority(drugs.Split(','), Context));
+
+        Assert.Equal(Incident.DrugPriorityRefusal, ex.Code);
+        Assert.Null(incident.NibrsDrugPriority);
+    }
+
+    [Fact]
+    public void SetNibrsDrugPriority_OnAnOpenedIncident_RequiresTheEditorsLock_AndIsSavedSeparately()
+    {
+        var incident = Create();
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetNibrsDrugPriority(["E"], Context));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
+        incident.SetNibrsDrugPriority(["E"], Context);
+        Assert.Equal("E", incident.NibrsDrugPriority);
+        // Its own command, so it does not move the content version the incident's editor began from (1.25 PR 5).
+        Assert.True(incident.IsSavedSeparately(nameof(Incident.NibrsDrugPriority)));
     }
 }

@@ -82,13 +82,21 @@ public sealed partial class Incident
     /// <summary>The refusal of a property answer on an offense that does not use property.</summary>
     public const string PropertyLossNotUsedRefusal = "nibrs.offense.property-loss-not-used";
 
+    /// <summary>The refusal of drug types not seized on anything but a 35A answered None (roadmap 1.10N, D10).</summary>
+    public const string DrugsNotSeizedNotAllowedRefusal = "nibrs.offense.drugs-not-seized-not-allowed";
+
+    /// <summary>The refusal of X = Over 3 Drug Types among the drug types not seized without two others (error 362).</summary>
+    public const string DrugsNotSeizedOverThreeRefusal = "nibrs.offense.drugs-not-seized-over-three";
+
     /// <summary>
-    /// Sets an offense's property answer (roadmap 1.10N, D8): 1 = None, 8 = Unknown, or null to clear it. Refused only for
-    /// what the FBI could never accept: another value (the other loss types come from the report's property) or an
-    /// offense that does not use property (076). Whether the offense's DE 7 allows the answer is the check's (081), as
-    /// for every conditional rule. A change marks the Offense segment changed.
+    /// Sets an offense's property answer (roadmap 1.10N, D8): 1 = None, 8 = Unknown, or null to clear it; and, for a 35A
+    /// answered None, the drug types that were not seized (D10: up to three DE 20 codes, U once, no duplicates, X only with
+    /// two others, error 362), replacing both. Refused for what the FBI could never accept: another loss value (the other
+    /// loss types come from the report's property), an answer on an offense that does not use property (076), drug types
+    /// on anything but a 35A answered None (365). Whether the offense's DE 7 allows the answer is the check's (081), as for
+    /// every conditional rule. A change marks the Offense segment changed.
     /// </summary>
-    public void SetOffensePropertyLoss(Guid offenseId, string? propertyLoss, IModificationContext context)
+    public void SetOffensePropertyLoss(Guid offenseId, string? propertyLoss, IReadOnlyList<string>? drugTypesNotSeized, IModificationContext context)
     {
         EnsureCanEditNibrs(context);
         var offense = FindOffense(offenseId);
@@ -109,11 +117,75 @@ public sealed partial class Incident
             }
         }
 
-        if (offense.PropertyLoss == loss)
+        var drugs = NibrsCodeRules.Many(NibrsCodes.DrugType, drugTypesNotSeized, NibrsPropertyDrugs.MaxReported)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (drugs.Count > 0)
+        {
+            if (offense.OffenseCode != NibrsPropertySegments.DrugViolations || loss != NibrsCodes.LossNone)
+            {
+                throw new DomainException(DrugsNotSeizedNotAllowedRefusal,
+                    "Drug types that were not seized are given only on a 35A Drug/Narcotic Violations answered 1 = None (error 365). Seized drugs are the report's property.");
+            }
+
+            if (drugs.Contains(NibrsCodes.DrugOverThreeTypes) && drugs.Count < NibrsPropertyDrugs.MaxReported)
+            {
+                throw new DomainException(DrugsNotSeizedOverThreeRefusal,
+                    "X = Over 3 Drug Types goes with the two most important drug types (error 362).");
+            }
+        }
+
+        if (offense.PropertyLoss == loss && offense.DrugTypesNotSeizedCodes.SequenceEqual(drugs, StringComparer.Ordinal))
             return;
 
-        offense.SetPropertyLoss(loss);
+        offense.SetPropertyLoss(loss, drugs);
         RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, $"{offense.OffenseCode} property loss", context);
+    }
+
+    /// <summary>
+    /// The incident's choice of the drug types reported first when more than three drug entries were seized (roadmap 1.10N,
+    /// D7): up to two DE 20 codes, A to P or U, in the order they are reported, joined as the offense's multi-valued codes
+    /// are; null to follow the agency's order (<see cref="ConfigurationKeys.NibrsDrugPriority"/>). Set by
+    /// <see cref="SetNibrsDrugPriority"/>, never by the incident's save.
+    /// </summary>
+    public string? NibrsDrugPriority { get; private set; }
+
+    public IReadOnlyList<string> NibrsDrugPriorityCodes => NibrsCodeRules.Split(NibrsDrugPriority);
+
+    /// <summary>The refusal of a drug choice that is not up to two different drug types A to P or U.</summary>
+    public const string DrugPriorityRefusal = "nibrs.drug-priority";
+
+    /// <summary>
+    /// Chooses the drug types reported first past three drug entries (roadmap 1.10N, D7), or clears the choice with none:
+    /// up to two different codes, A to P or U (X is reported by itself). It changes only what an incident with more than
+    /// three drug entries reports, but it is what the report says, so it is edited as a segment is (the lock, the
+    /// lifecycle rules and the review freeze) and marks the Property segment changed.
+    /// </summary>
+    public void SetNibrsDrugPriority(IReadOnlyList<string>? drugTypes, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var codes = (drugTypes ?? [])
+            .Select(c => c?.Trim().ToUpperInvariant())
+            .Where(c => !string.IsNullOrEmpty(c))
+            .Select(c => c!)
+            .ToList();
+
+        if (codes.Count > NibrsDrugPriorities.MaxIncidentChoice
+            || codes.Any(c => !NibrsDrugPriorities.ReportableCodes.Contains(c))
+            || codes.Distinct(StringComparer.Ordinal).Count() != codes.Count)
+        {
+            throw new DomainException(DrugPriorityRefusal,
+                $"Choose up to {NibrsDrugPriorities.MaxIncidentChoice} different drug types, A to P or U, to report first (DE 20). X = Over 3 Drug Types is reported by itself.");
+        }
+
+        var value = codes.Count == 0 ? null : NibrsCodeRules.Join(codes);
+        if (NibrsDrugPriority == value)
+            return;
+
+        NibrsDrugPriority = value;
+        // The audit trail names the change, not the drugs (events hold no drug type).
+        RaiseNibrsChanged(IncidentNibrsSegments.Property, Id, IncidentNibrsChanges.Updated,
+            value is null ? "Drugs reported first: choice cleared" : "Drugs reported first: chosen", context);
     }
 
     /// <summary>Removes an offense and disconnects every victim from it.</summary>

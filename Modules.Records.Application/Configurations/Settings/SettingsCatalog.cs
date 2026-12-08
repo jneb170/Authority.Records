@@ -3,6 +3,7 @@ using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders;
@@ -153,6 +154,28 @@ public static class SettingsCatalog
             DefaultFor = _ => NibrsArrestTypeMap.Default,
             ToCanonical = v => NibrsArrestTypeMap.Canonical(v) ?? v.Trim(),
             Check = v => NibrsArrestTypeMap.TryParse(v, out _, out var error) ? null : $"NibrsArrestTypeMap: {error}",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsDrugPriority,
+            Area = SettingAreas.Incidents,
+            Title = "Drug types reported first (NIBRS)",
+            Description = "The order in which the agency ranks the drug types it seizes, for NIBRS data element 20: the codes A to P and U, " +
+                          "each once, separated by commas. NIBRS reports up to three drug entries; past three it reports the two most " +
+                          "important, \"as determined by the reporting agency based on the quantity, value, and deadliness\", then X = Over 3 " +
+                          "Drug Types. Those two are the first in this order, unless the records clerk chooses them on the incident. A " +
+                          "change re-evaluates the agency's accepted reports.",
+            Kind = SettingKind.Structured,
+            // The page's hint lists the codes with short names; the full DE 20 meanings are in the code lists.
+            AllowedValues = Choices(("A", "crack cocaine"), ("B", "cocaine"), ("C", "hashish"), ("D", "heroin"), ("E", "marijuana"),
+                ("F", "morphine"), ("G", "opium"), ("H", "other narcotics"), ("I", "LSD"), ("J", "PCP"), ("K", "other hallucinogens"),
+                ("L", "amphetamines"), ("M", "other stimulants"), ("N", "barbiturates"), ("O", "other depressants"),
+                ("P", "other drugs, fentanyl in Texas"), ("U", "unknown")),
+            DefaultFor = s => NibrsDrugPriorities.Join(s.DefaultNibrsDrugPriority),
+            ToCanonical = v => NibrsDrugPriorities.Canonical(v) ?? v.Trim(),
+            Check = v => NibrsDrugPriorities.TryParse(v, out _, out var error) ? null : $"NibrsDrugPriority: {error}",
+            // AgencyNibrsSettings: the stored order when it parses, otherwise the state's default.
+            ResolveWith = (stored, s) => NibrsDrugPriorities.Join(NibrsDrugPriorities.FromConfigValue(stored, s)),
         },
         new()
         {

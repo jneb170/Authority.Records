@@ -74,6 +74,14 @@ public sealed class IncidentOffense
     /// </summary>
     public string? PropertyLoss { get; private set; }
 
+    /// <summary>
+    /// DE 20 on the None segment (roadmap 1.10N, D10): the drug types of a 35A answered None that were not seized (flushed,
+    /// swallowed, or used in an undercover buy), up to three codes joined as the offense's other multi-valued codes are,
+    /// in code order; null when none. Set with <see cref="PropertyLoss"/> by <see cref="Incident.SetOffensePropertyLoss"/>
+    /// and cleared when the offense is reclassified to another code.
+    /// </summary>
+    public string? DrugTypesNotSeized { get; private set; }
+
     public DateTime AddedOnUtc { get; private set; }
     public Guid AddedByUserId { get; private set; }
 
@@ -85,6 +93,8 @@ public sealed class IncidentOffense
     public IReadOnlyList<string> BiasMotivationCodes => NibrsCodeRules.Split(BiasMotivations);
     [NotMapped]
     public IReadOnlyList<string> CriminalActivityCodes => NibrsCodeRules.Split(CriminalActivities);
+    [NotMapped]
+    public IReadOnlyList<string> DrugTypesNotSeizedCodes => NibrsCodeRules.Split(DrugTypesNotSeized);
     [NotMapped]
     public IReadOnlyList<NibrsWeapon> WeaponList => NibrsCodeRules.Split(Weapons).Select(NibrsWeapon.Parse).ToList();
 
@@ -115,16 +125,24 @@ public sealed class IncidentOffense
 
     /// <summary>
     /// Gives the offense a new code. A property answer the new code does not take is cleared (roadmap 1.10N, D8): no
-    /// screen offers the answer on such an offense, so it could not be cleared afterwards.
+    /// screen offers the answer on such an offense, so it could not be cleared afterwards. The drug types not seized
+    /// belong to a 35A only (D10).
     /// </summary>
     internal void Reclassify(string offenseCode)
     {
         OffenseCode = offenseCode;
         if (!NibrsOffenseFields.UsesProperty(offenseCode))
             PropertyLoss = null;
+        if (offenseCode != NibrsPropertySegments.DrugViolations)
+            DrugTypesNotSeized = null;
     }
 
-    internal void SetPropertyLoss(string? propertyLoss) => PropertyLoss = propertyLoss;
+    /// <summary>Sets the property answer and the drug types not seized, already checked by the incident.</summary>
+    internal void SetPropertyLoss(string? propertyLoss, IReadOnlyList<string> drugTypesNotSeized)
+    {
+        PropertyLoss = propertyLoss;
+        DrugTypesNotSeized = drugTypesNotSeized.Count == 0 ? null : NibrsCodeRules.Join(drugTypesNotSeized);
+    }
 
     /// <summary>Checks every value first, so a rejected save leaves the offense unchanged.</summary>
     internal void Apply(IncidentOffenseDetails details)

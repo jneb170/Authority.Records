@@ -87,10 +87,14 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         var answer = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
         Assert.Equal("incident.review.pending", answer.Code);
+        // The drug types reported first (1.10N PR 2b) are frozen as well.
+        var choice = await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"])));
+        Assert.Equal("incident.review.pending", choice.Code);
 
         await using var db = CreateDb();
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Null(unchanged.Offenses.Single().PropertyLoss);
+        Assert.Null(unchanged.NibrsDrugPriority);
     }
 
     [Fact]

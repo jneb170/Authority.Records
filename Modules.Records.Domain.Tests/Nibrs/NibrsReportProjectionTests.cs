@@ -582,6 +582,84 @@ public sealed class NibrsReportProjectionTests
         Assert.Empty(NibrsReportFingerprint.ChangedSegments(report, back));
     }
 
+    // ---------------------------------------------------------------------
+    // Drugs in the projection (roadmap 1.10N PR 2b, D6, D7 and D14)
+    // ---------------------------------------------------------------------
+
+    private static NibrsPropertyEntry SeizedDrugs(params NibrsPropertyDrugLine[] lines) =>
+        new(Guid.NewGuid(), 1, "6", "10", "10", null, false, IncidentDate, lines);
+
+    private static (Incident Incident, NibrsCheckContext Context) DrugCase(params NibrsPropertyDrugLine[] lines)
+    {
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense("35A", NibrsTestIncident.Offense(attemptedCompleted: "C", location: "13", activities: ["P"]), NibrsTestIncident.Context);
+        return (incident, NibrsCheckContext.ForTests(IncidentDate) with { Property = [SeizedDrugs(lines)] });
+    }
+
+    private static readonly NibrsPropertyDrugLine[] ThreeDrugs =
+        [new("A", 1.5m, "KG"), new("E", 2.125m, "LB"), new("F", 2m, "FO")];
+
+    private static readonly NibrsPropertyDrugLine[] FourDrugs = [.. ThreeDrugs, new("P", 500m, "DU")];
+
+    [Fact]
+    public void A_drug_case_projects_its_seized_drugs_in_the_seized_segment()
+    {
+        var (incident, context) = DrugCase(FourDrugs);
+
+        var seized = Assert.Single(NibrsIncidentReport.Build(incident, context).Property);
+
+        Assert.Equal("6", seized.LossType);
+        Assert.Equal([new NibrsPropertyDescription("10", null, null)], seized.Descriptions);
+        // Texas by default: P ranks third, ahead of crack.
+        Assert.Equal([new NibrsDrugEntry("P", 500m, "DU"), new NibrsDrugEntry("A", 1.5m, "KG"), new NibrsDrugEntry("X", null, null)], seized.Drugs);
+    }
+
+    [Fact]
+    public void Up_to_three_drug_entries_project_the_same_whatever_the_drug_order_or_the_incidents_choice()
+    {
+        // D6: ordering three or fewer by code keeps a choice that changes nothing reported out of the projection, so it
+        // marks no accepted report changed.
+        var (incident, context) = DrugCase(ThreeDrugs);
+        var before = NibrsIncidentReport.Build(incident, context);
+
+        incident.SetNibrsDrugPriority(["F", "E"], NibrsTestIncident.Context);
+        var after = NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National });
+
+        Assert.Equal(NibrsReportFingerprint.Of(before), NibrsReportFingerprint.Of(after));
+    }
+
+    [Fact]
+    public void Past_three_drug_entries_the_choice_and_the_agencys_order_change_only_the_property_group()
+    {
+        // D14: the effective drug order is part of the projection, so a change of either marks an accepted report changed.
+        var (incident, context) = DrugCase(FourDrugs);
+        var texas = NibrsIncidentReport.Build(incident, context);
+
+        var national = NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National });
+        Assert.Equal([NibrsReportFingerprint.Property], NibrsReportFingerprint.ChangedSegments(texas, national));
+
+        incident.SetNibrsDrugPriority(["E", "A"], NibrsTestIncident.Context);
+        var chosen = NibrsIncidentReport.Build(incident, context);
+        Assert.Equal([NibrsReportFingerprint.Property], NibrsReportFingerprint.ChangedSegments(texas, chosen));
+        Assert.Equal(["E", "A", "X"], chosen.Property.Single().Drugs.Select(d => d.DrugType));
+        // Once chosen, the agency's order no longer decides.
+        Assert.Equal(NibrsReportFingerprint.Of(chosen), NibrsReportFingerprint.Of(NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National })));
+    }
+
+    [Fact]
+    public void A_report_with_drugs_and_x_reads_back_from_its_json_with_the_same_fingerprint()
+    {
+        var (incident, context) = DrugCase(FourDrugs);
+        incident.SetOffensePropertyLoss(incident.Offenses.Single().Id, "1", ["D", "H"], NibrsTestIncident.Context);
+        var report = NibrsIncidentReport.Build(incident, context);
+
+        var back = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryRead(NibrsReportJson.Serialize(report)));
+
+        Assert.Equal(["1", "6"], back.Property.Select(p => p.LossType));
+        Assert.Equal([new NibrsDrugEntry("D", null, null), new NibrsDrugEntry("H", null, null)], back.Property[0].Drugs);
+        Assert.Equal(NibrsReportFingerprint.Of(report), NibrsReportFingerprint.Of(back));
+    }
+
     [Fact]
     public void Reports_of_different_kinds_or_versions_name_every_group_of_both()
     {

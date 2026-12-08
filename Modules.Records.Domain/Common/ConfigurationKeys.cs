@@ -233,6 +233,14 @@ public static class ConfigurationKeys
     public const string NibrsArrestTypeMap = "NibrsArrestTypeMap";
 
     /// <summary>
+    /// The order in which the agency ranks the drug types it seized, for NIBRS data element 20 (roadmap 1.10N, D7): the
+    /// seventeen codes A to P and U, each once, separated by commas. Past three drug entries the first two in this order
+    /// (after the incident's own choice) are reported, then X = Over 3 Drug Types. Default by state:
+    /// <see cref="StateProfile.DefaultNibrsDrugPriority"/> (see <see cref="Nibrs.NibrsDrugPriorities"/>).
+    /// </summary>
+    public const string NibrsDrugPriority = "NibrsDrugPriority";
+
+    /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
     /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age

@@ -7,6 +7,12 @@ public static class IncidentNibrsSegments
     public const string Victim = "Victim";
     public const string Offender = "Offender";
 
+    /// <summary>
+    /// The Property Segments' own choices on the incident (roadmap 1.10N): the drug types reported first (D7). The property
+    /// itself changes through the report's property entries, and the offenses' answers through the Offense segment.
+    /// </summary>
+    public const string Property = "Property";
+
     /// <summary>The Administrative Segment's own fields, such as DE 2A Cargo Theft.</summary>
     public const string Administrative = "Administrative";
 

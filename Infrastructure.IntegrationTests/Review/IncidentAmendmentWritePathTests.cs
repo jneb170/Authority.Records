@@ -59,6 +59,7 @@ public sealed partial class IncidentReviewFlowTests
             act();
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
                 new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
@@ -76,6 +77,7 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Equal(ReviewStatuses.Approved, unchanged.ReviewStatus);
         Assert.Null(unchanged.TexasFamilyViolenceOverride);
         Assert.Null(unchanged.Offenses.Single().PropertyLoss);
+        Assert.Null(unchanged.NibrsDrugPriority);
         Assert.Equal("02", Assert.Single(Assert.Single(unchanged.TexasSexOffenses).CodeList));
         Assert.Empty(unchanged.Amendments);
         Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
@@ -92,11 +94,14 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
         // Roadmap 1.10N, D16: no exemption for the property answer, which is what the report says.
         await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1"));
+        // Nor for the drug types reported first, which decide what the report says past three drug entries.
+        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E", "A"]));
 
         await using var db = CreateDb();
         var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.True(stored.TexasFamilyViolenceOverride);
         Assert.Equal("1", stored.Offenses.Single().PropertyLoss);
+        Assert.Equal("E,A", stored.NibrsDrugPriority);
         var amendment = Assert.Single(stored.Amendments);
         Assert.Equal(amendmentId, amendment.Id);
         Assert.NotNull(amendment.FirstChangedAtUtc);
@@ -123,6 +128,7 @@ public sealed partial class IncidentReviewFlowTests
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
         var offenseId = await RobberyOffenseIdAsync(incidentId);
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
             new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
