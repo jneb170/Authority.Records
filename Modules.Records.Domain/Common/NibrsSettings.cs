@@ -44,6 +44,16 @@ public static class NibrsSettings
     public static bool HoldsReportsWithErrors(string? configured) =>
         (Canonical(configured) ?? ConfigurationKeys.DefaultNibrsHoldReportsWithErrors) == Yes;
 
+    /// <summary>
+    /// The day of the following month by which the agency aims to have sent a month (roadmap 1.15): its setting when a whole
+    /// number from 1 to 28, otherwise <see cref="ConfigurationKeys.DefaultNibrsSubmissionDueDay"/>.
+    /// </summary>
+    public static int SubmissionDueDay(string? configured) =>
+        int.TryParse(configured?.Trim(), out var day)
+        && day is >= ConfigurationKeys.MinNibrsSubmissionDueDay and <= ConfigurationKeys.MaxNibrsSubmissionDueDay
+            ? day
+            : ConfigurationKeys.DefaultNibrsSubmissionDueDay;
+
     /// <summary>The first month NIBRS reports were taken (the FBI's NIBRS began in 1991).</summary>
     public const int FirstStartYear = 1991;
 
