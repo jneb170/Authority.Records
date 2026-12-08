@@ -46,11 +46,11 @@ public sealed record SettingChoice(string Code, string Label);
 /// What a setting's agency-dependent rules need: the agency's state (legal floors follow it) and what its
 /// roles hold (<see cref="ConfigurationKeys.LockTakeoverRoles"/> may name only roles that edit records).
 /// </summary>
-/// <param name="SentNibrsWithCargoTheft">
-/// A submission the agency sent used the 0088 Administrative Segment (roadmap 1.15, D8), so it can no longer stop reporting
-/// cargo theft; false where the caller does not change that setting.
+/// <param name="NibrsCargoTheftLocked">
+/// A submission the agency sent, or has preparing or prepared, uses the 0088 Administrative Segment (roadmap 1.15, D8), so it
+/// can no longer stop reporting cargo theft; false where the caller does not change that setting.
 /// </param>
-public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles, bool SentNibrsWithCargoTheft = false);
+public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles, bool NibrsCargoTheftLocked = false);
 
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is

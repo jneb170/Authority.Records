@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208084722_AddNibrsSubmissions")]
+    [Migration("20261208085911_AddNibrsSubmissions")]
     partial class AddNibrsSubmissions
     {
         /// <inheritdoc />
@@ -12030,6 +12030,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasColumnType("uuid");
 
                             b1.Property<string>("OutcomeSource")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("PriorOutcome")
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<DateTime?>("PriorOutcomeAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("PriorOutcomeResponseId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("PriorOutcomeSource")
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
 

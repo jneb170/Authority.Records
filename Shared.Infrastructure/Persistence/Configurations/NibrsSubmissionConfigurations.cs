@@ -57,6 +57,8 @@ public sealed class NibrsSubmissionConfiguration : IEntityTypeConfiguration<Nibr
             i.Property(x => x.DeleteNumber).HasMaxLength(NibrsReportState.NumberMaxLength);
             i.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(30).IsRequired();
             i.Property(x => x.OutcomeSource).HasConversion<string>().HasMaxLength(20);
+            i.Property(x => x.PriorOutcome).HasConversion<string>().HasMaxLength(30);
+            i.Property(x => x.PriorOutcomeSource).HasConversion<string>().HasMaxLength(20);
             i.Ignore(x => x.HeldRuleList);
             i.Ignore(x => x.ContributingRecordList);
 

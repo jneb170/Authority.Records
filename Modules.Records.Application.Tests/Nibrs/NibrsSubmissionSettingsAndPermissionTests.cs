@@ -91,11 +91,11 @@ public sealed class NibrsSubmissionSettingsAndPermissionTests
         Assert.Equal(accepted, SettingsCatalog.Get(key).Validate(value) is null);
 
     [Fact]
-    public void Cargo_theft_can_no_longer_be_switched_off_once_a_sent_file_reported_it()
+    public void Cargo_theft_can_no_longer_be_switched_off_once_a_nibrs_file_reports_it()
     {
         var definition = SettingsCatalog.Get(ConfigurationKeys.NibrsReportsCargoTheft);
         var roles = new DefaultAgencyRoles();
-        var sent = new SettingContext(StateProfile.Texas, Guid.NewGuid(), roles, SentNibrsWithCargoTheft: true);
+        var sent = new SettingContext(StateProfile.Texas, Guid.NewGuid(), roles, NibrsCargoTheftLocked: true);
         var notSent = new SettingContext(StateProfile.Texas, Guid.NewGuid(), roles);
 
         Assert.Contains("error 178", definition.Validate("no", sent));

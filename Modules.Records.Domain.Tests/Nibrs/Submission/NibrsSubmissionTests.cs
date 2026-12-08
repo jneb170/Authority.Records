@@ -391,8 +391,15 @@ public sealed class NibrsSubmissionTests
     [Fact]
     public void A_submission_the_state_answered_is_not_withdrawn()
     {
+        // An outcome the clerk recorded by hand alone does not stop it (D16); one recorded on a report state does.
+        var (byHand, handReport, _) = Sent();
+        byHand.RecordOutcome(handReport.Id, NibrsSubmissionOutcome.Rejected, null, Now);
+        byHand.Withdraw(Clerk, Now);
+        Assert.Equal((NibrsSubmissionOutcome.Withdrawn, NibrsSubmissionStatus.Withdrawn), (handReport.Outcome, byHand.Status));
+
         var (afterOutcome, report, _) = Sent();
-        afterOutcome.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now);
+        afterOutcome.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        afterOutcome.MarkReportStateUpdated(report.Id, Now);
         Assert.Equal("nibrs.submission.has-outcomes", Assert.Throws<DomainException>(() => afterOutcome.Withdraw(Clerk, Now)).Code);
 
         var (afterResponse, _, _) = Sent();
@@ -408,9 +415,9 @@ public sealed class NibrsSubmissionTests
         var (submission, report, delete) = Sent();
         var response = submission.RecordResponse(File(2), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
 
-        Assert.True(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Response, response.Id, Now));
+        Assert.True(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, response, Now));
         Assert.Equal(NibrsSubmissionStatus.Sent, submission.Status);
-        Assert.True(submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.AcceptedWithWarnings, NibrsOutcomeSource.Clerk, null, Now));
+        Assert.True(submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.AcceptedWithWarnings, null, Now));
 
         Assert.Equal((NibrsSubmissionStatus.Closed, (DateTime?)Now), (submission.Status, submission.ClosedAtUtc));
         Assert.Equal((0, 1, 1, 0), (submission.AcceptedCount, submission.AcceptedWithWarningsCount, submission.RejectedCount, submission.PendingCount));
@@ -426,22 +433,22 @@ public sealed class NibrsSubmissionTests
     public void The_same_outcome_again_changes_nothing_and_a_rejection_is_not_turned_into_an_acceptance()
     {
         var (submission, report, _) = Sent();
-        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Clerk, null, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, null, Now);
 
-        Assert.False(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Clerk, null, Now));
+        Assert.False(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, null, Now));
         Assert.Equal("nibrs.submission.outcome-recorded", Assert.Throws<DomainException>(() =>
-            submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now)).Code);
+            submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, null, Now)).Code);
     }
 
     [Fact]
     public void An_error_after_the_state_accepted_a_report_rejects_the_item_after_acceptance_and_the_clerk_can_resolve_it()
     {
         var (submission, report, delete) = Sent();
-        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now);
-        submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Accepted, null, Now);
         Assert.Equal(NibrsSubmissionStatus.Closed, submission.Status);
 
-        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Clerk, null, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, null, Now);
 
         Assert.True(report.RejectedAfterAcceptance);
         Assert.Equal(NibrsSubmissionStatus.Closed, submission.Status);
@@ -460,17 +467,25 @@ public sealed class NibrsSubmissionTests
         var held = submission.AddItem(HeldReport("101"));
         submission.MarkPrepared(File(4), Now);
         Assert.Equal("nibrs.submission.wrong-status", Assert.Throws<DomainException>(() =>
-            submission.RecordOutcome(held.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now)).Code);
+            submission.RecordOutcome(held.Id, NibrsSubmissionOutcome.Accepted, null, Now)).Code);
         submission.RecordSent(Today, Today, null, Clerk, Now);
 
         Assert.Equal("nibrs.submission.item-held", Assert.Throws<DomainException>(() =>
-            submission.RecordOutcome(held.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now)).Code);
+            submission.RecordOutcome(held.Id, NibrsSubmissionOutcome.Accepted, null, Now)).Code);
         Assert.Equal("nibrs.submission.item-not-found", Assert.Throws<DomainException>(() =>
-            submission.RecordOutcome(Guid.NewGuid(), NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now)).Code);
+            submission.RecordOutcome(Guid.NewGuid(), NibrsSubmissionOutcome.Accepted, null, Now)).Code);
         var item = submission.Items[0];
-        Assert.Throws<ArgumentException>(() => submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Response, null, Now));
-        Assert.Throws<ArgumentException>(() => submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, Guid.NewGuid(), Now));
-        Assert.Throws<ArgumentOutOfRangeException>(() => submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Resolved, NibrsOutcomeSource.Clerk, null, Now));
+        // A response of another submission, or one removed, sets nothing.
+        var (other, _, _) = Sent();
+        Assert.Throws<ArgumentException>(() => submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Accepted,
+            other.RecordResponse(File(1), NibrsSubmissionResponseKind.Other, false, 0, 1, Clerk, Now), Now));
+        var removed = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.Other, false, 0, 1, Clerk, Now);
+        submission.RemoveResponse(removed, Clerk, Now);
+        Assert.Equal("nibrs.submission.response-removed", Assert.Throws<DomainException>(() =>
+            submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Accepted, removed, Now)).Code);
+        Assert.Equal("nibrs.submission.response-removed", Assert.Throws<DomainException>(() => NibrsSubmissionResult.Returned(
+            submission, removed, item, NibrsSubmissionResultKind.Error, "072", null, null, null, null, null, null, null, Now)).Code);
+        Assert.Throws<ArgumentOutOfRangeException>(() => submission.RecordOutcome(item.Id, NibrsSubmissionOutcome.Resolved, null, Now));
         Assert.Equal("nibrs.submission.no-outcome", Assert.Throws<DomainException>(() => submission.MarkReportStateUpdated(item.Id, Now)).Code);
     }
 
@@ -482,8 +497,8 @@ public sealed class NibrsSubmissionTests
         var response = submission.RecordResponse(content, NibrsSubmissionResponseKind.ErrorDataSet, true, 2, 1, Clerk, Now);
         Assert.Equal((1, content.Content.Length, 3, submission.Id), (submission.ResponseCount, response.Length, response.LineCount, response.SubmissionId));
         Assert.Equal(64, response.Sha256.Length);
-        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Response, response.Id, Now);
-        submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Clerk, null, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, response, Now);
+        submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Accepted, null, Now);
         Assert.Equal(NibrsSubmissionStatus.Closed, submission.Status);
 
         submission.RemoveResponse(response, Clerk, Now);
@@ -497,11 +512,52 @@ public sealed class NibrsSubmissionTests
     }
 
     [Fact]
+    public void Removing_a_response_puts_back_a_rejection_from_it_that_the_clerk_marked_resolved()
+    {
+        var (submission, report, _) = Sent();
+        var response = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, response, Now);
+        submission.ResolveRejection(report.Id, Now);
+        Assert.Equal((NibrsSubmissionOutcome.Resolved, (Guid?)response.Id), (report.Outcome, report.OutcomeResponseId));
+
+        submission.RemoveResponse(response, Clerk, Now);
+
+        Assert.Equal((NibrsSubmissionOutcome.Pending, (Guid?)null), (report.Outcome, report.OutcomeResponseId));
+        Assert.Equal(0, submission.RejectedCount);
+    }
+
+    [Fact]
+    public void Removing_a_response_that_rejected_an_accepted_report_gives_the_acceptance_back()
+    {
+        // D15: a later FBI error after the state's acceptance. The rejection never reached the report state, so removing the
+        // response it came from (loaded by mistake) gives back the acceptance, even one already recorded on the report.
+        var (submission, report, delete) = Sent();
+        var eds = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 0, 0, Clerk, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, eds, Now);
+        submission.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Accepted, null, Now);
+        submission.MarkReportStateUpdated(report.Id, Now);
+        var later = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now.AddDays(3));
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, later, Now.AddDays(3));
+        Assert.Equal((NibrsSubmissionOutcome.Rejected, true, (NibrsSubmissionOutcome?)NibrsSubmissionOutcome.Accepted),
+            (report.Outcome, report.RejectedAfterAcceptance, report.PriorOutcome));
+        // The earlier response is not removed while a later one changed what it set.
+        Assert.Equal("nibrs.submission.response-superseded", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
+
+        submission.RemoveResponse(later, Clerk, Now.AddDays(4));
+
+        Assert.Equal((NibrsSubmissionOutcome.Accepted, false, (Guid?)eds.Id, (NibrsSubmissionOutcome?)null),
+            (report.Outcome, report.RejectedAfterAcceptance, report.OutcomeResponseId, report.PriorOutcome));
+        Assert.Equal((NibrsSubmissionStatus.Closed, 2, 0), (submission.Status, submission.AcceptedCount, submission.RejectedCount));
+        // The acceptance stays recorded on the report, so its own response is not removed.
+        Assert.Equal("nibrs.submission.response-reached-reports", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
+    }
+
+    [Fact]
     public void A_response_whose_outcome_reached_a_report_state_is_not_removed()
     {
         var (submission, report, _) = Sent();
         var response = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
-        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Response, response.Id, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, response, Now);
 
         var changes = submission.ItemChanges;
 

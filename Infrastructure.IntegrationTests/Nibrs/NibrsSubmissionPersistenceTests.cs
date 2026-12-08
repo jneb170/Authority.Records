@@ -20,7 +20,7 @@ namespace Infrastructure.IntegrationTests.Nibrs;
 /// The NIBRS submission's tables (roadmap 1.15, PR 3; "Data and migrations") on SQLite and on PostgreSQL built by the
 /// migrations: a submission with its owned items, its file, a response and its result lines saved and read back; every row
 /// pinned to its agency; one unsent submission per agency (the filtered unique index, D17); and <c>NibrsReportsCargoTheft</c>
-/// refused No once a sent file reported cargo theft (D8).
+/// refused No once a sent or prepared file reports cargo theft (D8).
 /// </summary>
 public sealed class NibrsSubmissionPersistenceTests
 {
@@ -63,29 +63,36 @@ public sealed class NibrsSubmissionPersistenceTests
     }
 
     [Fact]
-    public async Task Cargo_theft_is_refused_no_once_a_sent_submission_reported_it()
+    public async Task Cargo_theft_is_refused_no_once_a_sent_or_prepared_submission_reports_it()
     {
         using var db = new Sqlite();
         var agency = Guid.NewGuid();
 
-        // A prepared submission that was never sent does not bind the agency.
+        // A prepared 0088 file, not yet sent, binds the agency once sent: No is refused until it is sent or discarded.
         var prepared = await SaveAsync(db.Context, agency, Prepared(agency, sequence: 1, cargoTheft: true));
-        await SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "No");
-        await SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "Yes");
-
-        await using (var ctx = db.Context(agency))
-        {
-            var submission = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == prepared);
-            submission.RecordSent(Today, Today, null, Clerk, Now);
-            await ctx.SaveChangesAsync();
-        }
-
         var refusal = await Assert.ThrowsAsync<ValidationException>(() =>
             SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "No"));
         Assert.Contains("error 178", refusal.Message);
+        await using (var ctx = db.Context(agency))
+        {
+            (await ctx.NibrsSubmissions.SingleAsync(s => s.Id == prepared)).Discard(Clerk, confirmedNotUploaded: false, Now);
+            await ctx.SaveChangesAsync();
+        }
+        await SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "No");
         await SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "Yes");
 
-        // Another agency's sent file does not bind this one, and a sent file in the short form binds nobody.
+        // Sent, it binds the agency for good.
+        var sent = await SaveAsync(db.Context, agency, Prepared(agency, sequence: 2, cargoTheft: true));
+        await using (var ctx = db.Context(agency))
+        {
+            (await ctx.NibrsSubmissions.SingleAsync(s => s.Id == sent)).RecordSent(Today, Today, null, Clerk, Now);
+            await ctx.SaveChangesAsync();
+        }
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "No"));
+        await SetAsync(db.Context(agency), agency, ConfigurationKeys.NibrsReportsCargoTheft, "Yes");
+
+        // Another agency's file does not bind this one, and a file in the short form binds nobody.
         var other = Guid.NewGuid();
         var shortForm = await SaveAsync(db.Context, other, Prepared(other, sequence: 1, cargoTheft: false));
         await using (var ctx = db.Context(other))
@@ -131,7 +138,7 @@ public sealed class NibrsSubmissionPersistenceTests
             ctx.NibrsSubmissionResponses.Add(response);
             ctx.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(read, response, delete, NibrsSubmissionResultKind.Error,
                 "797", "7", "41", "26A0007", "NOT ON FILE", 1, "26A0007", 1, Now));
-            read.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Rejected, NibrsOutcomeSource.Response, response.Id, Now);
+            read.RecordOutcome(delete.Id, NibrsSubmissionOutcome.Rejected, response, Now);
             await ctx.SaveChangesAsync();
         }
 

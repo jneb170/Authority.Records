@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common.Nibrs;
 
 namespace Modules.Records.Application.Nibrs.Submissions;
 
@@ -7,11 +8,14 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 public static class NibrsSubmissionFacts
 {
     /// <summary>
-    /// Whether the agency ever sent a submission whose Administrative Segment carried DE 2A (0088, D8): once it has, every
-    /// later one must (errors 178, 284 and 584), so <c>NibrsReportsCargoTheft</c> can no longer be set to No. A withdrawn
-    /// submission counts: the state may have received it after all.
+    /// Whether <c>NibrsReportsCargoTheft</c> can no longer be set to No (D8): the agency sent a submission whose
+    /// Administrative Segment carried DE 2A (0088), after which every later one must (errors 178, 284 and 584), or it has
+    /// one preparing or prepared to send, which would bind it once recorded as sent. A withdrawn submission counts: the state
+    /// may have received it after all. A prepared one discarded no longer does.
     /// </summary>
-    public static Task<bool> SentWithCargoTheftAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+    public static Task<bool> CargoTheftLockedAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         db.NibrsSubmissions.AsNoTracking()
-            .AnyAsync(s => s.AgencyId == agencyId && s.SentAtUtc != null && s.ReportsCargoTheft, cancellationToken);
+            .AnyAsync(s => s.AgencyId == agencyId && s.ReportsCargoTheft
+                           && (s.SentAtUtc != null || s.Status == NibrsSubmissionStatus.Preparing || s.Status == NibrsSubmissionStatus.Prepared),
+                cancellationToken);
 }

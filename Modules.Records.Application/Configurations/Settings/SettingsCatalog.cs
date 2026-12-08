@@ -152,9 +152,10 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.YesNo),
             // Roadmap 1.15, D8: once an agency sent a file whose Administrative Segment carries DE 2A (0088), every later one
             // must (errors 178, 284 and 584), and 0088 needs DE 2A on the cargo theft offenses (122).
-            CheckForAgency = (v, ctx) => v == NibrsSettings.No && ctx.SentNibrsWithCargoTheft
-                ? "NibrsReportsCargoTheft can't be set to No: this agency sent NIBRS submissions that report cargo theft, and once an " +
-                  "agency does, every later Administrative Segment must too (FBI error 178)."
+            CheckForAgency = (v, ctx) => v == NibrsSettings.No && ctx.NibrsCargoTheftLocked
+                ? "NibrsReportsCargoTheft can't be set to No: this agency sent, or has ready to send, NIBRS submissions that report " +
+                  "cargo theft, and once an agency does, every later Administrative Segment must too (FBI error 178). A prepared " +
+                  "submission not yet sent can be discarded first."
                 : null,
         },
         new()

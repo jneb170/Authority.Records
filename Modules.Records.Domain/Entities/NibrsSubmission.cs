@@ -88,8 +88,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     public int ResponseCount { get; private set; }
 
     /// <summary>
-    /// How many times its items changed once it was sent. Every change to an item moves it, so the submission's row, and
-    /// its concurrency token, changes with each one: an item is an owned row, whose change alone would not.
+    /// How many times its items changed. Every change to an item moves it, so the submission's row, and its concurrency
+    /// token, changes with each one: an item is an owned row, whose change alone would not.
     /// </summary>
     public int ItemChanges { get; private set; }
 
@@ -159,6 +159,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
 
         var item = new NibrsSubmissionItem(this, entry);
         _items.Add(item);
+        ItemChanges++;
         return item;
     }
 
@@ -169,6 +170,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     {
         EnsureStatus(NibrsSubmissionStatus.Preparing, "Only a submission being prepared is rebuilt.");
         _items.Clear();
+        ItemChanges++;
         Recount();
     }
 
@@ -219,7 +221,10 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         AddDomainEvent(new NibrsSubmissionFailedDomainEvent(Id, ReportingYear, ReportingMonth, Sequence, FailureReason));
     }
 
-    /// <summary>A failed submission is prepared again, by <paramref name="userId"/>: it goes back to preparing, empty.</summary>
+    /// <summary>
+    /// A failed submission is prepared again, by <paramref name="userId"/>: it goes back to preparing, empty. The caller
+    /// first checks that the agency has no other unsent submission (D17), which the filtered unique index refuses otherwise.
+    /// </summary>
     public void PrepareAgain(Guid userId)
     {
         EnsureStatus(NibrsSubmissionStatus.Failed, "Only a failed submission is prepared again.");
@@ -298,16 +303,17 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// The state never received or processed the sent file (D16): withdrawn while no response is loaded and no item has an
-    /// outcome. Its written items become <see cref="NibrsSubmissionOutcome.Withdrawn"/> and their reports are due again.
+    /// The state never received or processed the sent file (D16): withdrawn while no response is loaded and no outcome has
+    /// reached a report state (an outcome the clerk recorded by hand and nothing more goes with it). Its written items become
+    /// <see cref="NibrsSubmissionOutcome.Withdrawn"/> and their reports are due again.
     /// </summary>
     public void Withdraw(Guid userId, DateTime nowUtc)
     {
         EnsureStatus(NibrsSubmissionStatus.Sent, "Only a sent submission can be withdrawn.");
-        if (ResponseCount > 0 || _items.Any(i => !i.Held && i.Outcome != NibrsSubmissionOutcome.Pending))
+        if (ResponseCount > 0 || _items.Any(i => i.ReportStateUpdatedAtUtc is not null))
         {
             throw new DomainException("nibrs.submission.has-outcomes",
-                "The state answered this submission, so it can't be withdrawn. Remove a response loaded by mistake first.");
+                "The state answered this submission, or an outcome is recorded on a report, so it can't be withdrawn. Remove a response loaded by mistake first.");
         }
 
         var withdrawn = 0;
@@ -347,30 +353,44 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// Removes a response loaded against the wrong expectation, while none of its outcomes has reached a report state: the
-    /// outcomes it set go back to pending (the caller removes its result lines). A closed submission opens again.
+    /// outcomes it set go back to pending, and a rejection it made of a report already accepted (D15) gives the acceptance
+    /// back (the caller removes its result lines). Refused while a later response changed an outcome this one set: that
+    /// one is removed first. A closed submission whose items go back to pending opens again.
     /// </summary>
     public void RemoveResponse(NibrsSubmissionResponse response, Guid userId, DateTime nowUtc)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.SubmissionId != Id)
-            throw new ArgumentException("The response belongs to another submission.", nameof(response));
-        if (response.RemovedAtUtc is not null)
-            throw new DomainException("nibrs.submission.response-removed", "This response is already removed.");
+        EnsureOwnResponse(response);
         EnsureAnswerable();
 
+        if (_items.Any(i => i.PriorOutcomeResponseId == response.Id))
+        {
+            throw new DomainException("nibrs.submission.response-superseded",
+                "A later response changed outcomes this one set: remove that response first.");
+        }
         var set = _items.Where(i => i.OutcomeResponseId == response.Id).ToList();
-        if (set.Any(i => i.ReportStateUpdatedAtUtc is not null))
+        if (set.Any(i => !i.RestoresPriorOutcome && i.ReportStateUpdatedAtUtc is not null))
         {
             throw new DomainException("nibrs.submission.response-reached-reports",
                 "Outcomes from this response are already recorded on the reports, so it can't be removed.");
         }
 
+        var reopened = 0;
         foreach (var item in set)
-            item.ResetOutcome();
+        {
+            if (item.RestoresPriorOutcome)
+            {
+                item.RestorePriorOutcome();
+            }
+            else
+            {
+                item.ResetOutcome();
+                reopened++;
+            }
+        }
         ItemChanges++;
         response.MarkRemoved(userId, nowUtc);
         ResponseCount--;
-        if (Status == NibrsSubmissionStatus.Closed && set.Count > 0)
+        if (Status == NibrsSubmissionStatus.Closed && reopened > 0)
         {
             Status = NibrsSubmissionStatus.Sent;
             ClosedAtUtc = null;
@@ -380,20 +400,20 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>
-    /// Records one written item's outcome (D13 to D15), from a response (<paramref name="responseId"/>) or by the clerk. A
-    /// pending item takes any of accepted, accepted with warnings or rejected; an accepted item can still be rejected (an FBI
-    /// error the state passes on after accepting it, D15). The same outcome again changes nothing. Once every written item has
-    /// an outcome the submission closes.
+    /// Records one written item's outcome (D13 to D15), from one of this submission's responses not removed
+    /// (<paramref name="response"/>), or by the clerk (none). A pending item takes any of accepted, accepted with warnings or
+    /// rejected; an accepted item can still be rejected (an FBI error the state passes on after accepting it, D15), keeping
+    /// the acceptance to give back if that response is removed. The same outcome again changes nothing. Once every written
+    /// item has an outcome the submission closes.
     /// </summary>
     /// <returns>Whether anything changed.</returns>
-    public bool RecordOutcome(Guid itemId, NibrsSubmissionOutcome outcome, NibrsOutcomeSource source, Guid? responseId, DateTime nowUtc)
+    public bool RecordOutcome(Guid itemId, NibrsSubmissionOutcome outcome, NibrsSubmissionResponse? response, DateTime nowUtc)
     {
         if (outcome is not (NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings or NibrsSubmissionOutcome.Rejected))
             throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "An outcome is accepted, accepted with warnings or rejected.");
-        if (source == NibrsOutcomeSource.Response && responseId is null)
-            throw new ArgumentException("An outcome from a response names it.", nameof(responseId));
-        if (source == NibrsOutcomeSource.Clerk && responseId is not null)
-            throw new ArgumentException("An outcome the clerk records names no response.", nameof(responseId));
+        if (response is not null)
+            EnsureOwnResponse(response);
+        var source = response is null ? NibrsOutcomeSource.Clerk : NibrsOutcomeSource.Response;
         EnsureAnswerable();
         var item = WrittenItem(itemId);
 
@@ -408,7 +428,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
                 $"This report's outcome is already recorded ({Describe(previous)}).");
         }
 
-        item.SetOutcome(outcome, source, responseId, rejectedAfterAcceptance: afterAcceptance, nowUtc);
+        item.SetOutcome(outcome, source, response?.Id, rejectedAfterAcceptance: afterAcceptance, nowUtc);
         ItemChanges++;
         AddDomainEvent(new NibrsSubmissionItemOutcomeDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, item.Id, item.SourceKind, item.SourceId, item.SourceRecordNumber,
@@ -418,14 +438,17 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         return true;
     }
 
-    /// <summary>A rejection that needed no change, marked resolved by the clerk (D15).</summary>
+    /// <summary>
+    /// A rejection that needed no change, marked resolved by the clerk (D15). The item keeps the response the rejection came
+    /// from, so removing that response (loaded by mistake) still puts the item back to pending.
+    /// </summary>
     public void ResolveRejection(Guid itemId, DateTime nowUtc)
     {
         EnsureAnswerable();
         var item = WrittenItem(itemId);
         if (item.Outcome != NibrsSubmissionOutcome.Rejected)
             throw new DomainException("nibrs.submission.not-rejected", "Only a rejected report is marked resolved.");
-        item.SetOutcome(NibrsSubmissionOutcome.Resolved, NibrsOutcomeSource.Clerk, null, item.RejectedAfterAcceptance, nowUtc);
+        item.SetOutcome(NibrsSubmissionOutcome.Resolved, NibrsOutcomeSource.Clerk, item.OutcomeResponseId, item.RejectedAfterAcceptance, nowUtc);
         ItemChanges++;
         AddDomainEvent(new NibrsSubmissionItemOutcomeDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, item.Id, item.SourceKind, item.SourceId, item.SourceRecordNumber,
@@ -452,6 +475,15 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         ClosedAtUtc = nowUtc;
         AddDomainEvent(new NibrsSubmissionClosedDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, AcceptedCount, AcceptedWithWarningsCount, RejectedCount));
+    }
+
+    private void EnsureOwnResponse(NibrsSubmissionResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.SubmissionId != Id)
+            throw new ArgumentException("The response belongs to another submission.", nameof(response));
+        if (response.RemovedAtUtc is not null)
+            throw new DomainException("nibrs.submission.response-removed", "This response is removed.");
     }
 
     private NibrsSubmissionItem WrittenItem(Guid itemId)
@@ -598,6 +630,15 @@ public sealed class NibrsSubmissionItem
 
     /// <summary>Rejected by an error the state passed on after accepting the report (D15): the report state stays accepted.</summary>
     public bool RejectedAfterAcceptance { get; private set; }
+
+    /// <summary>
+    /// For a rejection after acceptance (D15), the acceptance it replaced: given back if the response that rejected it is
+    /// removed, since the rejection never reached the report state.
+    /// </summary>
+    public NibrsSubmissionOutcome? PriorOutcome { get; private set; }
+    public NibrsOutcomeSource? PriorOutcomeSource { get; private set; }
+    public Guid? PriorOutcomeResponseId { get; private set; }
+    public DateTime? PriorOutcomeAtUtc { get; private set; }
 
     /// <summary>When the outcome was recorded on the report's state (D14), after which it can't be undone here.</summary>
     public DateTime? ReportStateUpdatedAtUtc { get; private set; }
@@ -749,10 +790,22 @@ public sealed class NibrsSubmissionItem
         OutcomeAtUtc = nowUtc;
         OutcomeSource = NibrsOutcomeSource.Clerk;
         OutcomeResponseId = null;
+        RejectedAfterAcceptance = false;
+        ClearPrior();
     }
+
+    /// <summary>A rejection after acceptance that a response made, which removing that response undoes.</summary>
+    internal bool RestoresPriorOutcome => RejectedAfterAcceptance && PriorOutcome is not null;
 
     internal void SetOutcome(NibrsSubmissionOutcome outcome, NibrsOutcomeSource source, Guid? responseId, bool rejectedAfterAcceptance, DateTime nowUtc)
     {
+        if (rejectedAfterAcceptance && !RejectedAfterAcceptance)
+        {
+            PriorOutcome = Outcome;
+            PriorOutcomeSource = OutcomeSource;
+            PriorOutcomeResponseId = OutcomeResponseId;
+            PriorOutcomeAtUtc = OutcomeAtUtc;
+        }
         Outcome = outcome;
         OutcomeSource = source;
         OutcomeResponseId = responseId;
@@ -767,6 +820,25 @@ public sealed class NibrsSubmissionItem
         OutcomeResponseId = null;
         OutcomeAtUtc = null;
         RejectedAfterAcceptance = false;
+        ClearPrior();
+    }
+
+    internal void RestorePriorOutcome()
+    {
+        Outcome = PriorOutcome!.Value;
+        OutcomeSource = PriorOutcomeSource;
+        OutcomeResponseId = PriorOutcomeResponseId;
+        OutcomeAtUtc = PriorOutcomeAtUtc;
+        RejectedAfterAcceptance = false;
+        ClearPrior();
+    }
+
+    private void ClearPrior()
+    {
+        PriorOutcome = null;
+        PriorOutcomeSource = null;
+        PriorOutcomeResponseId = null;
+        PriorOutcomeAtUtc = null;
     }
 
     internal bool MarkReportStateUpdated(DateTime nowUtc)
@@ -984,6 +1056,8 @@ public sealed class NibrsSubmissionResult : IMultiTenant, IAgencyOwned
             throw new ArgumentException("The response belongs to another submission.", nameof(response));
         if (item is not null && item.SubmissionId != submission.Id)
             throw new ArgumentException("The item belongs to another submission.", nameof(item));
+        if (response?.RemovedAtUtc is not null)
+            throw new DomainException("nibrs.submission.response-removed", "This response is removed.");
         if (string.IsNullOrWhiteSpace(number))
             throw new ArgumentException("A result carries its error or violation number.", nameof(number));
         return new NibrsSubmissionResult

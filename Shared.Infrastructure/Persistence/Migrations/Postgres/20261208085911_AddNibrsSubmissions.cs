@@ -170,6 +170,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     OutcomeSource = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     OutcomeResponseId = table.Column<Guid>(type: "uuid", nullable: true),
                     RejectedAfterAcceptance = table.Column<bool>(type: "boolean", nullable: false),
+                    PriorOutcome = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
+                    PriorOutcomeSource = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
+                    PriorOutcomeResponseId = table.Column<Guid>(type: "uuid", nullable: true),
+                    PriorOutcomeAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     ReportStateUpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>

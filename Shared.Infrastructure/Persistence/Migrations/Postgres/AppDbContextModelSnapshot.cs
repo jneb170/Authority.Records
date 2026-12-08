@@ -12030,6 +12030,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasMaxLength(20)
                                 .HasColumnType("character varying(20)");
 
+                            b1.Property<string>("PriorOutcome")
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<DateTime?>("PriorOutcomeAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("PriorOutcomeResponseId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("PriorOutcomeSource")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
                             b1.Property<string>("Projection")
                                 .HasColumnType("text");
 
