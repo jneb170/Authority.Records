@@ -300,6 +300,8 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         {
             if (!CheckNumber(arrestee.TransactionNumber, ArresteeNumberRules, refusals))
                 continue;
+            if (arrestee.ArrestDate > header.SubmissionMonthEnd)
+                refusals.Add(new("605", "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports."));
 
             var line = Line(Arrestee.Layout, IncidentReport, header, refusals)
                 .Set(Header.IncidentNumber, number)
@@ -330,7 +332,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         if (!CheckNumber(arrestee.TransactionNumber, GroupBNumberRules, refusals))
             return;
         if (arrestee.ArrestDate > header.SubmissionMonthEnd)
-            refusals.Add(new(null, "DE 42 Arrest Date is after the month this submission reports."));
+            refusals.Add(new("705", "DE 42 Arrest Date is after the month this submission reports."));
 
         var line = Line(GroupBArrest.Layout, Add, header, refusals)
             .Set(GroupBArrest.TransactionNumber, arrestee.TransactionNumber)
@@ -450,7 +452,8 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     /// <summary>DE 13 or DE 46: each weapon's two-digit code, and A in its automatic indicator when the code carries one.</summary>
     private static void SetWeapons(NibrsLineBuilder line, IReadOnlyList<NibrsField> codes, IReadOnlyList<NibrsField> automatic, IReadOnlyList<string> weapons)
     {
-        var parsed = weapons.Select(NibrsWeapon.Parse).ToList();
+        // Only weapons with a code, so each automatic indicator sits beside its own code once SetEach packs them.
+        var parsed = weapons.Where(w => !string.IsNullOrEmpty(w)).Select(NibrsWeapon.Parse).Where(w => w.Code.Length > 0).ToList();
         line.SetEach(codes, parsed.Select(w => w.Code).ToList());
         if (parsed.Count > automatic.Count)
             return;

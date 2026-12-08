@@ -371,7 +371,8 @@ public sealed class FlatFileWriterTests
         var july = new DateOnly(2026, 7, 1);
 
         Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault(date: july))), r => r.Rule == "170");
-        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(GroupB(date: july))), r => r.Reason.Contains("after the month", StringComparison.Ordinal));
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(GroupB(date: july))), r => r.Rule == "705" && r.Reason.Contains("after the month", StringComparison.Ordinal));
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault() with { Arrestees = [ArresteeSegment(date: july)] })), r => r.Rule == "605");
         Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault(date: new DateOnly(1990, 12, 31)))), r => r.Rule == "172");
         Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault() with { Administrative = Assault().Administrative with { IncidentDate = null } })),
             r => r.Rule == "101" && r.Reason.Contains("DE 3", StringComparison.Ordinal));
