@@ -45,6 +45,13 @@ public static class AuditMessages
             AuditKind.List => $"Listed ({request}){count}",
             AuditKind.Print => subject is null ? $"Printed ({request})" : $"Printed {subject} ({request})",
             AuditKind.Export => $"Exported {resultCount ?? subjects.Count} record{((resultCount ?? subjects.Count) == 1 ? "" : "s")} ({request})",
+            // The integrity requests (roadmap 1.4 PR 5e) say what they did: neither reads the log's entries, and a verification
+            // or an acknowledgement is not a change of how the log is kept.
+            AuditKind.AuditRead when requestName is "GetAuditStatusQuery" or "GetSuperAuditStatusQuery" =>
+                $"Read the audit log's integrity status ({request})",
+            AuditKind.AuditRead when requestName == "VerifyAuditIntegrityCommand" => $"Verified the audit log's integrity ({request})",
+            AuditKind.AuditRead when requestName is "AcknowledgeAuditAlertCommand" or "AcknowledgeSuperAuditAlertCommand" =>
+                $"Acknowledged an audit alert ({request})",
             // A command of the audit log (its settings, roadmap 1.4 PR 5c) changes how the log is kept: not a read (AU-2 c (5)).
             AuditKind.AuditRead when requestName.EndsWith("Command", StringComparison.Ordinal) => $"Managed the audit log ({request})",
             AuditKind.AuditRead => $"Read the audit log ({request}){count}",

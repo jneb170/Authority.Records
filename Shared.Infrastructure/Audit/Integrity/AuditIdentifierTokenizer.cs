@@ -100,7 +100,8 @@ public sealed class AuditIdentifierTokenizer(
     AuditIdentifierKeyRing identifiers,
     AuditUserNameKeyRing userNames,
     IServiceScopeFactory scopes,
-    ILogger<AuditIdentifierTokenizer> logger) : IAuditIdentifierTokenizer
+    ILogger<AuditIdentifierTokenizer> logger,
+    AuditAlertBook? alerts = null) : IAuditIdentifierTokenizer
 {
     public const string Writer = "AuditKeyRing";
 
@@ -161,9 +162,16 @@ public sealed class AuditIdentifierTokenizer(
                 $"The audit {name} key {recorded} the trail names is not in the accounts database; key {current.Id} replaced it. Tokens made with it can no longer be matched.",
         };
         if (state != AuditKeyState.Available)
+        {
             logger.LogCritical(
                 "The audit {Purpose} key {KeyId} is {State}; key {NewKeyId} replaced it, and tokens made with it can no longer be matched.",
                 purpose, recorded, previous, current.Id);
+            // CJIS AU-5 (PR 5e): an investigator can no longer find who searched an identifier before the replacement.
+            if (alerts is not null)
+                await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, AuditChainNames.Key(purpose),
+                    $"The audit {name} key the trail names is {previous}; a new key replaced it, and the tokens made with the old one can no longer be matched.",
+                    cancellationToken);
+        }
         await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.KeyReplaced, Writer,
             state == AuditKeyState.Available ? "Information" : "Warning", null, null, message,
             new { purpose, keyId = current.Id, previousKeyId = recorded, previous }, cancellationToken);

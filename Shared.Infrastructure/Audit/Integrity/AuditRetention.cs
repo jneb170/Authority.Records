@@ -66,9 +66,11 @@ public sealed record AuditRetentionDecision(
 /// <para>
 /// Nothing else removes audit entries. Retention never touches a <c>records:</c> chain (change, account and integrity rows,
 /// D6), an unsealed entry, an entry past the chain's head, or anything after the first entry that does not check out (a
-/// gap, a broken link, a content, MAC or hash that fails, a row that cannot be read): it stops there, so it never removes the
-/// evidence of a break, which the verifier reports. An entry sealed in an earlier epoch with a key that can no longer be read
-/// is checked by its link alone, as the verifier can check it.
+/// gap, a broken link, a content, MAC or hash that fails, a key that cannot be read, a row that cannot be read, a row the
+/// sealer flagged): it stops there, so it never removes the evidence of a break the verifier reports, until that break is
+/// acknowledged as a known exception (PR 5e). Then it goes on past it, and removes the break's entries only with a later
+/// entry that checks out and is past the cutoff; the break's record and its <see cref="IntegrityActions.BreakDetected"/>
+/// row stay (the owner's ruling of 8 December 2026).
 /// </para>
 /// <para>
 /// The checkpoint is written before the rows are removed, so a run that stops partway leaves entries the checkpoint covers,
@@ -198,6 +200,7 @@ public sealed class AuditRetention(
         var key = await keys.CurrentAsync(cancellationToken);
         long removed = 0;
         long leftBehind = 0;
+        long evidence = 0;
         long through = 0;
         var finished = false;
         try
@@ -207,6 +210,7 @@ public sealed class AuditRetention(
                 var step = await PurgePageAsync(chainId, epoch, cutoff, days, now, key, cancellationToken);
                 removed += step.Removed;
                 leftBehind += step.LeftBehind;
+                evidence += step.BreakEvidence;
                 through = Math.Max(through, step.Through);
                 if (!step.More)
                     break;
@@ -226,8 +230,9 @@ public sealed class AuditRetention(
                     jurisdictionId, agencyId,
                     $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {Day(cutoff)} under a {days:N0}-day retention" +
                     (leftBehind > 0 ? $" ({leftBehind:N0} of them left behind its checkpoint by a run that stopped)" : "") +
+                    (evidence > 0 ? $", {evidence:N0} of them the entries of breaks acknowledged as known exceptions, whose records stay" : "") +
                     (finished ? "." : "; the run stopped before it finished, and the next takes up the rest."),
-                    new { chainId, epoch, removed, leftBehind, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through, finished },
+                    new { chainId, epoch, removed, leftBehind, acknowledgedBreakEntries = evidence, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through, finished },
                     CancellationToken.None);
             }
         }
@@ -533,14 +538,26 @@ public sealed class AuditRetention(
             CancellationToken.None);
     }
 
-    private sealed record Page(long Removed, long LeftBehind, long Through, bool More);
+    private sealed record Page(long Removed, long LeftBehind, long Through, bool More, long BreakEvidence = 0);
+
+    /// <summary>Ids deleted per statement.</summary>
+    private const int DeleteChunk = 500;
 
     /// <summary>
-    /// Checks and removes one page of the chain's oldest entries: from the first entry a checkpoint covers that is still
-    /// there (a run that stopped partway), or else from the one after the checkpoint, up to the first that is not older than
-    /// the cutoff, is past the head, or does not check out. Writes the checkpoint first, then removes the entries checked,
+    /// Checks and removes the chain's oldest entries, about a page of them (and the entries of acknowledged breaks before the
+    /// next that checks out, which a later entry past the cutoff must exist for): from the first entry a checkpoint covers that is
+    /// still there (a run that stopped partway), or else from the one after the checkpoint, up to the first that is not older
+    /// than the cutoff, is past the head, or does not check out. Writes the checkpoint first, then removes the entries checked,
     /// by id, with their subjects.
     /// </summary>
+    /// <remarks>
+    /// An entry that does not check out stops retention, unless every break it is the evidence of was acknowledged as a known
+    /// exception (PR 5e; the owner's ruling of 8 December 2026): a gap, a broken link, an altered or unreadable entry at its own
+    /// place, or an entry in a run of them (written outside the application, or under a key that cannot be read) whose run's
+    /// break, the nearest of its kind at or before it, was acknowledged. Retention then goes past it, but removes it only with a
+    /// later entry that checks out and is itself past the cutoff: an altered entry's own time cannot be trusted, and the entries
+    /// after it are what the ruling lets go. The break's record and its <see cref="IntegrityActions.BreakDetected"/> row stay.
+    /// </remarks>
     private async Task<Page> PurgePageAsync(
         string chainId, int epoch, DateTime cutoff, int days, DateTime now, AuditIntegrityKey key, CancellationToken cancellationToken)
     {
@@ -562,6 +579,7 @@ public sealed class AuditRetention(
         var first = await rows.Where(r => r.ChainSequence >= 1).MinAsync(r => r.ChainSequence, cancellationToken);
         if (first is null)
             return new Page(0, 0, purgedThrough, false);
+        KnownBreaks? known = null;
 
         // Rows a checkpoint covers that are still there follow one already removed: the first is not linked back, and the
         // one at the checkpoint must be the entry it names.
@@ -581,43 +599,97 @@ public sealed class AuditRetention(
             previousKnown = true;
         }
 
-        var (page, _) = await AuditChainVerifier.ReadPageAsync(rows, expected, cancellationToken, PageSize);
-        var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Where(p => p.Row is not null).Select(p => p.Id).ToList(), cancellationToken);
-        var checkedIds = new List<Guid>(page.Count);
+        var checkedIds = new List<Guid>();
+        // Entries past an acknowledged break that do not check out: removed only with a later entry that does (see the remarks).
+        var waiting = new List<(Guid Id, long Sequence)>();
         var through = purgedThrough;
         string? throughHash = checkpoint?.HashAtSequence;
         long newRows = 0;
         long leftovers = 0;
+        long evidence = 0;
         var stopped = false;
-        foreach (var (id, sequence, row) in page)
+        var more = false;
+        // Where the run of each kind the walk is in began (rows flagged, or whose key cannot be read or is unknown), as the
+        // verifier tracks it: from one row to the next it walks, gaps aside.
+        var runStarts = new Dictionary<string, long>(StringComparer.Ordinal);
+        while (true)
         {
-            // An entry the sealer flagged (written outside the application, or whose key could not be read when sealed) is a
-            // break's evidence: kept, with everything after it, until the break is dealt with.
-            if (row is null
-                || row.SealFlag is AuditSealFlags.Unauthenticated or AuditSealFlags.Unverified
-                || sequence != expected
-                || sequence > head.Sequence
-                || row.OccurredOnUtc >= cutoff
-                || (previousKnown && !SameOrBothNull(row.PreviousHash, previous))
-                || (checkpoint is not null && sequence == purgedThrough && !AuditCanonical.Same(row.Hash, checkpoint.HashAtSequence))
-                || !await ChecksOutAsync(chainId, row, subjects.GetValueOrDefault(row.Id, []), cancellationToken))
-            {
-                stopped = true;
+            var (page, _) = await AuditChainVerifier.ReadPageAsync(rows, expected, cancellationToken, PageSize);
+            if (page.Count == 0)
                 break;
+            var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Where(p => p.Row is not null).Select(p => p.Id).ToList(), cancellationToken);
+            foreach (var (id, sequence, row) in page)
+            {
+                if (sequence > head.Sequence || (row is not null && row.OccurredOnUtc >= cutoff))
+                {
+                    stopped = true;
+                    break;
+                }
+
+                var (problems, hashChecks) = await ProblemsAsync(
+                    chainId, sequence, row, subjects.GetValueOrDefault(id, []), expected, previous, previousKnown,
+                    checkpoint is not null && sequence == purgedThrough ? checkpoint.HashAtSequence : null, head.FirstSequence,
+                    cancellationToken);
+                TrackRuns(runStarts, sequence, row is null, problems);
+                if (problems.Count > 0)
+                {
+                    known ??= await KnownBreaks.ReadAsync(auth, keys, chainId, epoch, cancellationToken);
+                    // Entries begin to wait for a later one that checks out past the cutoff: when none could (none after them
+                    // is past the cutoff, unflagged, under keys that can be read, as after a lost key until the new key's
+                    // entries are old enough), the walk stops here rather than read the rest of a long run every day for
+                    // nothing (review round 3).
+                    if (waiting.Count == 0 && !await LaterCandidateAsync(rows, sequence, cutoff, cancellationToken))
+                    {
+                        stopped = true;
+                        break;
+                    }
+                    // The rows at this place as they are now, where a break is recorded here: an acknowledgement covers them only
+                    // as they were (review round 2).
+                    var fingerprint = known.RecordedAt(sequence)
+                        ? await AuditIntegrityReads.FingerprintAtAsync(db, chainId, sequence, cancellationToken)
+                        : null;
+                    if (!problems.All(p => known.Acknowledged(p, runStarts, sequence, fingerprint)))
+                    {
+                        stopped = true;
+                        break;
+                    }
+                    waiting.Add((id, sequence));
+                }
+                else
+                {
+                    // Checks out and is past the cutoff: it and the acknowledged break's entries before it go.
+                    foreach (var (waitingId, waitingSequence) in waiting)
+                    {
+                        checkedIds.Add(waitingId);
+                        evidence++;
+                        if (waitingSequence <= purgedThrough)
+                            leftovers++;
+                        else
+                            newRows++;
+                    }
+                    waiting.Clear();
+                    checkedIds.Add(id);
+                    if (sequence <= purgedThrough)
+                        leftovers++;
+                    else
+                    {
+                        newRows++;
+                        through = sequence;
+                        throughHash = row!.Hash;
+                    }
+                }
+                expected = sequence + 1;
+                previous = row?.Hash;
+                previousKnown = row is not null && hashChecks;
             }
 
-            checkedIds.Add(id);
-            if (sequence <= purgedThrough)
-                leftovers++;
-            if (sequence > purgedThrough)
+            if (stopped || page.Count < PageSize)
+                break;
+            if (checkedIds.Count >= PageSize)
             {
-                newRows++;
-                through = sequence;
-                throughHash = row.Hash;
+                more = true;
+                break;
             }
-            expected = sequence + 1;
-            previous = row.Hash;
-            previousKnown = true;
         }
         if (checkedIds.Count == 0)
             return new Page(0, 0, purgedThrough, false);
@@ -638,44 +710,208 @@ public sealed class AuditRetention(
 
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters()
-                .Where(s => checkedIds.Contains(s.AuditEntryId))
-                .ExecuteDeleteAsync(cancellationToken);
-            await db.Set<AuditLogReadModel>().IgnoreQueryFilters()
-                .Where(r => checkedIds.Contains(r.Id))
-                .ExecuteDeleteAsync(cancellationToken);
+            foreach (var chunk in checkedIds.Chunk(DeleteChunk))
+            {
+                await db.Set<AuditEntrySubjectReadModel>().IgnoreQueryFilters()
+                    .Where(s => chunk.Contains(s.AuditEntryId))
+                    .ExecuteDeleteAsync(cancellationToken);
+                await db.Set<AuditLogReadModel>().IgnoreQueryFilters()
+                    .Where(r => chunk.Contains(r.Id))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
         }
         // Every entry removed is counted, those a stopped run left behind its checkpoint too, so the run's row names them
         // (review round 2).
-        return new Page(newRows + leftovers, leftovers, through, !stopped && page.Count == PageSize);
+        return new Page(newRows + leftovers, leftovers, through, more, evidence);
+    }
+
+    /// <summary>How the break a problem is the evidence of is found among the records (see <see cref="KnownBreaks"/>).</summary>
+    private enum Matching
+    {
+        /// <summary>A break at the problem's own place (for a gap, at its first missing entry).</summary>
+        Place,
+
+        /// <summary>
+        /// The break of the run the entry is in, reported at the run's first entry (or at a later one where a verification
+        /// began inside the run): the nearest record of its kind at or before the entry, inside the run.
+        /// </summary>
+        Run,
+
     }
 
     /// <summary>
-    /// Whether a sealed row checks out as the verifier checks it: in the chain its own columns name, its content matching its
-    /// digest, its MAC and its chain hash recomputing, each with a key that can be read now.
+    /// Whether an entry after <paramref name="sequence"/> could check out and is past the cutoff: unflagged, MAC'd and chained
+    /// under keys that can be read now. Only such an entry lets the entries of an acknowledged break before it go.
     /// </summary>
-    private async Task<bool> ChecksOutAsync(
-        string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, CancellationToken cancellationToken)
+    private async Task<bool> LaterCandidateAsync(IQueryable<AuditLogReadModel> rows, long sequence, DateTime cutoff, CancellationToken cancellationToken)
     {
-        var sequence = row.ChainSequence!.Value;
+        var readable = (await keys.ReadableAsync(cancellationToken)).Select(k => (Guid?)k.Id).ToList();
+        return await rows.AnyAsync(r => r.ChainSequence > sequence && r.OccurredOnUtc < cutoff && r.SealFlag == null
+            && readable.Contains(r.RowMacKeyId) && readable.Contains(r.HashKeyId), cancellationToken);
+    }
+
+    /// <summary>
+    /// One break an entry is the evidence of: its kind and place, how its record is found, and for a gap the last entry it
+    /// takes in.
+    /// </summary>
+    private readonly record struct Problem(string Kind, long Sequence, Matching Matching, long Through = 0);
+
+    /// <summary>
+    /// Moves the run starts on to <paramref name="sequence"/>: each kind of run the entry is in keeps its start, or begins
+    /// here; every other kind ends. An entry that cannot be read ends only a run of rows the sealer flagged, as the verifier
+    /// counts it.
+    /// </summary>
+    private static void TrackRuns(Dictionary<string, long> runStarts, long sequence, bool unreadable, List<Problem> problems)
+    {
+        var kinds = problems.Where(p => p.Matching == Matching.Run).Select(p => p.Kind).ToHashSet(StringComparer.Ordinal);
+        foreach (var kind in runStarts.Keys.ToList())
+        {
+            if (!kinds.Contains(kind) && (!unreadable || kind == AuditBreakKinds.UnauthenticatedInsert))
+                runStarts.Remove(kind);
+        }
+        foreach (var kind in kinds)
+            runStarts.TryAdd(kind, sequence);
+    }
+
+    /// <summary>
+    /// The breaks a sealed entry is the evidence of, as the verifier and the sealer report them, and whether its chain hash
+    /// checks out, so the next entry's link to it can be checked. None when it checks out as the verifier checks it: in the
+    /// chain its own columns name, in its place, linked to the entry before, its content matching its digest, its MAC and its
+    /// chain hash recomputing, each with a key that can be read now, and not flagged by the sealer.
+    /// </summary>
+    private async Task<(List<Problem> Problems, bool HashChecks)> ProblemsAsync(
+        string chainId, long sequence, AuditLogReadModel? row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, long expected,
+        string? previous, bool previousKnown, string? checkpointHash, long firstSealedThisEpoch, CancellationToken cancellationToken)
+    {
+        var problems = new List<Problem>();
+        if (sequence > expected)
+            problems.Add(new Problem(AuditBreakKinds.MissingRows, expected, Matching.Place, sequence - 1));
+        else if (sequence < expected)
+            // A second entry at a place already walked (the unique index dropped to insert it): the verifier reports the place
+            // as shared (review round 3).
+            problems.Add(new Problem(AuditBreakKinds.UnauthenticatedInsert, sequence, Matching.Place));
+        if (row is null)
+        {
+            // A value in it is one the application never stores: an altered row, at its own place.
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
+            return (problems, false);
+        }
+        if (sequence == expected && previousKnown && !SameOrBothNull(row.PreviousHash, previous))
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
+        if (checkpointHash is not null && !AuditCanonical.Same(row.Hash, checkpointHash))
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
+        // Flagged by the sealer: reported once for each run of them, at its first entry.
+        if (row.SealFlag == AuditSealFlags.Unauthenticated)
+            problems.Add(new Problem(AuditBreakKinds.UnauthenticatedInsert, sequence, Matching.Run));
+        else if (row.SealFlag == AuditSealFlags.Unverified)
+            problems.Add(new Problem(AuditBreakKinds.KeyUnavailable, sequence, Matching.Run));
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
-            return false;
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
         if (row.ContentDigest is null || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
-            return false;
+            problems.Add(new Problem(AuditBreakKinds.AlteredContent, sequence, Matching.Place));
 
         // Both keys must be readable: an entry whose key was lost could have had its time changed unseen (only its MAC
-        // covers it), and removing it would hide that, so it is kept, as a break's evidence is (review round 2).
+        // covers it), and removing it would hide that, so it is kept, as a break's evidence is (review round 2). From the
+        // first entry this epoch sealed, one naming a key the epoch cannot read had its key columns changed.
+        var sealedThisEpoch = sequence >= firstSealedThisEpoch;
         var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
-        if (macState != AuditKeyState.Available
-            || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
-            return false;
+        if (macState != AuditKeyState.Available)
+            problems.Add(KeyProblem(macState, sequence, sealedThisEpoch));
+        else if (row.ContentDigest is null || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
 
+        var hashChecks = true;
         var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
-        return hashState == AuditKeyState.Available
-            && hashKey!.Verifies(
-                AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value),
-                row.Hash);
+        if (hashState != AuditKeyState.Available)
+        {
+            hashChecks = false;
+            problems.Add(KeyProblem(hashState, sequence, sealedThisEpoch));
+        }
+        else if (!hashKey!.Verifies(
+                     AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value),
+                     row.Hash))
+        {
+            hashChecks = false;
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
+        }
+        return (problems, hashChecks);
+
+        static Problem KeyProblem(AuditKeyState state, long sequence, bool sealedThisEpoch) =>
+            sealedThisEpoch ? new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place)
+            : state == AuditKeyState.Unavailable ? new Problem(AuditBreakKinds.KeyUnavailable, sequence, Matching.Run)
+            : new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Run);
+    }
+
+    /// <summary>
+    /// The chain's breaks in the epoch whose records check out (MAC'd with a key that can be read), and which of them were
+    /// acknowledged as known exceptions. A problem at one entry is acknowledged when a record of its kind at that place is;
+    /// gaps are one break whatever they were first reported as (missing rows, a deleted tail or chain). A problem in a run
+    /// (rows flagged by the sealer as unauthenticated, or whose key cannot be read or is unknown) is the run's break: the
+    /// nearest record of its kind at or before the entry, which must lie inside the run (at or after its start), so an earlier
+    /// break of the same kind, acknowledged, never covers a later run the verifier has not recorded yet, and must be
+    /// acknowledged (an entry the sealer flagged as unverified, whose run the sealer reports, is one of a run too). A gap is
+    /// acknowledged only as far as it was recorded when acknowledged: from its first missing entry, a record acknowledged
+    /// through some entry, then from the entry after, another, until the gap is taken in; entries deleted next to an
+    /// acknowledged gap are a break of their own, which must be acknowledged too (the security review of PR 5e).
+    /// </summary>
+    private sealed class KnownBreaks(List<(AuditChainBreak Record, bool ScopeChecksOut)> records)
+    {
+        private static readonly string[] Gaps = [AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail, AuditBreakKinds.DeletedChain];
+
+        public static async Task<KnownBreaks> ReadAsync(
+            AuthDbContext auth, AuditKeyRing keys, string chainId, int epoch, CancellationToken cancellationToken)
+        {
+            var genuine = new List<(AuditChainBreak, bool)>();
+            foreach (var record in await auth.AuditChainBreaks.AsNoTracking()
+                         .Where(b => b.ChainId == chainId && b.Epoch == epoch).ToListAsync(cancellationToken))
+            {
+                if (await AuditBreakReporter.ChecksOutAsync(keys, record, cancellationToken))
+                    genuine.Add((record, await AuditBreakReporter.ScopeChecksOutAsync(keys, record, cancellationToken)));
+            }
+            return new KnownBreaks(genuine);
+        }
+
+        /// <summary>Whether a break is recorded at this very entry.</summary>
+        public bool RecordedAt(long sequence) => records.Any(g => g.Record.Sequence == sequence);
+
+        /// <summary>
+        /// Whether the problem's break is acknowledged, for the entry at <paramref name="sequence"/> whose rows are in the state
+        /// <paramref name="fingerprint"/>: a break at that very entry only while its rows are as they were acknowledged (and its
+        /// scope checks out), a gap only as far as it was acknowledged.
+        /// </summary>
+        public bool Acknowledged(Problem problem, IReadOnlyDictionary<string, long> runStarts, long sequence, string? fingerprint)
+        {
+            if (problem.Kind == AuditBreakKinds.MissingRows)
+            {
+                if (problem.Through < problem.Sequence)
+                    return false;
+                for (var from = problem.Sequence; from <= problem.Through;)
+                {
+                    var covered = records
+                        .Where(g => g.Record.Sequence == from && Gaps.Contains(g.Record.Kind) && g.Record.AcknowledgedUtc is not null)
+                        .Select(g => (long?)g.Record.ThroughWhen(g.ScopeChecksOut)).Max();
+                    if (covered is not { } through)
+                        return false;
+                    from = through + 1;
+                }
+                return true;
+            }
+            long at;
+            if (problem.Matching == Matching.Place)
+                at = problem.Sequence;
+            else
+            {
+                var nearest = records.Where(g => g.Record.Kind == problem.Kind && g.Record.Sequence <= problem.Sequence)
+                    .Select(g => (long?)g.Record.Sequence).Max();
+                if (nearest is not { } found || !runStarts.TryGetValue(problem.Kind, out var start) || found < start)
+                    return false;
+                at = found;
+            }
+            return records.Any(g => g.Record.Sequence == at && g.Record.Kind == problem.Kind && g.Record.AcknowledgedUtc is not null
+                // The record at this very entry binds its rows' state; one at a run's start was held to its own when walked.
+                && (at != sequence || (g.ScopeChecksOut && g.Record.EntryFingerprint is not null && g.Record.EntryFingerprint == fingerprint)));
+        }
     }
 
     private async Task<bool> VerifiesAsync(Guid keyId, byte[] canonical, string mac, CancellationToken cancellationToken)

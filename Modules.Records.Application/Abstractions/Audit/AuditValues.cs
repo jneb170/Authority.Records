@@ -47,6 +47,18 @@ public static class IntegrityActions
     /// <summary>The sealer or the verifier found a break: an altered, inserted or missing row, or a deleted chain.</summary>
     public const string BreakDetected = "BreakDetected";
 
+    /// <summary>
+    /// An audit alert opened (PR 5e): a failed audit write, the sealer behind, an audit key that cannot be read or the
+    /// verifier overdue. A break's alert is recorded by its <see cref="BreakDetected"/> row.
+    /// </summary>
+    public const string AlertOpened = "AlertOpened";
+
+    /// <summary>
+    /// An audit manager (or Super, for a shared log) acknowledged an alert with a reason (PR 5e): for a break, as a known
+    /// exception, which lets retention remove the entries after it once they are past the cutoff.
+    /// </summary>
+    public const string AlertAcknowledged = "AlertAcknowledged";
+
     /// <summary>The chain heads moved to a new epoch: the records database was created afresh, or its key was lost.</summary>
     public const string EpochStarted = "EpochStarted";
 
