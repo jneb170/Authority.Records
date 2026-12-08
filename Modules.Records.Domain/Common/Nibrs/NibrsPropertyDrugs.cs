@@ -99,7 +99,8 @@ public static class NibrsPropertyDrugs
 
     /// <summary>
     /// The DE 20 to 22 occurrences reported (D6): up to three entries as they are, in code order, so a setting that does not
-    /// change what is reported does not change the projection; past three, the first two of <see cref="Ranked"/> and
+    /// change what is reported does not change the projection; past three, the first two of <see cref="Ranked"/>, also in
+    /// code order (the order decides which two, not how they are written, so reordering the same two changes nothing), and
     /// X = Over 3 Drug Types in the third occurrence with no quantity or measurement (errors 362, 363). That includes three
     /// drug types in four entries: three occurrences cannot hold four entries, and dropping one would lose a seizure
     /// (the owner's decision of 6 December 2026, open question 5).
@@ -110,7 +111,7 @@ public static class NibrsPropertyDrugs
         if (entries.Count <= MaxReported)
             return entries;
 
-        return [.. Ranked(entries, priority).Take(MaxReported - 1), new NibrsDrugEntry(NibrsCodes.DrugOverThreeTypes, null, null)];
+        return [.. InCodeOrder(Ranked(entries, priority).Take(MaxReported - 1)), new NibrsDrugEntry(NibrsCodes.DrugOverThreeTypes, null, null)];
     }
 
     /// <summary>

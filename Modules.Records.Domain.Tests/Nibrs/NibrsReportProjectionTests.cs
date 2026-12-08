@@ -610,8 +610,8 @@ public sealed class NibrsReportProjectionTests
 
         Assert.Equal("6", seized.LossType);
         Assert.Equal([new NibrsPropertyDescription("10", null, null)], seized.Descriptions);
-        // Texas by default: P ranks third, ahead of crack.
-        Assert.Equal([new NibrsDrugEntry("P", 500m, "DU"), new NibrsDrugEntry("A", 1.5m, "KG"), new NibrsDrugEntry("X", null, null)], seized.Drugs);
+        // Texas by default: P ranks third, ahead of crack, so those two are reported (in code order).
+        Assert.Equal([new NibrsDrugEntry("A", 1.5m, "KG"), new NibrsDrugEntry("P", 500m, "DU"), new NibrsDrugEntry("X", null, null)], seized.Drugs);
     }
 
     [Fact]
@@ -641,7 +641,7 @@ public sealed class NibrsReportProjectionTests
         incident.SetNibrsDrugPriority(["E", "A"], NibrsTestIncident.Context);
         var chosen = NibrsIncidentReport.Build(incident, context);
         Assert.Equal([NibrsReportFingerprint.Property], NibrsReportFingerprint.ChangedSegments(texas, chosen));
-        Assert.Equal(["E", "A", "X"], chosen.Property.Single().Drugs.Select(d => d.DrugType));
+        Assert.Equal(["A", "E", "X"], chosen.Property.Single().Drugs.Select(d => d.DrugType));
         // Once chosen, the agency's order no longer decides.
         Assert.Equal(NibrsReportFingerprint.Of(chosen), NibrsReportFingerprint.Of(NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National })));
     }

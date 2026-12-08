@@ -198,7 +198,7 @@ public sealed class NibrsPropertyDrugsTests
     }
 
     [Theory]
-    [InlineData("TX", "P 500.000 DU | A 1.500 KG | X - -")]
+    [InlineData("TX", "A 1.500 KG | P 500.000 DU | X - -")]  // D, H, P, A: the two are written in code order
     [InlineData("OK", "A 1.500 KG | F 2.000 FO | X - -")]
     public void D7_without_a_choice_the_agencys_order_decides(string state, string expected)
     {
@@ -215,7 +215,7 @@ public sealed class NibrsPropertyDrugsTests
 
         var drugs = Assert.Single(Build(incident, NibrsDrugPriorities.National, FourDrugSeizure())).Drugs;
 
-        Assert.Equal("F 2.000 FO | A 1.500 KG | X - -", Show(drugs));
+        Assert.Equal("A 1.500 KG | F 2.000 FO | X - -", Show(drugs));
     }
 
     [Fact]
@@ -241,8 +241,27 @@ public sealed class NibrsPropertyDrugsTests
 
         var drugs = Assert.Single(Build(DrugCase(), NibrsDrugPriorities.National, entries)).Drugs;
 
-        Assert.Equal("D 1.000 XX | A 1.000 GM | X - -", Show(drugs));
+        Assert.Equal("A 1.000 GM | D 1.000 XX | X - -", Show(drugs));
         Assert.Equal("D A E U", string.Join(" ", NibrsPropertyDrugs.Ranked(NibrsPropertyDrugs.Entries(entries.SelectMany(e => e.DrugLineList)), NibrsDrugPriorities.National).Select(e => e.DrugType)));
+    }
+
+    [Fact]
+    public void D7_the_same_two_drug_types_reported_first_in_another_order_report_the_same()
+    {
+        // The order decides which two are reported, not how they are written: the clerk's E then A and A then E, or an
+        // agency order that swaps them, project the same, so no accepted report is marked changed for nothing.
+        var first = DrugCase();
+        first.SetNibrsDrugPriority(["E", "A"], Context);
+        var second = DrugCase();
+        second.SetNibrsDrugPriority(["A", "E"], Context);
+
+        Assert.Equal(Show(Assert.Single(Build(first, null, FourDrugSeizure())).Drugs), Show(Assert.Single(Build(second, null, FourDrugSeizure())).Drugs));
+        Assert.Equal("A 1.500 KG | E 2.125 LB | X - -", Show(Assert.Single(Build(first, null, FourDrugSeizure())).Drugs));
+
+        string[] swapped = ["A", "D", .. NibrsDrugPriorities.National.Where(c => c is not ("A" or "D"))];
+        Assert.Equal(
+            Show(Assert.Single(Build(DrugCase(), NibrsDrugPriorities.National, FourDrugSeizure())).Drugs),
+            Show(Assert.Single(Build(DrugCase(), swapped, FourDrugSeizure())).Drugs));
     }
 
     [Fact]
