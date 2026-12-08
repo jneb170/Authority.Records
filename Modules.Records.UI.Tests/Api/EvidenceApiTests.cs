@@ -196,8 +196,12 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
     [Theory]
     [InlineData(RoleNames.Officer, true)]
+    [InlineData(RoleNames.Investigator, true)]
     [InlineData(RoleNames.Supervisor, true)]
     [InlineData(RoleNames.Records, true)]
+    [InlineData(RoleNames.Command, true)]
+    [InlineData(RoleNames.Auditor, true)]
+    [InlineData(RoleNames.InternalAffairs, false)]
     [InlineData(RoleNames.Dispatcher, false)]
     [InlineData(RoleNames.Analyst, false)]
     public async Task A_role_without_evidence_manage_gets_403_and_reads_only_with_evidence_read(string role, bool reads)
@@ -241,10 +245,15 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task Unauthenticated_gets_401()
     {
         using var client = host.NewClient();
+        var id = Guid.NewGuid();
         foreach (var response in new[]
                  {
                      await client.GetAsync("/api/v1/evidence-locations"),
                      await client.PostAsync("/api/v1/evidence-locations", new { code = "V1", name = "Vault", kind = Vault }),
+                     await client.PutAsync($"/api/v1/evidence-locations/{id}", new { code = "V1", name = "Vault", kind = Vault, expectedVersion = 1 }),
+                     await client.PostAsync($"/api/v1/evidence-locations/{id}/move", new { parentId = (Guid?)null, expectedVersion = 1 }),
+                     await client.PostAsync($"/api/v1/evidence-locations/{id}/deactivate"),
+                     await client.PostAsync($"/api/v1/evidence-locations/{id}/reactivate"),
                      await client.PostAsync("/api/v1/evidence-defaults"),
                  })
         {

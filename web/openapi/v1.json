@@ -38226,7 +38226,7 @@
         ]
       },
       "post": {
-        "description": "code: 1 to 20 letters, digits and dashes, stored upper-cased and unique in the agency for ever. An address only for a facility. At most six levels.",
+        "description": "code: 1 to 20 letters, digits and dashes, stored upper-cased and unique among the agency's locations, active or not. An address only for a facility. At most six levels.",
         "requestBody": {
           "content": {
             "application/json": {

@@ -43,7 +43,10 @@ public static class RoleNames
     /// </summary>
     public const string RecordsSupervisor = "RecordsSupervisor";
 
-    /// <summary>Property and evidence technicians (1.3 PR 6): reads until the evidence custody permissions come with 1.11.</summary>
+    /// <summary>
+    /// Property and evidence technicians (1.3 PR 6): the evidence custodian since 1.11 PR 2 (<c>evidence.read</c>, <c>intake</c>,
+    /// <c>custody</c> and <c>manage</c>), with the reads.
+    /// </summary>
     public const string EvidenceTechnician = "EvidenceTechnician";
 
     /// <summary>
