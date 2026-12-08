@@ -70,7 +70,7 @@ public static class DependencyInjection
         services.AddSingleton<Audit.Integrity.AuditAlertWebhook>();
         services.AddSingleton<Audit.Integrity.AuditAlertMonitor>();
         services.AddHostedService<Audit.Integrity.AuditAlertService>();
-        services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+        services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5))
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());
         // Roadmap 1.3, D22 (#505): refused attempts at restricted records are decided and recorded after their answer.

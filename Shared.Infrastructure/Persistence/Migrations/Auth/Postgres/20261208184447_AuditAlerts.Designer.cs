@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
 {
     [DbContext(typeof(AuthDbContext))]
-    [Migration("20261208174719_AuditAlerts")]
+    [Migration("20261208184447_AuditAlerts")]
     partial class AuditAlerts
     {
         /// <inheritdoc />
@@ -276,6 +276,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasColumnType("character varying(64)");
 
                     b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ThroughSequence")
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");

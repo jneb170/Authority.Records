@@ -173,9 +173,16 @@ public sealed class AuditBreakReporter(
     /// database (it is down) is still logged and written to the audit trail, and counts as new: losing it would be worse than
     /// reporting it twice. A known break counts as acknowledged only when a record of it whose MAC checks out says so.
     /// </summary>
+    /// <param name="through">
+    /// For a gap, the last entry it takes in (see <see cref="AuditChainBreak.ThroughSequence"/>). A gap acknowledged through an
+    /// earlier entry that now reaches further is not the acknowledged break: the entries past it are reported as a break of
+    /// their own, so rows deleted next to an acknowledged gap are never taken in by it (the security review of PR 5e).
+    /// </param>
     public async Task<AuditBreakReport> ReportAsync(
-        string chainId, int epoch, long sequence, string kind, string detail, CancellationToken cancellationToken)
+        string chainId, int epoch, long sequence, string kind, string detail, CancellationToken cancellationToken, long? through = null)
     {
+        var gap = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail or AuditBreakKinds.DeletedChain;
+        long? beyondAcknowledged = null;
         var key = await keys.CurrentAsync(cancellationToken);
         AuditChainBreak? recorded = null;
         try
@@ -197,14 +204,27 @@ public sealed class AuditBreakReporter(
                 if (await ChecksOutAsync(keys, record, cancellationToken))
                     genuine.Add(record);
             }
-            if (genuine.Count > 0)
+            var acknowledged = genuine.Where(b => b.AcknowledgedUtc is not null).ToList();
+            if (acknowledged.Count > 0)
             {
-                if (genuine.Any(b => b.AcknowledgedUtc is not null))
+                // A gap covers what it was acknowledged through: reaching further, the rest is reported past it, below.
+                var covered = acknowledged.Max(b => b.Through);
+                if (!gap || through is not { } reach || reach <= covered)
                     return AuditBreakReport.Acknowledged;
+                beyondAcknowledged = covered;
+            }
+            else if (genuine.Count > 0)
+            {
+                // Still open: the same break, recorded as far as it now reaches.
+                if (gap && through is { } reach && reach > genuine[0].Through)
+                {
+                    genuine[0].Extend(reach, key);
+                    await auth.SaveChangesAsync(cancellationToken);
+                }
                 await RefreshAlertAsync(genuine[0], cancellationToken);
                 return AuditBreakReport.Known;
             }
-            if (existing.Count > 0)
+            if (beyondAcknowledged is null && existing.Count > 0)
             {
                 logger.LogCritical(
                     "A record of the audit break in chain {ChainId} at entry {Sequence} ({Kind}) does not match its MAC: it was planted. It is replaced.",
@@ -213,9 +233,12 @@ public sealed class AuditBreakReporter(
                 detail = "(Its earlier record did not match its MAC.) " + detail;
             }
 
-            recorded = AuditChainBreak.Detected(chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key);
-            auth.AuditChainBreaks.Add(recorded);
-            await auth.SaveChangesAsync(cancellationToken);
+            if (beyondAcknowledged is null)
+            {
+                recorded = AuditChainBreak.Detected(chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key, gap ? through : null);
+                auth.AuditChainBreaks.Add(recorded);
+                await auth.SaveChangesAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
         {
@@ -230,6 +253,12 @@ public sealed class AuditBreakReporter(
                 chainId, sequence, kind);
         }
 
+        // Rows deleted next to an acknowledged gap: a break of their own, from the first entry past what was acknowledged.
+        if (beyondAcknowledged is { } coveredThrough)
+            return await ReportAsync(chainId, epoch, coveredThrough + 1, AuditBreakKinds.MissingRows,
+                $"Entries {coveredThrough + 1} to {through} are missing, past the gap at entry {sequence} acknowledged through entry {coveredThrough}.",
+                cancellationToken, through);
+
         logger.LogCritical(
             "Audit integrity break in chain {ChainId} (epoch {Epoch}) at entry {Sequence}: {Kind}. {Detail}",
             chainId, epoch, sequence, kind, detail);
@@ -238,7 +267,7 @@ public sealed class AuditBreakReporter(
         await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.BreakDetected, Writer, "Critical",
             jurisdictionId, agencyId,
             $"Audit integrity break ({Describe(kind)}) at entry {sequence} of {Name(chainId)}.",
-            new { chainId, epoch, sequence, kind, detail },
+            new { chainId, epoch, sequence, kind, detail, through = gap ? through : null },
             cancellationToken);
         // Its alert, once the break is recorded (an alert names the break it is about). One that cannot be recorded now is
         // found again by the next run, or given its alert by the alert monitor.

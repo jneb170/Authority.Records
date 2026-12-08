@@ -60,6 +60,28 @@ public sealed class AuditIntegrityRequestsTests
     }
 
     [Fact]
+    public void Only_an_audit_manager_is_shown_what_the_checks_found_and_who_acknowledged_what_and_why()
+    {
+        var snapshot = new AuditIntegritySnapshot(Now, 1,
+            [Chain(Own, Break(Own, 3, acknowledged: true), Break(Own, 5))],
+            [Alert(AuditAlertKinds.WriteFailed, Own)],
+            Now);
+        var scope = AuditIntegrityScope.Agency(Jurisdiction, Agency);
+
+        // Command (audit.read): that there are breaks and an alert, not their detail, nor who acknowledged one or why (D20).
+        var reader = AuditStatusViews.For(scope, snapshot);
+        var log = Assert.Single(reader.Logs);
+        Assert.All(log.OpenBreaks.Concat(log.AcknowledgedBreaks), b => Assert.Equal((null, null, null), (b.Detail, b.AcknowledgedReason, (Guid?)b.AcknowledgedByUserId)));
+        Assert.Null(Assert.Single(reader.Alerts).Detail);
+        Assert.NotNull(log.AcknowledgedBreaks.Single().AcknowledgedUtc);
+
+        var manager = AuditStatusViews.For(scope, snapshot, managesAudit: true);
+        var managed = Assert.Single(manager.Logs);
+        Assert.Equal(("A known exception, checked.", User), (managed.AcknowledgedBreaks.Single().AcknowledgedReason, managed.AcknowledgedBreaks.Single().AcknowledgedByUserId));
+        Assert.Equal("Seen.", Assert.Single(manager.Alerts).Detail);
+    }
+
+    [Fact]
     public void An_altered_acknowledgement_is_not_trusted_and_Super_sees_every_log_and_acknowledges_only_the_shared_ones()
     {
         var snapshot = new AuditIntegritySnapshot(Now, 1,

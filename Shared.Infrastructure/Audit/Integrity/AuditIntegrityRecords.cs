@@ -403,13 +403,23 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
     public DateTime? AcknowledgedUtc { get; private set; }
     public Guid? AcknowledgedByUserId { get; private set; }
     public string? AcknowledgedReason { get; private set; }
+
+    /// <summary>
+    /// For a gap (missing rows, a deleted tail or chain, PR 5e), the last entry it is known to take in: the entry before the
+    /// first one left after it, or the furthest the chain was known to reach. An acknowledgement covers the gap this far and
+    /// no further, so rows deleted after it are a break of their own. Null for any other kind, and for a gap recorded
+    /// before PR 5e (taken as covering its own entry only).
+    /// </summary>
+    public long? ThroughSequence { get; private set; }
+
     public Guid KeyId { get; private set; }
     public string Mac { get; private set; } = string.Empty;
 
     private AuditChainBreak() { }
 
     public static AuditChainBreak Detected(
-        string chainId, int epoch, long sequence, string kind, string? detail, DateTime nowUtc, AuditIntegrityKey key)
+        string chainId, int epoch, long sequence, string kind, string? detail, DateTime nowUtc, AuditIntegrityKey key,
+        long? throughSequence = null)
     {
         var found = new AuditChainBreak
         {
@@ -420,10 +430,24 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
             Kind = kind,
             Detail = detail is { Length: > 512 } ? detail[..512] : detail,
             DetectedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc),
+            ThroughSequence = throughSequence,
         };
         found.KeyId = key.Id;
         found.Mac = key.Mac(found.Canonical(key.Id));
         return found;
+    }
+
+    /// <summary>The last entry the gap takes in, as far as it is recorded: its own entry when no extent was recorded.</summary>
+    public long Through => ThroughSequence is { } through && through > Sequence ? through : Sequence;
+
+    /// <summary>A gap not yet acknowledged found reaching further: the same break, recorded as far as it now reaches.</summary>
+    public void Extend(long throughSequence, AuditIntegrityKey key)
+    {
+        if (AcknowledgedUtc is not null || throughSequence <= Through)
+            return;
+        ThroughSequence = throughSequence;
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
     }
 
     /// <summary>Records the break as a known exception, MAC'd again with the current key.</summary>
@@ -447,6 +471,8 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
         .Time("AcknowledgedUtc", AcknowledgedUtc)
         .Id("AcknowledgedByUserId", AcknowledgedByUserId)
         .Text("AcknowledgedReason", AcknowledgedReason)
+        // Only when there is one (PR 5e), so a record made before it still checks out as it was MAC'd.
+        .NumberIfAny("ThroughSequence", ThroughSequence)
         .Id("KeyId", keyId)
         .ToArray();
 }
@@ -560,6 +586,18 @@ public sealed class AuditAlert : IAuditIntegrityRecord
         AcknowledgedReason = reason;
         OpenKey = null;
         Sign(key);
+    }
+
+    /// <summary>
+    /// Closes an alert whose record did not check out (altered by hand, or opened unsigned), by Super: signed now with what
+    /// it says, so its detail first says that, and nothing it names is taken as the application's.
+    /// </summary>
+    public void AcknowledgeAltered(Guid? userId, string reason, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        const string note = "(Its record did not match its MAC when it was acknowledged.) ";
+        var marked = note + Detail;
+        Detail = marked.Length > DetailLength ? marked[..DetailLength] : marked;
+        Acknowledge(userId, reason, nowUtc, key);
     }
 
     public void Notified(DateTime nowUtc)

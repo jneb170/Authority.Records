@@ -223,19 +223,59 @@ public sealed class AuditChainSealer(
 
         await MoveHeadsAsync(auth, tails, alteredHeads, epoch.Number, key, cancellationToken);
         await ReportAlteredHeadsAsync(alteredHeads, epoch.Number, cancellationToken);
-        // One break per chain and kind in a batch, at its first entry, however many rows it covers: a day of rows written
-        // by an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand.
+        // One break per run of rows flagged alike, at its first entry, however many rows it covers: a day of rows written by
+        // an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand. A run is the
+        // rows of one chain with one flag at consecutive entries, as the verifier and retention read it (PR 5e); one that goes
+        // on from the entry before this batch was reported at its start, so a run spanning batches is one break and one
+        // alert, not one for each batch (review round 1). Rows given a sequence from outside are one break per batch.
         foreach (var group in found.GroupBy(f => (f.ChainId, f.Kind)))
         {
-            var first = group.First();
-            var count = group.Count();
-            var detail = count == 1
-                ? first.Detail
-                : $"{count} entries, from {first.Sequence} to {group.Last().Sequence}. The first: {first.Detail}";
-            await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken);
+            var flag = group.Key.Kind switch
+            {
+                AuditBreakKinds.UnauthenticatedInsert => AuditSealFlags.Unauthenticated,
+                AuditBreakKinds.KeyUnavailable => AuditSealFlags.Unverified,
+                _ => null,
+            };
+            foreach (var runOf in flag is null ? [group.ToList()] : Runs(group.ToList()))
+            {
+                var first = runOf[0];
+                if (flag is not null && await FlagAtAsync(db, first.ChainId, first.Sequence - 1, cancellationToken) == flag)
+                    continue;
+                var count = runOf.Count;
+                var detail = count == 1
+                    ? first.Detail
+                    : $"{count} entries, from {first.Sequence} to {runOf[^1].Sequence}. The first: {first.Detail}";
+                await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken);
+            }
         }
         return ids.Count;
+
+        static IEnumerable<List<(string ChainId, long Sequence, string Kind, string Detail)>> Runs(
+            List<(string ChainId, long Sequence, string Kind, string Detail)> rows)
+        {
+            var current = new List<(string ChainId, long Sequence, string Kind, string Detail)>();
+            foreach (var row in rows.OrderBy(r => r.Sequence))
+            {
+                if (current.Count > 0 && row.Sequence != current[^1].Sequence + 1)
+                {
+                    yield return current;
+                    current = [];
+                }
+                current.Add(row);
+            }
+            if (current.Count > 0)
+                yield return current;
+        }
     }
+
+    /// <summary>The seal flag of the chain's entry at <paramref name="sequence"/>, or null when there is none or it has none.</summary>
+    private static async Task<string?> FlagAtAsync(AppDbContext db, string chainId, long sequence, CancellationToken cancellationToken) =>
+        sequence < 1
+            ? null
+            : await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.ChainId == chainId && r.ChainSequence == sequence)
+                .Select(r => r.SealFlag)
+                .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// A head that failed its MAC was replaced, so a forged one cannot stay ahead of its chain and hide a deleted tail from

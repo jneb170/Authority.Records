@@ -7,7 +7,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditStatus;
 
 /// <summary>
 /// The audit trail's integrity as the agency's audit readers see it (roadmap 1.4 PR 5e; D20): its own access log in full
-/// (how far it is sealed, verified and trimmed by retention, its breaks, open and acknowledged, and its open alerts), and,
+/// (how far it is sealed, verified and trimmed by retention, its breaks, open and acknowledged, and its open alerts; what the
+/// integrity checks found and who acknowledged what, and why, only for an audit manager, as the log shows Integrity rows),
+/// and,
 /// for the logs it shares with other agencies and the system (its jurisdiction's change log, the system's change and access
 /// logs, the integrity records, the audit trail as a whole), only whether each is healthy. Their breaks and alerts are
 /// Super's to see and acknowledge (<see cref="GetSuperAuditStatusQuery"/>), so one agency learns nothing of another's
@@ -55,11 +57,16 @@ public sealed record AuditLogStatus(
     IReadOnlyList<AuditBreakView> OpenBreaks,
     IReadOnlyList<AuditBreakView> AcknowledgedBreaks);
 
+/// <param name="ThroughSequence">For a gap, the last entry it is recorded as taking in.</param>
+/// <param name="Detail">What was found; only for an audit manager.</param>
+/// <param name="AcknowledgedByUserId">Who acknowledged it; only for an audit manager.</param>
+/// <param name="AcknowledgedReason">Why; only for an audit manager.</param>
 /// <param name="RecordAltered">The break's record in the accounts database does not match its MAC: its acknowledgement, if any, is not trusted.</param>
 public sealed record AuditBreakView(
     Guid Id,
     string Kind,
     long Sequence,
+    long? ThroughSequence,
     DateTime DetectedUtc,
     string? Detail,
     DateTime? AcknowledgedUtc,
@@ -70,6 +77,7 @@ public sealed record AuditBreakView(
 /// <summary>A log shared with other agencies or the system, as an agency's reader sees it: its name, and whether it is healthy.</summary>
 public sealed record AuditSharedLogStatus(string Name, bool Healthy);
 
+/// <param name="Detail">What was seen first; only for an audit manager.</param>
 /// <param name="Acknowledgeable">The reader's scope may acknowledge it (an agency its own access log's alerts, Super the shared ones).</param>
 /// <param name="RecordAltered">The alert's record does not match its MAC (or was opened when no key could be read).</param>
 public sealed record AuditAlertView(
@@ -86,27 +94,31 @@ public sealed record AuditAlertView(
     bool Acknowledgeable,
     bool RecordAltered);
 
-public sealed class GetAuditStatusHandler(IAuditIntegrity integrity, ITenantProvider tenant)
+public sealed class GetAuditStatusHandler(IAuditIntegrity integrity, ITenantProvider tenant, ICurrentUserContext? currentUser = null)
     : IRequestHandler<GetAuditStatusQuery, AuditStatusView>
 {
     public async Task<AuditStatusView> Handle(GetAuditStatusQuery request, CancellationToken cancellationToken)
     {
         var scope = AuditIntegrityScope.Agency(tenant.GetJurisdictionId(), tenant.GetAgencyId());
-        return AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken));
+        return AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken),
+            managesAudit: currentUser?.HasPermission(Permissions.AuditManage) == true);
     }
 }
 
-public sealed class GetSuperAuditStatusHandler(IAuditIntegrity integrity)
+public sealed class GetSuperAuditStatusHandler(IAuditIntegrity integrity, ICurrentUserContext? currentUser = null)
     : IRequestHandler<GetSuperAuditStatusQuery, AuditStatusView>
 {
     public async Task<AuditStatusView> Handle(GetSuperAuditStatusQuery request, CancellationToken cancellationToken) =>
-        AuditStatusViews.For(AuditIntegrityScope.Everything, await integrity.ReadAsync(AuditIntegrityScope.Everything, cancellationToken));
+        AuditStatusViews.For(AuditIntegrityScope.Everything, await integrity.ReadAsync(AuditIntegrityScope.Everything, cancellationToken),
+            managesAudit: currentUser?.HasPermission(Permissions.SuperAuditManage) == true);
 }
 
 /// <summary>
 /// What a reader is shown of the integrity snapshot (D20). An agency sees its own access log in full and the logs it shares
 /// only as healthy or not; Super sees every log in full. A log is healthy with no open break (one not acknowledged, or
-/// whose record does not check out) and no open alert.
+/// whose record does not check out) and no open alert. What the checks found (a break's or an alert's detail, which can name
+/// an audit-read request) and who acknowledged what and why are the content of Integrity rows, which only those who manage the
+/// log see (D20, AU-9(4)): a reader without <c>audit.manage</c> (Command) is shown that a break or alert is there, not those.
 /// </summary>
 public static class AuditStatusViews
 {
@@ -120,7 +132,7 @@ public static class AuditStatusViews
         "the audit trail as a whole",
     ];
 
-    public static AuditStatusView For(AuditIntegrityScope scope, AuditIntegritySnapshot snapshot)
+    public static AuditStatusView For(AuditIntegrityScope scope, AuditIntegritySnapshot snapshot, bool managesAudit = false)
     {
         // Healthy: no open alert on it, no break without an acknowledgement (counted in full), and none whose
         // acknowledgement cannot be trusted among those read.
@@ -135,15 +147,16 @@ public static class AuditStatusViews
             return new AuditLogStatus(
                 c.ChainId, AuditChainNames.Describe(c.ChainId), jurisdictionId, agencyId, Healthy(c.ChainId),
                 c.SealedThrough, c.SealedUtc, c.VerifiedThrough, c.VerifiedUtc, c.FullVerifiedUtc, c.PurgedThrough,
-                c.Breaks.Where(b => !b.Acknowledged).Select(View).ToList(),
-                c.Breaks.Where(b => b.Acknowledged).Select(View).ToList());
+                c.Breaks.Where(b => !b.Acknowledged).Select(b => View(b, managesAudit)).ToList(),
+                c.Breaks.Where(b => b.Acknowledged).Select(b => View(b, managesAudit)).ToList());
         }).ToList();
 
         var alerts = snapshot.Alerts
             .Where(a => a.Open && (scope.IsEverything || AuditChainNames.IsAgencyLog(a.ChainId)))
             .OrderByDescending(a => a.OpenedUtc)
             .Select(a => new AuditAlertView(
-                a.Id, a.Kind, AuditAlertKinds.Describe(a.Kind), a.ChainId, AuditChainNames.Describe(a.ChainId), a.BreakId, a.Detail,
+                a.Id, a.Kind, AuditAlertKinds.Describe(a.Kind), a.ChainId, AuditChainNames.Describe(a.ChainId), a.BreakId,
+                managesAudit ? a.Detail : null,
                 a.OpenedUtc, a.LastSeenUtc, a.Count,
                 // One whose record does not check out is Super's to close, whatever log it names now.
                 Acknowledgeable: a.RecordChecksOut ? scope.Acknowledges(a.ChainId) : scope.IsEverything,
@@ -171,8 +184,9 @@ public static class AuditStatusViews
         return new AuditStatusView(healthy, snapshot.AtUtc, snapshot.LastVerificationUtc, logs, shared, alerts);
     }
 
-    private static AuditBreakView View(AuditBreakState b) => new(
-        b.Id, b.Kind, b.Sequence, b.DetectedUtc, b.Detail, b.AcknowledgedUtc, b.AcknowledgedByUserId, b.AcknowledgedReason,
+    private static AuditBreakView View(AuditBreakState b, bool managesAudit) => new(
+        b.Id, b.Kind, b.Sequence, b.ThroughSequence, b.DetectedUtc, managesAudit ? b.Detail : null, b.AcknowledgedUtc,
+        managesAudit ? b.AcknowledgedByUserId : null, managesAudit ? b.AcknowledgedReason : null,
         RecordAltered: !b.RecordChecksOut);
 
     private static string Capitalized(string name) => char.ToUpperInvariant(name[0]) + name[1..];

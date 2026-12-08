@@ -499,10 +499,13 @@ an agency's audit managers (`audit.manage`) acknowledge the alerts on their own 
 those on the shared logs and on the audit trail as a whole. Acknowledging a break's alert records the break as a known
 exception (retention above). The requests exist from PR 5e (`AcknowledgeAuditAlertCommand`, `GetAuditStatusQuery`,
 `VerifyAuditIntegrityCommand`); the Logs page's integrity panel and `/api/v1/audit` that send them come with PR 6, so until
-then no screen acknowledges an alert, and each stays open (and in the log) once raised. `/health`, `/health/live` and `/health/ready` do not change: they are
-anonymous and must not say whether tampering was seen. A record altered in `auth.AuditAlerts` by hand fails its MAC and
-reads as open; someone holding the accounts database can still delete an alert row (the break records, MAC'd, and the
-trail's rows remain), accepted until 1.6I.
+then no screen acknowledges an alert, and each stays open (and in the log) once raised. A gap (missing rows, a deleted tail
+or chain) is acknowledged only as far as it reached when recorded: entries deleted next to it later are a new break, with
+its own alert. `/health`, `/health/live` and `/health/ready` do not change: they are anonymous and must not say whether
+tampering was seen. A record altered in `auth.AuditAlerts` by hand fails its MAC and reads as open while it is open or was
+acknowledged in the last 30 days; someone holding the accounts database can still delete an alert row, or mark one
+acknowledged with an older date (the break records, MAC'd, and the trail's rows remain), accepted until 1.6I. After the
+Data Protection keys are lost, the alerts acknowledged in the last 30 days read as open again, for Super to close.
 
 ## Background processing
 

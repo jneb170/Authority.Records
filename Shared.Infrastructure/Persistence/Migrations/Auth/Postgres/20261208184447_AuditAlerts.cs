@@ -11,6 +11,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<long>(
+                name: "ThroughSequence",
+                schema: "auth",
+                table: "AuditChainBreaks",
+                type: "bigint",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "AuditAlerts",
                 schema: "auth",
@@ -82,6 +89,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
             migrationBuilder.DropTable(
                 name: "AuditVerifierRuns",
                 schema: "auth");
+
+            migrationBuilder.DropColumn(
+                name: "ThroughSequence",
+                schema: "auth",
+                table: "AuditChainBreaks");
         }
     }
 }

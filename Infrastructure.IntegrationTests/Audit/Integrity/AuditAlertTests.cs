@@ -432,20 +432,145 @@ public sealed class AuditAlertTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_on_demand_verification_reads_only_the_agencys_logs()
+    public async Task An_on_demand_verification_reads_only_what_is_new_in_the_agencys_logs()
     {
         await WriteOldAsync(AgencyA, 2);
         await WriteOldAsync(AgencyB, 2);
         await _h.WriteChangeAsync(Old);
         await _h.SealAllAsync();
 
+        // A chain never verified would be read from its start: left to the scheduled run.
+        Assert.True(await WithIntegrityAsync(i => i.VerifyAsync(ScopeA, CancellationToken.None)));
+        await using (var auth = _h.RawAccounts())
+            Assert.Empty(await auth.AuditChainVerifications.ToListAsync());
+
+        await _h.VerifyAsync();
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditVerifierRuns.ExecuteDeleteAsync();
+        await WriteOldAsync(AgencyA, 1, Old.AddDays(1));
+        await WriteOldAsync(AgencyB, 1, Old.AddDays(1));
+        await _h.WriteChangeAsync(Old.AddDays(1));
+        await _h.SealAllAsync();
         Assert.True(await WithIntegrityAsync(i => i.VerifyAsync(ScopeA, CancellationToken.None)));
 
-        await using var auth = _h.RawAccounts();
-        var verified = await auth.AuditChainVerifications.AsNoTracking().Select(v => v.ChainId).ToListAsync();
-        Assert.Equal([ChainA, RecordsChain], verified.Order(StringComparer.Ordinal));
+        await using var after = _h.RawAccounts();
+        var progress = await after.AuditChainVerifications.AsNoTracking().ToDictionaryAsync(v => v.ChainId, v => v.VerifiedSequence);
+        Assert.Equal((3L, 2L, 2L), (progress[ChainA], progress[ChainB], progress[RecordsChain]));
         // Not the scheduled run: it records no completed run, so an overdue scheduled verification is still found.
-        Assert.Empty(await auth.AuditVerifierRuns.ToListAsync());
+        Assert.Empty(await after.AuditVerifierRuns.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Rows_deleted_next_to_an_acknowledged_gap_are_a_break_of_their_own_and_stop_retention()
+    {
+        var old = await WriteOldAsync(AgencyA, 10);
+        await _h.SealAllAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == old[3]).ExecuteDeleteAsync();
+        await _h.VerifyAsync(full: true);
+        var gap = Assert.Single(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.MissingRows);
+        Assert.Equal((4L, 4L), (gap.Sequence, gap.ThroughSequence));
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 4)).Id)).Outcome);
+        var acknowledged = await _h.VerifyAsync(full: true);
+        Assert.Equal((0, 1), (acknowledged.Breaks, acknowledged.Acknowledged));
+        var passed = (await _h.IntegrityRowsAsync(IntegrityActions.VerificationPassed)).Count;
+
+        // Someone with the records database deletes the entries after the acknowledged gap: the gap now starts at the same
+        // place, but reaches further, and the rest is a new break with its own alert.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == old[4] || r.Id == old[5] || r.Id == old[6]).ExecuteDeleteAsync();
+        var found = await _h.VerifyAsync(full: true);
+        Assert.Equal((1, 1), (found.Breaks, found.NewBreaks));
+        var past = Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 5);
+        Assert.Equal((AuditBreakKinds.MissingRows, 7L), (past.Kind, past.ThroughSequence));
+        Assert.Contains(await AlertsAsync(), a => a.BreakId == past.Id && a.AcknowledgedUtc == null);
+        Assert.Equal(passed, (await _h.IntegrityRowsAsync(IntegrityActions.VerificationPassed)).Count);
+
+        // Retention passes the acknowledged part only.
+        await ArmAsync();
+        Assert.Equal(3, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(old.Skip(7), id => Assert.Contains(id, left));
+
+        // Acknowledged too, retention takes the whole gap in.
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 5)).Id)).Outcome);
+        Assert.Equal(3, (await RetainAsync()).Removed);
+    }
+
+    [Fact]
+    public async Task A_tail_deleted_again_after_its_acknowledgement_is_a_new_break_past_what_was_acknowledged()
+    {
+        var old = await WriteOldAsync(AgencyA, 6);
+        await _h.SealAllAsync();
+        await _h.VerifyAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == old[4] || r.Id == old[5]).ExecuteDeleteAsync();
+        await _h.VerifyAsync(full: true);
+        var tail = Assert.Single(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.DeletedTail);
+        Assert.Equal((5L, 6L), (tail.Sequence, tail.ThroughSequence));
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 5)).Id)).Outcome);
+
+        // The chain grows past the gap (the sealer goes on from its head): still the acknowledged gap, missing 5 and 6.
+        var later = await WriteOldAsync(AgencyA, 3, Old.AddDays(1));
+        await _h.SealAllAsync();
+        var grown = await _h.VerifyAsync(full: true);
+        Assert.Equal((0, 0), (grown.Breaks, grown.NewBreaks));
+
+        // The same backup put back again: the tail now reaches entry 9, past what was acknowledged.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => later.Contains(r.Id)).ExecuteDeleteAsync();
+        var again = await _h.VerifyAsync(full: true);
+        Assert.Equal(1, again.NewBreaks);
+        var past = Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 7);
+        Assert.Equal((AuditBreakKinds.MissingRows, 9L), (past.Kind, past.ThroughSequence));
+    }
+
+    [Fact]
+    public async Task A_run_sealed_over_several_batches_is_one_break_the_verifier_and_retention_read_alike()
+    {
+        await WriteOldAsync(AgencyA, 1);
+        await _h.SealAllAsync();
+        var run = await InsertUnauthenticatedAsync(AuditChainSealer.BatchSize + 50, Old.AddHours(1));
+        await WriteOldAsync(AgencyA, 1, Old.AddDays(2));
+        await _h.SealAllAsync();
+
+        var runs = (await _h.BreaksAsync()).Where(b => b.ChainId == ChainA && b.Kind == AuditBreakKinds.UnauthenticatedInsert).ToList();
+        Assert.Equal(2L, Assert.Single(runs).Sequence);
+        await _h.VerifyAsync(full: true);
+        Assert.Single((await _h.BreaksAsync()).Where(b => b.ChainId == ChainA && b.Kind == AuditBreakKinds.UnauthenticatedInsert));
+
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 2)).Id)).Outcome);
+        var verified = await _h.VerifyAsync(full: true);
+        Assert.Equal(0, verified.Breaks);
+        var status = AuditStatusViews.For(ScopeA, await WithIntegrityAsync(i => i.ReadAsync(ScopeA, CancellationToken.None)));
+        Assert.True(Assert.Single(status.Logs).Healthy);
+
+        await ArmAsync();
+        Assert.Equal(run.Count + 2, (await RetainAsync()).Removed);
+    }
+
+    [Fact]
+    public async Task A_record_inside_a_run_still_open_keeps_the_verifier_from_passing_the_run()
+    {
+        await WriteOldAsync(AgencyA, 1);
+        await _h.SealAllAsync();
+        await InsertUnauthenticatedAsync(4, Old.AddHours(1));
+        await WriteOldAsync(AgencyA, 1, Old.AddDays(2));
+        await _h.SealAllAsync();
+        // A second record inside the run (as the sealer wrote one for each batch before PR 5e), still open.
+        var key = await _h.Keys.CurrentAsync();
+        await using (var auth = _h.RawAccounts())
+        {
+            var epoch = await auth.AuditEpochs.MaxAsync(e => e.Number);
+            auth.AuditChainBreaks.Add(AuditChainBreak.Detected(ChainA, epoch, 4, AuditBreakKinds.UnauthenticatedInsert, "A batch's report.", DateTime.UtcNow, key));
+            await auth.SaveChangesAsync();
+        }
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 2)).Id)).Outcome);
+
+        var verified = await _h.VerifyAsync(full: true);
+        Assert.True(verified.Breaks > 0);
+        await ArmAsync();
+        Assert.Equal(1, (await RetainAsync()).Removed);
     }
 
     [Fact]

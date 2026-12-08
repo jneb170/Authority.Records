@@ -22,7 +22,8 @@ public sealed record VerifyAuditIntegrityCommand : IRequest<AuditVerificationVie
 /// <param name="Status">The status after it (or as it stands, when none ran).</param>
 public sealed record AuditVerificationView(bool Verified, DateTime NextAllowedUtc, AuditStatusView Status);
 
-public sealed class VerifyAuditIntegrityHandler(IAuditIntegrity integrity, ITenantProvider tenant, AuditVerificationThrottle throttle)
+public sealed class VerifyAuditIntegrityHandler(
+    IAuditIntegrity integrity, ITenantProvider tenant, AuditVerificationThrottle throttle, ICurrentUserContext? currentUser = null)
     : IRequestHandler<VerifyAuditIntegrityCommand, AuditVerificationView>
 {
     public async Task<AuditVerificationView> Handle(VerifyAuditIntegrityCommand request, CancellationToken cancellationToken)
@@ -36,7 +37,8 @@ public sealed class VerifyAuditIntegrityHandler(IAuditIntegrity integrity, ITena
             if (!verified)
                 next = throttle.GiveBack(scope.AgencyId.Value, next);
         }
-        var status = AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken));
+        var status = AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken),
+            managesAudit: currentUser?.HasPermission(Permissions.AuditManage) == true);
         return new AuditVerificationView(verified, next, status);
     }
 }

@@ -233,13 +233,19 @@ public sealed class AuditAlertMonitor(
     /// <summary>When this process began watching: the scheduled verifier's first run comes minutes after it.</summary>
     private readonly DateTime _startedUtc = time.GetUtcNow().UtcDateTime;
 
-    public async Task CheckAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the alerts raised meanwhile, looks for the sealer behind, the verifier overdue and breaks with no alert, and,
+    /// with <paramref name="notify"/>, posts what is due to the webhook. The host's service posts in a loop of its own, so a
+    /// webhook that does not answer never holds the alerts up.
+    /// </summary>
+    public async Task CheckAsync(CancellationToken cancellationToken, bool notify = true)
     {
         await alerts.FlushAsync(cancellationToken);
         await Step("the sealer", () => CheckSealerAsync(cancellationToken));
         await Step("the verifier", () => CheckVerifierAsync(cancellationToken));
         await Step("the breaks", () => CheckBreaksAsync(cancellationToken));
-        await Step("the webhook", () => webhook.NotifyDueAsync(cancellationToken));
+        if (notify)
+            await Step("the webhook", () => webhook.NotifyDueAsync(cancellationToken));
 
         async Task Step(string what, Func<Task> step)
         {
@@ -467,12 +473,20 @@ public sealed class AuditAlertWebhook(
 /// <summary>The webhook's body: the alert's kind, when it opened and the host's name, and nothing else.</summary>
 public sealed record AuditAlertNotice(string Kind, DateTime OpenedUtc, string Host);
 
-/// <summary>Runs the alert monitor every few seconds: alerts raised on a request's path are recorded, and posted, within a minute.</summary>
-internal sealed class AuditAlertService(AuditAlertMonitor monitor, ILogger<AuditAlertService> logger) : BackgroundService
+/// <summary>
+/// Runs the alert monitor every few seconds, so alerts raised on a request's path are recorded within seconds, and, in a
+/// loop of its own, the webhook, so they are posted within a minute and a webhook that does not answer holds nothing up.
+/// </summary>
+internal sealed class AuditAlertService(AuditAlertMonitor monitor, AuditAlertWebhook webhook, ILogger<AuditAlertService> logger)
+    : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(15);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+        LoopAsync("Checking for audit alerts", () => monitor.CheckAsync(stoppingToken, notify: false), stoppingToken),
+        LoopAsync("Posting audit alerts to the webhook", () => webhook.NotifyDueAsync(stoppingToken), stoppingToken));
+
+    private async Task LoopAsync(string what, Func<Task> step, CancellationToken stoppingToken)
     {
         try
         {
@@ -480,11 +494,11 @@ internal sealed class AuditAlertService(AuditAlertMonitor monitor, ILogger<Audit
             {
                 try
                 {
-                    await monitor.CheckAsync(stoppingToken);
+                    await step();
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    logger.LogError(exception, "Checking for audit alerts failed; it runs again shortly.");
+                    logger.LogError(exception, "{What} failed; it runs again shortly.", what);
                 }
                 await Task.Delay(Every, stoppingToken);
             }

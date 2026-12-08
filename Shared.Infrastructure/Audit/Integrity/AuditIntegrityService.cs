@@ -207,7 +207,9 @@ internal sealed class AuditIntegrityService(
         };
         try
         {
-            await writer.WriteAsync(entry, cancellationToken);
+            // Under its own time limit, not the caller's: a reader navigating away is not a failed audit write.
+            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+            await writer.WriteAsync(entry, timeout.Token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -215,12 +217,17 @@ internal sealed class AuditIntegrityService(
             throw new AuditUnavailableException(exception);
         }
 
-        var key = await keys.CurrentAsync(cancellationToken);
-        alert.Acknowledge(userId, reason, now, key);
+        // Recorded: it is made whatever the caller does now, so the trail never says an acknowledgement that was not saved
+        // because the reader left.
+        var key = await keys.CurrentAsync(CancellationToken.None);
+        if (alertChecksOut)
+            alert.Acknowledge(userId, reason, now, key);
+        else
+            alert.AcknowledgeAltered(userId, reason, now, key);
         found?.Acknowledge(userId, reason, now, key);
         try
         {
-            await auth.SaveChangesAsync(cancellationToken);
+            await auth.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -242,7 +249,7 @@ internal sealed class AuditIntegrityService(
 
     private static AuditBreakState StateOf(AuditChainBreak found, bool checksOut) => new(
         found.Id, found.ChainId, found.Epoch, found.Sequence, found.Kind, found.DetectedUtc, found.Detail, found.AcknowledgedUtc,
-        found.AcknowledgedByUserId, found.AcknowledgedReason, checksOut);
+        found.AcknowledgedByUserId, found.AcknowledgedReason, checksOut, found.ThroughSequence);
 
     private static AuditAlertState StateOf(AuditAlert alert, bool checksOut) => new(
         alert.Id, alert.Kind, alert.ChainId, alert.BreakId, alert.Detail, alert.OpenedUtc, alert.LastSeenUtc, alert.Count,

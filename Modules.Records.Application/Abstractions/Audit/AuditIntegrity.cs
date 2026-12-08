@@ -122,9 +122,11 @@ public sealed record AuditIntegrityScope(Guid? JurisdictionId, Guid? AgencyId)
 
 /// <summary>One break as the accounts database records it.</summary>
 /// <param name="RecordChecksOut">The record's MAC checks out with a key that can be read: its acknowledgement can be trusted.</param>
+/// <param name="ThroughSequence">For a gap, the last entry it is recorded as taking in (an acknowledgement covers it this far).</param>
 public sealed record AuditBreakState(
     Guid Id, string ChainId, int Epoch, long Sequence, string Kind, DateTime DetectedUtc, string? Detail,
-    DateTime? AcknowledgedUtc, Guid? AcknowledgedByUserId, string? AcknowledgedReason, bool RecordChecksOut)
+    DateTime? AcknowledgedUtc, Guid? AcknowledgedByUserId, string? AcknowledgedReason, bool RecordChecksOut,
+    long? ThroughSequence = null)
 {
     /// <summary>Acknowledged as a known exception, by a record that can be trusted.</summary>
     public bool Acknowledged => AcknowledgedUtc is not null && RecordChecksOut;

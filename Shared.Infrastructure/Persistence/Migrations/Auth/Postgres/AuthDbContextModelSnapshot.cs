@@ -275,6 +275,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.Property<long>("Sequence")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("ThroughSequence")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ChainId", "Epoch", "Sequence", "Kind")
