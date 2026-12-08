@@ -23,10 +23,15 @@ namespace Modules.Records.Application.Common.Scopes;
 /// <para>Every record is read through the query filters, so one the user cannot see is "not found", as the handler would
 /// answer it; one they see but their scope does not reach is refused (<see cref="UnauthorizedAccessException"/>). Agency
 /// scope reads nothing at all, so every user whose roles were stored before scopes runs exactly what they ran before.</para>
+/// <para>A target named for reading only (<see cref="RecordTarget.ReadSuffices"/>: the incident an arrest or citation is
+/// linked to) must be one the user can read, and is not asked against the scope (the owner's decision of 8 December 2026).</para>
 /// </remarks>
 internal static class RecordScopeCheck
 {
-    /// <summary>Refuses unless the user's scope for <paramref name="permission"/> covers every one of <paramref name="targets"/>.</summary>
+    /// <summary>
+    /// Refuses unless the user's scope for <paramref name="permission"/> covers every one of <paramref name="targets"/>, except
+    /// a target named for reading only (<see cref="RecordTarget.ReadSuffices"/>), which must only be one the user can read.
+    /// </summary>
     public static async Task EnsureCoversAsync(
         IApplicationDbContext db, string permission, IEnumerable<RecordTarget> targets, CancellationToken cancellationToken)
     {
@@ -43,6 +48,14 @@ internal static class RecordScopeCheck
         {
             foreach (var record in await ResolveAsync(db, target, cancellationToken))
             {
+                // The incident an arrest or citation is linked to needs only to be readable, whatever the scope of the
+                // request's permission (the owner's decision of 8 December 2026): one the user cannot read is "not found".
+                if (target.ReadSuffices)
+                {
+                    if (!await ReadableAsync(db, access, record, cancellationToken))
+                        throw new InvalidOperationException("Incident not found.");
+                    continue;
+                }
                 if (!await CoveredAsync(db, access, held, record, cancellationToken))
                     throw new UnauthorizedAccessException(Refusal(permission, held, record.Kind));
             }
@@ -238,6 +251,21 @@ internal static class RecordScopeCheck
             },
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Whether the user can read <paramref name="record"/>, a target named for reading only (<see cref="RecordTarget.ReadSuffices"/>):
+    /// as the handlers read an incident they link to, with its read permission and module, read scope and restrictions, and a
+    /// deleted one only for a user who sees deleted incidents (D30).
+    /// </summary>
+    private static async Task<bool> ReadableAsync(
+        IApplicationDbContext db, RecordAccess access, ScopedRecord record, CancellationToken cancellationToken)
+    {
+        if (record.Kind != ScopedKind.Incident)
+            throw new NotSupportedException($"Only an incident is named for reading only, not a {record.Kind}.");
+        var id = record.Id;
+        return await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
+            .WhereVisibleTo(access).AnyAsync(cancellationToken);
     }
 
     /// <summary>The refusal, in words: which permission, how far it reaches, and that this record or unit is beyond it.</summary>

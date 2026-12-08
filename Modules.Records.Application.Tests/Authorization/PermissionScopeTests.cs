@@ -44,7 +44,7 @@ public sealed class PermissionScopeTests
         Assert.Equal(new[]
         {
             "InternalAffairs incident.write@own",
-            "Investigator arrest.write@own", "Investigator case.work@assigned", "Investigator citation.write@own",
+            "Investigator arrest.write@assigned", "Investigator case.work@assigned", "Investigator citation.write@assigned",
             "Investigator incident.write@assigned",
             "InvestigationsSupervisor case.supervise@unit", "InvestigationsSupervisor case.work@unit",
             "InvestigationsSupervisor restricted.juvenile@unit",

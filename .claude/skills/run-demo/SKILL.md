@@ -157,7 +157,9 @@ in "To screen" too.
 **Public outputs (1.21):** the demo's Supervisor role holds `reports.public` and the restricted permissions agency-wide,
 and the agency names Supervisor beside Command as a preparer (`Demo/DemoPublicOutputs.cs`), so a visitor prepares a media
 blotter or a public table at `/app/reports/public`; the default separation refuses the issue to whoever prepared it, so a
-second visitor issues it. A day or year long before the demo's records (2020) prints nothing and is never held.
+second visitor issues it. A day or year long before the demo's records (2020) prints nothing and is never held, but a
+year with a draft report in it is (statistics wait until a period's blotters have closed), and the e2e
+`incident-create.spec.ts` leaves a draft dated at a time it varies from 2020 to 2024: a statistics test uses 2019.
 
 **Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor and InvestigationsSupervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users

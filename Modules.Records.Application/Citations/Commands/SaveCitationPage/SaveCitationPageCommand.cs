@@ -48,6 +48,6 @@ public sealed record SaveCitationPageCommand(
     // refused request's audit entry keeps it with SSN- and phone-shaped runs tokenized, as an amendment's reason.
     [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest, ITargetsRecords
 {
-    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
-    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), .. RecordTarget.Incidents(IncidentIdsToAdd), .. RecordTarget.Incidents(IncidentIdsToRemove)];
+    /// <summary>The citation, which its permission's scope must cover, and the incidents, which the user must be able to read (roadmap 1.3).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), .. RecordTarget.LinkedIncidents(IncidentIdsToAdd), .. RecordTarget.LinkedIncidents(IncidentIdsToRemove)];
 }

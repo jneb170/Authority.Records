@@ -304,7 +304,8 @@ entries after it once past the cutoff. **B.** #597 (1.3 PR 6, `Documents/specs/1
 no `record.restrict` for RecordsSupervisor, and narrower defaults only in a new agency, all kept. Queued as one 1.3
 follow-up (Opus `xhigh`): B(5), an arrest or citation on another officer's incident in a new agency (Investigator gets
 `arrest.write` and `citation.write` at `assigned`), with flow tests, and B(6), Internal affairs also gets
-`restricted.sensitive`. A(3) is queued under 1.4 PR 5e.
+`restricted.sensitive`. Done (the 1.3 spec's Progress list, "As built (follow-up: an arrest on another officer's report)").
+A(3) is queued under 1.4 PR 5e.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
@@ -324,7 +325,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
    (`Documents/specs/1.3-permissions-remaining.md`). `xhigh`.
    - PR 5 second part: scopes on restricted access. Third part: scopes on commands.
    - PR 6: default roles ("who lifts Internal" is decided: see 6 December). Done. Queued after it: one follow-up
-     (Opus `xhigh`), B(5) and B(6) of 8 December. PR 7: separation of duties and user roles,
+     (Opus `xhigh`), B(5) and B(6) of 8 December. Done. PR 7: separation of duties and user roles,
      then the final report.
 2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e (with A(3) of 8 December), then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough

@@ -83,6 +83,35 @@ public sealed class DefaultRoleSetTests
     }
 
     [Fact]
+    public void Internal_affairs_also_lifts_Sensitive_and_marks_Internal_on_a_sensitive_record()
+    {
+        // The owner's decision of 8 December 2026 (#597, question 6): a change of restrictions needs every one the record
+        // carries, so internal affairs holds restricted.sensitive as well, agency-wide.
+        var internalAffairs = RolePermissions.For(RoleNames.InternalAffairs);
+        Assert.Contains(Permissions.RestrictedSensitive, internalAffairs);
+        Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(RoleNames.InternalAffairs, Permissions.RestrictedSensitive));
+        Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(RoleNames.InternalAffairs, Permissions.RecordRestrict));
+        // Not juvenile records: the decision names Sensitive only.
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, internalAffairs);
+        Assert.Equal(
+            [RoleNames.Command, RoleNames.Supervisor, RoleNames.RecordsSupervisor, RoleNames.InternalAffairs],
+            RolePermissions.RolesWith(Permissions.RestrictedSensitive));
+    }
+
+    [Fact]
+    public void The_investigator_makes_and_edits_the_arrests_and_citations_of_the_cases_assigned_to_them()
+    {
+        // The owner's decision of 8 December 2026 (#597, question 5): assigned scope, as for the incidents; an officer keeps
+        // own scope, which reaches another officer's incident through reading it (RecordTarget.ReadSuffices).
+        foreach (var permission in new[] { Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite })
+        {
+            Assert.Contains(permission, RolePermissions.For(RoleNames.Investigator));
+            Assert.Equal(PermissionScope.Assigned, RolePermissions.ScopeFor(RoleNames.Investigator, permission));
+            Assert.Equal(PermissionScope.Own, RolePermissions.ScopeFor(RoleNames.Officer, permission));
+        }
+    }
+
+    [Fact]
     public void The_records_supervisor_can_finish_a_court_order_that_reaches_another_persons_restricted_record()
     {
         // 3.3 Q11 (the owner's ruling of 6 December 2026): someone who works court orders and can open the sensitive and
