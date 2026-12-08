@@ -209,6 +209,25 @@ public sealed class NibrsPropertySegmentsTests
     }
 
     [Fact]
+    public void D2_a_stolen_77_reported_as_it_is_stays_77_when_recovered_folds_further()
+    {
+        // Stolen has ten descriptions, its own 77 among them, so it folds nothing; Recovered has those ten and two costly
+        // codes with no theft here (a 280's recovery). The two fold into Recovered's 77 with it; the stolen codes stay.
+        var incident = IncidentWith(("220", "C"), ("280", "C"));
+        var stolenCodes = new[] { "01", "02", "04", "06", "07", "08", "11", "12", "13", "77" };
+        var stolen = stolenCodes.Select(c => Entry(Stolen, c, 100));
+        var recovered = stolenCodes.Select(c => Entry(Recovered, c, 90, on: new DateOnly(2026, 6, 1)))
+            .Concat(new[] { "15", "16" }.Select(c => Entry(Recovered, c, 50_000, on: new DateOnly(2026, 6, 1))));
+
+        var segments = Build(incident, [.. stolen, .. recovered]);
+
+        Assert.Equal(stolenCodes, Only(segments, Stolen).Descriptions.Select(d => d.Code));
+        var recoveredSegment = Only(segments, Recovered);
+        Assert.Equal(stolenCodes, recoveredSegment.Descriptions.Select(d => d.Code));
+        Assert.Equal(90 + 100_000, recoveredSegment.Descriptions.Single(d => d.Code == "77").Value);
+    }
+
+    [Fact]
     public void D2_seized_drugs_in_a_drug_case_are_never_folded_and_take_their_slot_first()
     {
         var incident = IncidentWith(("35A", "C"));
@@ -369,6 +388,21 @@ public sealed class NibrsPropertySegmentsTests
         var stolen = Only(Build(incident, Entry(Stolen, "03", 9_000), Entry(Stolen, "37", 20_000), Entry(Stolen, "38", 300)), Stolen);
 
         Assert.Equal(expected, stolen.StolenVehicles);
+    }
+
+    [Theory]
+    [InlineData("A", null)]
+    [InlineData("C", 1)]
+    [InlineData("U", 1)] // D21
+    public void D5_recovered_vehicles_are_counted_only_with_a_completed_240(string attemptedCompleted, int? expected)
+    {
+        var incident = IncidentWith(("240", attemptedCompleted), ("220", "C"));
+
+        var recovered = Only(Build(incident, Entry(Stolen, "03", 9_000), Entry(Recovered, "03", 8_000, on: new DateOnly(2026, 6, 2)),
+            Entry(Recovered, "38", 100, on: new DateOnly(2026, 6, 2))), Recovered);
+
+        Assert.Equal(expected, recovered.RecoveredVehicles);
+        Assert.Null(recovered.StolenVehicles);
     }
 
     [Fact]

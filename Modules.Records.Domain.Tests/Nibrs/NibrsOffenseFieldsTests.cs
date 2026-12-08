@@ -248,7 +248,10 @@ public sealed class NibrsOffenseFieldsTests
     [InlineData("23H", "U", "")]      // D21: unfounded counts as completed
     [InlineData("23H", null, "1,8")]  // DE 7 not answered yet: both, until it says otherwise
     [InlineData("220", "C", "1,8")]
+    [InlineData("100", "A", "1,8")]
     [InlineData("100", "C", "1,8")]
+    [InlineData("35A", "A", "1,8")]
+    [InlineData("35B", "A", "1,8")]
     [InlineData("510", "C", "1,8")]
     [InlineData("35A", "C", "1")]
     [InlineData("35B", "C", "1")]
