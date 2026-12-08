@@ -44,7 +44,7 @@ extend it in the same change that adds a feature.
 | `name.read`, `name.write`, `name.merge` | Merging master records is hard to undo; keep it to records staff |
 | `location.read`, `location.write`, `location.merge` | |
 | `case.read`, `case.work`, `case.assign`, `case.approve-closure`, `case.file` | See `investigations-case-management` |
-| `evidence.read`, `evidence.intake`, `evidence.transfer`, `evidence.authorise-disposal`, `evidence.dispose` | Two separate people for the last two |
+| `evidence.read`, `evidence.intake`, `evidence.custody`, `evidence.approve-disposition`, `evidence.hold`, `evidence.audit`, `evidence.manage` | As built by roadmap 1.11 (D23): the custodian (`custody`) requests and carries out a disposition, a second person approves it (`approve-disposition`), and the aggregate refuses an approver who handled the item; custody, approval and holds are restricted access |
 | `restricted.juvenile`, `restricted.sensitive`, `restricted.internal` | Access to records carrying that restriction; see below |
 | `record.restrict`, `record.unrestrict` | Apply or lift a restriction |
 | `record.seal`, `record.expunge` | Carry out a court order |
@@ -91,10 +91,10 @@ Seeded bundles, editable per agency. They map the personas in `Documents/persona
 | Investigator | Officer, plus `case.work` and `case.file` on assigned cases, read cases at agency scope |
 | Supervisor | Officer, plus approve at unit scope, `case.assign` and `case.approve-closure` at unit scope, `lock.override`, `citation.void`, `report.run` |
 | Records | Read at agency scope, `incident.amend`, `name.merge`, `location.merge`, `state-reporting.submit`, `release.prepare`, `record.seal`, `record.expunge`, `restricted.juvenile` |
-| Evidence custodian | `evidence.*` except `evidence.authorise-disposal` |
+| Evidence custodian | `evidence.read`, `evidence.intake`, `evidence.custody`, `evidence.manage`; never `evidence.approve-disposition` (Authority.Records: the `EvidenceTechnician` role) |
 | Analyst | Read at agency scope, `report.run`, `export.bulk`; no write |
 | Dispatcher | Read names, locations and a summary of events; no narratives; no write |
-| Command | Read at agency scope, `report.run`, `audit.read`, `release.approve`, `evidence.authorise-disposal` |
+| Command | Read at agency scope, `report.run`, `audit.read`, `release.approve`, `evidence.approve-disposition`, `evidence.hold`, `evidence.audit` |
 | Agency admin | `admin.*`; no `restricted.*`, no `emergency.access` by default |
 
 The existing six role names (`Records` among them) stay valid as seeded roles; see
