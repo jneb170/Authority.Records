@@ -123,6 +123,18 @@ public sealed class NibrsPropertySegmentsTests
     }
 
     [Fact]
+    public void D2_a_recovered_77_joins_the_codes_stolen_folded_into_one_77()
+    {
+        // Recovered has only the bicycle Stolen folded and a 77 of its own: one 77 (306 forbids two), with both values and
+        // the earlier date.
+        var segments = Build(Burglary(), [.. FourteenItemBurglary(),
+            Entry(Recovered, "04", 80, on: new DateOnly(2026, 6, 22)), Entry(Recovered, "77", 15, on: new DateOnly(2026, 6, 20))]);
+
+        var other = Assert.Single(Only(segments, Recovered).Descriptions);
+        Assert.Equal(("77", 95L, new DateOnly(2026, 6, 20)), (other.Code, other.Value!.Value, other.DateRecovered!.Value));
+    }
+
+    [Fact]
     public void D2_an_existing_77_takes_no_slot_and_joins_the_fold_with_its_earliest_date()
     {
         // Eleven codes other than 77, and a 77 of its own: the nine most valuable stay; the other two join the 77.

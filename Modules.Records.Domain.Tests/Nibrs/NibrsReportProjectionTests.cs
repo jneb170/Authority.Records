@@ -512,6 +512,16 @@ public sealed class NibrsReportProjectionTests
         };
     }
 
+    [Fact]
+    public void The_property_groups_canonical_form_is_pinned()
+    {
+        // Recorded once, as the assault's is: once accepted reports carry property (1.10N PR 3), a change to how the group
+        // is written would mark every one of them changed. Drug entries (PR 2b) are written already, so 2b adds no form.
+        Assert.Equal(PinnedWithProperty, NibrsReportFingerprint.Of(WithProperty()));
+    }
+
+    private const string PinnedWithProperty = "v1:c548205bfb672397da694cf5af9abf013e2d82ae1a4c65991120b35de6895fa2";
+
     private static NibrsIncidentReport ChangeSegment(NibrsIncidentReport report, int index, Func<NibrsPropertySegment, NibrsPropertySegment> change) =>
         report with { Property = report.Property.Select((s, i) => i == index ? change(s) : s).ToList() };
 

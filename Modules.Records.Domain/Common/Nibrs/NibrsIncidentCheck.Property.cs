@@ -22,7 +22,10 @@ public static partial class NibrsIncidentCheck
 
     /// <summary>
     /// The offenses error 081 allows 1 = None for when completed. Every offense in <see cref="PropertyOffenses"/> allows
-    /// None when attempted (the 081 table in the skill's <c>data-elements-1-22.md</c>).
+    /// None when attempted (the 081 table in the skill's <c>data-elements-1-22.md</c>). 081's printed None list leaves out
+    /// 23H All Other Larceny, though its Unknown list has 23H attempted and 077 asks None or Unknown of every attempted
+    /// property offense; that is read as a printing omission, so an attempted 23H takes None (specification 1.10N, Risks 1,
+    /// a question for DPS).
     /// </summary>
     internal static readonly IReadOnlySet<string> CompletedNoneOffenses =
         new HashSet<string>(["100", "220", "280", "35A", "35B", "510"], StringComparer.Ordinal);
