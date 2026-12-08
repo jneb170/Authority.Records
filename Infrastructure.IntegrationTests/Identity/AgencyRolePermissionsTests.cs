@@ -181,6 +181,39 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_permission_ticked_back_on_the_Roles_page_takes_its_default_scope()
+    {
+        // 1.3 PR 6's review: the Officer's default holds incident.write at own scope; taking it off and putting it back on the
+        // Roles page, which chooses no scope, must not give it agency-wide.
+        ActAs(RoleNames.Admin, AgencyB);
+        var version = await SetOfficer(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite), expectedVersion: 0);
+        await SetOfficer(RolePermissions.For(RoleNames.Officer), version);
+
+        var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
+        Assert.Contains(new RoleGrantDto(Permissions.IncidentWrite, "own"), officer.Grants);
+        Assert.False(officer.IsCustomized);
+    }
+
+    [Fact]
+    public async Task An_editor_who_holds_a_write_without_its_read_does_not_hold_it_to_give()
+    {
+        // D34 with D37: the editor's own role, stored around the command, holds name.write without name.read, so the editor
+        // holds no name.write and may not give it.
+        await using (var db = CreateDb())
+        {
+            var admin = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
+            admin.SetPermissions([Permissions.AdminRoles, Permissions.AdminUsers, Permissions.NameWrite], RolePermissions.For(RoleNames.Admin).ToArray());
+            db.AgencyRoles.Add(admin);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(RoleNames.Admin, AgencyA);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher).Where(p => p is Permissions.NameRead), Permissions.NameWrite], 0)));
+        Assert.Contains(Permissions.NameWrite, refused.Message);
+    }
+
+    [Fact]
     public async Task Taking_a_permission_from_a_role_refuses_it_in_that_agency_only()
     {
         ActAs(RoleNames.Admin, AgencyA);

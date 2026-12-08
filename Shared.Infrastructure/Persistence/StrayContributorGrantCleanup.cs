@@ -22,8 +22,8 @@ namespace Shared.Infrastructure.Persistence;
 /// That is a superset of the stray grants: a genuine grant whose change rows were purged by retention is ended as well, and
 /// its user then sees the record only if they qualify otherwise. It fails closed: nobody gains sight of a record.
 /// <para>
-/// One change row per agency counts what was ended (<c>StrayContributorGrantsEnded</c>, by the system), through the
-/// application's context, which MACs it (the runbook's migration rule 7). Once (<see cref="CompletedDataStep"/>), through
+/// One change row per grant ended (<c>RecordAccessGrantEnded</c>, by the system, naming the record and the user, so a grant
+/// ended in error can be given back), through the application's context, which MACs it (the runbook's migration rule 7). Once (<see cref="CompletedDataStep"/>), through
 /// <see cref="OneTimeDataStep"/>. A fresh database has no grant, so it only marks the step done.
 /// </para>
 /// </summary>
@@ -36,7 +36,7 @@ public static class StrayContributorGrantCleanup
     private static readonly string[] Unexplaining =
     [
         "LockAcquired", "LockReleased", "LockOverridden", "LockExpired",
-        "RecordAccessGranted", "RecordAccessGrantEnded", "RecordAccessGrantsRestored", "StrayContributorGrantsEnded",
+        "RecordAccessGranted", "RecordAccessGrantEnded", "RecordAccessGrantsRestored",
     ];
 
     public static Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)

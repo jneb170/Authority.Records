@@ -311,18 +311,25 @@ public sealed class DefaultRoleSetStepsTests
             var left = await db.Set<RecordAccessGrant>().IgnoreQueryFilters().AsNoTracking().Select(g => g.UserId).ToListAsync();
             Assert.Equal(new[] { saved, changedIt, namedIt, onItsNarrative, stamped, author }.Order(), left.Order());
         }
-        var rows = await RowsAsync(h, "StrayContributorGrantsEnded");
-        var row = Assert.Single(rows);
-        Assert.Equal(agency, row.AgencyId);
-        Assert.Null(row.UserId);
-        Assert.NotNull(row.RowMac);
-        Assert.EndsWith(": 2.", row.Message);
+        // One change row per grant ended, by the system, naming the record (its subject) and the user, so it can be given back.
+        var rows = (await RowsAsync(h, "RecordAccessGrantEnded")).Where(a => a.Message.Contains("only opening a narrative")).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(agency, row.AgencyId);
+            Assert.Null(row.UserId);
+            Assert.NotNull(row.RowMac);
+            Assert.Equal(record, row.RestrictedRecordId);
+        });
+        Assert.Equal(
+            new[] { stray, lockOnly }.Select(u => u.ToString()).Order(),
+            rows.Select(r => JsonDocument.Parse(r.Payload).RootElement.GetProperty("grantedUserId").GetGuid().ToString()).Order());
         await h.SealAllAsync();
         Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
 
         // Once.
         await RunAsync(h, StrayContributorGrantCleanup.RunAsync);
-        Assert.Single(await RowsAsync(h, "StrayContributorGrantsEnded"));
+        Assert.Equal(2, (await RowsAsync(h, "RecordAccessGrantEnded")).Count(a => a.Message.Contains("only opening a narrative")));
     }
 
     private static AuditLogReadModel Change(Guid user, Guid aggregate, string action, string payload = "{}") => AuditLogReadModel.Create(

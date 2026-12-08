@@ -58,7 +58,26 @@ public sealed class RolesPageScopeTests : IDisposable
     }
 
     [Fact]
-    public void Use_the_Default_then_a_change_holds_every_chosen_permission_agency_wide()
+    public void Use_the_Default_then_a_change_holds_each_chosen_permission_at_its_default_scope()
+    {
+        // The default role set (roadmap 1.3 PR 6): the Officer's default holds incident.write at own scope, so ticking it
+        // back after "Use the Default" does not widen it; a permission the default does not hold is agency-wide.
+        var page = _context.Render<Modules.Records.UI.Pages.Admin.Roles>();
+        page.WaitForAssertion(() => Assert.Contains("Own records", page.Markup));
+
+        Click(page, "Use the Default");
+        page.Find("#perm-name-read").Change(true);
+        Click(page, "Save Changes");
+
+        var sent = Assert.IsType<SetAgencyRoleGrantsCommand>(Assert.Single(_sender.Changes));
+        Assert.Equal(
+            [new RoleGrantInput(Permissions.IncidentRead, "agency"), new RoleGrantInput(Permissions.IncidentWrite, "own"),
+             new RoleGrantInput(Permissions.NameRead, "agency")],
+            sent.Grants.OrderBy(g => g.Permission, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Use_the_Default_then_a_change_holds_every_chosen_permission_agency_wide_where_the_default_does()
     {
         var page = _context.Render<Modules.Records.UI.Pages.Admin.Roles>();
         page.WaitForAssertion(() => Assert.Contains("Own records", page.Markup));

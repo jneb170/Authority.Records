@@ -16,6 +16,13 @@ public static class RoleGrants
     public static IReadOnlyDictionary<string, PermissionScope> Defaults(string role)
         => RolePermissions.For(role).ToDictionary(p => p, p => RolePermissions.ScopeFor(role, p), StringComparer.Ordinal);
 
+    /// <summary>
+    /// The scope a permission added to <paramref name="role"/> without one takes (the Roles page chooses no scopes): the
+    /// scope the role's default holds it at (roadmap 1.3 PR 6 narrows some), or agency where the default does not hold it.
+    /// </summary>
+    public static PermissionScope DefaultScopeOf(string role, string permission)
+        => RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : PermissionScope.Agency;
+
     /// <summary>The default grants of <paramref name="role"/> as stored, which a role that follows its default holds.</summary>
     public static IReadOnlySet<string> StoredDefaults(string role) => Stored(Defaults(role));
 
