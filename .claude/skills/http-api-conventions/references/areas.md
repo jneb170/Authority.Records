@@ -191,7 +191,7 @@ The general rules in `SKILL.md` apply to all of them.
   without it, never an empty list; the offenses' answers stay. `PUT .../offenses/{offenseId}/property-loss` and `PUT
   .../drug-priority` follow the segment rules above (lock, review freeze, a child not on the incident a 404); their list
   entries are codes, a blank one a 400. `POST /nibrs/reports/recheck` re-evaluates the reports the caller's work queue
-  reaches (`nibrs.report`) and answers `checked` and `changed`. A report drawing on property items gives its
+  reaches (`nibrs.report`) and answers `checked`, `changed` and `failed` (a report it could not rebuild, logged and left). A report drawing on property items gives its
   `currentFingerprint`, and takes an acceptance, only from a reader of property.
 - **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
   the API earlier as a number.

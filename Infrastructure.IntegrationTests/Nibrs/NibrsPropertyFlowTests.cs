@@ -477,6 +477,68 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(1, (await Send(new RecheckNibrsReportsCommand())).Checked);
     }
 
+    [Fact]
+    public async Task The_recheck_reaches_only_reports_the_callers_nibrs_report_scope_covers()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptAsync(incidentId);
+
+        // Another user of the agency holding nibrs.report for their own records only: this report is not theirs.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NibrsReport },
+            new Dictionary<string, PermissionScope> { [Permissions.NibrsReport] = PermissionScope.Own });
+        Assert.Equal(new NibrsReportsRecheckedDto(0, 0), await Send(new RecheckNibrsReportsCommand()));
+        ActWith(null);
+        ActAs(UserA, AgencyA);
+
+        Assert.Equal(1, (await Send(new RecheckNibrsReportsCommand())).Checked);
+    }
+
+    [Fact]
+    public async Task A_report_the_recheck_cannot_rebuild_is_counted_failed_the_rest_are_rechecked_and_the_settings_path_retries()
+    {
+        var broken = await OpenRobberyAsync();
+        await AcceptAsync(broken);
+        var good = await OpenRobberyAsync();
+        await AcceptAsync(good);
+
+        // The good report's stored row is stale; the broken incident's row in the store can no longer be read.
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(1, await db.NibrsReportStates.Where(s => s.SourceId == good)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, NibrsReportStatus.ChangedSinceAcceptance).SetProperty(s => s.ChangeSummary, "Stale on purpose.")));
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Incidents SET LocationId = 'not-a-guid' WHERE Id = {0}", broken));
+        }
+
+        var result = await Send(new RecheckNibrsReportsCommand());
+        Assert.Equal(new NibrsReportsRecheckedDto(2, 1, 1), result);
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(good)).Status);
+
+        // A setting change re-checks in the outbox processor; with a report it cannot rebuild, the delivery fails, so the
+        // message stays to be delivered again rather than being marked processed with a report left stale.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "false"));
+        await DeliverOutboxAsync();
+        await using (var db = CreateDb())
+        {
+            var message = await db.OutboxMessages.AsNoTracking()
+                .Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent)) && m.Content.Contains(ConfigurationKeys.NibrsReportsCargoTheft))
+                .OrderByDescending(m => m.OccurredOnUtc)
+                .FirstAsync();
+            Assert.Null(message.ProcessedOnUtc);
+            Assert.True(message.RetryCount > 0);
+        }
+    }
+
+    [Fact]
+    public void Every_setting_the_projection_reads_but_the_ori_re_checks_the_agencys_reports()
+    {
+        // AgencyNibrsSettings reads these for the projection; the ORI is kept beside the report, never in its fingerprint.
+        Assert.Equal(
+            new[] { ConfigurationKeys.AgencyState, ConfigurationKeys.NibrsArrestTypeMap, ConfigurationKeys.NibrsDrugPriority,
+                ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.TimeZoneId }.Order(),
+            NibrsReportTracker.SettingsEveryReportFollows.Order());
+    }
+
     // ---------------------------------------------------------------------
     // The view (D15)
     // ---------------------------------------------------------------------

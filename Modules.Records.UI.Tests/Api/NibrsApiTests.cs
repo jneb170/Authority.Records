@@ -1362,6 +1362,10 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.Created, (await supervisor.PostAsync($"/api/v1/incidents/{id}/property",
             new { propertyItemId = item, roleId = stolen, facts = new { value = 1200 } })).StatusCode);
 
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        var robbery = (await NibrsAsync(supervisor, id)).GetProperty("offenses").EnumerateArray().Single().GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{robbery}/property-loss",
+            new { propertyLoss = "8" })).StatusCode);
         var full = (await NibrsAsync(supervisor, id)).GetProperty("property");
         var description = full.GetProperty("segments").EnumerateArray().Single().GetProperty("descriptions").EnumerateArray().Single();
         Assert.Equal(("07", 1200L, 1), (description.GetProperty("code").GetString(), description.GetProperty("value").GetInt64(),
@@ -1375,7 +1379,9 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.Null, property.GetProperty("segments").ValueKind);
         Assert.Equal(JsonValueKind.Null, property.GetProperty("drugPriority").ValueKind);
         Assert.DoesNotContain("1200", text);
-        Assert.Single((await NibrsAsync(analyst, id)).GetProperty("offenses").EnumerateArray());
+        // The officer's answer is incident data, not withheld.
+        var answer = Assert.Single((await NibrsAsync(analyst, id)).GetProperty("offenses").EnumerateArray());
+        Assert.Equal("8", answer.GetProperty("propertyLoss").GetString());
     }
 
     [Fact]

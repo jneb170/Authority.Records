@@ -41,7 +41,7 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
     public void Dispose() => _database?.Dispose();
 
     [PostgresFact]
-    public async Task TheLoader_ReadsTheIncidentsOfficialEntries_AndCountsALinkedArrestsProperty()
+    public async Task TheLoader_ReadsTheIncidentsOfficialEntries_AndCountsItsLinkedArrestsAndCitationsProperty()
     {
         var (tenant, agency, user) = (Database.TenantId, Database.AgencyId, Guid.NewGuid());
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
@@ -80,15 +80,19 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
         }, drugs.PropertyDescriptionCode, user);
         var held = new PropertyInvolvement(tenant, agency, InvolvementOwnerTypes.Incident, incident.Id, cash, evidence.Id, null, 1, 3, user);
         var onArrest = new PropertyInvolvement(tenant, agency, InvolvementOwnerTypes.Arrest, arrestId, cash, seized.Id, null, 1, 1, user);
+        var citation = new Citation(tenant, agency, "Possession of drug paraphernalia", new DateTime(2026, 6, 16), "CT-26-PG01");
+        var onCitation = new PropertyInvolvement(tenant, agency, InvolvementOwnerTypes.Citation, citation.Id, cash, seized.Id, null, 1, 1, user);
 
         await using (var write = Database.CreateAppContext())
         {
             write.Incidents.Add(incident);
             write.Arrests.Add(arrest);
             write.IncidentArrestLinks.Add(new IncidentArrestLink(tenant, incident.Id, arrestId, user));
+            write.Citations.Add(citation);
+            write.IncidentCitationLinks.Add(new IncidentCitationLink(tenant, incident.Id, citation.Id, user));
             write.PicklistItems.AddRange(stolen, seized, evidence, marijuana, ounces);
             write.PropertyItems.AddRange(laptop, drugs, cash);
-            write.PropertyInvolvements.AddRange(onIncident, seizedDrugs, held, onArrest);
+            write.PropertyInvolvements.AddRange(onIncident, seizedDrugs, held, onArrest, onCitation);
             await write.SaveChangesAsync();
         }
 
@@ -99,6 +103,6 @@ public sealed class PostgresNibrsPropertyTests : IDisposable
             entries.Select(e => (e.ItemNumber, e.LossType, e.DescriptionCode, e.ItemDescriptionCode!, e.Value)));
         var line = Assert.Single(entries[1].DrugLineList);
         Assert.Equal(("E", 0.6m, "OZ"), (line.DrugType, line.Quantity!.Value, line.Measurement));
-        Assert.Equal(1, linkedRecordProperty);
+        Assert.Equal(2, linkedRecordProperty);
     }
 }
