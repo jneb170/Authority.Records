@@ -68,13 +68,16 @@ public static class EditedRoleDefaultsGrant
 
     /// <summary>
     /// Gives each edited role what it lacks of <paramref name="grants"/> (each a role, a permission and the permission the role
-    /// must hold for it), at the scope the role's default holds it at, unless the agency took it off; saves each jurisdiction's
-    /// under its tenant so their change rows go to it. Returns the roles changed with what each was given. Shared with the
-    /// later steps of the same kind (<see cref="EditedRoleEvidenceGrant"/>). The caller saves and commits the step's mark.
+    /// must hold for it), at the scope the role's default holds it at, unless the agency took it off, or the role holds one of
+    /// the permissions <paramref name="notWith"/> keeps apart from it (a separation of duties: the role is left without it, and
+    /// the log says why); saves each jurisdiction's under its tenant so their change rows go to it. Returns the roles changed
+    /// with what each was given. Shared with the later steps of the same kind (<see cref="EditedRoleEvidenceGrant"/>). The
+    /// caller saves and commits the step's mark.
     /// </summary>
     internal static async Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
         AppDbContext db, ITenantProvider tenant, ILogger logger,
-        IReadOnlyList<(string Role, string Permission, string? OnlyWith)> grants, CancellationToken cancellationToken)
+        IReadOnlyList<(string Role, string Permission, string? OnlyWith)> grants, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string[]>? notWith = null)
     {
         var roleNames = grants.Select(g => g.Role).Distinct().ToList();
         // Past every filter: no user is signed in, and the step covers every jurisdiction.
@@ -103,6 +106,14 @@ public static class EditedRoleDefaultsGrant
                         logger.LogWarning(
                             "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: the agency took it off.",
                             permission, role.RoleName, role.AgencyId);
+                        continue;
+                    }
+                    if (notWith is not null && notWith.TryGetValue(permission, out var apart)
+                        && apart.Where(held.Contains).ToList() is { Count: > 0 } conflicting)
+                    {
+                        logger.LogWarning(
+                            "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: it holds {Conflicting}, which are kept apart from it.",
+                            permission, role.RoleName, role.AgencyId, string.Join(", ", conflicting));
                         continue;
                     }
                     add.Add(PermissionScopes.Grant(permission, RolePermissions.ScopeFor(role.RoleName, permission)));

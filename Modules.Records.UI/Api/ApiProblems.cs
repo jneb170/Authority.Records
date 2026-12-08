@@ -250,6 +250,10 @@ public static class ApiProblems
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
 
+        // Two seeds of the evidence defaults at once (roadmap 1.11): seed again, and only what is still missing is added.
+        DomainException { Code: Modules.Records.Application.Evidence.Locations.EvidenceDefaults.ChangedMeanwhileCode } seeded =>
+            Problem(StatusCodes.Status409Conflict, seeded.Code, "Changed meanwhile", seeded.Message),
+
         // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
         IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,
             new Dictionary<string, object?> { ["incidentId"] = link.IncidentId, ["incidentRecordNumber"] = link.IncidentRecordNumber }),

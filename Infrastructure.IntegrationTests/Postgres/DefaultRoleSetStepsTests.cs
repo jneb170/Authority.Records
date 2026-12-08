@@ -268,10 +268,13 @@ public sealed class DefaultRoleSetStepsTests
         var auditor = await EditAsync(h, jurisdiction, agency, RoleNames.Auditor, ["audit.read"], Before);
         // Already holding one of them at a narrower scope: kept as it is.
         var holding = await EditAsync(h, jurisdiction, Guid.NewGuid(), RoleNames.Admin, ["admin.roles", "admin.users", "evidence.read@unit"], Before);
+        // A Command role that manages users is not given disposal approval (D23 keeps the two apart), though it gets the rest.
+        var chiefAgency = Guid.NewGuid();
+        var chief = await EditAsync(h, jurisdiction, chiefAgency, RoleNames.Command, ["admin.users", "audit.read", "incident.read"], Before);
 
         var before = await RolesAsync(h);
         var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
-        await RunAsync(h, EditedRoleEvidenceGrant.RunAsync);
+        var log = await RunAsync(h, EditedRoleEvidenceGrant.RunAsync);
 
         var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
         Assert.Equal("admin.roles admin.users evidence.audit evidence.intake evidence.manage evidence.read incident.read", after[admin]);
@@ -280,12 +283,15 @@ public sealed class DefaultRoleSetStepsTests
         Assert.Equal("audit.read evidence.approve-disposition evidence.hold evidence.read incident.read", after[command]);
         Assert.Equal("evidence.approve-disposition evidence.hold evidence.read incident.read records.read", after[recordsSupervisor]);
         Assert.Equal("admin.roles admin.users evidence.audit evidence.intake evidence.manage evidence.read@unit", after[holding]);
+        Assert.Equal("admin.users audit.read evidence.hold evidence.read incident.read", after[chief]);
+        Assert.Single(log.Warnings, w => w.Contains(chiefAgency.ToString()) && w.Contains("evidence.approve-disposition")
+                                         && w.Contains("admin.users") && w.Contains("kept apart"));
         Assert.Equal(before.Single(r => r.Id == officer).Permissions, after[officer]);
         Assert.Equal(before.Single(r => r.Id == auditor).Permissions, after[auditor]);
 
         // One change row by the system for each role changed, MAC'd, and the chains seal without a break.
         var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
-        Assert.Equal(new[] { admin, technician, supervisor, command, recordsSupervisor, holding }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.Equal(new[] { admin, technician, supervisor, command, recordsSupervisor, holding, chief }.Order(), added.Select(a => a.AggregateId).Order());
         Assert.All(added, a =>
         {
             Assert.Null(a.UserId);

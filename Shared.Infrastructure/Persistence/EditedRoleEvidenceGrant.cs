@@ -20,7 +20,10 @@ namespace Shared.Infrastructure.Persistence;
 /// which every evidence act requires (D34).</item>
 /// </list>
 /// Officer, Investigator, Investigations supervisor, Records and Auditor get nothing: what their defaults gained is not
-/// restricted access, so the agency administrator can add it on the Roles page.
+/// restricted access, so the agency administrator can add it on the Roles page. A role is never given one half of a duty the
+/// spec keeps apart (D15, D23) while it holds the other (<see cref="KeptApart"/>): no approval of a disposition to a role that
+/// holds custody, <c>admin.users</c> or <c>admin.roles</c>, and no custody to a role that holds approval. Such a role is left
+/// without it and the log names it; the agency decides on its Roles page.
 /// <para>
 /// Each at the scope the role's default holds it at (agency for all of these). Only roles with a list of their own
 /// (<see cref="AgencyRole.Permissions"/> not null), not deleted; a role that follows its default, or is kept on its legacy
@@ -56,11 +59,21 @@ public static class EditedRoleEvidenceGrant
         (RoleNames.RecordsSupervisor, Permissions.EvidenceApproveDisposition, null),
     ];
 
+    /// <summary>
+    /// The pairs D23 keeps apart (1.3 PR 7 lists them as permission conflicts): a role holding any permission on the right is
+    /// not given the one on the left.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> KeptApart = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        [Permissions.EvidenceApproveDisposition] = [Permissions.EvidenceCustody, Permissions.AdminUsers, Permissions.AdminRoles],
+        [Permissions.EvidenceCustody] = [Permissions.EvidenceApproveDisposition],
+    };
+
     public static Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
         => OneTimeDataStep.RunAsync(services, logger, StepKey, "Giving edited roles the evidence permissions (roadmap 1.11 PR 2)",
             async (db, tenant, ct) =>
             {
-                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct);
+                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, KeptApart);
                 foreach (var (role, added) in granted)
                     logger.LogWarning(
                         "Gave {Permissions} to the edited {Role} role of agency {AgencyId} (roadmap 1.11 PR 2).",
