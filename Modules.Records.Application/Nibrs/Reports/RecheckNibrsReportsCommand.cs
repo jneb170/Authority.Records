@@ -65,8 +65,8 @@ public sealed class RecheckNibrsReportsHandler(IApplicationDbContext db, ITenant
 
 /// <summary>
 /// Re-evaluates stored report rows of one agency against their records as they stand (roadmap 1.10N, D14): for the
-/// re-check command, and for the tracker when a setting the projection reads changes. In pages, each saved before the next
-/// is read, so a long run keeps its progress and its memory bounded.
+/// re-check command, and for the tracker when a setting the projection reads changes. In pages, each saved and its rows let
+/// go before the next is read, so a long run keeps its progress and its memory bounded.
 /// </summary>
 internal static class NibrsReportRecheck
 {
@@ -134,7 +134,11 @@ internal static class NibrsReportRecheck
             if (pageChanged > 0)
                 await db.SaveChangesAsync(cancellationToken);
             changed += pageChanged;
-            db.DetachAllTracked();
+
+            // Only this page's rows: the reports are read with no tracking, and a context shared with the caller (the
+            // outbox processor's, where the host scopes it) keeps whatever the caller tracks.
+            foreach (var row in rows)
+                db.Detach(row);
         }
 
         return (changed, failed);

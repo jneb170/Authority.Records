@@ -1367,7 +1367,9 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{robbery}/property-loss",
             new { propertyLoss = "8" })).StatusCode);
         var full = (await NibrsAsync(supervisor, id)).GetProperty("property");
-        var description = full.GetProperty("segments").EnumerateArray().Single().GetProperty("descriptions").EnumerateArray().Single();
+        Assert.Equal(["7", "8"], full.GetProperty("segments").EnumerateArray().Select(seg => seg.GetProperty("lossType").GetString()));
+        var description = full.GetProperty("segments").EnumerateArray().Single(seg => seg.GetProperty("lossType").GetString() == "7")
+            .GetProperty("descriptions").EnumerateArray().Single();
         Assert.Equal(("07", 1200L, 1), (description.GetProperty("code").GetString(), description.GetProperty("value").GetInt64(),
             description.GetProperty("itemNumbers").EnumerateArray().Single().GetInt32()));
 

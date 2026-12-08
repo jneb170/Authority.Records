@@ -383,6 +383,12 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
         await DeliverOutboxAsync();
         AssertChangedInProperty(await StoredAsync(incidentId));
+        await using (var db = CreateDb())
+        {
+            // The processor recorded the delivery: the re-check let go of only its own rows.
+            Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent))).ToListAsync(),
+                m => Assert.NotNull(m.ProcessedOnUtc));
+        }
         var untouched = await StoredAsync(theirs);
         Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, "Stale on purpose."), (untouched.Status, untouched.ChangeSummary));
 
@@ -516,7 +522,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
 
         // A setting change re-checks in the outbox processor; with a report it cannot rebuild, the delivery fails, so the
         // message stays to be delivered again rather than being marked processed with a report left stale.
-        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "false"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "No"));
         await DeliverOutboxAsync();
         await using (var db = CreateDb())
         {
@@ -525,7 +531,8 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
                 .OrderByDescending(m => m.OccurredOnUtc)
                 .FirstAsync();
             Assert.Null(message.ProcessedOnUtc);
-            Assert.True(message.RetryCount > 0);
+            Assert.Equal(1, message.RetryCount);
+            Assert.Contains("could not rebuild 1 report", message.Error);
         }
     }
 
