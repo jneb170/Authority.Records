@@ -155,12 +155,14 @@ the same names). Each read is audited as a List naming every value listed (an of
 badge-only officer's label is read from; an investigator's user). Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
-may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9, over HTTP
-only until PR 10's screens): the media blotter and public statistics are prepared by a holder of `reports.public`,
+may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9 over HTTP, PR 10's
+React screens at `/app/reports/public`, the navigation's "Public outputs" for `reports.public`): the media blotter and public statistics are prepared by a holder of `reports.public`,
 `restricted.juvenile`, `restricted.sensitive` and the reads they need, in a role the agency names in
 `PublicOutputPreparerRoles` (Command by default), and issued by another such holder (`PublicOutputIssueSeparation`); the
 three settings need `reports.public` as well as `admin.config`. The prepare is audited as a List (blotter) or Report
-(statistics), the issue and every download of the stored file as an Export naming the output and its records.
+(statistics), the issue and every download of the stored file as an Export naming the output and its records. The demo gives its Supervisor
+role `reports.public` and the two restricted permissions agency-wide, and names Supervisor beside Command as a preparer
+(`DemoPublicOutputs`), so one visitor prepares and another issues.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,

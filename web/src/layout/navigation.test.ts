@@ -1,4 +1,4 @@
-import { visibleNavigation } from './navigation';
+import { isCurrentScreen, visibleNavigation } from './navigation';
 
 describe('visibleNavigation', () => {
   const labels = (perms: string[], demo = false) =>
@@ -32,7 +32,32 @@ describe('visibleNavigation', () => {
   it('shows Reports and Analytics in their own section to a holder of reports.run', () => {
     expect(labels(['reports.run'])).toEqual(['Reports', 'Analytics']);
     expect(visibleNavigation(['reports.run'], false).map((s) => s.title)).toEqual(['Reports']);
-    // Building, officer figures and public outputs alone open no screen yet.
-    expect(labels(['reports.build', 'reports.officer', 'reports.public'])).toEqual([]);
+    // Building and officer figures alone open no screen.
+    expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
+  });
+
+  it('shows Public outputs in the Reports section to a holder of reports.public', () => {
+    expect(labels(['reports.public'])).toEqual(['Public outputs']);
+    expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
+  });
+});
+
+describe('isCurrentScreen', () => {
+  const screens = ['/', '/names', '/reports', '/analytics', '/reports/public'];
+
+  it('marks the nearest entry only: Public outputs on its screens, Reports on the rest of /reports', () => {
+    expect(isCurrentScreen('/reports/public', '/reports/public/prepared/1', screens)).toBe(true);
+    expect(isCurrentScreen('/reports', '/reports/public/prepared/1', screens)).toBe(false);
+    expect(isCurrentScreen('/reports', '/reports/standard/clearance', screens)).toBe(true);
+    expect(isCurrentScreen('/reports/public', '/reports/standard/clearance', screens)).toBe(false);
+    expect(isCurrentScreen('/reports', '/reports/publicity', screens)).toBe(true);
+  });
+
+  it('marks Home only on its own page, and an area on its own and deeper pages', () => {
+    expect(isCurrentScreen('/', '/', screens)).toBe(true);
+    expect(isCurrentScreen('/', '/names', screens)).toBe(false);
+    expect(isCurrentScreen('/names', '/names/1', screens)).toBe(true);
+    expect(isCurrentScreen('/names', '/namesake', screens)).toBe(false);
   });
 });
