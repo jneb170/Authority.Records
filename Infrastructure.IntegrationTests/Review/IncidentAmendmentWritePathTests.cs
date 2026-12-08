@@ -51,12 +51,14 @@ public sealed partial class IncidentReviewFlowTests
         var lineId = Guid.Empty;
         var (incidentId, _) = await ApprovedRobberyWithArrestAsync(async id =>
             lineId = await Send(new AddTexasSexOffenseCommand(id, new TexasSexOffenseLine(1, 1, ["02"], null))));
+        var offenseId = await RobberyOffenseIdAsync(incidentId);
 
         // The author, and a supervisor: neither holds an amendment.
         foreach (var act in new Action[] { ActAsOfficer, ActAsSergeant })
         {
             act();
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
                 new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
@@ -73,6 +75,7 @@ public sealed partial class IncidentReviewFlowTests
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Equal(ReviewStatuses.Approved, unchanged.ReviewStatus);
         Assert.Null(unchanged.TexasFamilyViolenceOverride);
+        Assert.Null(unchanged.Offenses.Single().PropertyLoss);
         Assert.Equal("02", Assert.Single(Assert.Single(unchanged.TexasSexOffenses).CodeList));
         Assert.Empty(unchanged.Amendments);
         Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
@@ -87,10 +90,13 @@ public sealed partial class IncidentReviewFlowTests
 
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
+        // Roadmap 1.10N, D16: no exemption for the property answer, which is what the report says.
+        await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1"));
 
         await using var db = CreateDb();
         var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.True(stored.TexasFamilyViolenceOverride);
+        Assert.Equal("1", stored.Offenses.Single().PropertyLoss);
         var amendment = Assert.Single(stored.Amendments);
         Assert.Equal(amendmentId, amendment.Id);
         Assert.NotNull(amendment.FirstChangedAtUtc);
@@ -115,6 +121,8 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
+        var offenseId = await RobberyOffenseIdAsync(incidentId);
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1"))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
             new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));

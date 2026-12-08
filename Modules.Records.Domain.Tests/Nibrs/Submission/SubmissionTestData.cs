@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 
@@ -87,11 +86,11 @@ internal static class SubmissionTestData
         new(NibrsReportType.GroupBArrest, new NibrsReportKeys(ori, number, date ?? MayDate), StandaloneSegment9: false);
 
     /// <summary>
-    /// A Property Segment. The type is empty until 1.10N fills it, so it is made without its constructor: the writer only
-    /// counts property segments until 1.15 PR 7 writes them, and this test data then needs no change when 1.10N adds fields.
+    /// A Property Segment as 1.10N derives it: a stolen firearm at $400. The writer only counts property segments until
+    /// 1.15 PR 7 writes them.
     /// </summary>
     public static NibrsPropertySegment AnyPropertySegment() =>
-        (NibrsPropertySegment)RuntimeHelpers.GetUninitializedObject(typeof(NibrsPropertySegment));
+        new(NibrsCodes.LossStolen, [new NibrsPropertyDescription(NibrsCodes.PropertyFirearms, 400, null)], null, null, []);
 
     /// <summary>The lines of an entry the writer must write; fails with the refusals otherwise.</summary>
     public static IReadOnlyList<string> Lines(this INibrsSubmissionWriter writer, NibrsFileEntry entry, NibrsSubmissionHeader? header = null)

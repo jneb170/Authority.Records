@@ -232,6 +232,50 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_offenses_property_answer_is_saved_kept_by_the_offense_save_and_cleared_on_reclassification()
+    {
+        // Roadmap 1.10N, D8 and D16: its own command, so the offense save, which does not carry it, leaves it alone.
+        var incidentId = await CreateIncidentAsync(open: false);
+        var attempt = KnifeAssault with { AttemptedCompleted = "A", Weapons = [] };
+        var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "120", attempt));
+
+        await Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "8"));
+        Assert.Equal("8", await StoredPropertyLossAsync(incidentId));
+
+        await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "120", attempt with { LocationType = "13" }));
+        Assert.Equal("8", await StoredPropertyLossAsync(incidentId));
+
+        await Send(new SaveIncidentOffenseCommand(incidentId, offenseId, "13A", KnifeAssault));
+        Assert.Null(await StoredPropertyLossAsync(incidentId));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        Assert.Equal(Incident.PropertyLossNotUsedRefusal, refused.Code);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "7")));
+    }
+
+    private async Task<string?> StoredPropertyLossAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        return incident.Offenses.Single().PropertyLoss;
+    }
+
+    [Fact]
+    public async Task An_offenses_property_answer_needs_the_editors_lock_and_stays_in_its_agency()
+    {
+        var incidentId = await CreateIncidentAsync(open: true);
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        var offenseId = await Send(new SaveIncidentOffenseCommand(incidentId, null, "220", KnifeAssault with { Weapons = [] }));
+        await Send(new Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock.ReleaseIncidentLockCommand(incidentId));
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1")));
+    }
+
+    [Fact]
     public async Task Another_agency_cannot_read_or_change_the_segments()
     {
         var incidentId = await CreateIncidentAsync(open: false);

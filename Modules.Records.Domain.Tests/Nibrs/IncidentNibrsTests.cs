@@ -662,4 +662,138 @@ public sealed class IncidentNibrsTests
     [InlineData("U", null, "F", "U")]   // the previous person had no value: kept
     public void NibrsNameDescriptors_Refill(string? reported, string? previous, string? next, string? expected) =>
         Assert.Equal(expected, NibrsNameDescriptors.Refill(reported, previous, next));
+
+    // ---------------------------------------------------------------------
+    // The offense's property answer (roadmap 1.10N, D8 and D16)
+    // ---------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("8")]
+    [InlineData(" 8 ")]
+    public void SetOffensePropertyLoss_StoresTheAnswerAndMarksTheOffenseChanged(string answer)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("220", Offense(attemptedCompleted: "A", methodOfEntry: "F"), Context);
+        incident.ClearDomainEvents();
+
+        incident.SetOffensePropertyLoss(offense.Id, answer, Context);
+
+        Assert.Equal(answer.Trim(), incident.Offenses.Single().PropertyLoss);
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+        Assert.Equal((IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, "220 property loss"),
+            (evt.Segment, evt.ItemId, evt.Change, evt.Label));
+    }
+
+    [Fact]
+    public void SetOffensePropertyLoss_TheSameAnswerAgainChangesNothing_AndNullClearsIt()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("23H", Offense(attemptedCompleted: "A"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        incident.ClearDomainEvents();
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        Assert.Empty(incident.DomainEvents);
+
+        incident.SetOffensePropertyLoss(offense.Id, "  ", Context);
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+        Assert.Single(incident.DomainEvents.OfType<IncidentNibrsSegmentChangedDomainEvent>());
+    }
+
+    [Theory]
+    [InlineData("7")] // the other loss types come from the report's property
+    [InlineData("2")]
+    [InlineData("N")]
+    [InlineData("18")]
+    public void SetOffensePropertyLoss_RefusesAnythingButNoneOrUnknown(string answer)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("220", Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, answer, Context));
+
+        Assert.Equal(Incident.PropertyLossCodeRefusal, ex.Code);
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Theory]
+    [InlineData("13A")]
+    [InlineData("11A")]
+    [InlineData("520")]
+    public void SetOffensePropertyLoss_RefusesAnAnswerOnAnOffenseThatDoesNotUseProperty(string code)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense(code, Offense(), Context);
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", Context));
+
+        Assert.Equal(Incident.PropertyLossNotUsedRefusal, ex.Code);
+        Assert.Contains("076", ex.Message);
+        // Clearing is always allowed.
+        incident.SetOffensePropertyLoss(offense.Id, null, Context);
+    }
+
+    [Fact]
+    public void SetOffensePropertyLoss_AcceptsAnAnswerTheOffensesDe7DoesNotAllow_TheCheckReportsIt()
+    {
+        // A completed 23H takes no None (081); that is a finding, as every conditional rule is, never a refusal.
+        var incident = Create();
+        var offense = incident.AddOffense("23H", Offense(attemptedCompleted: "C"), Context);
+
+        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+
+        Assert.Equal("1", incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Fact]
+    public void SetOffensePropertyLoss_UnknownOffense_IsNotFound()
+    {
+        var incident = Create();
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(Guid.NewGuid(), "1", Context));
+
+        Assert.Equal(Incident.OffenseNotFoundCode, ex.Code);
+    }
+
+    [Fact]
+    public void SetOffensePropertyLoss_OnAnOpenedIncident_RequiresTheEditorsLock()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("220", Offense(), Context);
+        incident.Open(Context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+
+        var ex = Assert.Throws<DomainException>(() => incident.SetOffensePropertyLoss(offense.Id, "1", Context));
+        Assert.Equal("record.lock.required", ex.Code);
+
+        incident.AcquireLock(Context, TimeSpan.FromMinutes(10));
+        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+        Assert.Equal("1", incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Fact]
+    public void ReclassifyingToAnOffenseThatDoesNotUseProperty_ClearsTheAnswer()
+    {
+        var incident = Create();
+        var offense = incident.AddOffense("120", Offense(attemptedCompleted: "A"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "1", Context);
+
+        incident.UpdateOffense(offense.Id, "13A", Offense(weapons: ["12"]), Context);
+
+        Assert.Null(incident.Offenses.Single().PropertyLoss);
+    }
+
+    [Theory]
+    [InlineData("120", "23H")] // a property offense to another
+    [InlineData("220", "220")] // the offense save itself never touches the answer (D16)
+    public void ReclassifyingToAnOffenseThatUsesProperty_OrSavingTheOffense_KeepsTheAnswer(string from, string to)
+    {
+        var incident = Create();
+        var offense = incident.AddOffense(from, Offense(attemptedCompleted: "A"), Context);
+        incident.SetOffensePropertyLoss(offense.Id, "8", Context);
+
+        incident.UpdateOffense(offense.Id, to, Offense(attemptedCompleted: "C"), Context);
+
+        Assert.Equal("8", incident.Offenses.Single().PropertyLoss);
+    }
 }
