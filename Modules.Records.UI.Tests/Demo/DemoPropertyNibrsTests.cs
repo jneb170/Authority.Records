@@ -61,7 +61,8 @@ public sealed class DemoPropertyNibrsTests(DemoDatasetSeedTests.SeededHost host)
             Assert.Equal(expected, segments);
         }
 
-        // The next start, as after a deploy that does not reset the demo: nothing is added twice.
+        // The next start, as after a deploy that does not reset the demo: the index has items, so the property step adds
+        // nothing twice and, with the reports approved, tries no change that would need an amendment.
         var before = await InvolvementsAsync(jurisdictionId);
         await StartAgainAsync();
         Assert.Equal(before, await InvolvementsAsync(jurisdictionId));

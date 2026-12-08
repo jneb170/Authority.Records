@@ -30,9 +30,10 @@ namespace Modules.Records.UI.Demo;
 /// <para>
 /// With them, the property the NIBRS property rules need (roadmap 1.10N PR 4d), so every seeded Group A incident with a
 /// property offense passes them: the cash and medication taken in the Walgreens burglary, the shoplifted goods stolen and
-/// recovered, and the glass pipe seized beside the marijuana. Like the rest, only on a fresh database, while the reports
-/// are drafts: on one seeded before, the reports are approved and would change only in an amendment, which the demo
-/// shows none of, so that database gains the property at its next reset (the nightly deploy is followed by one).
+/// recovered, and the glass pipe seized beside the marijuana. Like the rest, only while the index has no item yet, which
+/// in practice is a fresh database, where the reports are still drafts: on one seeded with property before, the reports
+/// are approved and would change only in an amendment, which the demo shows none of, so that database gains the
+/// property at its next reset (the nightly deploy is followed by one).
 /// </para>
 /// </summary>
 internal static class DemoProperty
