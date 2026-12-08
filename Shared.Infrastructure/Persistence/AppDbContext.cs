@@ -156,6 +156,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();

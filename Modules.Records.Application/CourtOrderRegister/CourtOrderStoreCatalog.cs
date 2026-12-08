@@ -298,6 +298,8 @@ public static class CourtOrderStoreCatalog
         new("AgencySequenceCounters", CourtOrderStoreClass.NoPersonData),
         new("OrgUnits", CourtOrderStoreClass.NoPersonData),
         new("Shifts", CourtOrderStoreClass.NoPersonData),
+        // The agency's evidence storage locations (roadmap 1.11, D10 and D28): places, not people or records.
+        new("EvidenceStorageLocations", CourtOrderStoreClass.NoPersonData),
         new("Personnel", CourtOrderStoreClass.NoPersonData),
         new("UnitAssignments", CourtOrderStoreClass.NoPersonData),
         new("NameNicknames", CourtOrderStoreClass.NoPersonData),

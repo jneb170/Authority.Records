@@ -313,6 +313,39 @@ public static class ConfigurationKeys
     /// </summary>
     public const string PropertyStolenNotice = "PropertyStolenNotice";
 
+    // ---- Property and evidence (roadmap 1.11, Documents/specs/1.11-evidence-custody.md, D27) ----
+
+    /// <summary>
+    /// How a generated evidence tag is written (roadmap 1.11, D3): a record number format (<c>yyyy</c> or <c>yy</c>, <c>mm</c>,
+    /// <c>dd</c>, one run of <c>x</c>) whose other characters are capital letters, digits and dashes, 4 to 30 characters
+    /// (<c>EvidenceTags.FormatProblem</c>). Default <see cref="DefaultEvidenceTagFormat"/>. Read when
+    /// <see cref="EvidenceTagSource"/> is <c>Generated</c>.
+    /// </summary>
+    public const string EvidenceTagFormat = "EvidenceTagFormat";
+
+    public const string DefaultEvidenceTagFormat = "EV-yyyy-xxxxxx";
+
+    /// <summary>
+    /// Where an evidence tag comes from (roadmap 1.11, D3): <c>Generated</c> (default) from <see cref="EvidenceTagFormat"/>, or
+    /// <c>PrePrinted</c>, the number on the agency's pre-numbered bag (<c>EvidenceTagSources</c>).
+    /// </summary>
+    public const string EvidenceTagSource = "EvidenceTagSource";
+
+    /// <summary>
+    /// The retention classes whose submission names a second person present, who confirms in their own session before a
+    /// custodian accepts the item (roadmap 1.11, D5): a comma-separated list of <c>EvidenceRetentionClasses</c>, or <c>None</c>.
+    /// Default <c>Drugs,Currency</c>. Changed with <c>evidence.manage</c> as well as <c>admin.config</c>.
+    /// </summary>
+    public const string EvidenceIntakeWitness = "EvidenceIntakeWitness";
+
+    /// <summary>
+    /// The retention class of each value of the agency's <c>EvidenceCategory</c> picklist (roadmap 1.11, D12):
+    /// <c>Value=Class</c> pairs, comma-separated, or <c>None</c>; an unmapped category is <c>General</c>
+    /// (<c>EvidenceCategoryClasses</c>). Default: the starter categories' classes. Changed with <c>evidence.manage</c> as well
+    /// as <c>admin.config</c>.
+    /// </summary>
+    public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
+
     /// <summary>
     /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
     /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).

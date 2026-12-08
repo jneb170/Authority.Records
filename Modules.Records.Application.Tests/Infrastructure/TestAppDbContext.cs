@@ -88,6 +88,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
     public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits => throw new NotImplementedException();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter>         AgencySequenceCounters         => throw new NotImplementedException();

@@ -54,14 +54,27 @@ public static class PermissionScopes
     };
 
     /// <summary>
+    /// Scopable permissions of a module that is otherwise agency-wide: reading evidence (roadmap 1.11, D23), whose scope says
+    /// which of the agency's evidence items a reader sees (own: those they submitted, hold, or must receive or confirm;
+    /// assigned: those on a report whose case is assigned to them; unit, division, agency). The module's acts are agency-wide.
+    /// </summary>
+    private static readonly HashSet<string> ScopableOutsideModules = new(StringComparer.Ordinal)
+    {
+        Permissions.EvidenceRead,
+    };
+
+    /// <summary>
     /// The permissions a narrower scope reaches through the visibility rule rather than request by request: reading incidents,
     /// arrests, citations and cases (PR 5, first part), whose scope joins the <c>Visibility</c> filter and
-    /// <c>WhereVisibleTo</c>, and the restricted-access permissions (<see cref="RestrictedByUnit"/>, second part).
+    /// <c>WhereVisibleTo</c>, the restricted-access permissions (<see cref="RestrictedByUnit"/>, second part), and reading
+    /// evidence (roadmap 1.11, D24), whose scope joins the evidence queries' visibility rule over items (from its PR 3c). The
+    /// storage location tree holds no item and is the same at every scope.
     /// </summary>
     public static readonly IReadOnlySet<string> AppliedByVisibility = new HashSet<string>(StringComparer.Ordinal)
     {
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead,
         Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
+        Permissions.EvidenceRead,
     };
 
     /// <summary>
@@ -130,7 +143,8 @@ public static class PermissionScopes
 
     /// <summary>True when a scope narrower than agency means something for <paramref name="permission"/> (D25).</summary>
     public static bool IsScopable(string permission)
-        => ModuleCatalog.ForPermission(permission) is { } module && ScopableModules.Contains(module.Key);
+        => (ModuleCatalog.ForPermission(permission) is { } module && ScopableModules.Contains(module.Key))
+           || ScopableOutsideModules.Contains(permission);
 
     /// <summary>The scopes a role may hold <paramref name="permission"/> at now, narrowest first; agency alone for most.</summary>
     public static IReadOnlyList<PermissionScope> AllowedFor(string permission)

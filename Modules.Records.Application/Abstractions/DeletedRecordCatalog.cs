@@ -115,6 +115,7 @@ public static class DeletedRecordCatalog
         new("AgencyPrintLogo", Kind.NotARecord, null, null, null, "The agency's print logo."),
         new("OrgUnit", Kind.NotARecord, null, null, null, "A unit: deactivated, never deleted (1.3)."),
         new("Shift", Kind.NotARecord, null, null, null, "A shift: deactivated, never deleted (1.3)."),
+        new("EvidenceStorageLocation", Kind.NotARecord, null, null, null, "An evidence storage location: deactivated, never deleted (1.11, D10)."),
         new("Personnel", Kind.NotARecord, null, null, null, "Dated assignments: ended or cancelled, never deleted (1.3)."),
         new("NameNickname", Kind.NotARecord, null, null, null, "The jurisdiction's nickname table (William and Bill), not a name's own: pairs are switched off, never deleted."),
         new("RecordOutput", Kind.NotARecord, null, null, null, "The print and export log (1.7): never deleted."),

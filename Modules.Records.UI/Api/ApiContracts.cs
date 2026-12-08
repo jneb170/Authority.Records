@@ -479,6 +479,22 @@ public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
 /// <summary>The module's version after the change, for the next change.</summary>
 public sealed record SetAgencyModuleResponse(string Key, long Version);
 
+/// <summary>Body of <c>POST /api/v1/evidence-locations</c> (roadmap 1.11, D10). A missing <c>isTemporary</c> is false.</summary>
+public sealed record CreateEvidenceLocationRequest(
+    string? Code, string? Name, Modules.Records.Domain.Entities.Evidence.EvidenceLocationKind? Kind, bool? IsTemporary, string? Address,
+    int? SortOrder, Guid? ParentId);
+
+/// <summary>
+/// Body of <c>PUT /api/v1/evidence-locations/{id}</c>: every field but the parent (a move is its own route), and the version the
+/// list returned.
+/// </summary>
+public sealed record UpdateEvidenceLocationRequest(
+    string? Code, string? Name, Modules.Records.Domain.Entities.Evidence.EvidenceLocationKind? Kind, bool? IsTemporary, string? Address,
+    int? SortOrder, long ExpectedVersion);
+
+/// <summary>Body of <c>POST /api/v1/evidence-locations/{id}/move</c>: the new parent (null: the top) and the version the list returned.</summary>
+public sealed record MoveEvidenceLocationRequest(Guid? ParentId, long ExpectedVersion);
+
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);

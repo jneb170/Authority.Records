@@ -298,6 +298,11 @@ await Shared.Infrastructure.Persistence.LegacyRoleBasis.RunAsync(
 await Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant)));
+// Once (roadmap 1.11 PR 2): the evidence permissions nobody could otherwise give an edited role, written as the previous step
+// writes its rows, and before the demo seeder.
+await Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));

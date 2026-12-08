@@ -1,0 +1,344 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Application.Evidence.Locations;
+
+/// <summary>One of the agency's evidence storage locations (roadmap 1.11, D10), in tree order with its depth (0 at the top, as a unit's).</summary>
+/// <param name="LabelBarcode">What its label's barcode encodes: <c>LOC:</c> and the code.</param>
+public sealed record EvidenceLocationDto(
+    Guid Id,
+    Guid? ParentId,
+    string Code,
+    string Name,
+    EvidenceLocationKind Kind,
+    bool IsTemporary,
+    string? Address,
+    bool IsActive,
+    int SortOrder,
+    int Depth,
+    string LabelBarcode,
+    long Version);
+
+/// <summary>What seeding the evidence defaults added to the agency: none of each when it already had them.</summary>
+/// <param name="LocationsCreated">The starter locations created (none when the agency had any location).</param>
+/// <param name="PicklistsSeeded">The evidence picklists given their default items (only those the agency had no item of).</param>
+public sealed record EvidenceDefaultsSeeded(int LocationsCreated, IReadOnlyList<string> PicklistsSeeded);
+
+/// <summary>
+/// The active agency's evidence storage locations (roadmap 1.11, D10), parents before children, each level by its order and
+/// code. The same for every scope of <c>evidence.read</c>: a location holds no item of its own (item counts come with the
+/// items, from 1.11 PR 3a).
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetEvidenceLocationsQuery(bool IncludeInactive = false) : IRequest<IReadOnlyList<EvidenceLocationDto>>;
+
+/// <summary>
+/// Adds a storage location under <paramref name="ParentId"/>, or at the top of the agency's tree. Returns its id. The audit row
+/// leaves out a facility's address, a value someone typed (the spec's "What rows hold").
+/// </summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record CreateEvidenceLocationCommand(
+    string Code, string Name, EvidenceLocationKind Kind, bool IsTemporary, [property: AuditRedact(AuditMask.Omit)] string? Address, int SortOrder,
+    Guid? ParentId) : IRequest<Guid>;
+
+/// <summary>
+/// Changes a location's code, name, kind, temporary flag, address and order (roadmap 1.11, D10); its place in the tree changes
+/// only by <see cref="MoveEvidenceLocationCommand"/>. <paramref name="ExpectedVersion"/> is the version the editor loaded;
+/// returns the new one.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record UpdateEvidenceLocationCommand(
+    Guid LocationId, string Code, string Name, EvidenceLocationKind Kind, bool IsTemporary, [property: AuditRedact(AuditMask.Omit)] string? Address,
+    int SortOrder, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>
+/// Moves a location, with everything beneath it, under <paramref name="ParentId"/> or to the top (roadmap 1.11, D10). Refused
+/// while it or a location beneath it holds items. Returns the new version.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record MoveEvidenceLocationCommand(Guid LocationId, Guid? ParentId, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>Deactivates a location; refused while it or a location beneath it holds items, or a location beneath it is active.</summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record DeactivateEvidenceLocationCommand(Guid LocationId) : IRequest;
+
+/// <summary>Reactivates a location; refused while the location above it is inactive.</summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record ReactivateEvidenceLocationCommand(Guid LocationId) : IRequest;
+
+/// <summary>
+/// Gives an existing agency the evidence defaults it has none of (roadmap 1.11, D10 and its picklists table): the starter
+/// location tree when it has no location, and the default items of each evidence picklist it has no item of. A new agency gets
+/// both from its setup (1.26). Running it again adds nothing.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceManage)]
+[Audited(AuditKind.Admin)]
+public sealed record SeedEvidenceDefaultsCommand : IRequest<EvidenceDefaultsSeeded>;
+
+public sealed class CreateEvidenceLocationValidator : AbstractValidator<CreateEvidenceLocationCommand>
+{
+    public CreateEvidenceLocationValidator()
+    {
+        RuleFor(c => c.Code).NotEmpty().MaximumLength(EvidenceStorageLocation.CodeMaxLength)
+            .Must(c => EvidenceStorageLocation.NormalizeCode(c) is not null)
+            .WithMessage($"A location code is 1 to {EvidenceStorageLocation.CodeMaxLength} letters, digits and dashes.");
+        RuleFor(c => c.Name).NotEmpty().MaximumLength(EvidenceStorageLocation.NameMaxLength);
+        RuleFor(c => c.Kind).IsInEnum();
+        RuleFor(c => c.Address).MaximumLength(EvidenceStorageLocation.AddressMaxLength);
+        RuleFor(c => c.SortOrder).InclusiveBetween(0, EvidenceStorageLocation.MaxSortOrder);
+    }
+}
+
+public sealed class UpdateEvidenceLocationValidator : AbstractValidator<UpdateEvidenceLocationCommand>
+{
+    public UpdateEvidenceLocationValidator()
+    {
+        RuleFor(c => c.LocationId).NotEmpty();
+        RuleFor(c => c.Code).NotEmpty().MaximumLength(EvidenceStorageLocation.CodeMaxLength)
+            .Must(c => EvidenceStorageLocation.NormalizeCode(c) is not null)
+            .WithMessage($"A location code is 1 to {EvidenceStorageLocation.CodeMaxLength} letters, digits and dashes.");
+        RuleFor(c => c.Name).NotEmpty().MaximumLength(EvidenceStorageLocation.NameMaxLength);
+        RuleFor(c => c.Kind).IsInEnum();
+        RuleFor(c => c.Address).MaximumLength(EvidenceStorageLocation.AddressMaxLength);
+        RuleFor(c => c.SortOrder).InclusiveBetween(0, EvidenceStorageLocation.MaxSortOrder);
+        RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
+    }
+}
+
+public sealed class MoveEvidenceLocationValidator : AbstractValidator<MoveEvidenceLocationCommand>
+{
+    public MoveEvidenceLocationValidator()
+    {
+        RuleFor(c => c.LocationId).NotEmpty();
+        RuleFor(c => c.ParentId).NotEqual(c => c.LocationId).WithMessage("A location cannot be placed under itself.");
+        RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
+    }
+}
+
+/// <summary>Rules the location handlers share: the agency's locations, unique codes, and what a location holds.</summary>
+internal static class EvidenceLocationRules
+{
+    internal const string ChangedMeanwhile = "Someone else changed this location at the same time. Reload the locations and try again.";
+    internal const string CodeTakenCode = "evidence-location.code-taken";
+
+    public static Guid RequireAgency(ITenantProvider tenant)
+    {
+        var agencyId = tenant.GetAgencyId();
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException("Choose an agency before changing its storage locations.");
+        return agencyId;
+    }
+
+    /// <summary>The agency's location, or "Evidence location record not found.": another agency's is never found.</summary>
+    public static async Task<EvidenceStorageLocation> FindAsync(
+        IApplicationDbContext db, Guid agencyId, Guid locationId, CancellationToken cancellationToken)
+        => await db.EvidenceStorageLocations.FirstOrDefaultAsync(l => l.Id == locationId && l.AgencyId == agencyId, cancellationToken)
+           ?? throw new InvalidOperationException("Evidence location record not found.");
+
+    /// <summary>
+    /// Refuses a code another location of the agency already has, active or not: an old label must never scan as another place
+    /// (the unique index holds it too).
+    /// </summary>
+    public static async Task EnsureCodeFreeAsync(
+        IApplicationDbContext db, Guid agencyId, Guid? locationId, string code, CancellationToken cancellationToken)
+    {
+        var normalized = EvidenceStorageLocation.NormalizeCode(code);
+        if (normalized is null)
+            return; // The domain refuses it with its own message.
+        if (await db.EvidenceStorageLocations.AnyAsync(l => l.AgencyId == agencyId && l.Code == normalized && l.Id != locationId, cancellationToken))
+            throw new DomainException(CodeTakenCode, $"The code {normalized} is already used by another storage location of the agency, active or not.");
+    }
+
+    /// <summary>
+    /// Saves a location whose code was checked free: when another request took the code first, the unique index refuses the
+    /// save, and that is the code-taken refusal, not a server error.
+    /// </summary>
+    public static async Task SaveWithCodeAsync(
+        IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation location, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            await EnsureCodeFreeAsync(db, agencyId, location.Id, location.Code, cancellationToken);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Whether the location, or one beneath it, holds an evidence item now (D10). No evidence item exists before 1.11 PR 3a,
+    /// which adds the items and counts them here; until then no location holds one.
+    /// </summary>
+    public static Task<bool> HoldsItemsAsync(EvidenceStorageLocation location, CancellationToken cancellationToken)
+        => Task.FromResult(false);
+
+    /// <summary>The agency's locations beneath <paramref name="location"/> (by path), tracked so a move can rewrite their paths.</summary>
+    public static Task<List<EvidenceStorageLocation>> DescendantsAsync(
+        IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation location, CancellationToken cancellationToken)
+    {
+        var path = location.Path;
+        return db.EvidenceStorageLocations
+            .Where(l => l.AgencyId == agencyId && l.Id != location.Id && l.Path.StartsWith(path))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Locations in tree order: parents before children, each level by order, then code.</summary>
+    public static IEnumerable<EvidenceStorageLocation> InTreeOrder(IReadOnlyCollection<EvidenceStorageLocation> locations)
+    {
+        var byParent = locations.ToLookup(l => l.ParentId);
+        var present = locations.Select(l => l.Id).ToHashSet();
+        // The roots of what was read: the top of the tree, and any location whose parent was not read (an inactive parent left out).
+        var stack = new Stack<EvidenceStorageLocation>(
+            Ordered(locations.Where(l => l.ParentId is null || !present.Contains(l.ParentId.Value))).Reverse());
+        while (stack.Count > 0)
+        {
+            var next = stack.Pop();
+            yield return next;
+            foreach (var child in Ordered(byParent[next.Id]).Reverse())
+                stack.Push(child);
+        }
+    }
+
+    private static IEnumerable<EvidenceStorageLocation> Ordered(IEnumerable<EvidenceStorageLocation> siblings)
+        => siblings.OrderBy(l => l.SortOrder).ThenBy(l => l.Code, StringComparer.Ordinal);
+
+    public static EvidenceLocationDto ToDto(EvidenceStorageLocation l) => new(
+        l.Id, l.ParentId, l.Code, l.Name, l.Kind, l.IsTemporary, l.Address, l.IsActive, l.SortOrder, l.Depth - 1, l.LabelBarcode, l.Version);
+}
+
+public sealed class GetEvidenceLocationsHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<GetEvidenceLocationsQuery, IReadOnlyList<EvidenceLocationDto>>
+{
+    public async Task<IReadOnlyList<EvidenceLocationDto>> Handle(GetEvidenceLocationsQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = tenant.GetAgencyId();
+        var locations = await db.EvidenceStorageLocations.AsNoTracking()
+            .Where(l => l.AgencyId == agencyId && (request.IncludeInactive || l.IsActive))
+            .ToListAsync(cancellationToken);
+        return EvidenceLocationRules.InTreeOrder(locations).Select(EvidenceLocationRules.ToDto).ToList();
+    }
+}
+
+public sealed class CreateEvidenceLocationHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<CreateEvidenceLocationCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateEvidenceLocationCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var parent = request.ParentId is { } parentId
+            ? await EvidenceLocationRules.FindAsync(db, agencyId, parentId, cancellationToken)
+            : null;
+        await EvidenceLocationRules.EnsureCodeFreeAsync(db, agencyId, null, request.Code, cancellationToken);
+
+        var location = EvidenceStorageLocation.Create(tenant.GetJurisdictionId(), agencyId, request.Code, request.Name, request.Kind,
+            request.IsTemporary, request.Address, request.SortOrder, parent);
+        db.EvidenceStorageLocations.Add(location);
+        await EvidenceLocationRules.SaveWithCodeAsync(db, agencyId, location, cancellationToken);
+        return location.Id;
+    }
+}
+
+public sealed class UpdateEvidenceLocationHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<UpdateEvidenceLocationCommand, long>
+{
+    public async Task<long> Handle(UpdateEvidenceLocationCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var location = await EvidenceLocationRules.FindAsync(db, agencyId, request.LocationId, cancellationToken);
+        if (location.Version != request.ExpectedVersion)
+            throw new InvalidOperationException(EvidenceLocationRules.ChangedMeanwhile);
+        await EvidenceLocationRules.EnsureCodeFreeAsync(db, agencyId, location.Id, request.Code, cancellationToken);
+
+        location.Update(request.Code, request.Name, request.Kind, request.IsTemporary, request.Address, request.SortOrder);
+        await EvidenceLocationRules.SaveWithCodeAsync(db, agencyId, location, cancellationToken);
+        return location.Version;
+    }
+}
+
+public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<MoveEvidenceLocationCommand, long>
+{
+    public async Task<long> Handle(MoveEvidenceLocationCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var location = await EvidenceLocationRules.FindAsync(db, agencyId, request.LocationId, cancellationToken);
+        if (location.Version != request.ExpectedVersion)
+            throw new InvalidOperationException(EvidenceLocationRules.ChangedMeanwhile);
+        var parent = request.ParentId is { } parentId
+            ? await EvidenceLocationRules.FindAsync(db, agencyId, parentId, cancellationToken)
+            : null;
+        if (parent?.Id == location.ParentId)
+            return location.Version;
+
+        var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
+        location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
+        await db.SaveChangesAsync(cancellationToken);
+        return location.Version;
+    }
+}
+
+public sealed class DeactivateEvidenceLocationHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<DeactivateEvidenceLocationCommand>
+{
+    public async Task Handle(DeactivateEvidenceLocationCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var location = await EvidenceLocationRules.FindAsync(db, agencyId, request.LocationId, cancellationToken);
+        var hasActiveChildren = await db.EvidenceStorageLocations
+            .AnyAsync(l => l.AgencyId == agencyId && l.ParentId == location.Id && l.IsActive, cancellationToken);
+        location.Deactivate(hasActiveChildren, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ReactivateEvidenceLocationHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<ReactivateEvidenceLocationCommand>
+{
+    public async Task Handle(ReactivateEvidenceLocationCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var location = await EvidenceLocationRules.FindAsync(db, agencyId, request.LocationId, cancellationToken);
+        var parent = location.ParentId is { } parentId
+            ? await EvidenceLocationRules.FindAsync(db, agencyId, parentId, cancellationToken)
+            : null;
+        location.Reactivate(parent);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class SeedEvidenceDefaultsHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<SeedEvidenceDefaultsCommand, EvidenceDefaultsSeeded>
+{
+    public async Task<EvidenceDefaultsSeeded> Handle(SeedEvidenceDefaultsCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = EvidenceLocationRules.RequireAgency(tenant);
+        var seeded = await EvidenceDefaults.AddMissingAsync(db, tenant.GetJurisdictionId(), agencyId, cancellationToken);
+        if (seeded.LocationsCreated == 0 && seeded.PicklistsSeeded.Count == 0)
+            return seeded;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Another request seeded the same defaults at the same moment (the unique indexes on code and picklist value).
+            throw new DomainException(EvidenceDefaults.ChangedMeanwhileCode,
+                "The agency's evidence defaults were being added at the same time. Seed them again: only what is still missing is added.", ex);
+        }
+        return seeded;
+    }
+}

@@ -1,0 +1,304 @@
+using System.Text.RegularExpressions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Evidence;
+
+/// <summary>
+/// The fixed retention classes of evidence (roadmap 1.11, D12): the kinds of evidence the law and the separation rules name,
+/// so fixed in code, not a setting. An item's class is the one <see cref="ConfigurationKeys.EvidenceCategoryClasses"/> gives its
+/// category, raised by the item's own facts (from 1.11 PR 3a). Stored by name in settings.
+/// </summary>
+public static class EvidenceRetentionClasses
+{
+    public const string General = "General";
+    public const string Firearm = "Firearm";
+    public const string Weapon = "Weapon";
+    public const string Contraband = "Contraband";
+    public const string Drugs = "Drugs";
+    public const string Currency = "Currency";
+    public const string Biological = "Biological";
+    public const string SexualAssaultKit = "SexualAssaultKit";
+    public const string DigitalMedia = "DigitalMedia";
+
+    /// <summary>A list setting that names no class.</summary>
+    public const string None = "None";
+
+    public static readonly IReadOnlyList<string> All =
+        [General, Firearm, Weapon, Contraband, Drugs, Currency, Biological, SexualAssaultKit, DigitalMedia];
+
+    public static string Label(string code) => code switch
+    {
+        General => "General evidence",
+        Firearm => "Firearms",
+        Weapon => "Other weapons",
+        Contraband => "Contraband (prohibited items)",
+        Drugs => "Drugs",
+        Currency => "Currency",
+        Biological => "Biological evidence",
+        SexualAssaultKit => "Sexual assault kits",
+        DigitalMedia => "Digital media",
+        _ => code,
+    };
+
+    /// <summary>The class named <paramref name="value"/> in any letter case, or null.</summary>
+    public static string? Find(string? value)
+        => All.FirstOrDefault(c => string.Equals(c, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Parses a comma-separated list of classes, or <see cref="None"/>, matched without regard to case; the classes come back in
+    /// <see cref="All"/> order, each once.
+    /// </summary>
+    public static bool TryParseList(string? value, out IReadOnlyList<string> codes, out string? error)
+    {
+        codes = [];
+        error = null;
+
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            error = $"give a comma-separated list of {string.Join(", ", All)}, or {None}.";
+            return false;
+        }
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var parsed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in trimmed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (Find(part) is not { } code)
+            {
+                error = $"'{part}' is not a retention class. Use {string.Join(", ", All)}, or {None}.";
+                return false;
+            }
+            parsed.Add(code);
+        }
+
+        codes = All.Where(parsed.Contains).ToList();
+        return true;
+    }
+}
+
+/// <summary>
+/// Values for <see cref="ConfigurationKeys.EvidenceIntakeWitness"/> (roadmap 1.11, D5): the classes whose submission names a
+/// second person present, who confirms in their own session before a custodian may accept the item.
+/// </summary>
+public static class EvidenceIntakeWitness
+{
+    /// <summary>Two-person counts of cash and drugs: common policy (the spec's settings table).</summary>
+    public static readonly IReadOnlyList<string> Default = [EvidenceRetentionClasses.Drugs, EvidenceRetentionClasses.Currency];
+
+    /// <summary>The stored default, in <see cref="EvidenceRetentionClasses.All"/> order.</summary>
+    public static string DefaultValue => string.Join(",", Default);
+
+    /// <summary>The agency's classes, or <see cref="Default"/> when the value is unset or cannot be read.</summary>
+    public static IReadOnlyList<string> FromSetting(string? value) =>
+        value is not null && EvidenceRetentionClasses.TryParseList(value, out var codes, out _) ? codes : Default;
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.EvidenceTagSource"/> (roadmap 1.11, D3).</summary>
+public static class EvidenceTagSources
+{
+    /// <summary>The next number from <see cref="ConfigurationKeys.EvidenceTagFormat"/>. The default.</summary>
+    public const string Generated = "Generated";
+
+    /// <summary>The number printed on the agency's pre-numbered bag, typed or scanned.</summary>
+    public const string PrePrinted = "PrePrinted";
+
+    public const string Default = Generated;
+
+    public static readonly IReadOnlyList<string> All = [Generated, PrePrinted];
+
+    /// <summary>The source an agency's stored value means; unset or unknown is the default.</summary>
+    public static string FromSetting(string? value)
+        => All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.Ordinal)) ?? Default;
+}
+
+/// <summary>
+/// The rules of an evidence tag number (roadmap 1.11, D3 and D10). A tag names one item for ever, is printed on a bag and
+/// cited in court, and travels in a URL (<c>/evidence/by-tag/{tag}</c>): so it is letters, digits and dashes only, which also
+/// keeps it from ever being read as a location label (<c>LOC:</c> and a code).
+/// </summary>
+public static partial class EvidenceTags
+{
+    public const int MinLength = 4;
+    public const int MaxLength = 30;
+
+    [GeneratedRegex("^[A-Z0-9-]+$")]
+    private static partial Regex TagShape();
+
+    [GeneratedRegex("x+", RegexOptions.IgnoreCase)]
+    private static partial Regex SequenceRun();
+
+    /// <summary>
+    /// Null when <paramref name="template"/> can number evidence tags, otherwise why not. As a record number format (the year,
+    /// <c>yyyy</c> or <c>yy</c>; <c>mm</c>; <c>dd</c>; one run of <c>x</c> for the sequence), and besides those, only capital
+    /// letters, digits and dashes, so a generated tag has the shape a pre-printed one has and never holds a colon (D10). From 4
+    /// to 30 characters: every token keeps its length, so the tag has the format's length while the sequence fits its run.
+    /// </summary>
+    public static string? FormatProblem(string? template)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+            return "a format is required.";
+        if (template.Length < MinLength || template.Length > MaxLength)
+            return $"a tag format is {MinLength} to {MaxLength} characters long.";
+        var runs = SequenceRun().Matches(template).Count;
+        if (runs == 0)
+            return "a format needs a run of x for the sequence number, for example EV-yyyy-xxxxxx.";
+        if (runs > 1)
+            return "a format can have only one run of x, which becomes the sequence number; any other x would be replaced by digits too.";
+        if (!template.Contains("yy", StringComparison.Ordinal))
+            return "a format needs the year (yyyy or yy), because the sequence restarts every year and tags would repeat.";
+        var literal = SequenceRun().Replace(template.Replace("yyyy", "").Replace("yy", "").Replace("mm", "").Replace("dd", ""), "");
+        if (literal.Length > 0 && !TagShape().IsMatch(literal))
+            return "besides yyyy, yy, mm, dd and the run of x, a tag format holds only capital letters, digits and dashes, so a tag " +
+                   "can travel in a link and is never read as a location label.";
+        return null;
+    }
+
+    /// <summary>The format the tag generator uses: a stored format that passes <see cref="FormatProblem"/>, trimmed, else the default.</summary>
+    public static string FormatFromSetting(string? stored)
+    {
+        var trimmed = stored?.Trim();
+        return trimmed is not null && FormatProblem(trimmed) is null ? trimmed : ConfigurationKeys.DefaultEvidenceTagFormat;
+    }
+
+    /// <summary>
+    /// The tag typed or scanned for a pre-printed bag, upper-cased and trimmed, or null when it is not 4 to 30 letters, digits and
+    /// dashes (D3).
+    /// </summary>
+    public static string? NormalizePrePrinted(string? tag)
+    {
+        var normalized = tag?.Trim().ToUpperInvariant();
+        return normalized is { Length: >= MinLength and <= MaxLength } && TagShape().IsMatch(normalized) ? normalized : null;
+    }
+}
+
+/// <summary>
+/// Values for <see cref="ConfigurationKeys.EvidenceCategoryClasses"/> (roadmap 1.11, D12 and D27): the retention class of each
+/// value of the agency's <c>EvidenceCategory</c> picklist, written <c>Value=Class</c>, comma-separated. A category the value
+/// does not map is <see cref="EvidenceRetentionClasses.General"/>. The class is not stored in the picklist value, because values
+/// are unique within a picklist and many categories share a class.
+/// </summary>
+public static class EvidenceCategoryClasses
+{
+    /// <summary>The longest stored value: the agency configuration column.</summary>
+    public const int MaxValueLength = 4000;
+
+    /// <summary>A mapping that maps nothing: every category is <see cref="EvidenceRetentionClasses.General"/>.</summary>
+    public const string None = "None";
+
+    /// <summary>The longest picklist value (<c>PicklistItems.Value</c>).</summary>
+    public const int MaxCategoryLength = 100;
+
+    /// <summary>The classes of the starter categories (the picklist defaults); the rest of those defaults are General.</summary>
+    public static readonly IReadOnlyList<(string Category, string Class)> Default =
+    [
+        (EvidenceCategories.Firearm, EvidenceRetentionClasses.Firearm),
+        (EvidenceCategories.KnifeOrOtherWeapon, EvidenceRetentionClasses.Weapon),
+        (EvidenceCategories.ProhibitedItem, EvidenceRetentionClasses.Contraband),
+        (EvidenceCategories.Drugs, EvidenceRetentionClasses.Drugs),
+        (EvidenceCategories.DrugParaphernalia, EvidenceRetentionClasses.Drugs),
+        (EvidenceCategories.Currency, EvidenceRetentionClasses.Currency),
+        (EvidenceCategories.BiologicalSample, EvidenceRetentionClasses.Biological),
+        (EvidenceCategories.BloodOrUrineKit, EvidenceRetentionClasses.Biological),
+        (EvidenceCategories.SexualAssaultKit, EvidenceRetentionClasses.SexualAssaultKit),
+        (EvidenceCategories.DigitalMedia, EvidenceRetentionClasses.DigitalMedia),
+    ];
+
+    /// <summary>The stored default.</summary>
+    public static string DefaultValue => Write(Default);
+
+    /// <summary>
+    /// Parses <c>Value=Class</c> pairs, or <see cref="None"/>. Categories are matched without regard to case (a picklist value is
+    /// unique in any case) and may each be named once; classes are any of <see cref="EvidenceRetentionClasses.All"/>.
+    /// </summary>
+    public static bool TryParse(string? value, out IReadOnlyList<(string Category, string Class)> mapping, out string? error)
+    {
+        mapping = [];
+        error = null;
+
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            error = $"give Category=Class pairs separated by commas, for example Firearm=Firearm,Currency=Currency, or {None}.";
+            return false;
+        }
+        if (trimmed.Length > MaxValueLength)
+        {
+            error = $"the mapping can be at most {MaxValueLength} characters.";
+            return false;
+        }
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var pairs = new List<(string Category, string Class)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in trimmed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = part.IndexOf('=');
+            var category = equals < 0 ? part : part[..equals].Trim();
+            var className = equals < 0 ? null : part[(equals + 1)..].Trim();
+            if (className is null || category.Length is 0 or > MaxCategoryLength || category.Any(char.IsControl))
+            {
+                error = $"'{part}' is not Category=Class: the category is an EvidenceCategory picklist value, at most {MaxCategoryLength} characters.";
+                return false;
+            }
+            if (EvidenceRetentionClasses.Find(className) is not { } code)
+            {
+                error = $"'{className}' is not a retention class. Use {string.Join(", ", EvidenceRetentionClasses.All)}.";
+                return false;
+            }
+            if (!seen.Add(category))
+            {
+                error = $"the category {category} is mapped twice.";
+                return false;
+            }
+            pairs.Add((category, code));
+        }
+
+        mapping = pairs;
+        return true;
+    }
+
+    /// <summary>The stored form of a mapping: pairs in the order given, or <see cref="None"/>.</summary>
+    public static string Write(IEnumerable<(string Category, string Class)> mapping)
+    {
+        var pairs = mapping.Select(p => $"{p.Category}={p.Class}").ToList();
+        return pairs.Count == 0 ? None : string.Join(",", pairs);
+    }
+
+    /// <summary>The agency's mapping, or <see cref="Default"/> when the value is unset or cannot be read.</summary>
+    public static IReadOnlyList<(string Category, string Class)> FromSetting(string? value) =>
+        value is not null && TryParse(value, out var mapping, out _) ? mapping : Default;
+
+    /// <summary>The class <paramref name="mapping"/> gives <paramref name="category"/>; <see cref="EvidenceRetentionClasses.General"/> when unmapped.</summary>
+    public static string ClassOf(IReadOnlyList<(string Category, string Class)> mapping, string? category)
+        => mapping.FirstOrDefault(p => string.Equals(p.Category, category?.Trim(), StringComparison.OrdinalIgnoreCase)).Class
+           ?? EvidenceRetentionClasses.General;
+}
+
+/// <summary>
+/// The values of the starter <c>EvidenceCategory</c> picklist items (roadmap 1.11, its picklists table), which the default of
+/// <see cref="ConfigurationKeys.EvidenceCategoryClasses"/> maps. Agencies may rename, add and switch off categories; the value
+/// of an item never changes.
+/// </summary>
+public static class EvidenceCategories
+{
+    public const string GeneralEvidence = "GeneralEvidence";
+    public const string Ammunition = "Ammunition";
+    public const string Clothing = "Clothing";
+    public const string Documents = "Documents";
+    public const string Electronics = "Electronics";
+    public const string Jewelry = "Jewelry";
+    public const string Vehicle = "Vehicle";
+    public const string Firearm = "Firearm";
+    public const string KnifeOrOtherWeapon = "KnifeOrOtherWeapon";
+    public const string ProhibitedItem = "ProhibitedItem";
+    public const string Drugs = "Drugs";
+    public const string DrugParaphernalia = "DrugParaphernalia";
+    public const string Currency = "Currency";
+    public const string BiologicalSample = "BiologicalSample";
+    public const string BloodOrUrineKit = "BloodOrUrineKit";
+    public const string SexualAssaultKit = "SexualAssaultKit";
+    public const string DigitalMedia = "DigitalMedia";
+}

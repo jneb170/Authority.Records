@@ -95,6 +95,10 @@ public static class PicklistAdminMetadata
         PicklistTypes.WarrantCaution => "Cautions and medical conditions shown first wherever an active warrant appears. The eighteen NCIC caution codes (CMC) cannot be switched off.",
         PicklistTypes.WarrantBondType => "Kinds of bond a warrant may set.",
         PicklistTypes.WarrantAttemptResult => "What happened when an officer tried to serve a warrant.",
+        PicklistTypes.EvidenceCategory => "Kinds of evidence taken into custody. Each category's retention class (firearm, drugs, currency and the rest) is set by the EvidenceCategoryClasses setting; a category it does not list is general evidence.",
+        PicklistTypes.EvidencePackaging => "How an item of evidence is packaged when it is submitted: bags, envelopes, boxes, tamper-evident bags.",
+        PicklistTypes.EvidenceExternalParty => "Outside parties evidence is handed to: crime laboratories, courts, prosecutors, other agencies.",
+        PicklistTypes.EvidenceCheckoutPurpose => "Why an item of evidence is checked out of storage: laboratory analysis, court, an interview.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -117,6 +121,9 @@ public static class PicklistAdminMetadata
         PicklistTypes.PropertyDescription or PicklistTypes.PropertyLossType or PicklistTypes.DrugType
             or PicklistTypes.DrugMeasurement or PicklistTypes.GunType or PicklistTypes.GunMake or PicklistTypes.ArticleType
             => "mpi",
+        PicklistTypes.EvidenceCategory or PicklistTypes.EvidencePackaging or PicklistTypes.EvidenceExternalParty
+            or PicklistTypes.EvidenceCheckoutPurpose
+            => "evidence",
         PicklistTypes.OrganizationType
             => "moi",
         PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
@@ -140,6 +147,7 @@ public static class PicklistAdminMetadata
         "involvement" => "Report Involvements",
         "mvi" => "Master Vehicle Index",
         "mpi" => "Master Property Index",
+        "evidence" => "Property and Evidence",
         "moi" => "Master Organization Index",
         _ => "Other Picklists"
     };
@@ -152,6 +160,7 @@ public static class PicklistAdminMetadata
         "involvement" => "Roles an index entry can play on a report.",
         "mvi" => "Vehicle descriptors and statuses, using NCIC codes where they exist.",
         "mpi" => "Property, drug and firearm descriptors, using NIBRS and NCIC codes.",
+        "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes.",
         "moi" => "Organization types such as gangs, clubs and schools.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
     };
@@ -164,6 +173,7 @@ public static class PicklistAdminMetadata
         "involvement" => "bi bi-diagram-3",
         "mvi" => "bi bi-car-front",
         "mpi" => "bi bi-box-seam",
+        "evidence" => "bi bi-safe",
         "moi" => "bi bi-building",
         _ => "bi bi-sliders"
     };
@@ -176,6 +186,7 @@ public static class PicklistAdminMetadata
         "involvement" => "Roles",
         "mvi" => "MVI",
         "mpi" => "MPI",
+        "evidence" => "Evidence",
         "moi" => "MOI",
         _ => "Other"
     };
@@ -188,8 +199,9 @@ public static class PicklistAdminMetadata
         "involvement" => 3,
         "mvi" => 4,
         "mpi" => 5,
-        "moi" => 6,
-        _ => 7
+        "evidence" => 6,
+        "moi" => 7,
+        _ => 8
     };
 
     private static string SplitPascalCase(string value)
