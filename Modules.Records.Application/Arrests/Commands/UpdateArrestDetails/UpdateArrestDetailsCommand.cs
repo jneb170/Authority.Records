@@ -30,7 +30,8 @@ public sealed record UpdateArrestDetailsCommand(
 {
     /// <summary>
     /// The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5). Not the primary incident, sent
-    /// with every save: an unchanged one is kept as it is, and the handler checks one chosen in this save.
+    /// with every save: an unchanged one is kept as it is, and the handler reads one chosen in this save, which is enough for
+    /// the incident an arrest is linked to (the owner's decision of 8 December 2026).
     /// </summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
 }

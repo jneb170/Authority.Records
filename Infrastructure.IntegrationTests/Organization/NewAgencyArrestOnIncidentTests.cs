@@ -6,8 +6,15 @@ using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
+using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Citations.Commands.ReleaseCitationLock;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.LinkCitationToIncident;
 using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
@@ -227,10 +234,77 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
         ActAs(_secondOfficer, AgencyB, RoleNames.Officer);
         Assert.True(CurrentUserHas(Permissions.ArrestWrite));
         Assert.False(CurrentUserHas(Permissions.IncidentRead));
+        // Named by number only, the incident is found (no restriction hides it), and refused because it cannot be read: the
+        // handler alone would drop the number and make the arrest unlinked.
+        var byNumber = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new CreateArrestCommand(name, TestAgencyTime.Now.AddHours(-1), [open.Number])));
+        Assert.Equal("Incident not found.", byNumber.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), [open.Number])));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new CreateArrestCommand(name, TestAgencyTime.Now.AddHours(-1), [open.Number], PrimaryIncidentId: open.Id)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkCitationToIncidentCommand(own, open.Id)));
         Assert.False(await CitationLinkedAsync(own, open.Id));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(0, await db.Arrests.IgnoreQueryFilters().CountAsync(a => a.AgencyId == AgencyB && a.CreatedBy == _secondOfficer));
+            Assert.Equal(1, await db.Citations.IgnoreQueryFilters().CountAsync(c => c.AgencyId == AgencyB && c.CreatedBy == _secondOfficer));
+        }
+    }
+
+    [Fact]
+    public async Task The_arrest_and_citation_pages_link_and_unlink_another_officers_report_and_choose_it_as_the_primary()
+    {
+        await NewAgencyAsync();
+        var report = await ReportByFirstOfficerAsync();
+        var other = await ReportByFirstOfficerAsync();
+        var hidden = await ReportByFirstOfficerAsync();
+        ActAs(_supervisor, AgencyB, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, hidden.Id, RestrictionCategories.Sensitive, "Officer involved."));
+
+        // The second officer's own arrest, made before the report numbers were known, saved from its page as the pages and
+        // PUT /api/v1/arrests/{id} send it.
+        ActAs(_secondOfficer, AgencyB, RoleNames.Officer);
+        var arrestId = await ArrestAsync();
+        var arrest = (await Send(new GetArrestByIdQuery(arrestId)))!;
+        SaveArrestPageCommand Page(Guid? primary, Guid[]? add = null, Guid[]? remove = null) => new(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
+            PrimaryIncidentId: primary, IncidentIdsToAdd: add, IncidentIdsToRemove: remove);
+        await Send(new AcquireArrestLockCommand(arrestId));
+        await Send(Page(report.Id, add: [other.Id]));
+        Assert.True(await ArrestLinkedAsync(arrestId, report.Id));
+        Assert.True(await ArrestLinkedAsync(arrestId, other.Id));
+        await Send(Page(report.Id, remove: [other.Id]));
+        Assert.False(await ArrestLinkedAsync(arrestId, other.Id));
+        // A report they cannot read is not found, as an added incident or as the primary one.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Page(report.Id, add: [hidden.Id])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Page(hidden.Id)));
+        Assert.False(await ArrestLinkedAsync(arrestId, hidden.Id));
+
+        // The details save choosing the other report as the primary one, then the first report unlinked.
+        await Send(new UpdateArrestDetailsCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
+            PrimaryIncidentId: other.Id));
+        Assert.Equal(other.Id, (await Send(new GetArrestByIdQuery(arrestId)))!.PrimaryIncidentId);
+        await Send(new UnlinkArrestFromIncidentCommand(arrestId, report.Id));
+        Assert.False(await ArrestLinkedAsync(arrestId, report.Id));
+        await Send(new ReleaseArrestLockCommand(arrestId));
+
+        // The same on the citation's page.
+        var citationId = await CitationAsync();
+        Citation citation;
+        await using (var db = CreateDb())
+            citation = await db.Citations.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == citationId);
+        SaveCitationPageCommand CitationPage(Guid[]? add = null, Guid[]? remove = null) => new(
+            citationId, citation.DefendantNameId, citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum,
+            IncidentIdsToAdd: add, IncidentIdsToRemove: remove);
+        await Send(new AcquireCitationLockCommand(citationId));
+        await Send(CitationPage(add: [report.Id]));
+        Assert.True(await CitationLinkedAsync(citationId, report.Id));
+        await Send(CitationPage(remove: [report.Id]));
+        Assert.False(await CitationLinkedAsync(citationId, report.Id));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(CitationPage(add: [hidden.Id])));
+        Assert.False(await CitationLinkedAsync(citationId, hidden.Id));
+        await Send(new ReleaseCitationLockCommand(citationId));
     }
 
     [Fact]
