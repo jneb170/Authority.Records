@@ -43,7 +43,9 @@ public sealed record AgencySetupChoices(
 /// <summary>What applying an agency's defaults wrote: nothing when everything was already there.</summary>
 /// <param name="SettingsWritten">The setting keys stored.</param>
 /// <param name="PicklistsSeeded">The picklists given their default items.</param>
-public sealed record AgencyDefaultsResult(Guid AgencyId, IReadOnlyList<string> SettingsWritten, IReadOnlyList<string> PicklistsSeeded);
+/// <param name="EvidenceLocationsSeeded">The starter evidence storage locations created: a new agency's only (roadmap 1.11, D10).</param>
+public sealed record AgencyDefaultsResult(
+    Guid AgencyId, IReadOnlyList<string> SettingsWritten, IReadOnlyList<string> PicklistsSeeded, int EvidenceLocationsSeeded = 0);
 
 /// <summary>
 /// Writes an agency's defaults (roadmap 1.26), shared by <see cref="SetUpAgencyCommand"/>,
@@ -55,6 +57,9 @@ public sealed record AgencyDefaultsResult(Guid AgencyId, IReadOnlyList<string> S
 /// setting is left unset, so it follows its default;</item>
 /// <item>the default items of each picklist that is not an official code table and has no items in the agency yet (the
 /// rule the picklists already follow when first read), so a list the agency has shaped is never added to;</item>
+/// <item>for a new agency, the starter evidence storage locations (roadmap 1.11, D10); an existing agency adds them with
+/// <c>evidence.manage</c> (<see cref="Evidence.Locations.SeedEvidenceDefaultsCommand"/>), as its locations are its evidence
+/// custodians' to shape;</item>
 /// <item>nothing for roles (an agency with no stored role has the default permissions) and no charges (a Texas agency
 /// loads the DPS list from the Charges page, under its own permission).</item>
 /// </list>
@@ -131,7 +136,17 @@ public static class AgencyDefaults
         }
 
         var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, cancellationToken);
-        if (written.Count == 0 && seeded.Count == 0)
+        var locations = 0;
+        if (newAgency && !await db.EvidenceStorageLocations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AnyAsync(l => l.JurisdictionId == jurisdictionId && l.AgencyId == agencyId, cancellationToken))
+        {
+            foreach (var location in Evidence.Locations.EvidenceDefaults.CreateStarterTree(jurisdictionId, agencyId))
+            {
+                db.EvidenceStorageLocations.Add(location);
+                locations++;
+            }
+        }
+        if (written.Count == 0 && seeded.Count == 0 && locations == 0)
             return new AgencyDefaultsResult(agencyId, [], []);
 
         // The agency's own trail starts with what setup applied, on its first setting.
@@ -152,7 +167,7 @@ public static class AgencyDefaults
             throw new DomainException(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
                 "The agency's configuration changed while its defaults were being applied. Apply them again: only what is still missing is written.", ex);
         }
-        return new AgencyDefaultsResult(agencyId, written, seeded);
+        return new AgencyDefaultsResult(agencyId, written, seeded, locations);
     }
 
     /// <summary>The picklists setup gives their default items: every one with defaults that is not an official code table.</summary>

@@ -17,10 +17,11 @@ internal static class DemoModules
     /// <summary>
     /// Modules built on the server but with no screens yet: always switched off for the demo agency, whatever
     /// <see cref="ConfigKey"/> says, so a visitor never meets a module they cannot use. Remove a key when its screens
-    /// merge. Empty: Warrants (roadmap 1.16) left the list with their React screens (PR 5), Reports (roadmap 1.21) with
-    /// theirs (PR 6), and Records release (roadmap 1.19) is on with its screens (PR 5) and its seeded requests.
+    /// merge. Warrants (roadmap 1.16) left the list with their React screens (PR 5), Reports (roadmap 1.21) with theirs
+    /// (PR 6), and Records release (roadmap 1.19) is on with its screens (PR 5) and its seeded requests. Property and evidence
+    /// (roadmap 1.11) is on it until its React screens (its PR 9).
     /// </summary>
-    public static readonly IReadOnlyList<string> WithoutScreens = [];
+    public static readonly IReadOnlyList<string> WithoutScreens = [ModuleCatalog.Evidence];
 
     /// <summary>The modules the demo agency has switched off: those configured, and those without screens.</summary>
     public static IReadOnlyList<string> Disabled(string? value) => [.. Parse(value).Union(WithoutScreens, StringComparer.Ordinal)];

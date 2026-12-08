@@ -59,14 +59,26 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(RoleNames.Agency.Select(RoleNames.DisplayName),
             roles.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("displayName").GetString()));
         // The test agency had data before the default role set (1.3 PR 6, D26): its eight older roles are kept on their legacy
-        // basis, shown as changed, with every grant agency-wide, as every role stored before scopes is (D24).
+        // basis, shown as changed, with every grant it held then agency-wide, as every role stored before scopes is (D24). A
+        // permission added to its default since (the Officer's evidence.read@own, roadmap 1.11) comes at the default's scope.
         foreach (var role in roles.GetProperty("roles").EnumerateArray()
                      .Where(r => RoleNames.BeforeDefaultRoleSet.Contains(r.GetProperty("name").GetString()!)))
         {
             Assert.Equal("Legacy", role.GetProperty("basis").GetString());
             Assert.True(role.GetProperty("isCustomized").GetBoolean());
-            Assert.All(role.GetProperty("grants").EnumerateArray(), g => Assert.Equal("agency", g.GetProperty("scope").GetString()));
+            var name = role.GetProperty("name").GetString()!;
+            Assert.All(role.GetProperty("grants").EnumerateArray(), g =>
+            {
+                var permission = g.GetProperty("permission").GetString()!;
+                var expected = RolePermissions.Legacy(name).Contains(permission)
+                    ? PermissionScope.Agency
+                    : RolePermissions.ScopeFor(name, permission);
+                Assert.Equal(PermissionScopes.NameOf(expected), g.GetProperty("scope").GetString());
+            });
         }
+        Assert.Contains(roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == RoleNames.Officer)
+            .GetProperty("grants").EnumerateArray(), g =>
+            g.GetProperty("permission").GetString() == Permissions.EvidenceRead && g.GetProperty("scope").GetString() == "own");
         // The roles PR 6 added follow their defaults, scopes included.
         var internalAffairs = roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == RoleNames.InternalAffairs);
         Assert.Equal(JsonValueKind.Null, internalAffairs.GetProperty("basis").ValueKind);

@@ -75,7 +75,9 @@ investigations supervisor, not the patrol supervisor; a dispatcher reads the ind
 `record.restrict` with `restricted.internal` and `restricted.sensitive`, so it can lift Internal and Sensitive and mark
 Internal on a sensitive record (the owner's decision of 8 December 2026), while Command sees Internal records and marks
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
-audit log only; the evidence technician reads until 1.11 adds custody. An agency that had data before PR 6 keeps each of
+audit log only, and evidence audits since 1.11; the evidence technician is the evidence custodian (1.11 PR 2: `evidence.read`,
+`intake`, `custody`, `manage`; see "Evidence custody" in `ARCHITECTURE.md` for every role's evidence grants, the three
+restricted-access ones and the officer's `evidence.read@own`). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
 agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
@@ -391,7 +393,7 @@ take a database context. Tamper evidence, retention and audit search are later s
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No tamper evidence or retention for the audit trail yet (1.4 PR 5) | Every request, refusal, sign-in and account change is recorded (1.4 PR 3 to 4c), but an altered or deleted row is not detected, and access rows have no stated retention |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
-| No evidence custodian role | Waits for the evidence module (1.11) and its permissions |
+| Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the
