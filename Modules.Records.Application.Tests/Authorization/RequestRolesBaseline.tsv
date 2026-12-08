@@ -3,6 +3,11 @@ Modules.Records.Application.Admin.Commands.SetAuditSettings.SetAuditSettingsComm
 Modules.Records.Application.Admin.Queries.GetAuditLogs.GetJurisdictionAuditLogsQuery	Admin,Auditor,Command	audit
 Modules.Records.Application.Admin.Queries.GetAuditLogs.GetSuperAuditLogsQuery	Super	-
 Modules.Records.Application.Admin.Queries.GetAuditSettings.GetAuditSettingsQuery	Admin	audit
+Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert.AcknowledgeAuditAlertCommand	Admin	audit
+Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert.AcknowledgeSuperAuditAlertCommand	Super	-
+Modules.Records.Application.Admin.Commands.VerifyAuditIntegrity.VerifyAuditIntegrityCommand	Admin,Auditor,Command	audit
+Modules.Records.Application.Admin.Queries.GetAuditStatus.GetAuditStatusQuery	Admin,Auditor,Command	audit
+Modules.Records.Application.Admin.Queries.GetAuditStatus.GetSuperAuditStatusQuery	Super	-
 Modules.Records.Application.Arrests.Commands.AcquireArrestLock.AcquireArrestLockCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.ArchiveArrest.ArchiveArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.CloseArrest.CloseArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests

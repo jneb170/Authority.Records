@@ -40,7 +40,8 @@ public sealed class CircuitCloseRegistrationTests(ApiTestHost host) : IClassFixt
             circuit.ServiceProvider.GetRequiredService<CircuitClientAddress>().Set("203.0.113.9");
             writer = circuit.ServiceProvider.GetRequiredService<IAuditWriter>();
         }
-        Assert.Equal("AppDbContextAuditWriter", writer.GetType().Name);
+        // The host's writer, which opens an alert when a row cannot be written (roadmap 1.4 PR 5e).
+        Assert.Equal("AlertingAuditWriter", writer.GetType().Name);
 
         await writer.WriteAsync(new AuditAccessEntry
         {

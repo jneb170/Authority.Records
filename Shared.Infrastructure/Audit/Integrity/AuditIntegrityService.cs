@@ -1,0 +1,210 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit.Integrity;
+
+/// <summary>
+/// The audit trail's integrity for the application (roadmap 1.4 PR 5e, <see cref="IAuditIntegrity"/>): what the chain
+/// heads, the verifier's progress, the retention checkpoints, the breaks and the alerts in the accounts database say, for
+/// one scope; an on-demand verification; and the acknowledgement of an alert. What a reader is shown of it is the
+/// application's decision (<c>GetAuditStatusQuery</c>).
+/// </summary>
+internal sealed class AuditIntegrityService(
+    IServiceScopeFactory scopes,
+    AuditKeyRing keys,
+    AuditEpochService epochs,
+    AuditChainVerifier verifier,
+    IAuditWriter writer,
+    TimeProvider time,
+    ILogger<AuditIntegrityService> logger) : IAuditIntegrity
+{
+    public const string Writer = "AuditAlerts";
+
+    /// <summary>Breaks read for one chain, newest first: enough to say what is wrong, without reading a flood of them.</summary>
+    internal const int BreaksPerChain = 200;
+
+    /// <summary>How far back an acknowledged alert is read again to check its MAC: one acknowledged by hand stays open.</summary>
+    private static readonly TimeSpan AcknowledgedReadBack = TimeSpan.FromDays(30);
+
+    public async Task<AuditIntegritySnapshot> ReadAsync(AuditIntegrityScope scope, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var epoch = await epochs.CurrentAsync(cancellationToken);
+        await using var services = scopes.CreateAsyncScope();
+        var auth = services.ServiceProvider.GetRequiredService<AuthDbContext>();
+
+        var heads = (await auth.AuditChainHeads.AsNoTracking().Where(h => h.Epoch == epoch.Number).ToListAsync(cancellationToken))
+            .Where(h => scope.Reads(h.ChainId)).ToDictionary(h => h.ChainId, StringComparer.Ordinal);
+        var progress = (await auth.AuditChainVerifications.AsNoTracking().Where(v => v.Epoch == epoch.Number).ToListAsync(cancellationToken))
+            .Where(v => scope.Reads(v.ChainId)).ToDictionary(v => v.ChainId, StringComparer.Ordinal);
+        var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch.Number, cancellationToken);
+        var purged = (await auth.AuditChainCheckpoints.AsNoTracking()
+                .Where(c => c.Epoch >= lineageStart && c.Epoch <= epoch.Number)
+                .GroupBy(c => c.ChainId)
+                .Select(g => new { ChainId = g.Key, Through = g.Max(c => c.PurgedThroughSequence) })
+                .ToListAsync(cancellationToken))
+            .Where(c => scope.Reads(c.ChainId)).ToDictionary(c => c.ChainId, c => c.Through, StringComparer.Ordinal);
+        var breakRecords = (await auth.AuditChainBreaks.AsNoTracking().Where(b => b.Epoch == epoch.Number)
+                .OrderByDescending(b => b.DetectedUtc)
+                .ToListAsync(cancellationToken))
+            .Where(b => scope.Reads(b.ChainId)).ToList();
+
+        var breaksByChain = new Dictionary<string, List<AuditBreakState>>(StringComparer.Ordinal);
+        foreach (var group in breakRecords.GroupBy(b => b.ChainId, StringComparer.Ordinal))
+        {
+            var states = new List<AuditBreakState>();
+            foreach (var found in group.Take(BreaksPerChain))
+                states.Add(StateOf(found, await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)));
+            breaksByChain[group.Key] = states;
+        }
+
+        var chainIds = heads.Keys.Union(progress.Keys, StringComparer.Ordinal).Union(breaksByChain.Keys, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        var chains = chainIds.Select(id =>
+        {
+            heads.TryGetValue(id, out var head);
+            progress.TryGetValue(id, out var verified);
+            return new AuditChainState(
+                id, head?.Sequence, head?.UpdatedUtc, verified?.VerifiedSequence, verified?.VerifiedUtc, verified?.FullVerifiedUtc,
+                purged.TryGetValue(id, out var through) ? through : null,
+                breaksByChain.TryGetValue(id, out var list) ? list : []);
+        }).ToList();
+
+        var readBack = now - AcknowledgedReadBack;
+        var alertRecords = (await auth.AuditAlerts.AsNoTracking()
+                .Where(a => a.AcknowledgedUtc == null || a.AcknowledgedUtc >= readBack)
+                .OrderByDescending(a => a.OpenedUtc)
+                .ToListAsync(cancellationToken))
+            .Where(a => scope.Reads(a.ChainId)).ToList();
+        var alerts = new List<AuditAlertState>();
+        foreach (var alert in alertRecords)
+        {
+            var state = StateOf(alert, await ChecksOutAsync(alert, cancellationToken));
+            if (state.Open)
+                alerts.Add(state);
+        }
+
+        var lastRun = await AuditVerifierRuns.LastCompletedAsync(scopes, keys, cancellationToken);
+        return new AuditIntegritySnapshot(now, epoch.Number, chains, alerts, lastRun);
+    }
+
+    public async Task<bool> VerifyAsync(AuditIntegrityScope scope, CancellationToken cancellationToken)
+    {
+        // An agency verifies its own access log and its jurisdiction's change log; Super, every chain.
+        IReadOnlyCollection<string>? chains = scope.IsEverything
+            ? null
+            : [AuditChains.For(AuditCategories.AuditRead, scope.JurisdictionId, scope.AgencyId), AuditChains.For(AuditCategories.Change, scope.JurisdictionId, null)];
+        var result = await verifier.TryVerifyAsync(chains, cancellationToken);
+        if (result is not null)
+        {
+            logger.LogInformation(
+                "On-demand audit verification: {Entries} entries in {Chains} chains, {Breaks} breaks ({NewBreaks} new, {Acknowledged} acknowledged).",
+                result.Entries, result.Chains, result.Breaks, result.NewBreaks, result.Acknowledged);
+        }
+        return result is not null;
+    }
+
+    public async Task<AuditAcknowledgement> AcknowledgeAsync(
+        AuditIntegrityScope scope, Guid alertId, string reason, Guid? userId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await using var services = scopes.CreateAsyncScope();
+        var auth = services.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var alert = await auth.AuditAlerts.FirstOrDefaultAsync(a => a.Id == alertId, cancellationToken);
+        var alertChecksOut = alert is not null && await ChecksOutAsync(alert, cancellationToken);
+        // Whose it is, as it was opened: an alert that does not check out (altered, or opened unsigned when no key could be
+        // read) may have had its log changed to bring it into an agency's reach, so only Super may close it.
+        if (alert is null || !scope.Acknowledges(alert.ChainId) || (!alertChecksOut && !scope.IsEverything))
+            return new AuditAcknowledgement(AuditAcknowledgementOutcome.NotFound, null);
+        if (alert.AcknowledgedUtc is not null && alertChecksOut)
+            return new AuditAcknowledgement(AuditAcknowledgementOutcome.AlreadyAcknowledged, StateOf(alert, alertChecksOut));
+
+        // A break's alert acknowledges the break as a known exception, on the break's own MAC'd record. One whose record does
+        // not check out was altered by hand: signing it now would make the altered place, kind or detail genuine, so it is
+        // refused, and the verifier records the break again when it finds it. One whose record is gone (replaced, as a planted
+        // record is) leaves only the alert to close.
+        AuditChainBreak? found = null;
+        if (alert.BreakId is { } breakId)
+        {
+            found = await auth.AuditChainBreaks.FirstOrDefaultAsync(b => b.Id == breakId, cancellationToken);
+            if (found is not null && (!string.Equals(found.ChainId, alert.ChainId, StringComparison.Ordinal)
+                                      || !await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)))
+                return new AuditAcknowledgement(AuditAcknowledgementOutcome.BreakRecordAltered, StateOf(alert, alertChecksOut));
+        }
+
+        // Recorded before anything changes, in the never-purged change log of the alert's jurisdiction (or the system's), so
+        // nothing is acknowledged unrecorded (CJIS AU-2 c (5)).
+        var (jurisdictionId, agencyId) = AuditChainNames.Owner(alert.ChainId);
+        var request = AuditScope.Current;
+        var what = found is null
+            ? $"{AuditAlertKinds.Describe(alert.Kind).ToLowerInvariant()} ({AuditChainNames.Describe(alert.ChainId)})"
+            : $"{AuditBreakReporter.Describe(found.Kind)} at entry {found.Sequence} of {AuditChainNames.Describe(found.ChainId)}";
+        var entry = new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity,
+            ActionType = IntegrityActions.AlertAcknowledged,
+            EventType = Writer,
+            Outcome = AuditOutcomes.Succeeded,
+            Severity = "Warning",
+            OccurredOnUtc = now,
+            JurisdictionId = jurisdictionId,
+            AgencyId = jurisdictionId is null ? null : agencyId,
+            UserId = userId,
+            Source = request?.Source ?? AuditSources.System,
+            ClientAddress = request?.ClientAddress,
+            SessionId = request?.SessionId,
+            CorrelationId = request?.CorrelationId,
+            RequestName = "AcknowledgeAuditAlert",
+            Message = found is null
+                ? $"Acknowledged the audit alert: {what}. Reason: {reason}"
+                : $"Acknowledged the audit break ({what}) as a known exception. Reason: {reason}",
+            Payload = JsonSerializer.Serialize(new
+            {
+                alertId = alert.Id,
+                kind = alert.Kind,
+                chainId = alert.ChainId,
+                breakId = found?.Id,
+                breakKind = found?.Kind,
+                epoch = found?.Epoch,
+                sequence = found?.Sequence,
+                reason,
+            }),
+        };
+        try
+        {
+            await writer.WriteAsync(entry, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogCritical(exception, "The acknowledgement of audit alert {AlertId} could not be recorded, so it was not made.", alert.Id);
+            throw new AuditUnavailableException(exception);
+        }
+
+        var key = await keys.CurrentAsync(cancellationToken);
+        alert.Acknowledge(userId, reason, now, key);
+        found?.Acknowledge(userId, reason, now, key);
+        await auth.SaveChangesAsync(cancellationToken);
+        logger.LogWarning("Audit alert {AlertId} ({Kind} on {ChainId}) acknowledged by {UserId}.", alert.Id, alert.Kind, alert.ChainId, userId);
+        return new AuditAcknowledgement(AuditAcknowledgementOutcome.Acknowledged, StateOf(alert, checksOut: true));
+    }
+
+    private async Task<bool> ChecksOutAsync(AuditAlert alert, CancellationToken cancellationToken)
+    {
+        if (alert.KeyId == Guid.Empty || alert.Mac.Length == 0)
+            return false;
+        var (state, key) = await keys.FindAsync(alert.KeyId, cancellationToken);
+        return state == AuditKeyState.Available && key!.Verifies(alert.Canonical(alert.KeyId), alert.Mac);
+    }
+
+    private static AuditBreakState StateOf(AuditChainBreak found, bool checksOut) => new(
+        found.Id, found.ChainId, found.Epoch, found.Sequence, found.Kind, found.DetectedUtc, found.Detail, found.AcknowledgedUtc,
+        found.AcknowledgedByUserId, found.AcknowledgedReason, checksOut);
+
+    private static AuditAlertState StateOf(AuditAlert alert, bool checksOut) => new(
+        alert.Id, alert.Kind, alert.ChainId, alert.BreakId, alert.Detail, alert.OpenedUtc, alert.LastSeenUtc, alert.Count,
+        alert.AcknowledgedUtc, alert.AcknowledgedByUserId, alert.AcknowledgedReason, checksOut);
+}

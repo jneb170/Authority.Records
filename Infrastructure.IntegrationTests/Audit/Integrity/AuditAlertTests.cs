@@ -1,0 +1,472 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Queries.GetAuditStatus;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Audit.Integrity;
+
+/// <summary>
+/// Audit alerts and their acknowledgement (roadmap 1.4 PR 5e; spec, "Alerting" and "Acknowledgement"): a failed write, a
+/// break, the sealer behind, the verifier overdue and a key that cannot be read each open an alert in the accounts
+/// database, posted to the webhook; an alert is acknowledged only by the scope it belongs to (D20), with a recorded reason;
+/// a break acknowledged is a known exception the verifier reports as such and retention may go past (the owner's ruling of
+/// 8 December 2026), its record and BreakDetected row kept.
+/// </summary>
+public sealed class AuditAlertTests : IAsyncLifetime
+{
+    private AuditIntegrityHarness _h = null!;
+
+    private static readonly Guid Jurisdiction = AuditIntegrityHarness.Jurisdiction;
+    private static readonly Guid AgencyA = AuditIntegrityHarness.AgencyA;
+    private static readonly Guid AgencyB = AuditIntegrityHarness.AgencyB;
+    private static readonly string ChainA = AuditChains.For(AuditCategories.Of(AuditKind.View), Jurisdiction, AgencyA);
+    private static readonly string ChainB = AuditChains.For(AuditCategories.Of(AuditKind.View), Jurisdiction, AgencyB);
+    private static readonly string RecordsChain = $"records:{Jurisdiction:D}";
+    private static readonly AuditIntegrityScope ScopeA = AuditIntegrityScope.Agency(Jurisdiction, AgencyA);
+    private static readonly AuditIntegrityScope ScopeB = AuditIntegrityScope.Agency(Jurisdiction, AgencyB);
+    private const string Reason = "Checked with the vendor: a test restore, not tampering.";
+
+    /// <summary>Older than the default retention of three years.</summary>
+    private static readonly DateTime Old = DateTime.UtcNow.AddDays(-1200);
+
+    public async Task InitializeAsync()
+    {
+        _h = await AuditIntegrityHarness.SqliteAsync();
+        await _h.StartAsync(recordsDatabaseEmpty: true);
+    }
+
+    public async Task DisposeAsync() => await _h.DisposeAsync();
+
+    private async Task<List<Guid>> WriteOldAsync(Guid? agency, int count, DateTime? at = null)
+    {
+        var ids = new List<Guid>();
+        for (var i = 0; i < count; i++)
+            ids.Add(await _h.WriteAccessAsync(agency, subjects: i % 2, at: (at ?? Old).AddMinutes(i)));
+        return ids;
+    }
+
+    private async Task<HashSet<Guid>> RowIdsAsync()
+    {
+        await using var db = _h.RawRecords();
+        return (await db.AuditLogReadModels.AsNoTracking().Select(r => r.Id).ToListAsync()).ToHashSet();
+    }
+
+    private async Task<List<AuditAlert>> AlertsAsync()
+    {
+        await using var auth = _h.RawAccounts();
+        return await auth.AuditAlerts.AsNoTracking().OrderBy(a => a.OpenedUtc).ToListAsync();
+    }
+
+    private async Task AlterAsync(Guid id)
+    {
+        await using var db = _h.RawRecords();
+        await db.AuditLogReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.UserDisplayName, "Someone else"));
+    }
+
+    private Task<AuditRetentionResult> RetainAsync() => _h.Retention.ApplyAsync(CancellationToken.None);
+
+    /// <summary>The first run keeps everything and starts the 30-day wait; the clock then moves past it.</summary>
+    private async Task ArmAsync()
+    {
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        _h.Clock.Now += TimeSpan.FromDays(31);
+    }
+
+    private async Task<T> WithIntegrityAsync<T>(Func<IAuditIntegrity, Task<T>> act)
+    {
+        await using var scope = _h.Services.CreateAsyncScope();
+        return await act(scope.ServiceProvider.GetRequiredService<IAuditIntegrity>());
+    }
+
+    private Task<AuditAcknowledgement> AcknowledgeAsync(AuditIntegrityScope scope, Guid alertId, string reason = Reason) =>
+        WithIntegrityAsync(i => i.AcknowledgeAsync(scope, alertId, reason, AuditIntegrityHarness.User, CancellationToken.None));
+
+    private async Task<AuditAlert> BreakAlertAsync(string chainId, long sequence)
+    {
+        var found = Assert.Single(await _h.BreaksAsync(), b => b.ChainId == chainId && b.Sequence == sequence);
+        return Assert.Single(await AlertsAsync(), a => a.BreakId == found.Id);
+    }
+
+    [Fact]
+    public async Task A_break_opens_one_alert_refreshed_while_it_is_found_again_and_posted_once_to_the_webhook()
+    {
+        _h.Settings[AuditAlertWebhook.UrlSetting] = "https://hooks.example.test/audit";
+        _h.Settings[AuditAlertWebhook.HostNameSetting] = "rms-demo";
+        await _h.RestartAsync();
+        var rows = await WriteOldAsync(AgencyA, 3);
+        await _h.SealAllAsync();
+        await AlterAsync(rows[1]);
+
+        Assert.Equal(1, (await _h.VerifyAsync(full: true)).NewBreaks);
+        var alert = await BreakAlertAsync(ChainA, 2);
+        Assert.Equal((AuditAlertKinds.Break, ChainA, 1), (alert.Kind, alert.ChainId, alert.Count));
+        Assert.Contains("Altered row at entry 2 of the agency's access log", alert.Detail);
+        // The break's own BreakDetected row stands for the alert: no AlertOpened row besides.
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.AlertOpened));
+
+        var again = await _h.VerifyAsync(full: true);
+        Assert.Equal((1, 0), (again.Breaks, again.NewBreaks));
+        Assert.Equal(2, (await BreakAlertAsync(ChainA, 2)).Count);
+
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        var post = Assert.Single(_h.Webhook.Posts);
+        Assert.Equal("https://hooks.example.test/audit", post.Uri.ToString());
+        // Only the kind, the time and the host: nothing of which log, entry or agency.
+        using var body = JsonDocument.Parse(post.Body);
+        Assert.Equal(["kind", "openedUtc", "host"], body.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(("Break", "rms-demo"), (body.RootElement.GetProperty("kind").GetString(), body.RootElement.GetProperty("host").GetString()));
+        Assert.DoesNotContain(Jurisdiction.ToString("D"), post.Body);
+        Assert.NotNull((await BreakAlertAsync(ChainA, 2)).NotifiedUtc);
+    }
+
+    [Fact]
+    public async Task A_webhook_that_fails_is_tried_again_with_a_growing_delay()
+    {
+        _h.Settings[AuditAlertWebhook.UrlSetting] = "https://hooks.example.test/audit";
+        await _h.RestartAsync();
+        _h.Webhook.Answer = System.Net.HttpStatusCode.ServiceUnavailable;
+        await _h.Alerts.OpenOrRefreshAsync(AuditAlertKinds.VerifierOverdue, null, null, "Overdue.", CancellationToken.None);
+
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Single(_h.Webhook.Posts);
+        var waiting = Assert.Single(await AlertsAsync());
+        Assert.Equal(1, waiting.NotifyAttempts);
+        Assert.Null(waiting.NotifiedUtc);
+
+        _h.Clock.Now += TimeSpan.FromSeconds(31);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Equal(2, _h.Webhook.Posts.Count);
+        Assert.Equal(2, Assert.Single(await AlertsAsync()).NotifyAttempts);
+
+        // The second wait is twice the first.
+        _h.Webhook.Answer = System.Net.HttpStatusCode.OK;
+        _h.Clock.Now += TimeSpan.FromSeconds(31);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Equal(2, _h.Webhook.Posts.Count);
+        _h.Clock.Now += TimeSpan.FromSeconds(30);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Equal(3, _h.Webhook.Posts.Count);
+        Assert.NotNull(Assert.Single(await AlertsAsync()).NotifiedUtc);
+    }
+
+    [Fact]
+    public async Task A_failed_write_opens_an_alert_on_its_log_that_survives_a_restart()
+    {
+        await WriteOldAsync(AgencyA, 1);
+        await using (var db = _h.RawRecords())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"AuditTrailEntries\" RENAME TO \"AuditTrailEntriesAway\"");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _h.WriteAccessAsync(AgencyA));
+        await Assert.ThrowsAnyAsync<Exception>(() => _h.WriteAccessAsync(AgencyA));
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+
+        await using (var db = _h.RawRecords())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"AuditTrailEntriesAway\" RENAME TO \"AuditTrailEntries\"");
+        await _h.RestartAsync();
+
+        var alert = Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.WriteFailed && a.ChainId == ChainA);
+        Assert.Equal(2, alert.Count);
+        Assert.Contains("ViewThingQuery", alert.Detail);
+        Assert.Null(alert.AcknowledgedUtc);
+        // Its AlertOpened row could not be written either, so that failure opened the change log's own alert in the same flush.
+        Assert.Contains(await AlertsAsync(), a => a.Kind == AuditAlertKinds.WriteFailed && a.ChainId == RecordsChain);
+
+        // The agency's audit managers see and acknowledge their log's alert; another agency neither.
+        var a = AuditStatusViews.For(ScopeA, await WithIntegrityAsync(i => i.ReadAsync(ScopeA, CancellationToken.None)));
+        Assert.Contains(a.Alerts, x => x.Id == alert.Id && x.Acknowledgeable);
+        Assert.False(a.Healthy);
+        var b = AuditStatusViews.For(ScopeB, await WithIntegrityAsync(i => i.ReadAsync(ScopeB, CancellationToken.None)));
+        Assert.DoesNotContain(b.Alerts, x => x.Id == alert.Id);
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeB, alert.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, alert.Id)).Outcome);
+    }
+
+    [Fact]
+    public async Task Acknowledging_a_break_records_it_and_lets_retention_remove_the_entries_after_it_keeping_its_record()
+    {
+        var old = await WriteOldAsync(AgencyA, 6);
+        await _h.SealAllAsync();
+        await AlterAsync(old[3]);
+        await _h.VerifyAsync(full: true);
+        await ArmAsync();
+        Assert.Equal(3, (await RetainAsync()).Removed);
+
+        var alert = await BreakAlertAsync(ChainA, 4);
+        var acknowledged = await AcknowledgeAsync(ScopeA, alert.Id);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, acknowledged.Outcome);
+
+        // Recorded first, with its reason, in the jurisdiction's never-purged change log, as the agency's.
+        var row = Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged));
+        Assert.Equal((RecordsChain, AgencyA, AuditIntegrityHarness.User), (AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), row.AgencyId, row.UserId));
+        Assert.Contains("altered row at entry 4 of the agency's access log", row.Message);
+        Assert.Contains(Reason, row.Message);
+        var found = Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 4);
+        Assert.Equal((AuditIntegrityHarness.User, Reason), (found.AcknowledgedByUserId, found.AcknowledgedReason));
+        Assert.Null(Assert.Single(await AlertsAsync()).OpenKey);
+
+        // The verifier still checks the entry, reports the break as acknowledged, and passes.
+        var verified = await _h.VerifyAsync(full: true);
+        Assert.Equal((0, 1), (verified.Breaks, verified.Acknowledged));
+        Assert.Contains("acknowledged as known exceptions", Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.VerificationPassed)).Message);
+        Assert.Single(await AlertsAsync());
+
+        // Retention goes on past it: the altered entry and the entries after it, all past the cutoff, go.
+        Assert.Equal(3, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(old, id => Assert.DoesNotContain(id, left));
+        var applied = (await _h.IntegrityRowsAsync(IntegrityActions.RetentionApplied)).OrderBy(r => r.OccurredOnUtc).Last();
+        Assert.Contains("1 of them the entries of breaks acknowledged as known exceptions, whose records stay", applied.Message);
+
+        // The break's record and its BreakDetected row stay; the chain verifies from its new checkpoint.
+        Assert.Single(await _h.BreaksAsync(), b => b.Sequence == 4);
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.BreakDetected), r => r.Message.Contains("at entry 4"));
+        await _h.SealAllAsync();
+        var after = await _h.VerifyAsync(full: true);
+        Assert.Equal((0, 0), (after.Breaks, after.NewBreaks));
+    }
+
+    [Fact]
+    public async Task A_broken_entry_goes_only_with_a_later_entry_past_the_cutoff_and_an_unacknowledged_break_still_stops_retention()
+    {
+        var old = await WriteOldAsync(AgencyA, 6);
+        await _h.SealAllAsync();
+        await AlterAsync(old[1]);
+        await AlterAsync(old[3]);
+        await _h.VerifyAsync(full: true);
+        await ArmAsync();
+        Assert.Equal(1, (await RetainAsync()).Removed);
+
+        // Only the first break is acknowledged: retention passes it and stops at the second.
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 2)).Id)).Outcome);
+        Assert.Equal(2, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(old.Take(3), id => Assert.DoesNotContain(id, left));
+        Assert.All(old.Skip(3), id => Assert.Contains(id, left));
+
+        // The second acknowledged, the entries after it are not past the cutoff: its altered entry, whose own time cannot be
+        // trusted, waits for a later entry that is.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == old[4] || r.Id == old[5]).ExecuteDeleteAsync();
+        await _h.WriteAccessAsync(AgencyA);
+        await _h.SealAllAsync();
+        await _h.VerifyAsync(full: true);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 4)).Id)).Outcome);
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        Assert.Contains(old[3], await RowIdsAsync());
+    }
+
+    [Fact]
+    public async Task Rows_inserted_after_an_acknowledged_run_are_a_break_of_their_own_and_stop_retention()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        var first = await InsertUnauthenticatedAsync(2, Old.AddHours(1));
+        await WriteOldAsync(AgencyA, 2, Old.AddHours(2));
+        await _h.SealAllAsync();
+        var second = await InsertUnauthenticatedAsync(2, Old.AddHours(3));
+        await WriteOldAsync(AgencyA, 1, Old.AddHours(4));
+        await _h.SealAllAsync();
+        await _h.VerifyAsync(full: true);
+        await ArmAsync();
+
+        var runs = (await _h.BreaksAsync()).Where(b => b.ChainId == ChainA && b.Kind == AuditBreakKinds.UnauthenticatedInsert).OrderBy(b => b.Sequence).ToList();
+        Assert.Equal([3L, 7L], runs.Select(b => b.Sequence));
+        var alert = Assert.Single(await AlertsAsync(), a => a.BreakId == runs[0].Id);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, alert.Id)).Outcome);
+
+        Assert.Equal(6, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(first, id => Assert.DoesNotContain(id, left));
+        Assert.All(second, id => Assert.Contains(id, left));
+    }
+
+    private async Task<List<Guid>> InsertUnauthenticatedAsync(int count, DateTime at)
+    {
+        var ids = new List<Guid>();
+        await using var db = _h.RawRecords();
+        for (var i = 0; i < count; i++)
+        {
+            var row = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Of(AuditKind.View), ActionType = nameof(AuditKind.View), EventType = "ViewThing",
+                Outcome = AuditOutcomes.Succeeded, Severity = "Information", OccurredOnUtc = at.AddMinutes(i),
+                JurisdictionId = Jurisdiction, AgencyId = AgencyA, Source = AuditSources.Web,
+                Message = "Viewed a thing.", Payload = "{}",
+            }, null);
+            db.AuditLogReadModels.Add(row);
+            ids.Add(row.Id);
+        }
+        await db.SaveChangesAsync();
+        return ids;
+    }
+
+    [Fact]
+    public async Task Each_alert_is_acknowledged_only_by_its_own_scope_and_only_once()
+    {
+        var a = await WriteOldAsync(AgencyA, 2);
+        var b = await WriteOldAsync(AgencyB, 2);
+        var change = await _h.WriteChangeAsync(Old);
+        await _h.SealAllAsync();
+        await AlterAsync(a[0]);
+        await AlterAsync(b[0]);
+        await AlterAsync(change);
+        await _h.VerifyAsync(full: true);
+        var alertA = await BreakAlertAsync(ChainA, 1);
+        var alertRecords = await BreakAlertAsync(RecordsChain, 1);
+
+        // Another agency's, a shared log's (Super's), and none at all read the same.
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeB, alertA.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeA, alertRecords.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(AuditIntegrityScope.Everything, alertA.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeA, Guid.NewGuid())).Outcome);
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged));
+
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(AuditIntegrityScope.Everything, alertRecords.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, alertA.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.AlreadyAcknowledged, (await AcknowledgeAsync(ScopeA, alertA.Id)).Outcome);
+        Assert.Equal(2, (await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged)).Count);
+        var super = Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged), r => r.AgencyId is null);
+        Assert.Equal(Jurisdiction, super.JurisdictionId);
+    }
+
+    [Fact]
+    public async Task An_alert_or_break_record_altered_by_hand_cannot_move_into_an_agencys_reach_or_be_signed_again()
+    {
+        var b = await WriteOldAsync(AgencyB, 2);
+        var change = await _h.WriteChangeAsync(Old);
+        await _h.SealAllAsync();
+        await AlterAsync(b[0]);
+        await AlterAsync(change);
+        await _h.VerifyAsync(full: true);
+        var shared = await BreakAlertAsync(RecordsChain, 1);
+        var alertB = await BreakAlertAsync(ChainB, 1);
+
+        // A shared alert moved to agency A's log by hand fails its MAC: agency A cannot acknowledge it.
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditAlerts.Where(x => x.Id == shared.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ChainId, ChainA));
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeA, shared.Id)).Outcome);
+        var status = AuditStatusViews.For(AuditIntegrityScope.Everything, await WithIntegrityAsync(i => i.ReadAsync(AuditIntegrityScope.Everything, CancellationToken.None)));
+        Assert.Contains(status.Alerts, x => x.Id == shared.Id && x.RecordAltered);
+
+        // A break record moved to another entry by hand is not signed again by an acknowledgement.
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditChainBreaks.Where(x => x.Id == alertB.BreakId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Sequence, 2L));
+        Assert.Equal(AuditAcknowledgementOutcome.BreakRecordAltered, (await AcknowledgeAsync(ScopeB, alertB.Id)).Outcome);
+        Assert.Null(Assert.Single(await _h.BreaksAsync(), x => x.Id == alertB.BreakId).AcknowledgedUtc);
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged));
+    }
+
+    [Fact]
+    public async Task An_agency_sees_its_own_log_in_full_and_the_logs_it_shares_only_as_healthy_or_not()
+    {
+        var a = await WriteOldAsync(AgencyA, 2);
+        var b = await WriteOldAsync(AgencyB, 2);
+        var change = await _h.WriteChangeAsync(Old);
+        await _h.SealAllAsync();
+        await AlterAsync(b[1]);
+        await AlterAsync(change);
+        await _h.VerifyAsync(full: true);
+
+        var view = AuditStatusViews.For(ScopeA, await WithIntegrityAsync(i => i.ReadAsync(ScopeA, CancellationToken.None)));
+        var own = Assert.Single(view.Logs);
+        Assert.Equal((ChainA, true, 2L, 2L), (own.ChainId, own.Healthy, own.SealedThrough, own.VerifiedThrough));
+        Assert.Empty(view.Alerts);
+        Assert.False(view.Healthy);
+        Assert.Contains(view.SharedLogs, s => s.Name == "The jurisdiction's change log" && !s.Healthy);
+        Assert.Contains(view.SharedLogs, s => s.Name == "The system's access log" && s.Healthy);
+        // Nothing of agency B's log, nor the detail of the shared break.
+        var json = JsonSerializer.Serialize(view);
+        Assert.DoesNotContain(ChainB, json);
+        Assert.DoesNotContain(RecordsChain, json);
+
+        var super = AuditStatusViews.For(AuditIntegrityScope.Everything, await WithIntegrityAsync(i => i.ReadAsync(AuditIntegrityScope.Everything, CancellationToken.None)));
+        Assert.Contains(super.Logs, l => l.ChainId == ChainB && !l.Healthy && l.OpenBreaks.Single().Sequence == 2);
+        Assert.Contains(super.Alerts, x => x.ChainId == RecordsChain && x.Acknowledgeable);
+        Assert.Contains(super.Alerts, x => x.ChainId == ChainB && !x.Acknowledgeable);
+        Assert.Empty(super.SharedLogs);
+        Assert.NotNull(super.LastVerificationUtc);
+    }
+
+    [Fact]
+    public async Task An_on_demand_verification_reads_only_the_agencys_logs()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await WriteOldAsync(AgencyB, 2);
+        await _h.WriteChangeAsync(Old);
+        await _h.SealAllAsync();
+
+        Assert.True(await WithIntegrityAsync(i => i.VerifyAsync(ScopeA, CancellationToken.None)));
+
+        await using var auth = _h.RawAccounts();
+        var verified = await auth.AuditChainVerifications.AsNoTracking().Select(v => v.ChainId).ToListAsync();
+        Assert.Equal([ChainA, RecordsChain], verified.Order(StringComparer.Ordinal));
+        // Not the scheduled run: it records no completed run, so an overdue scheduled verification is still found.
+        Assert.Empty(await auth.AuditVerifierRuns.ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_sealer_behind_and_the_verifier_overdue_each_open_an_alert_until_acknowledged()
+    {
+        // The sealer counts from its start, as the host starts it with the process.
+        Assert.Equal(_h.Clock.Now.UtcDateTime, _h.Sealer.CaughtUpUtc);
+        await _h.WriteAccessAsync(AgencyA, at: _h.Clock.Now.UtcDateTime.AddMinutes(-1));
+        _h.Clock.Now += TimeSpan.FromMinutes(14);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Empty(await AlertsAsync());
+        _h.Clock.Now += TimeSpan.FromMinutes(2);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        var behind = Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.SealerBehind);
+        Assert.Null(behind.ChainId);
+        Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.AlertOpened));
+
+        // Caught up: no new alert; the open one stays until Super acknowledges it (it is about the audit trail as a whole).
+        await _h.SealAllAsync();
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Equal(1, Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.SealerBehind).Count);
+        Assert.Equal(AuditAcknowledgementOutcome.NotFound, (await AcknowledgeAsync(ScopeA, behind.Id)).Outcome);
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(AuditIntegrityScope.Everything, behind.Id)).Outcome);
+
+        // No verification since the epoch began, 48 hours ago.
+        _h.Clock.Now += TimeSpan.FromHours(48);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        var overdue = Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.VerifierOverdue);
+        await _h.VerifyAsync();
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(AuditIntegrityScope.Everything, overdue.Id)).Outcome);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.VerifierOverdue);
+
+        // A record of the last run moved forward by hand fails its MAC, and counts as none.
+        _h.Clock.Now += TimeSpan.FromHours(49);
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditVerifierRuns.ExecuteUpdateAsync(s => s.SetProperty(r => r.CompletedUtc, _h.Clock.Now.UtcDateTime));
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Equal(2, (await AlertsAsync()).Count(a => a.Kind == AuditAlertKinds.VerifierOverdue));
+    }
+
+    [Fact]
+    public async Task A_lost_key_opens_an_alert_and_a_break_recorded_before_alerts_existed_is_given_one()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        Assert.Single(await AlertsAsync(), a => a.Kind == AuditAlertKinds.KeyUnavailable && a.ChainId == null);
+
+        // A break recorded with no alert (before PR 5e, or its alert not written) is given one by the monitor.
+        await _h.VerifyAsync(full: true);
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditAlerts.Where(a => a.Kind == AuditAlertKinds.Break).ExecuteDeleteAsync();
+        Assert.DoesNotContain(await AlertsAsync(), a => a.Kind == AuditAlertKinds.Break);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        var keyBreak = Assert.Single(await _h.BreaksAsync(), b => b.ChainId == ChainA && b.Kind == AuditBreakKinds.KeyUnavailable);
+        Assert.Single(await AlertsAsync(), a => a.BreakId == keyBreak.Id);
+    }
+}

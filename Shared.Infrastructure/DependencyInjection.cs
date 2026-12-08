@@ -63,6 +63,16 @@ public static class DependencyInjection
         // Roadmap 1.4 PR 5d: access entries older than their agency's retention are removed daily, behind a checkpoint.
         services.AddSingleton<Audit.Integrity.AuditRetention>();
         services.AddHostedService<Audit.Integrity.AuditRetentionService>();
+        // Roadmap 1.4 PR 5e: alerts (a failed write, the sealer behind, a break, a key that cannot be read, the verifier
+        // overdue) in the accounts database, posted to Audit:AlertWebhookUrl when the host sets one; the status, on-demand
+        // verification and acknowledgement the audit requests use.
+        services.AddSingleton<Audit.Integrity.AuditAlertBook>();
+        services.AddSingleton<Audit.Integrity.AuditAlertWebhook>();
+        services.AddSingleton<Audit.Integrity.AuditAlertMonitor>();
+        services.AddHostedService<Audit.Integrity.AuditAlertService>();
+        services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
+        services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());
         // Roadmap 1.3, D22 (#505): refused attempts at restricted records are decided and recorded after their answer.
         services.AddHostedService<Audit.RestrictedRefusalService>();
 
@@ -108,7 +118,9 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
 
         // Roadmap 1.4: access rows go through a context of their own, never the request's.
-        services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditWriter, Audit.AppDbContextAuditWriter>());
+        // A row that cannot be written opens an alert (roadmap 1.4 PR 5e, CJIS AU-5) and is reported to its caller as before.
+        services.AddScoped<Audit.AppDbContextAuditWriter>();
+        services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditWriter, Audit.Integrity.AlertingAuditWriter>());
         // Note: AuditTrail entries are written directly in AppDbContext.SaveChangesAsync
         // alongside OutboxMessages, so they are in the same transaction. A MediatR
         // INotificationHandler<IDomainEvent> cannot work because MediatR dispatches by

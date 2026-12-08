@@ -72,13 +72,24 @@ public sealed class AuditChainSealer(
         public long? FirstInBatch { get; set; }
     }
 
+    private long _caughtUpTicks = time.GetUtcNow().UtcDateTime.Ticks;
+
+    /// <summary>
+    /// When a batch last found less than a full batch to deal with, so nothing more was waiting (roadmap 1.4 PR 5e): rows
+    /// waiting more than 15 minutes while this is older open an alert. Counted from the start of the process.
+    /// </summary>
+    public DateTime CaughtUpUtc => new(Interlocked.Read(ref _caughtUpTicks), DateTimeKind.Utc);
+
     /// <summary>Seals up to <see cref="BatchSize"/> rows; returns how many it dealt with. A full batch means there may be more.</summary>
     public async Task<int> SealBatchAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            return await SealOnceAsync(cancellationToken);
+            var dealt = await SealOnceAsync(cancellationToken);
+            if (dealt < BatchSize)
+                Interlocked.Exchange(ref _caughtUpTicks, time.GetUtcNow().UtcDateTime.Ticks);
+            return dealt;
         }
         finally
         {

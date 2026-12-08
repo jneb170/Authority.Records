@@ -56,6 +56,11 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public AuditUserNameKeyRing UserNameKeys => Services.GetRequiredService<AuditUserNameKeyRing>();
     public AuditIdentifierTokenizer Tokenizer => Services.GetRequiredService<AuditIdentifierTokenizer>();
     public IAuditIdentifierTokenLookup Lookup => Services.GetRequiredService<IAuditIdentifierTokenLookup>();
+    public AuditAlertBook Alerts => Services.GetRequiredService<AuditAlertBook>();
+    public AuditAlertMonitor AlertMonitor => Services.GetRequiredService<AuditAlertMonitor>();
+
+    /// <summary>What the webhook received, and how it answers (roadmap 1.4 PR 5e).</summary>
+    public WebhookRecorder Webhook { get; } = new();
 
     /// <summary>Both databases as SQLite files in a directory of their own.</summary>
     public static async Task<AuditIntegrityHarness> SqliteAsync()
@@ -135,6 +140,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditUserNameKeyRing>();
         services.AddSingleton<AuditIdentifierTokenizer>();
         services.AddSingleton<IAuditIdentifierTokenLookup, AuditIdentifierTokenLookup>();
+        services.AddSingleton<AuditAlertBook>();
+        services.AddSingleton<AuditAlertWebhook>();
+        services.AddSingleton<AuditAlertMonitor>();
+        services.AddHttpClient(AuditAlertWebhook.ClientName).ConfigurePrimaryHttpMessageHandler(() => Webhook);
 
         services.AddDbContext<AppDbContext>((sp, o) =>
         {
@@ -153,7 +162,9 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddScoped<IDomainEventDispatcher, TestDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>();
-        services.Replace(ServiceDescriptor.Scoped<IAuditWriter, AppDbContextAuditWriter>());
+        services.AddScoped<AppDbContextAuditWriter>();
+        services.Replace(ServiceDescriptor.Scoped<IAuditWriter, AlertingAuditWriter>());
+        services.Replace(ServiceDescriptor.Scoped<IAuditIntegrity, AuditIntegrityService>());
         services.Replace(ServiceDescriptor.Singleton<IAuditIdentifierTokenizer>(sp => sp.GetRequiredService<AuditIdentifierTokenizer>()));
         return services.BuildServiceProvider();
     }
@@ -364,4 +375,24 @@ internal sealed class TestClock : TimeProvider
     public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
 
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+/// <summary>A webhook receiver for the tests: records each post's body, and answers as told.</summary>
+internal sealed class WebhookRecorder : HttpMessageHandler
+{
+    public List<(Uri Uri, string Body)> Posts { get; } = [];
+    public System.Net.HttpStatusCode Answer { get; set; } = System.Net.HttpStatusCode.OK;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+        lock (Posts)
+            Posts.Add((request.RequestUri!, body));
+        return new HttpResponseMessage(Answer);
+    }
+
+    // Handed to each client the factory builds; kept for the harness's lifetime.
+    protected override void Dispose(bool disposing)
+    {
+    }
 }

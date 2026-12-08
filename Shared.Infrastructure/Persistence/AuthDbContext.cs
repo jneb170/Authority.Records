@@ -26,6 +26,8 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     // Roadmap 1.4 PR 5d: how far retention removed each access chain's start, and the retention each is kept under.
     public DbSet<AuditChainCheckpoint> AuditChainCheckpoints => Set<AuditChainCheckpoint>();
     public DbSet<AuditRetentionState> AuditRetentionStates => Set<AuditRetentionState>();
+    public DbSet<AuditAlert> AuditAlerts => Set<AuditAlert>();
+    public DbSet<AuditVerifierRun> AuditVerifierRuns => Set<AuditVerifierRun>();
 
     // Roadmap 1.5 (D1): the server's record of each signed-in session, keyed by the sid its cookie carries.
     public DbSet<Identity.UserSession> UserSessions => Set<Identity.UserSession>();
@@ -128,6 +130,30 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(x => x.ChainId).HasMaxLength(96);
             // Changes with every save, so a run that read an older state is refused rather than undoing a newer one.
             e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
+        });
+
+        builder.Entity<AuditAlert>(e =>
+        {
+            e.ToTable("AuditAlerts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(32);
+            e.Property(x => x.ChainId).HasMaxLength(96);
+            e.Property(x => x.Detail).HasMaxLength(AuditAlert.DetailLength);
+            e.Property(x => x.AcknowledgedReason).HasMaxLength(500);
+            e.Property(x => x.OpenKey).HasMaxLength(AuditAlert.OpenKeyLength);
+            // One open alert for each kind, log and break; acknowledged ones (a null key) are kept beside it.
+            e.HasIndex(x => x.OpenKey).IsUnique();
+            e.HasIndex(x => x.BreakId);
+            // Changes when it is acknowledged, so a second acknowledgement that read it open is refused.
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
+        });
+
+        builder.Entity<AuditVerifierRun>(e =>
+        {
+            e.ToTable("AuditVerifierRuns");
+            e.HasKey(x => x.Name);
+            e.Property(x => x.Name).HasMaxLength(32);
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
         });
 
         builder.Entity<Identity.UserSession>(e =>

@@ -28,6 +28,8 @@ internal static class AuditCanonical
     public const string BreakLabel = "authority-records/audit/break/v1";
     public const string CheckpointLabel = "authority-records/audit/checkpoint/v1";
     public const string RetentionLabel = "authority-records/audit/retention/v1";
+    public const string AlertLabel = "authority-records/audit/alert/v1";
+    public const string VerifierRunLabel = "authority-records/audit/verifier-run/v1";
     public const string KeyCheckLabel = "authority-records/audit/key-check/v1";
     public const string IdentifierTokenLabel = "authority-records/audit/identifier-token/v1";
 

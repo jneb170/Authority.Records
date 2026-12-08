@@ -383,8 +383,10 @@ public static class AuditBreakKinds
 /// <summary>
 /// A break the sealer or the verifier found (table <c>AuditChainBreaks</c>), once: <c>(ChainId, Epoch, Sequence, Kind)</c>
 /// is unique, so a break found again by a later run is not reported twice. MAC'd, so a break cannot be marked acknowledged
-/// here by hand. Acknowledging one, with a reason, is <c>audit.manage</c>'s (a later part of 1.4 PR 5); the verifier keeps
-/// checking every row before and after it.
+/// here by hand. Acknowledging one, with a reason, through its alert (PR 5e: <c>audit.manage</c> for an agency's access log,
+/// <c>super.audit-manage</c> for a shared one) records it as a known exception: the verifier keeps checking every row before
+/// and after it and reports it as acknowledged, and retention may remove the entries after it once they are past the cutoff
+/// (the owner's ruling of 8 December 2026). The record stays.
 /// </summary>
 public sealed class AuditChainBreak : IAuditIntegrityRecord
 {
@@ -424,6 +426,16 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
         return found;
     }
 
+    /// <summary>Records the break as a known exception, MAC'd again with the current key.</summary>
+    public void Acknowledge(Guid? userId, string reason, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        AcknowledgedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        AcknowledgedByUserId = userId;
+        AcknowledgedReason = reason;
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
     public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.BreakLabel)
         .Id("Id", Id)
         .Text("ChainId", ChainId)
@@ -453,4 +465,176 @@ public static class AuditSealFlags
 
     /// <summary>Its MAC was made with a key that cannot be read now, so it could not be checked when it was sealed.</summary>
     public const string Unverified = "Unverified";
+}
+
+/// <summary>
+/// An alert on the audit trail (table <c>AuditAlerts</c>, roadmap 1.4 PR 5e; spec, "Alerting"; CJIS AU-5): a failed audit
+/// write, the sealer behind, a break, an audit key that cannot be read, or the verifier overdue. Kept in the accounts
+/// database, so it survives a restart and does not depend on the records database that may be failing. One is open at a
+/// time for each kind, log and break (<see cref="OpenKey"/>, unique): seen again, it is refreshed (<see cref="LastSeenUtc"/>,
+/// <see cref="Count"/>). It stays open until acknowledged with a reason. MAC'd (its identity and acknowledgement), so it
+/// cannot be marked acknowledged here by hand: one whose MAC does not check out stays open.
+/// </summary>
+public sealed class AuditAlert : IAuditIntegrityRecord
+{
+    public const int DetailLength = 512;
+    public const int OpenKeyLength = 200;
+
+    public Guid Id { get; private set; }
+    public string Kind { get; private set; } = string.Empty;
+
+    /// <summary>The log it is about (a chain id), or null for the audit trail as a whole (the sealer, the verifier, a key).</summary>
+    public string? ChainId { get; private set; }
+
+    /// <summary>The break it is about (<see cref="AuditChainBreak.Id"/>), for a <c>Break</c> alert.</summary>
+    public Guid? BreakId { get; private set; }
+
+    /// <summary>What was seen first, for the reader: never a key, a secret, an identifier or an exception's message.</summary>
+    public string? Detail { get; private set; }
+
+    public DateTime OpenedUtc { get; private set; }
+    public DateTime LastSeenUtc { get; private set; }
+
+    /// <summary>How many times it was seen while open, the first included.</summary>
+    public int Count { get; private set; }
+
+    public DateTime? AcknowledgedUtc { get; private set; }
+    public Guid? AcknowledgedByUserId { get; private set; }
+    public string? AcknowledgedReason { get; private set; }
+
+    /// <summary>While open, its kind, log and break: unique, so a second is never opened beside it. Null once acknowledged.</summary>
+    public string? OpenKey { get; private set; }
+
+    /// <summary>When the webhook (<c>Audit:AlertWebhookUrl</c>) took it; not MAC'd.</summary>
+    public DateTime? NotifiedUtc { get; private set; }
+
+    public int NotifyAttempts { get; private set; }
+    public DateTime? NextNotifyUtc { get; private set; }
+
+    /// <summary>The key of <see cref="Mac"/>; empty when no integrity key could be read when it opened.</summary>
+    public Guid KeyId { get; private set; }
+
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditAlert() { }
+
+    public static string KeyFor(string kind, string? chainId, Guid? breakId) =>
+        $"{kind}|{chainId}|{(breakId is { } id ? id.ToString("D") : "")}";
+
+    /// <summary>
+    /// A new alert. With no <paramref name="key"/> (none could be read: an alert must open all the same) it is not MAC'd, and
+    /// reads as open until acknowledged under a key.
+    /// </summary>
+    public static AuditAlert Open(string kind, string? chainId, Guid? breakId, string? detail, DateTime nowUtc, AuditIntegrityKey? key)
+    {
+        var at = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        var alert = new AuditAlert
+        {
+            Id = Guid.NewGuid(),
+            Kind = kind,
+            ChainId = chainId,
+            BreakId = breakId,
+            Detail = detail is { Length: > DetailLength } ? detail[..DetailLength] : detail,
+            OpenedUtc = at,
+            LastSeenUtc = at,
+            Count = 1,
+            OpenKey = KeyFor(kind, chainId, breakId),
+        };
+        alert.Sign(key);
+        return alert;
+    }
+
+    /// <summary>Seen again while open.</summary>
+    public void Refresh(DateTime nowUtc)
+    {
+        var at = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        if (at > LastSeenUtc)
+            LastSeenUtc = at;
+        Count = Count == int.MaxValue ? Count : Count + 1;
+    }
+
+    public void Acknowledge(Guid? userId, string reason, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        AcknowledgedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        AcknowledgedByUserId = userId;
+        AcknowledgedReason = reason;
+        OpenKey = null;
+        Sign(key);
+    }
+
+    public void Notified(DateTime nowUtc)
+    {
+        NotifiedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        NextNotifyUtc = null;
+    }
+
+    public void NotifyFailed(DateTime nextUtc)
+    {
+        NotifyAttempts = NotifyAttempts == int.MaxValue ? NotifyAttempts : NotifyAttempts + 1;
+        NextNotifyUtc = AuditEpoch.TruncateToMilliseconds(nextUtc);
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.AlertLabel)
+        .Id("Id", Id)
+        .Text("Kind", Kind)
+        .Text("ChainId", ChainId)
+        .Id("BreakId", BreakId)
+        .Text("Detail", Detail)
+        .Time("OpenedUtc", OpenedUtc)
+        .Time("AcknowledgedUtc", AcknowledgedUtc)
+        .Id("AcknowledgedByUserId", AcknowledgedByUserId)
+        .Text("AcknowledgedReason", AcknowledgedReason)
+        .Id("KeyId", keyId)
+        .ToArray();
+
+    private void Sign(AuditIntegrityKey? key)
+    {
+        KeyId = key?.Id ?? Guid.Empty;
+        Mac = key is null ? string.Empty : key.Mac(Canonical(key.Id));
+    }
+}
+
+/// <summary>
+/// When the verifier last completed a run over every chain (table <c>AuditVerifierRuns</c>, roadmap 1.4 PR 5e), so a run
+/// that has not completed in 48 hours opens an alert even across restarts. One row per kind of run; MAC'd, so it cannot be
+/// moved forward here by hand to put the alert off: one whose MAC does not check out counts as no run.
+/// </summary>
+public sealed class AuditVerifierRun : IAuditIntegrityRecord
+{
+    /// <summary>The daily run (and the weekly check in full), over every chain.</summary>
+    public const string Scheduled = "scheduled";
+
+    public string Name { get; private set; } = string.Empty;
+    public DateTime CompletedUtc { get; private set; }
+    public int Epoch { get; private set; }
+    public int Chains { get; private set; }
+    public long Entries { get; private set; }
+    public int Breaks { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditVerifierRun() { }
+
+    public static AuditVerifierRun Create(string name) => new() { Name = name };
+
+    public void Record(int epoch, int chains, long entries, int breaks, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        CompletedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        Epoch = epoch;
+        Chains = chains;
+        Entries = entries;
+        Breaks = breaks;
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.VerifierRunLabel)
+        .Text("Name", Name)
+        .Time("CompletedUtc", CompletedUtc)
+        .Number("Epoch", Epoch)
+        .Number("Chains", Chains)
+        .Number("Entries", Entries)
+        .Number("Breaks", Breaks)
+        .Id("KeyId", keyId)
+        .ToArray();
 }

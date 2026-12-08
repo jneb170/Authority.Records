@@ -29,15 +29,7 @@ public static class AuditChains
     /// The jurisdiction and agency a chain belongs to, for the Integrity row that reports on it. Only a <c>records:</c> or
     /// <c>access:</c> chain has one; any other name a break is filed under (the epochs, an unreadable row) is the system's.
     /// </summary>
-    public static (Guid? JurisdictionId, Guid? AgencyId) Owner(string chainId)
-    {
-        var parts = chainId.Split(':');
-        if (parts[0] is not ("records" or "access"))
-            return (null, null);
-        Guid? jurisdiction = parts.Length > 1 && Guid.TryParse(parts[1], out var j) ? j : null;
-        Guid? agency = parts.Length > 2 && Guid.TryParse(parts[2], out var a) ? a : null;
-        return (jurisdiction, jurisdiction is null ? null : agency);
-    }
+    public static (Guid? JurisdictionId, Guid? AgencyId) Owner(string chainId) => AuditChainNames.Owner(chainId);
 }
 
 /// <summary>Reads shared by the sealer and the verifier.</summary>
@@ -155,25 +147,37 @@ internal static class AuditIntegrityRows
     }
 }
 
+/// <summary>How a break was reported: found for the first time, known and still open, or known and acknowledged.</summary>
+public enum AuditBreakReport
+{
+    New,
+    Known,
+    Acknowledged,
+}
+
 /// <summary>
 /// Records a break once (roadmap 1.4 PR 5, "Breaks"): in <c>AuditChainBreaks</c> in the accounts database, as a
-/// critical log entry, and as a <see cref="IntegrityActions.BreakDetected"/> row in the records database. A break found
-/// again by a later run is known and reported no more; one row deleted at a chain's end is first a deleted tail and, once
-/// the chain grows past it, missing rows at the same place, which is the same break (as is a deleted chain that grows again).
+/// critical log entry, and as a <see cref="IntegrityActions.BreakDetected"/> row in the records database, and opens its
+/// alert (PR 5e). A break found again by a later run is known and reported no more, its alert refreshed while it is open;
+/// one acknowledged as a known exception is reported as acknowledged. One row deleted at a chain's end is first a deleted
+/// tail and, once the chain grows past it, missing rows at the same place, which is the same break (as is a deleted chain
+/// that grows again).
 /// </summary>
 public sealed class AuditBreakReporter(
-    IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditBreakReporter> logger)
+    IServiceScopeFactory scopes, AuditKeyRing keys, AuditAlertBook alerts, TimeProvider time, ILogger<AuditBreakReporter> logger)
 {
     public const string Writer = "AuditIntegrity";
 
     /// <summary>
-    /// Returns true when the break is new. A break that cannot be recorded in the accounts database (it is down) is still
-    /// logged and written to the audit trail, and counts as new: losing it would be worse than reporting it twice.
+    /// Returns <see cref="AuditBreakReport.New"/> when the break is new. A break that cannot be recorded in the accounts
+    /// database (it is down) is still logged and written to the audit trail, and counts as new: losing it would be worse than
+    /// reporting it twice. A known break counts as acknowledged only when a record of it whose MAC checks out says so.
     /// </summary>
-    public async Task<bool> ReportAsync(
+    public async Task<AuditBreakReport> ReportAsync(
         string chainId, int epoch, long sequence, string kind, string detail, CancellationToken cancellationToken)
     {
         var key = await keys.CurrentAsync(cancellationToken);
+        AuditChainBreak? recorded = null;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -187,14 +191,19 @@ public sealed class AuditBreakReporter(
             var existing = await auth.AuditChainBreaks
                 .Where(b => b.ChainId == chainId && b.Epoch == epoch && b.Sequence == sequence && sameKinds.Contains(b.Kind))
                 .ToListAsync(cancellationToken);
-            var genuine = false;
+            var genuine = new List<AuditChainBreak>();
             foreach (var record in existing)
             {
-                var (state, recordKey) = await keys.FindAsync(record.KeyId, cancellationToken);
-                genuine |= state == AuditKeyState.Available && recordKey!.Verifies(record.Canonical(record.KeyId), record.Mac);
+                if (await ChecksOutAsync(keys, record, cancellationToken))
+                    genuine.Add(record);
             }
-            if (genuine)
-                return false;
+            if (genuine.Count > 0)
+            {
+                if (genuine.Any(b => b.AcknowledgedUtc is not null))
+                    return AuditBreakReport.Acknowledged;
+                await RefreshAlertAsync(genuine[0], cancellationToken);
+                return AuditBreakReport.Known;
+            }
             if (existing.Count > 0)
             {
                 logger.LogCritical(
@@ -204,17 +213,18 @@ public sealed class AuditBreakReporter(
                 detail = "(Its earlier record did not match its MAC.) " + detail;
             }
 
-            auth.AuditChainBreaks.Add(AuditChainBreak.Detected(
-                chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key));
+            recorded = AuditChainBreak.Detected(chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key);
+            auth.AuditChainBreaks.Add(recorded);
             await auth.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
         {
             // Another run recorded it at the same moment.
-            return false;
+            return AuditBreakReport.Known;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            recorded = null;
             logger.LogError(exception,
                 "The audit break in chain {ChainId} at entry {Sequence} ({Kind}) could not be recorded in the accounts database; it is logged and written to the audit trail all the same.",
                 chainId, sequence, kind);
@@ -230,10 +240,39 @@ public sealed class AuditBreakReporter(
             $"Audit integrity break ({Describe(kind)}) at entry {sequence} of {Name(chainId)}.",
             new { chainId, epoch, sequence, kind, detail },
             cancellationToken);
-        return true;
+        // Its alert, once the break is recorded (an alert names the break it is about). One that cannot be recorded now is
+        // found again by the next run, or given its alert by the alert monitor.
+        if (recorded is not null)
+            await RefreshAlertAsync(recorded, cancellationToken);
+        return AuditBreakReport.New;
     }
 
-    private static string Describe(string kind) => kind switch
+    /// <summary>Opens the break's alert, or refreshes the open one; never throws, so the run goes on.</summary>
+    private async Task RefreshAlertAsync(AuditChainBreak found, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await alerts.OpenOrRefreshAsync(AuditAlertKinds.Break, found.ChainId, found.Id, AlertDetail(found), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "The alert of the audit break in chain {ChainId} at entry {Sequence} could not be recorded; the alert monitor tries again.",
+                found.ChainId, found.Sequence);
+        }
+    }
+
+    /// <summary>A break's alert's detail: its kind, place and what was found.</summary>
+    internal static string AlertDetail(AuditChainBreak found) =>
+        $"{char.ToUpperInvariant(Describe(found.Kind)[0])}{Describe(found.Kind)[1..]} at entry {found.Sequence} of {Name(found.ChainId)} (epoch {found.Epoch}). {found.Detail}";
+
+    /// <summary>Whether a break's record is as the application wrote it: its MAC checks out with a key that can be read.</summary>
+    internal static async Task<bool> ChecksOutAsync(AuditKeyRing keys, AuditChainBreak record, CancellationToken cancellationToken)
+    {
+        var (state, recordKey) = await keys.FindAsync(record.KeyId, cancellationToken);
+        return state == AuditKeyState.Available && recordKey!.Verifies(record.Canonical(record.KeyId), record.Mac);
+    }
+
+    internal static string Describe(string kind) => kind switch
     {
         AuditBreakKinds.AlteredContent => "altered content",
         AuditBreakKinds.AlteredRow => "altered row",
@@ -246,12 +285,5 @@ public sealed class AuditBreakReporter(
         _ => kind,
     };
 
-    internal static string Name(string chainId) => chainId switch
-    {
-        AuditChains.RecordsSystem => "the system's change log",
-        AuditChains.AccessSystem => "the system's access log",
-        _ when chainId.StartsWith("records:", StringComparison.Ordinal) => "the jurisdiction's change log",
-        _ when chainId.StartsWith("access:", StringComparison.Ordinal) => "the agency's access log",
-        _ => "the integrity records",
-    };
+    internal static string Name(string chainId) => AuditChainNames.Describe(chainId);
 }

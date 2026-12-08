@@ -12,9 +12,10 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// <param name="Chains">Chains looked at.</param>
 /// <param name="Entries">Entries checked.</param>
 /// <param name="FullChains">Chains checked from their start (the weekly check, or one whose progress could not be trusted).</param>
-/// <param name="Breaks">Breaks found, known ones included.</param>
+/// <param name="Breaks">Breaks found that are not acknowledged, known ones included.</param>
 /// <param name="NewBreaks">Breaks found for the first time, each reported.</param>
-public sealed record AuditVerificationResult(int Chains, long Entries, int FullChains, int Breaks, int NewBreaks);
+/// <param name="Acknowledged">Breaks found again that were acknowledged as known exceptions (PR 5e): not counted in <paramref name="Breaks"/>.</param>
+public sealed record AuditVerificationResult(int Chains, long Entries, int FullChains, int Breaks, int NewBreaks, int Acknowledged = 0);
 
 /// <summary>
 /// Checks the audit chains (roadmap 1.4 PR 5, "Verifier"). Incremental: it keeps how far each chain was checked, MAC'd,
@@ -26,7 +27,8 @@ public sealed record AuditVerificationResult(int Chains, long Entries, int FullC
 /// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 (or from the
 /// entry after the chain's retention checkpoint, PR 5d) without a gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
 /// ahead of the table is a deleted tail, a head whose chain is gone a deleted chain. Each break is reported once
-/// (<see cref="AuditBreakReporter"/>); every row before and after it is still checked.
+/// (<see cref="AuditBreakReporter"/>); every row before and after it is still checked, and one acknowledged as a known
+/// exception (PR 5e) is counted as acknowledged, so it no longer keeps a run from passing.
 /// </remarks>
 public sealed class AuditChainVerifier(
     IServiceScopeFactory scopes,
@@ -45,12 +47,35 @@ public sealed class AuditChainVerifier(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>
+    /// The scheduled run, over every chain: each from where it was last checked, in full once a week. A run that completes
+    /// with every chain read to its end is recorded (<see cref="AuditVerifierRun"/>), so one overdue opens an alert (PR 5e).
+    /// </summary>
     public async Task<AuditVerificationResult> VerifyAsync(bool forceFull, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            return await VerifyOnceAsync(forceFull, cancellationToken);
+            return await VerifyOnceAsync(forceFull, null, onDemand: false, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// An on-demand run (PR 5e, <c>VerifyAuditIntegrityCommand</c>): the new entries of <paramref name="chains"/> (every
+    /// chain when null), never the weekly check in full, which stays the scheduled run's. Null when a run or retention is
+    /// under way, so none was started: a reader never waits behind the weekly check.
+    /// </summary>
+    public async Task<AuditVerificationResult?> TryVerifyAsync(IReadOnlyCollection<string>? chains, CancellationToken cancellationToken)
+    {
+        if (!await _gate.WaitAsync(TimeSpan.Zero, cancellationToken))
+            return null;
+        try
+        {
+            return await VerifyOnceAsync(false, chains, onDemand: true, cancellationToken);
         }
         finally
         {
@@ -82,10 +107,15 @@ public sealed class AuditChainVerifier(
         public int Full;
         public int Breaks;
         public int NewBreaks;
+        public int Acknowledged;
         public int Failed;
+
+        /// <summary>Whether the run of unauthenticated rows being read was reported as acknowledged.</summary>
+        public bool UnauthenticatedAcknowledged;
     }
 
-    private async Task<AuditVerificationResult> VerifyOnceAsync(bool forceFull, CancellationToken cancellationToken)
+    private async Task<AuditVerificationResult> VerifyOnceAsync(
+        bool forceFull, IReadOnlyCollection<string>? only, bool onDemand, CancellationToken cancellationToken)
     {
         var epoch = await epochs.CurrentAsync(cancellationToken);
         var run = new Run(epoch.Number);
@@ -107,7 +137,9 @@ public sealed class AuditChainVerifier(
             var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch.Number, cancellationToken);
             var withHeads = await auth.AuditChainHeads.Where(h => h.Epoch <= epoch.Number && h.Epoch >= lineageStart)
                 .Select(h => h.ChainId).Distinct().ToListAsync(cancellationToken);
-            chainIds = inTable.Union(withHeads, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            chainIds = inTable.Union(withHeads, StringComparer.Ordinal)
+                .Where(c => only is null || only.Contains(c))
+                .Order(StringComparer.Ordinal).ToList();
         }
 
         foreach (var chainId in chainIds)
@@ -115,7 +147,7 @@ public sealed class AuditChainVerifier(
             // One chain that cannot be read to its end (the database went away mid-run) does not stop the others.
             try
             {
-                await VerifyChainAsync(run, chainId, forceFull, cancellationToken);
+                await VerifyChainAsync(run, chainId, forceFull, onDemand, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -124,12 +156,13 @@ public sealed class AuditChainVerifier(
             }
         }
 
-        var result = new AuditVerificationResult(chainIds.Count, run.Entries, run.Full, run.Breaks, run.NewBreaks);
+        var result = new AuditVerificationResult(chainIds.Count, run.Entries, run.Full, run.Breaks, run.NewBreaks, run.Acknowledged);
         if (result.Breaks == 0 && result.Entries > 0 && run.Failed == 0)
         {
             await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.VerificationPassed, Writer, "Information", null, null,
-                $"Verified {result.Entries:N0} audit entries in {result.Chains:N0} chains ({result.FullChains:N0} in full): no break found.",
-                new { epoch = epoch.Number, chains = result.Chains, entries = result.Entries, fullChains = result.FullChains },
+                $"Verified {result.Entries:N0} audit entries in {result.Chains:N0} chains ({result.FullChains:N0} in full): no break found" +
+                (result.Acknowledged > 0 ? $" but the {result.Acknowledged:N0} acknowledged as known exceptions." : "."),
+                new { epoch = epoch.Number, chains = result.Chains, entries = result.Entries, fullChains = result.FullChains, acknowledged = result.Acknowledged, onDemand },
                 cancellationToken);
         }
         else if (result.Breaks > 0)
@@ -137,10 +170,22 @@ public sealed class AuditChainVerifier(
             logger.LogCritical(
                 "Audit verification found {Breaks} breaks ({NewBreaks} new) in {Chains} chains.", result.Breaks, result.NewBreaks, result.Chains);
         }
+        // A scheduled run that read every chain to its end completed: the alert monitor counts 48 hours from it.
+        if (!onDemand && run.Failed == 0)
+        {
+            try
+            {
+                await AuditVerifierRuns.RecordAsync(scopes, keys, epoch.Number, result, time.GetUtcNow().UtcDateTime, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "The completed audit verification could not be recorded; it is recorded after the next run.");
+            }
+        }
         return result;
     }
 
-    private async Task VerifyChainAsync(Run run, string chainId, bool forceFull, CancellationToken cancellationToken)
+    private async Task VerifyChainAsync(Run run, string chainId, bool forceFull, bool onDemand, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow().UtcDateTime;
         await using var scope = scopes.CreateAsyncScope();
@@ -234,9 +279,11 @@ public sealed class AuditChainVerifier(
             foreach (var sequence in shared)
                 await FoundAsync(run, chainId, sequence, $"Two or more entries share entry {sequence}.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
         }
+        // The weekly check in full is the scheduled run's: an on-demand one reads only what is new, unless the chain must be
+        // read from its start (its progress cannot be trusted, or its rows no longer run without a gap).
         var full = forceFull || !progressTrusted || !unbroken
-            || now - progress!.FullVerifiedUtc >= FullEvery
-            || progress.VerifiedSequence > stats.Last;
+            || (!onDemand && now - progress!.FullVerifiedUtc >= FullEvery)
+            || progress!.VerifiedSequence > stats.Last;
 
         // From the chain's start (its first entry follows none), from the checkpoint retention left (the entry after it
         // follows the hash it names), or from the last entry an earlier run checked. Rows a checkpoint covers that are still
@@ -403,7 +450,10 @@ public sealed class AuditChainVerifier(
         // One report per run of rows that reached the sealer without a valid MAC, at its first entry, as the sealer reports
         // them; each is still checked below, since it was MAC'd as found when sealed.
         if (row.SealFlag == AuditSealFlags.Unauthenticated && !unauthenticatedRun)
-            await FoundAsync(run, chainId, sequence, $"Entries from {sequence} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+            run.UnauthenticatedAcknowledged = await FoundAsync(run, chainId, sequence, $"Entries from {sequence} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken)
+                == AuditBreakReport.Acknowledged;
+        else if (row.SealFlag == AuditSealFlags.Unauthenticated && run.UnauthenticatedAcknowledged)
+            run.Acknowledged++;
         else if (row.SealFlag == AuditSealFlags.Unauthenticated)
             run.Breaks++;
 
@@ -461,11 +511,23 @@ public sealed class AuditChainVerifier(
         return (unavailable, unknown, hashChecks);
     }
 
-    private async Task FoundAsync(Run run, string chainId, long sequence, string detail, string kind, CancellationToken cancellationToken)
+    private async Task<AuditBreakReport> FoundAsync(Run run, string chainId, long sequence, string detail, string kind, CancellationToken cancellationToken)
     {
-        run.Breaks++;
-        if (await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken))
-            run.NewBreaks++;
+        var report = await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken);
+        switch (report)
+        {
+            case AuditBreakReport.Acknowledged:
+                run.Acknowledged++;
+                break;
+            case AuditBreakReport.New:
+                run.Breaks++;
+                run.NewBreaks++;
+                break;
+            default:
+                run.Breaks++;
+                break;
+        }
+        return report;
     }
 
     private async Task<bool> VerifiesAsync(Guid keyId, byte[] canonical, string mac, CancellationToken cancellationToken)
