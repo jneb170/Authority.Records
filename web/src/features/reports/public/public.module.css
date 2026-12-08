@@ -1,0 +1,42 @@
+/* Public outputs (roadmap 1.21, D37 to D43). Tokens only (web/src/theme/tokens.css); the rest is reports.module.css. */
+.hash {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-3);
+}
+
+.headingIcon {
+  width: 1.125em;
+  height: 1.125em;
+  margin-right: var(--space-2);
+  vertical-align: -0.125em;
+}
+
+.heldRow {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.heldLegend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+/* A figure withheld or "fewer than": the words say it; the style only repeats it. */
+.withheld {
+  font-style: italic;
+}
+
+.dialogText {
+  margin: 0;
+}

@@ -12,7 +12,7 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { MaintenanceBanner } from './MaintenanceBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { visibleNavigation } from './navigation';
+import { isCurrentScreen, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -35,12 +35,13 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
+  const screens = sections.flatMap((section) => section.entries.flatMap((entry) => (entry.to ? [entry.to] : [])));
   const nav = sections.map((section) => (
     <NavSectionList key={section.title} title={section.title}>
       {section.entries.map((entry) => (
         <li key={entry.label}>
           {entry.to ? (
-            <AppNavLink to={entry.to}>
+            <AppNavLink to={entry.to} current={isCurrentScreen(entry.to, pathname, screens)}>
               {entry.icon}
               <span>{entry.label}</span>
             </AppNavLink>
@@ -118,16 +119,12 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
 }
 
 /** A navigation link to a screen in this app. It closes the phone drawer when followed. */
-function AppNavLink({ to, children }: { to: string; children: ReactNode }) {
+function AppNavLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
   const close = useCloseNavDrawer();
   return (
-    <Link
-      to={to}
-      className={frameStyles.navLink}
-      activeOptions={to === '/' ? { exact: true, includeSearch: false } : undefined}
-      activeProps={{ 'aria-current': 'page' }}
-      onClick={close}
-    >
+    // The current page is the nearest entry (isCurrentScreen), not every entry the path is under: on /reports/public
+    // only Public outputs, not Reports.
+    <Link to={to} className={frameStyles.navLink} aria-current={current ? 'page' : undefined} onClick={close}>
       {children}
     </Link>
   );

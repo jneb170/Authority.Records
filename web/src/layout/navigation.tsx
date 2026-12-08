@@ -25,6 +25,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Newspaper,
   Package,
   ScrollText,
   Settings,
@@ -103,11 +104,13 @@ export const navigation: NavSection[] = [
     ],
   },
   {
-    // A new module: React screens only (roadmap 1.21). Public outputs (reports.public) join with their screens (PR 10).
+    // A new module: React screens only (roadmap 1.21): the reports and analytics (reports.run), and the media blotter and
+    // public statistics (reports.public), which leave the agency.
     title: 'Reports',
     entries: [
       { label: 'Reports', icon: icon(BarChart3), anyOf: [Permissions.reportsRun], to: '/reports' },
       { label: 'Analytics', icon: icon(ChartNoAxesColumn), anyOf: [Permissions.reportsRun], to: '/analytics' },
+      { label: 'Public outputs', icon: icon(Newspaper), anyOf: [Permissions.reportsPublic], to: '/reports/public' },
     ],
   },
   {
@@ -175,7 +178,9 @@ export const navigation: NavSection[] = [
   {
     // The signed-in user's own settings (roadmap 5.3): every role holds config.read, so everyone sees it.
     title: 'My settings',
-    entries: [{ label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' }],
+    entries: [
+      { label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' },
+    ],
   },
   {
     title: 'System',
@@ -190,6 +195,17 @@ export const navigation: NavSection[] = [
     ],
   },
 ];
+
+/**
+ * Whether the screen at `to` is the current page at `pathname` (relative to /app): the path is it or under it, and no
+ * other entry of the menu (`screens`) is nearer, so on /reports/public only Public outputs is current, not Reports.
+ */
+export function isCurrentScreen(to: string, pathname: string, screens: readonly string[]): boolean {
+  const under = (path: string, entry: string) => path === entry || path.startsWith(`${entry}/`);
+  if (to === '/') return pathname === '/';
+  if (!under(pathname, to)) return false;
+  return !screens.some((other) => other !== to && under(other, to) && under(pathname, other));
+}
 
 /** The sections and entries this user may see; empty sections are dropped. */
 export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
