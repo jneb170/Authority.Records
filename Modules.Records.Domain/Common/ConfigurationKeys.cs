@@ -225,6 +225,32 @@ public static class ConfigurationKeys
     public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
 
     /// <summary>
+    /// The month, as YYYY-MM, from which the agency reports NIBRS through Authority.Records (roadmap 1.15, D21): no report
+    /// dated before it is sent. Unset by default, and preparing a submission is refused until it is set, as it is for the
+    /// ORI. An agency moving from another RMS starts where that RMS stopped.
+    /// </summary>
+    public const string NibrsSubmissionStartMonth = "NibrsSubmissionStartMonth";
+
+    /// <summary>
+    /// Whether a report the NIBRS check finds an error in is held out of the month's submission (roadmap 1.15, D5): "Yes"
+    /// (default) keeps the agency's error rate down (User Manual 5.2, criterion 3); "No" sends it and lets the state's
+    /// edits decide. A report the writer cannot write is held either way.
+    /// </summary>
+    public const string NibrsHoldReportsWithErrors = "NibrsHoldReportsWithErrors";
+
+    public const string DefaultNibrsHoldReportsWithErrors = NibrsSettings.Yes;
+
+    /// <summary>
+    /// The day of the following month by which the agency aims to have sent a month's NIBRS submission (roadmap 1.15):
+    /// 1 to 28, default 15. A target, not a deadline: the work queue shows a month as due after it.
+    /// </summary>
+    public const string NibrsSubmissionDueDay = "NibrsSubmissionDueDay";
+
+    public const int DefaultNibrsSubmissionDueDay = 15;
+    public const int MinNibrsSubmissionDueDay = 1;
+    public const int MaxNibrsSubmissionDueDay = 28;
+
+    /// <summary>
     /// How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an
     /// arrest type picklist value and O, S, T or X, separated by semicolons (see
     /// <see cref="Common.NibrsArrestTypeMap"/>). X means another agency reports the arrest, so this
@@ -312,6 +338,39 @@ public static class ConfigurationKeys
     /// its cross-references while the agency holds a theft of it with no recovery after it.
     /// </summary>
     public const string PropertyStolenNotice = "PropertyStolenNotice";
+
+    // ---- Property and evidence (roadmap 1.11, Documents/specs/1.11-evidence-custody.md, D27) ----
+
+    /// <summary>
+    /// How a generated evidence tag is written (roadmap 1.11, D3): a record number format (<c>yyyy</c> or <c>yy</c>, <c>mm</c>,
+    /// <c>dd</c>, one run of <c>x</c>) whose other characters are capital letters, digits and dashes, 4 to 30 characters
+    /// (<c>EvidenceTags.FormatProblem</c>). Default <see cref="DefaultEvidenceTagFormat"/>. Read when
+    /// <see cref="EvidenceTagSource"/> is <c>Generated</c>.
+    /// </summary>
+    public const string EvidenceTagFormat = "EvidenceTagFormat";
+
+    public const string DefaultEvidenceTagFormat = "EV-yyyy-xxxxxx";
+
+    /// <summary>
+    /// Where an evidence tag comes from (roadmap 1.11, D3): <c>Generated</c> (default) from <see cref="EvidenceTagFormat"/>, or
+    /// <c>PrePrinted</c>, the number on the agency's pre-numbered bag (<c>EvidenceTagSources</c>).
+    /// </summary>
+    public const string EvidenceTagSource = "EvidenceTagSource";
+
+    /// <summary>
+    /// The retention classes whose submission names a second person present, who confirms in their own session before a
+    /// custodian accepts the item (roadmap 1.11, D5): a comma-separated list of <c>EvidenceRetentionClasses</c>, or <c>None</c>.
+    /// Default <c>Drugs,Currency</c>. Changed with <c>evidence.manage</c> as well as <c>admin.config</c>.
+    /// </summary>
+    public const string EvidenceIntakeWitness = "EvidenceIntakeWitness";
+
+    /// <summary>
+    /// The retention class of each value of the agency's <c>EvidenceCategory</c> picklist (roadmap 1.11, D12):
+    /// <c>Value=Class</c> pairs, comma-separated, or <c>None</c>; an unmapped category is <c>General</c>
+    /// (<c>EvidenceCategoryClasses</c>). Default: the starter categories' classes. Changed with <c>evidence.manage</c> as well
+    /// as <c>admin.config</c>.
+    /// </summary>
+    public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
     /// <summary>
     /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of

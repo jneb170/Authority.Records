@@ -57,6 +57,15 @@ public interface IApplicationDbContext
     DbSet<RecordOutput> RecordOutputs { get; }
     /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
     DbSet<NibrsReportState> NibrsReportStates { get; }
+
+    /// <summary>NIBRS submissions (roadmap 1.15), their items owned; files, responses and result lines apart, so a list never reads the bytes.</summary>
+    DbSet<NibrsSubmission> NibrsSubmissions => throw new NotSupportedException("This context has no NIBRS submissions.");
+
+    DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => throw new NotSupportedException("This context has no NIBRS submissions.");
+
+    DbSet<NibrsSubmissionResponse> NibrsSubmissionResponses => throw new NotSupportedException("This context has no NIBRS submissions.");
+
+    DbSet<NibrsSubmissionResult> NibrsSubmissionResults => throw new NotSupportedException("This context has no NIBRS submissions.");
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>
@@ -119,6 +128,9 @@ public interface IApplicationDbContext
 
     /// <summary>The agency's structure (roadmap 1.3): units, shifts and each user's dated assignments.</summary>
     DbSet<OrgUnit> OrgUnits { get; }
+
+    /// <summary>The agency's evidence storage locations (roadmap 1.11, D10).</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

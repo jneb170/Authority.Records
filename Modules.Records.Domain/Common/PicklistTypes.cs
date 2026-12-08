@@ -110,6 +110,13 @@ public static class PicklistTypes
     public const string WarrantBondType      = "WarrantBondType";
     public const string WarrantAttemptResult = "WarrantAttemptResult";
 
+    // Property and evidence custody (roadmap 1.11, its picklists table). A category's retention class is mapped by the
+    // EvidenceCategoryClasses setting, not stored in the value (values are unique within a picklist).
+    public const string EvidenceCategory        = "EvidenceCategory";
+    public const string EvidencePackaging       = "EvidencePackaging";
+    public const string EvidenceExternalParty   = "EvidenceExternalParty";   // A laboratory, court or other party an item is handed to
+    public const string EvidenceCheckoutPurpose = "EvidenceCheckoutPurpose";
+
     // Master Organization Index (phase 6)
     public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
 
@@ -177,6 +184,10 @@ public static class PicklistTypes
         WarrantCaution,
         WarrantBondType,
         WarrantAttemptResult,
+        EvidenceCategory,
+        EvidencePackaging,
+        EvidenceExternalParty,
+        EvidenceCheckoutPurpose,
         OrganizationType
     ];
 }

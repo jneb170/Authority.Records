@@ -83,6 +83,35 @@ public sealed class DefaultRoleSetTests
     }
 
     [Fact]
+    public void Internal_affairs_also_lifts_Sensitive_and_marks_Internal_on_a_sensitive_record()
+    {
+        // The owner's decision of 8 December 2026 (#597, question 6): a change of restrictions needs every one the record
+        // carries, so internal affairs holds restricted.sensitive as well, agency-wide.
+        var internalAffairs = RolePermissions.For(RoleNames.InternalAffairs);
+        Assert.Contains(Permissions.RestrictedSensitive, internalAffairs);
+        Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(RoleNames.InternalAffairs, Permissions.RestrictedSensitive));
+        Assert.Equal(PermissionScope.Agency, RolePermissions.ScopeFor(RoleNames.InternalAffairs, Permissions.RecordRestrict));
+        // Not juvenile records: the decision names Sensitive only.
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, internalAffairs);
+        Assert.Equal(
+            [RoleNames.Command, RoleNames.Supervisor, RoleNames.RecordsSupervisor, RoleNames.InternalAffairs],
+            RolePermissions.RolesWith(Permissions.RestrictedSensitive));
+    }
+
+    [Fact]
+    public void The_investigator_makes_and_edits_the_arrests_and_citations_of_the_cases_assigned_to_them()
+    {
+        // The owner's decision of 8 December 2026 (#597, question 5): assigned scope, as for the incidents; an officer keeps
+        // own scope, which reaches another officer's incident through reading it (RecordTarget.ReadSuffices).
+        foreach (var permission in new[] { Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite })
+        {
+            Assert.Contains(permission, RolePermissions.For(RoleNames.Investigator));
+            Assert.Equal(PermissionScope.Assigned, RolePermissions.ScopeFor(RoleNames.Investigator, permission));
+            Assert.Equal(PermissionScope.Own, RolePermissions.ScopeFor(RoleNames.Officer, permission));
+        }
+    }
+
+    [Fact]
     public void The_records_supervisor_can_finish_a_court_order_that_reaches_another_persons_restricted_record()
     {
         // 3.3 Q11 (the owner's ruling of 6 December 2026): someone who works court orders and can open the sensitive and
@@ -102,12 +131,15 @@ public sealed class DefaultRoleSetTests
     [Fact]
     public void The_spec_table_roles_hold_what_it_gives_them()
     {
+        // The audit log, and evidence audits (roadmap 1.11, D19 and D23).
         Assert.Equal(
-            [Permissions.AuditRead, Permissions.ConfigRead, Permissions.PicklistRead],
+            [Permissions.AuditRead, Permissions.ConfigRead, Permissions.EvidenceAudit, Permissions.EvidenceRead, Permissions.PicklistRead],
             RolePermissions.For(RoleNames.Auditor).Order(StringComparer.Ordinal));
-        // The evidence technician reads until 1.11 adds the custody permissions; Records is the custodian until then.
+        // The evidence technician is the custodian since 1.11 PR 2 (the Records role was until 1.3 PR 6 added this role, the
+        // owner's decision 8 of 6 December 2026); it reads records and writes none.
         Assert.DoesNotContain(RolePermissions.For(RoleNames.EvidenceTechnician), p => p.EndsWith(".write", StringComparison.Ordinal));
         Assert.Contains(Permissions.IncidentRead, RolePermissions.For(RoleNames.EvidenceTechnician));
+        Assert.Equal([RoleNames.EvidenceTechnician], RolePermissions.RolesWith(Permissions.EvidenceCustody));
         // A dispatcher looks up the indices and holds no report.
         var dispatcher = RolePermissions.For(RoleNames.Dispatcher);
         foreach (var read in new[] { Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead })

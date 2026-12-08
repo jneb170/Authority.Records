@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -97,8 +98,8 @@ public sealed class RecordScopeCoverageTests
         [("LogCaseActivityCommand", "NarrativeId")] = "the narrative must be on the case's incident (EnsureNarrativeOnIncidentAsync)",
         [("StartCaseFilingCommand", "ArrestId")] = "a filing's arrest must be linked to the case's incident; the filing changes the case, not the arrest",
         [("UpdateCaseFilingCommand", "ArrestId")] = "as for starting a filing",
-        [("SaveArrestPageCommand", "PrimaryIncidentId")] = "sent on every save; the handler checks one chosen in that save",
-        [("UpdateArrestDetailsCommand", "PrimaryIncidentId")] = "sent on every save; the handler checks one chosen in that save",
+        [("SaveArrestPageCommand", "PrimaryIncidentId")] = "sent on every save; the handler reads one chosen in that save, which suffices for a linked incident",
+        [("UpdateArrestDetailsCommand", "PrimaryIncidentId")] = "sent on every save; the handler reads one chosen in that save, which suffices for a linked incident",
     };
 
     [Theory]
@@ -137,6 +138,52 @@ public sealed class RecordScopeCoverageTests
         var requests = Scoped().ToDictionary(t => t.Name);
         foreach (var (request, property) in NotTargets.Keys)
             Assert.True(requests.TryGetValue(request, out var type) && type.GetProperty(property) is not null, $"{request}.{property} is listed but gone.");
+    }
+
+    /// <summary>
+    /// The requests that name an incident for reading only (<see cref="RecordTarget.ReadSuffices"/>): an arrest's or a citation's
+    /// links to incidents, made, changed or reported on (the owner's decision of 8 December 2026). Any other request that does
+    /// so escapes its permission's scope for that record, so adding one here is a decision, not a fix for a failing test.
+    /// </summary>
+    private static readonly HashSet<string> NameIncidentsForReading = new(StringComparer.Ordinal)
+    {
+        "CreateArrestCommand", "SaveArrestPageCommand", "LinkArrestToIncidentCommand", "UnlinkArrestFromIncidentCommand",
+        "SetArrestLinkReportingCommand",
+        "CreateCitationCommand", "SaveCitationPageCommand", "LinkCitationToIncidentCommand", "UnlinkCitationFromIncidentCommand",
+        "SetCitationLinkReportingCommand",
+    };
+
+    [Fact]
+    public void Only_an_arrests_or_citations_links_name_an_incident_for_reading_only()
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var request in Scoped().Where(t => typeof(ITargetsRecords).IsAssignableFrom(t)))
+        {
+            // Every id, list of ids and list of numbers filled, so every target the request can name is named.
+            var instance = RuntimeHelpers.GetUninitializedObject(request);
+            foreach (var property in request.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite))
+            {
+                if (property.PropertyType == typeof(Guid) || property.PropertyType == typeof(Guid?))
+                    property.SetValue(instance, Guid.NewGuid());
+                else if (property.PropertyType != typeof(object) && property.PropertyType.IsAssignableFrom(typeof(Guid[])))
+                    property.SetValue(instance, new[] { Guid.NewGuid() });
+                else if (property.PropertyType != typeof(object) && property.PropertyType.IsAssignableFrom(typeof(long[])))
+                    property.SetValue(instance, new[] { 1L });
+            }
+            var readOnly = ((ITargetsRecords)instance).Targets.Where(t => t.ReadSuffices).ToList();
+            if (readOnly.Count == 0)
+                continue;
+            found.Add(request.Name);
+            Assert.Contains(CommandAuthorizationCoverageTests.PermissionOf(request), new[] { Permissions.ArrestWrite, Permissions.CitationWrite });
+            Assert.All(readOnly, t => Assert.True(
+                t.Kind == RecordTargetKind.Incident || (t.Kind == RecordTargetKind.RecordNumber && t.Type == InvolvementOwnerTypes.Incident),
+                $"{request.FullName} names a {t.Kind} for reading only; only an incident may be."));
+            // The arrest or citation itself is named in full, for its permission's scope, except on a create, which makes it.
+            if (request.GetCustomAttribute<CreatesRecordAttribute>() is null)
+                Assert.Contains(((ITargetsRecords)instance).Targets,
+                    t => !t.ReadSuffices && t.Kind is RecordTargetKind.Arrest or RecordTargetKind.Citation);
+        }
+        Assert.Equal(NameIncidentsForReading.Order(StringComparer.Ordinal), found.Order(StringComparer.Ordinal));
     }
 
     [Fact]

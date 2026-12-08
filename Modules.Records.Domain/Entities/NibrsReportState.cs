@@ -10,7 +10,8 @@ namespace Modules.Records.Domain.Entities;
 /// What the state program holds of one report (roadmap 1.2, specification section 5): the projection the state
 /// accepted, its fingerprint and keys, and whether the record still reports the same. One row per reported unit, a
 /// Group A Incident Report of an incident or a Group B Arrest Report of an apprehension's primary arrest or citation; no
-/// row means never accepted. Created through <see cref="Factories.NibrsReportStateFactory"/>. It writes only itself,
+/// row means never accepted. A row can also hold a copy the state has that the agency never recorded (roadmap 1.15,
+/// <see cref="RecordStateCopy"/>): its keys and no projection. Created through <see cref="Factories.NibrsReportStateFactory"/>. It writes only itself,
 /// never the record, so it needs no lock.
 /// </summary>
 public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
@@ -96,7 +97,7 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
     /// change made since (while the clerk was keying the report into the state's portal) is refused as a conflict
     /// (<see cref="RecordVersionConflictException"/>) rather than recorded as accepted. Allowed whatever the check
     /// finds: the state's own edits decide acceptance. Allowed from every status: a Deleted report that is reportable
-    /// again is accepted as if it never was. 1.15 calls this when a response file accepts a report.
+    /// again is accepted as if it never was. A response file's acceptance is <see cref="RecordSentAcceptance"/> (roadmap 1.15).
     /// </summary>
     /// <param name="acceptedOn">The date the state accepted it, not after <paramref name="agencyToday"/>.</param>
     /// <param name="reference">The state's confirmation number, optional, up to <see cref="ReferenceMaxLength"/>.</param>
@@ -111,6 +112,92 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!string.Equals(fingerprint, expectedFingerprint?.Trim(), StringComparison.Ordinal))
             throw new RecordVersionConflictException("NIBRS report");
 
+        Accept(report, fingerprint, acceptedOn, reference, agencyToday, submissionId: null, userId, nowUtc);
+    }
+
+    /// <summary>
+    /// Records that the state accepted the report a submission sent (roadmap 1.15, D14): <paramref name="sent"/> is the
+    /// report as the file held it, read back from the submission's item, which may be older than the record's report now.
+    /// No expected-fingerprint check: what was sent is what the state holds. The caller then applies the record's current
+    /// report (<see cref="ApplyCurrent"/>), so a change made after preparing shows at once as
+    /// <see cref="NibrsReportStatus.ChangedSinceAcceptance"/>. Allowed from every status, as <see cref="RecordAcceptance"/> is.
+    /// </summary>
+    /// <param name="acceptedOn">The date the state accepted it (agency-local), not after <paramref name="agencyToday"/>.</param>
+    /// <param name="reference">The state's batch or confirmation number, optional, up to <see cref="ReferenceMaxLength"/>.</param>
+    /// <param name="submissionId">The submission that sent it.</param>
+    public void RecordSentAcceptance(INibrsReport sent, DateOnly acceptedOn, string? reference, DateOnly agencyToday, Guid submissionId,
+        Guid userId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(sent);
+        if (sent.ReportType != ReportType)
+            throw new ArgumentException($"This is a {ReportType} report, not a {sent.ReportType} report.", nameof(sent));
+        if (submissionId == Guid.Empty)
+            throw new ArgumentException("A sent report names its submission.", nameof(submissionId));
+
+        Accept(sent, NibrsReportFingerprint.Of(sent), acceptedOn, reference, agencyToday, submissionId, userId, nowUtc);
+    }
+
+    /// <summary>
+    /// Records that the state holds a copy of this report the agency never recorded (roadmap 1.15, "Responses": a first
+    /// report refused with 056 or 759 because a withdrawn file arrived after all, the previous RMS sent it, or it was keyed
+    /// into the portal). Stores the keys sent and no projection, so the report is
+    /// <see cref="NibrsReportStatus.ChangedSinceAcceptance"/> ("The state holds a copy this agency did not record: replace
+    /// it") and the next submission sends a D and the whole report (D4). Recording 1.2's manual acceptance instead would
+    /// hide a copy that may differ. Only for a report never recorded, or one the state deleted: a report whose copy is
+    /// recorded already is refused.
+    /// </summary>
+    /// <param name="sentKeys">The keys the refused report carried: the state holds a report under them.</param>
+    /// <param name="recordedOn">The date the state's answer was received (agency-local), not after <paramref name="agencyToday"/>.</param>
+    /// <returns>Whether anything changed: the same copy recorded again changes nothing (D16).</returns>
+    public bool RecordStateCopy(NibrsReportKeys sentKeys, DateOnly recordedOn, DateOnly agencyToday, Guid submissionId, Guid userId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(sentKeys);
+        if (submissionId == Guid.Empty)
+            throw new ArgumentException("A state copy is learned from a submission.", nameof(submissionId));
+        if (HoldsUnrecordedStateCopy && Keys == sentKeys)
+            return false;
+        if (AcceptedAtUtc != default && Status != NibrsReportStatus.Deleted)
+        {
+            throw new DomainException("nibrs.report.copy-on-file",
+                "This agency already records the state's copy of this report: replace or delete it in the next submission.");
+        }
+        if (recordedOn > agencyToday)
+            throw new DomainException("nibrs.report.accepted-future", "The date the state answered can't be after today.");
+        if (string.IsNullOrWhiteSpace(sentKeys.Number) || sentKeys.Number.Length > NumberMaxLength || sentKeys.Ori is { Length: > 9 })
+            throw new ArgumentException("The keys name the report as it was sent.", nameof(sentKeys));
+
+        var previous = AcceptedAtUtc == default ? (NibrsReportStatus?)null : Status;
+
+        Status = NibrsReportStatus.ChangedSinceAcceptance;
+        AcceptedProjection = string.Empty;
+        AcceptedProjectionVersion = 0;
+        AcceptedFingerprint = string.Empty;
+        CurrentFingerprint = null;
+        AcceptedOn = recordedOn;
+        AcceptedAtUtc = nowUtc;
+        AcceptedByUserId = userId;
+        AcceptedReference = null;
+        AcceptedOri = sentKeys.Ori;
+        AcceptedNumber = sentKeys.Number;
+        AcceptedDate = sentKeys.Date;
+        ChangedAtUtc = nowUtc;
+        ChangeSummary = StateCopySummary;
+        DeletedOn = null;
+        DeletedAtUtc = null;
+        DeletedByUserId = null;
+
+        AddDomainEvent(new NibrsReportStateCopyRecordedDomainEvent(
+            Id, SourceKind, SourceId, SourceRecordNumber, ReportType, recordedOn, previous, submissionId, userId));
+        return true;
+    }
+
+    /// <summary>The state holds a copy recorded by <see cref="RecordStateCopy"/>: its keys, and no projection.</summary>
+    public bool HoldsUnrecordedStateCopy =>
+        AcceptedAtUtc != default && AcceptedProjection.Length == 0 && Status != NibrsReportStatus.Deleted;
+
+    private void Accept(INibrsReport report, string fingerprint, DateOnly acceptedOn, string? reference, DateOnly agencyToday,
+        Guid? submissionId, Guid userId, DateTime nowUtc)
+    {
         if (acceptedOn > agencyToday)
             throw new DomainException("nibrs.report.accepted-future", "The date the state accepted the report can't be after today.");
 
@@ -125,7 +212,7 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
                 $"The record's number is longer than {NumberMaxLength} characters, so it can't have been reported. Correct the number format.");
         }
 
-        var previous = AcceptedFingerprint.Length == 0 ? (NibrsReportStatus?)null : Status;
+        var previous = AcceptedAtUtc == default ? (NibrsReportStatus?)null : Status;
 
         Status = NibrsReportStatus.Accepted;
         AcceptedProjection = NibrsReportJson.Serialize(report);
@@ -146,7 +233,7 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
         DeletedByUserId = null;
 
         AddDomainEvent(new NibrsReportAcceptedDomainEvent(
-            Id, SourceKind, SourceId, SourceRecordNumber, ReportType, fingerprint, acceptedOn, trimmed, previous, userId));
+            Id, SourceKind, SourceId, SourceRecordNumber, ReportType, fingerprint, acceptedOn, trimmed, previous, userId, submissionId));
     }
 
     /// <summary>
@@ -232,6 +319,10 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
 
     private string Summarize(INibrsReport current)
     {
+        // A copy the state holds that the agency never recorded (RecordStateCopy): nothing to compare it with.
+        if (AcceptedProjection.Length == 0)
+            return StateCopySummary;
+
         if (AcceptedProjectionVersion != current.Version)
         {
             return $"The NIBRS projection changed (version {AcceptedProjectionVersion} to {current.Version}) since the state accepted this report: resubmit it whole.";
@@ -245,6 +336,7 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     private const string ChangedSummary = "Changed since the state accepted it.";
+    private const string StateCopySummary = "The state holds a copy this agency did not record: replace it.";
     private const string ChangedPrefix = "Changed since the state accepted it: ";
 
     /// <summary>

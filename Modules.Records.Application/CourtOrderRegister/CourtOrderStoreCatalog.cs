@@ -243,6 +243,15 @@ public static class CourtOrderStoreCatalog
         new("IssuedPublicOutputs", CourtOrderStoreClass.Sent),
         new("IssuedPublicOutputRecords", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
         new("IssuedPublicOutputFiles", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
+        // The monthly NIBRS submission (roadmap 1.15, D24): what was sent to the state program, kept unchanged for the FBI's
+        // two-year database, and what the state answered. Whether an expunction reaches a sent file is 3.3's open question 4.
+        // The state's message on a result line is the state's own prose; an item's hold reasons are listed for review as a
+        // report state's change summary is.
+        new("NibrsSubmissions", CourtOrderStoreClass.Sent),
+        new("NibrsSubmissionItems", CourtOrderStoreClass.Sent, "NibrsSubmissions", "HoldReasons"),
+        new("NibrsSubmissionFiles", CourtOrderStoreClass.Sent, "NibrsSubmissions"),
+        new("NibrsSubmissionResponses", CourtOrderStoreClass.Sent, "NibrsSubmissions"),
+        new("NibrsSubmissionResults", CourtOrderStoreClass.Sent, "NibrsSubmissions", "Message"),
 
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),
@@ -298,6 +307,8 @@ public static class CourtOrderStoreCatalog
         new("AgencySequenceCounters", CourtOrderStoreClass.NoPersonData),
         new("OrgUnits", CourtOrderStoreClass.NoPersonData),
         new("Shifts", CourtOrderStoreClass.NoPersonData),
+        // The agency's evidence storage locations (roadmap 1.11, D10 and D28): places, not people or records.
+        new("EvidenceStorageLocations", CourtOrderStoreClass.NoPersonData),
         new("Personnel", CourtOrderStoreClass.NoPersonData),
         new("UnitAssignments", CourtOrderStoreClass.NoPersonData),
         new("NameNicknames", CourtOrderStoreClass.NoPersonData),

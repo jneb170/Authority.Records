@@ -42,6 +42,13 @@ public static class PermissionCatalog
         new(Permissions.PropertyRead, "Property", "View the property index"),
         new(Permissions.PropertyWrite, "Property", "Add and edit property items"),
         new(Permissions.PropertyDelete, "Property", "Delete and restore property items"),
+        new(Permissions.EvidenceRead, "Property and evidence", "View evidence items, their chains of custody and the storage locations"),
+        new(Permissions.EvidenceIntake, "Property and evidence", "Submit items into evidence, hand over and return what you hold, and confirm as a witness or receiver"),
+        new(Permissions.EvidenceCustody, "Property and evidence", "Work as a custodian: accept, move, check out and in, recount, count locations, and request and carry out dispositions"),
+        new(Permissions.EvidenceApproveDisposition, "Property and evidence", "Approve or deny the disposal of evidence, and confirm a change of reason or class or an item missing"),
+        new(Permissions.EvidenceHold, "Property and evidence", "Place and lift holds on evidence, and release the holds a voided report or a prosecution places"),
+        new(Permissions.EvidenceAudit, "Property and evidence", "Audit a storage location, independently of those who moved its items"),
+        new(Permissions.EvidenceManage, "Property and evidence", "Manage the storage locations and the evidence settings"),
         new(Permissions.VehicleRead, "Vehicles", "View the vehicle index"),
         new(Permissions.VehicleWrite, "Vehicles", "Add and edit vehicles and their plates"),
         new(Permissions.VehicleDelete, "Vehicles", "Delete and restore vehicles"),
@@ -75,6 +82,7 @@ public static class PermissionCatalog
         new(Permissions.CourtOrderConfirm, "Court orders", "Confirm, as a second person, the records a court order covers"),
         new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
+        new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
         new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
         new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),
@@ -120,6 +128,10 @@ public static class PermissionCatalog
         // Approving an arrest report (1.1, after D34 was written) is incident.approve's counterpart.
         Permissions.ArrestApprove,
         Permissions.CaseWork, Permissions.CaseSupervise,
+        // Every evidence act is on items or locations the actor must be able to see (roadmap 1.11, D23 and D24): an approver
+        // must see every item of a request, and a custodian the item they move.
+        Permissions.EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceApproveDisposition, Permissions.EvidenceHold,
+        Permissions.EvidenceAudit, Permissions.EvidenceManage,
     };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> RequiresByPermission = BuildRequires();
@@ -127,7 +139,7 @@ public static class PermissionCatalog
     /// <summary>
     /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
     /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>arrest.approve</c>,
-    /// <c>case.work</c> and <c>case.supervise</c> require their area's <c>*.read</c>. A permission is held only together with
+    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> act require their area's <c>*.read</c>. A permission is held only together with
     /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
     /// saved only with them; empty for a permission that requires nothing.
     /// </summary>
@@ -175,18 +187,18 @@ public static class PermissionCatalog
     private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
-        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log.",
+        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log; oversee the property room (evidence holds, disposal approvals and audits).",
         [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on their unit's records and marking records Sensitive or Internal.",
         [RoleNames.Officer] = "Patrol officer: create reports, arrests and citations, edit their own, and work the cases assigned to them.",
-        [RoleNames.Investigator] = "Investigator: works the cases assigned to them and edits their incidents, with an officer's record access.",
+        [RoleNames.Investigator] = "Investigator: works the cases assigned to them and edits their incidents, arrests and citations, with an officer's record access.",
         [RoleNames.InvestigationsSupervisor] = "Investigations supervisor: screens, assigns and supervises their unit's cases, and works them.",
         [RoleNames.Dispatcher] = "Dispatcher: looks up names, locations, property, vehicles, warrants and orders, and records a court's recall; no reports.",
         [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges, state reporting, releases and court orders.",
         [RoleNames.RecordsSupervisor] = "Records supervisor: a records clerk's work, plus deleting and restoring reports, and the sensitive and internal records a court order reaches.",
-        [RoleNames.EvidenceTechnician] = "Evidence technician: view records; evidence custody comes with the evidence module.",
-        [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Internal ones included, edits the reports they wrote, marks records Sensitive or Internal and lifts Internal.",
+        [RoleNames.EvidenceTechnician] = "Evidence technician: the property room's custodian, who takes evidence in, stores, moves and hands it off, and manages the storage locations; views records.",
+        [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Sensitive and Internal ones included, edits the reports they wrote, and marks records Sensitive or Internal and lifts either.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
-        [RoleNames.Auditor] = "Auditor: reads the audit log, with no access to records.",
+        [RoleNames.Auditor] = "Auditor: reads the audit log and audits evidence storage locations, with no access to reports, arrests or citations.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

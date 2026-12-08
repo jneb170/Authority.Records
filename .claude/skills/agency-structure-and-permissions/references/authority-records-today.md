@@ -52,7 +52,12 @@ logged in the output log, `RecordOutput`), `records.pseudonym` for recording a v
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
 module `court-orders`; Records holds all four and nobody else does, the administrator included: all four are
-restricted access, because the register names people a court has ordered the agency to forget or to shield), `case.read`,
+restricted access, because the register names people a court has ordered the agency to forget or to shield),
+`nibrs.report` (record the state's acceptance or deletion of a NIBRS report, the work queue) and `nibrs.submit` (the
+monthly NIBRS submission: prepare, download, send, load the state's responses; 1.15 PR 3; restricted access and
+agency-wide only, since the file carries every reported record's data whoever may open it; held by Records and the
+records supervisor, and given once to edited records roles holding `nibrs.report` by the start-up step
+`EditedRecordsRoleNibrsSubmitGrant`), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
@@ -64,12 +69,15 @@ whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`).
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
 Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor, EvidenceTechnician, InternalAffairs,
 Analyst, Auditor), each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
-(`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents `@assigned`, Supervisor's acts on records
-`@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
+(`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents, arrests and citations `@assigned`, Supervisor's
+acts on records `@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
 investigations supervisor, not the patrol supervisor; a dispatcher reads the indices but no report; internal affairs holds
-both `record.restrict` and `restricted.internal`, so it can lift Internal, while Command sees Internal records and marks
+`record.restrict` with `restricted.internal` and `restricted.sensitive`, so it can lift Internal and Sensitive and mark
+Internal on a sensitive record (the owner's decision of 8 December 2026), while Command sees Internal records and marks
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
-audit log only; the evidence technician reads until 1.11 adds custody. An agency that had data before PR 6 keeps each of
+audit log only, and evidence audits since 1.11; the evidence technician is the evidence custodian (1.11 PR 2: `evidence.read`,
+`intake`, `custody`, `manage`; see "Evidence custody" in `ARCHITECTURE.md` for every role's evidence grants, the three
+restricted-access ones and the officer's `evidence.read@own`). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
 agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
@@ -155,12 +163,14 @@ the same names). Each read is audited as a List naming every value listed (an of
 badge-only officer's label is read from; an investigator's user). Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
-may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9, over HTTP
-only until PR 10's screens): the media blotter and public statistics are prepared by a holder of `reports.public`,
+may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9 over HTTP, PR 10's
+React screens at `/app/reports/public`, the navigation's "Public outputs" for `reports.public`): the media blotter and public statistics are prepared by a holder of `reports.public`,
 `restricted.juvenile`, `restricted.sensitive` and the reads they need, in a role the agency names in
 `PublicOutputPreparerRoles` (Command by default), and issued by another such holder (`PublicOutputIssueSeparation`); the
 three settings need `reports.public` as well as `admin.config`. The prepare is audited as a List (blotter) or Report
-(statistics), the issue and every download of the stored file as an Export naming the output and its records.
+(statistics), the issue and every download of the stored file as an Export naming the output and its records. The demo gives its Supervisor
+role `reports.public` and the two restricted permissions agency-wide, and names Supervisor beside Command as a preparer
+(`DemoPublicOutputs`), so one visitor prepares and another issues.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
@@ -289,7 +299,10 @@ whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile
 output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
 records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
-record it names (a record the user cannot see is "not found" first); a queue applies its permission's scope itself
+record it names (a record the user cannot see is "not found" first), except the incident an arrest or citation is linked
+to, unlinked from or reported as the arrestee of, which needs only to be readable (`RecordTarget.ReadSuffices`, the owner's
+decision of 8 December 2026: a second officer, or the case's investigator, makes the arrest on another officer's report;
+`RecordScopeCoverageTests` pins the requests that do this); a queue applies its permission's scope itself
 (`[ScopeCheckedInHandler]`); a handler that asks a second permission on a record asks its scope too
 (`RecordScopeCheck.HoldsForAsync`); and `RecordScopeCoverageTests` fails for a request that does none of these. A new
 command on a record names its targets; a new queue filters with `WhereInScope(access, access.ScopeFor(permission), ...)`.
@@ -381,7 +394,7 @@ checkpoints (PR 5d) are built; alerting and audit search are later slices of
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
-| No evidence custodian role | Waits for the evidence module (1.11) and its permissions |
+| Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the

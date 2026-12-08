@@ -8,7 +8,6 @@ using Modules.Records.Application.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
-using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
@@ -66,11 +65,6 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         // sends none, as the page shows them (ArrestPrimaryIncident).
         var (primaryIncidentId, primaryChosen) =
             await ArrestPrimaryIncident.ResolveAsync(_dbContext, arrest, request.PrimaryIncidentId, cancellationToken);
-        // A link names both records: arrest.write's scope must cover a primary incident chosen in this save (roadmap 1.3,
-        // PR 5). An unchanged one is kept, whatever the user's scope, as it is not looked up again below.
-        if (primaryChosen && primaryIncidentId is { } chosenPrimary)
-            await RecordScopeCheck.EnsureCoversAsync(_dbContext, Permissions.ArrestWrite, [RecordTarget.Incident(chosenPrimary)], cancellationToken);
-
         // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
         // UnlinkArrestFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
         // Asked before the primary incident is taken out of the set, so a hidden one named here is answered the same.
@@ -100,7 +94,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         if ((name.Id != arrest.NameId || request.RefreshAtTimeOfName) && !canReadNames)
             throw new InvalidOperationException("Linked name not found.");
 
-        // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept.
+        // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept. Reading it is enough:
+        // arrest.write's scope covers the arrest, not the incidents it is linked to (the owner's decision of 8 December 2026).
         if (primaryChosen && primaryIncidentId.HasValue)
         {
             var primaryIncidentExists = await _dbContext.Incidents

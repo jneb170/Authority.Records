@@ -13,9 +13,13 @@ namespace Modules.Records.Domain.Common.Nibrs;
 public static class NibrsReportProjection
 {
     /// <summary>
-    /// The projection's version. Raise it when a code change alters what an unchanged record projects to (a new data
-    /// element, a value read differently), so every accepted report's fingerprint differs from the record's and the
-    /// tracker marks it for resubmission rather than keep a fingerprint that no longer means the same thing.
+    /// The projection's version. Raise it when a code change alters the canonical form of reports whose reported content
+    /// has not changed (a data element written for every report, a value read or written differently), so every accepted
+    /// report's fingerprint differs from the record's and the tracker marks it "resubmit it whole" rather than name
+    /// segments that did not really change. A change that leaves every existing projection's bytes alone and adds only to
+    /// the reports that now report more need not raise it: 1.10N's Property Segment still writes <c>count=0</c> for a
+    /// report with none, so only reports that gain a Property Segment are marked changed, in that segment (specification
+    /// 1.10N, D13). <c>NibrsReportProjectionTests</c> pins the bytes of a report with no property.
     /// </summary>
     public const int ProjectionVersion = 1;
 
@@ -79,10 +83,31 @@ public sealed record NibrsOffenseSegment(
     IReadOnlyList<string> Weapons);
 
 /// <summary>
-/// The Property Segment (Level 3). Always empty until roadmap 1.10N builds it (DE 14 to DE 22); a change that fills it
-/// raises <see cref="NibrsReportProjection.ProjectionVersion"/>.
+/// The Property Segment (Level 3): DE 14 to DE 22, one per loss type (error 376), derived by
+/// <see cref="NibrsPropertySegments"/> from the report's property and the offenses' answers (roadmap 1.10N). Filling it
+/// did not raise <see cref="NibrsReportProjection.ProjectionVersion"/>: a report with no Property Segment projects to the
+/// bytes it did before (specification 1.10N, D13).
 /// </summary>
-public sealed record NibrsPropertySegment;
+/// <param name="LossType">DE 14: an official role's value, or 1 = None and 8 = Unknown from the offenses' answers.</param>
+/// <param name="Descriptions">DE 15 to 17: up to ten, in code order; none for None and Unknown (352).</param>
+/// <param name="StolenVehicles">DE 18, on the Stolen segment with a completed 240; blank otherwise.</param>
+/// <param name="RecoveredVehicles">DE 19, on the Recovered segment with a completed 240; blank otherwise.</param>
+/// <param name="Drugs">DE 20 to 22, up to three (1.10N PR 2b).</param>
+public sealed record NibrsPropertySegment(
+    string LossType,
+    IReadOnlyList<NibrsPropertyDescription> Descriptions,
+    int? StolenVehicles,
+    int? RecoveredVehicles,
+    IReadOnlyList<NibrsDrugEntry> Drugs);
+
+/// <summary>One DE 15 Property Description of a Property Segment, with its value and date recovered.</summary>
+/// <param name="Value">DE 16 in whole dollars: blank only for seized drugs in a drug case, or when no value was recorded (301).</param>
+/// <param name="DateRecovered">DE 17, in the Recovered segment only: the earliest recovery date of its items.</param>
+public sealed record NibrsPropertyDescription(string Code, long? Value, DateOnly? DateRecovered);
+
+/// <summary>One suspected drug of a Property Segment: DE 20, and DE 21 and DE 22 unless the drug type is X or not seized.</summary>
+/// <param name="Quantity">DE 21 with up to three decimals.</param>
+public sealed record NibrsDrugEntry(string DrugType, decimal? Quantity, string? Measurement);
 
 /// <summary>The Victim Segment (Level 4): DE 23 to DE 35. Multi-valued elements are in code order, relationships by offender.</summary>
 /// <param name="Relationships">DE 34 and DE 35: the offender's sequence number and the relationship code.</param>
@@ -198,7 +223,7 @@ public sealed record TexasSexualAssaultExtendedSegment(
 
 /// <summary>
 /// A Group A Incident Report as the projection builds it (roadmap 1.2, specification section 5): the Administrative,
-/// Offense, Property (empty until 1.10N), Victim, Offender and Arrestee segments, and for an agency whose state has
+/// Offense, Property (roadmap 1.10N), Victim, Offender and Arrestee segments, and for an agency whose state has
 /// the Texas DPS addendum, Segment 8 (family violence) and the Segment 9 lines. Segments are in sequence order.
 /// </summary>
 /// <param name="Ori">DE 1. Kept with the report and its keys, never in the fingerprint: an ORI change is an agency-level event the records staff resolve with the state program.</param>
@@ -251,7 +276,9 @@ public sealed record NibrsIncidentReport(
     /// <summary>
     /// Builds the report from the same inputs as <see cref="NibrsIncidentCheck.Run"/>: the incident and the context
     /// the application layer builds (<c>IncidentNibrsContext</c>), which holds DE 1, DE 3, the cargo theft setting,
-    /// the state and the incident's Arrestee Segments. Pure: it reads nothing else.
+    /// the state, the incident's Arrestee Segments and its property. Pure: it reads nothing else. While the context
+    /// carries no property (<see cref="NibrsCheckContext.Property"/> null), no Property Segment is written, so a record
+    /// projects as it did before the property was loaded (specification 1.10N, D11).
     /// </summary>
     public static NibrsIncidentReport Build(Incident incident, NibrsCheckContext context)
     {
@@ -330,7 +357,9 @@ public sealed record NibrsIncidentReport(
                 .ToList();
         }
 
-        return new NibrsIncidentReport(context.Ori, administrative, offenses, [], victims, offenders, arrestees, familyViolence, sexualAssault);
+        var property = context.Property is { } entries ? NibrsPropertySegments.Build(incident, entries) : [];
+
+        return new NibrsIncidentReport(context.Ori, administrative, offenses, property, victims, offenders, arrestees, familyViolence, sexualAssault);
     }
 
     private static TexasSexualAssaultSegment SexualAssaultLine(IncidentTexasSexOffense line, Incident incident, NibrsCheckContext context)

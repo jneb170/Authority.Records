@@ -283,10 +283,11 @@ Number and Data Value in Violation against a real WDS file before relying on it.
   EDS/WDS reader and the tests share it. Do not scatter `Substring` calls.
 - Write a round-trip test per segment: build a segment, serialise, assert total length
   equals the declared Segment Length, parse it back and compare.
-- Keep the flat-file writer in an infrastructure adapter. The application layer should
-  produce a neutral "NIBRS incident" model that both a flat-file writer and an XML writer
-  can consume, because the FBI also accepts NIBRS XML and state programs differ in which
-  they take.
+- Keep a neutral "NIBRS incident" model that both a flat-file writer and an XML writer can
+  consume, because the FBI also accepts NIBRS XML and state programs differ in which they
+  take. In Authority.Records that model is the 1.2 projection, and the flat-file writer is
+  pure and sits beside it in the domain (`Common/Nibrs/Submission/`, roadmap 1.15 D6), not
+  in an infrastructure adapter: what varies by agency is the channel, which is the adapter.
 - Time-Window fields (positions 58-87 of level 1, 80-110 of level 6) should stay blank.
   The specification tells implementers not to code for Time-Window submissions in new
   systems.

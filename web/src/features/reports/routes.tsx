@@ -13,6 +13,7 @@ import { ReportCellRowsScreen } from './ReportCellRowsScreen';
 import { cellSearch, reportSearch } from './reportSearch';
 import { StandardReportScreen } from './StandardReportScreen';
 import { builderRoutes } from './builder/routes';
+import { publicOutputRoutes } from './public/routes';
 
 /** ModuleCatalog.Reports. */
 export const reportsModule = 'reports';
@@ -60,4 +61,4 @@ const daily = createRoute({
   },
 });
 
-export const reportRoutes = [catalog, standard, cellRows, daily, ...builderRoutes] as const;
+export const reportRoutes = [catalog, standard, cellRows, daily, ...builderRoutes, ...publicOutputRoutes] as const;

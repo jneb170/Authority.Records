@@ -71,6 +71,18 @@ public static partial class RolePermissions
 
     private static readonly string[] ReportBuilding = [Permissions.ReportsRun, Permissions.ReportsBuild];
 
+    /// <summary>
+    /// Evidence an officer, investigator or clerk takes in (roadmap 1.11, D23 and its "Permissions, scopes and visibility"):
+    /// seeing it, submitting it, and handing over, returning and confirming what they hold.
+    /// </summary>
+    private static readonly string[] EvidenceIntake = [Permissions.EvidenceRead, Permissions.EvidenceIntake];
+
+    /// <summary>
+    /// The second person over the property room (roadmap 1.11, D15 and D23): holds and the approval of a disposition, kept
+    /// apart from custody so the person who moves an item never approves its disposal.
+    /// </summary>
+    private static readonly string[] EvidenceOversight = [Permissions.EvidenceRead, Permissions.EvidenceHold, Permissions.EvidenceApproveDisposition];
+
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
@@ -85,6 +97,9 @@ public static partial class RolePermissions
     [
         .. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
         Permissions.RecordsRoute,
+        // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
+        // alone, restricted access, kept apart from administration as release.issue is.
+        Permissions.NibrsSubmit,
         // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
         Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
         .. WarrantDesk, Permissions.WarrantConfidential,
@@ -93,6 +108,9 @@ public static partial class RolePermissions
         // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
         Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
         .. ReportBuilding,
+        // Records staff take evidence in as officers do; the custodian is the evidence technician (roadmap 1.11; the owner's
+        // decision 8 of 6 December 2026 made Records the custodian only until 1.3 PR 6 added that role).
+        .. EvidenceIntake,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
@@ -106,7 +124,11 @@ public static partial class RolePermissions
             // on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, Permissions.CaseSupervise, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                .. ReportBuilding]),
+                .. ReportBuilding,
+                // Evidence (roadmap 1.11, D23): the locations and settings, and what other roles hold that is not restricted
+                // access; custody, approval and holds are restricted access, so an administrator who can create accounts
+                // never holds the powers the separation rules split (D15).
+                .. EvidenceIntake, Permissions.EvidenceAudit, Permissions.EvidenceManage]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
@@ -115,7 +137,9 @@ public static partial class RolePermissions
                 // nothing, so it holds no record.restrict (the owner's ruling of 6 December 2026): lifting Internal is the
                 // internal affairs role's, which holds both.
                 Permissions.RestrictedInternal,
-                .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
+                .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic,
+                // Oversight of the property room (roadmap 1.11, D23): holds, approving dispositions, and audits.
+                .. EvidenceOversight, Permissions.EvidenceAudit]),
             // Cases are screened, assigned and supervised by the investigations supervisor (PR 6): a patrol supervisor works
             // the cases they are assigned to.
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
@@ -123,30 +147,42 @@ public static partial class RolePermissions
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
                 // Marking a record Sensitive or Internal is a supervisor's call (1.3 PR 4c), restricted access (D27).
                 Permissions.RecordRestrict,
-                .. ReportBuilding, Permissions.ReportsOfficer]),
-            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning]),
-            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
+                .. ReportBuilding, Permissions.ReportsOfficer,
+                // Evidence (roadmap 1.11, D23): an officer's intake, and the second person who places holds and approves a
+                // disposition.
+                .. EvidenceIntake, .. EvidenceOversight]),
+            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake]),
+            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning, .. EvidenceIntake]),
+            // Evidence as the investigators it supervises hold it (roadmap 1.11: its table names the investigator's grants, and a
+            // role 1.3 PR 6 added gets what its kind of work implies).
             [RoleNames.InvestigationsSupervisor] = Set([.. Reads, .. IndexWrites, Permissions.CaseWork, Permissions.CaseSupervise,
-                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning]),
+                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning, .. EvidenceIntake]),
             [RoleNames.Records] = Set(RecordsWork),
             // The records clerk's work, plus deleting and restoring incidents, arrests and citations, and the restricted records a
             // court order can reach: a court order's candidates that are sensitive or internal records of another person must
             // be decided by someone who can open them (3.3 Q11, the owner's ruling of 6 December 2026). No record.restrict: the
             // owner's ruling of the same day keeps marking records to the patrol supervisor and internal affairs.
+            // Holds and the approval of a disposition too (roadmap 1.11, D23): the second person over evidence the records unit
+            // takes in.
             [RoleNames.RecordsSupervisor] = Set([.. RecordsWork, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
-                Permissions.IncidentDelete, Permissions.ArrestDelete, Permissions.CitationDelete]),
-            // Evidence custody comes with roadmap 1.11, which gives this role its evidence permissions (its spec's
-            // "Permissions, scopes and visibility"); until then the Records role is the custodian.
-            [RoleNames.EvidenceTechnician] = Set([.. Reads, .. ReportRunning]),
+                Permissions.IncidentDelete, Permissions.ArrestDelete, Permissions.CitationDelete, .. EvidenceOversight]),
+            // The property room's custodian (roadmap 1.11, D23; its spec's "Permissions, scopes and visibility"): intake,
+            // custody and the storage locations and settings. No approval or holds: the separation rules keep those apart
+            // from custody (D15).
+            [RoleNames.EvidenceTechnician] = Set([.. Reads, .. ReportRunning, .. EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceManage]),
             // Holds both record.restrict and restricted.internal, so someone can lift Internal from a record (the owner's
-            // ruling of 6 December 2026, 15:36 UTC).
+            // ruling of 6 December 2026, 15:36 UTC), and restricted.sensitive, so it can also lift Sensitive and mark Internal
+            // on a record already Sensitive, since a change of restrictions needs every one the record carries (the owner's
+            // decision of 8 December 2026).
             [RoleNames.InternalAffairs] = Set([.. Reads, Permissions.RecordsWrite, Permissions.IncidentWrite,
-                Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
+                Permissions.RestrictedSensitive, Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding]),
-            // The audit log, and what it needs to read its codes and settings; no record (1.3 PR 6).
-            [RoleNames.Auditor] = Set(Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead),
+            // The audit log, and what it needs to read its codes and settings; no record (1.3 PR 6). Evidence audits (roadmap
+            // 1.11, D19 and D23), whose conductor must have moved none of the items counted.
+            [RoleNames.Auditor] = Set(Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead,
+                Permissions.EvidenceRead, Permissions.EvidenceAudit),
         };
 
     /// <summary>
@@ -166,12 +202,16 @@ public static partial class RolePermissions
                     Permissions.CitationDelete, Permissions.RecordsDelete, Permissions.RecordsRoute,
                     Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RecordRestrict)
                 .With(Permissions.CaseWork, PermissionScope.Assigned),
-            // The reports, arrests and citations the officer wrote; the cases they are assigned to.
-            [RoleNames.Officer] = Scoped(PermissionScope.Own, Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite)
+            // The reports, arrests and citations the officer wrote; the cases they are assigned to; the evidence they submitted,
+            // hold, or must receive or confirm (roadmap 1.11, D23).
+            [RoleNames.Officer] = Scoped(PermissionScope.Own, Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite,
+                    Permissions.EvidenceRead)
                 .With(Permissions.CaseWork, PermissionScope.Assigned),
-            // The incidents they wrote or are assigned to through a case; their own arrests and citations.
-            [RoleNames.Investigator] = Scoped(PermissionScope.Own, Permissions.ArrestWrite, Permissions.CitationWrite)
-                .With(Permissions.IncidentWrite, PermissionScope.Assigned)
+            // The incidents, arrests and citations they wrote or are assigned to through a case (a case's investigator and its
+            // task assignees hold a grant on the arrests and citations linked to its incident), so the investigator assigned
+            // the case records the arrest that clears it (the owner's decision of 8 December 2026).
+            [RoleNames.Investigator] = Scoped(PermissionScope.Assigned,
+                    Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite)
                 .With(Permissions.CaseWork, PermissionScope.Assigned),
             [RoleNames.InvestigationsSupervisor] = Scoped(PermissionScope.Unit,
                 Permissions.CaseWork, Permissions.CaseSupervise, Permissions.RestrictedJuvenile),
@@ -220,7 +260,17 @@ public static partial class RolePermissions
         // Reports (roadmap 1.21, D27): figures per officer or investigator are personnel information, and a public
         // output, once issued, has left the agency and cannot be recalled.
         Permissions.ReportsOfficer,
-        Permissions.ReportsPublic);
+        Permissions.ReportsPublic,
+        // Evidence (roadmap 1.11, D23): custody, approving a disposition and holds are duties kept apart from
+        // administration, so an administrator who can create accounts cannot also collect the powers the separation rules
+        // split (D15).
+        Permissions.EvidenceCustody,
+        Permissions.EvidenceApproveDisposition,
+        Permissions.EvidenceHold,
+        // The monthly NIBRS submission (roadmap 1.15, D23): its file holds the reportable data of every record of the month,
+        // juvenile, sensitive and internal ones included, so the permission that reaches it is kept apart from
+        // administration, as release.issue is.
+        Permissions.NibrsSubmit);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)

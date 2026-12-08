@@ -44,11 +44,13 @@ public sealed class PermissionScopeTests
         Assert.Equal(new[]
         {
             "InternalAffairs incident.write@own",
-            "Investigator arrest.write@own", "Investigator case.work@assigned", "Investigator citation.write@own",
+            "Investigator arrest.write@assigned", "Investigator case.work@assigned", "Investigator citation.write@assigned",
             "Investigator incident.write@assigned",
             "InvestigationsSupervisor case.supervise@unit", "InvestigationsSupervisor case.work@unit",
             "InvestigationsSupervisor restricted.juvenile@unit",
             "Officer arrest.write@own", "Officer case.work@assigned", "Officer citation.write@own", "Officer incident.write@own",
+            // Roadmap 1.11, D23: the evidence the officer submitted, holds, or must receive or confirm.
+            "Officer evidence.read@own",
             "Supervisor arrest.approve@unit", "Supervisor arrest.delete@unit", "Supervisor arrest.write@unit",
             "Supervisor case.work@assigned", "Supervisor citation.delete@unit", "Supervisor citation.write@unit",
             "Supervisor incident.approve@unit", "Supervisor incident.archive@unit", "Supervisor incident.clear@unit",

@@ -76,6 +76,46 @@ public sealed partial class Incident
         RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, code, context);
     }
 
+    /// <summary>The refusal of a property answer other than 1 = None or 8 = Unknown.</summary>
+    public const string PropertyLossCodeRefusal = "nibrs.offense.property-loss-code";
+
+    /// <summary>The refusal of a property answer on an offense that does not use property.</summary>
+    public const string PropertyLossNotUsedRefusal = "nibrs.offense.property-loss-not-used";
+
+    /// <summary>
+    /// Sets an offense's property answer (roadmap 1.10N, D8): 1 = None, 8 = Unknown, or null to clear it. Refused only for
+    /// what the FBI could never accept: another value (the other loss types come from the report's property) or an
+    /// offense that does not use property (076). Whether the offense's DE 7 allows the answer is the check's (081), as
+    /// for every conditional rule. A change marks the Offense segment changed.
+    /// </summary>
+    public void SetOffensePropertyLoss(Guid offenseId, string? propertyLoss, IModificationContext context)
+    {
+        EnsureCanEditNibrs(context);
+        var offense = FindOffense(offenseId);
+        var loss = string.IsNullOrWhiteSpace(propertyLoss) ? null : propertyLoss.Trim();
+
+        if (loss is not null)
+        {
+            if (loss is not (NibrsCodes.LossNone or NibrsCodes.LossUnknown))
+            {
+                throw new DomainException(PropertyLossCodeRefusal,
+                    "An offense's property answer is 1 = None or 8 = Unknown (DE 14). Stolen, seized and the other losses come from the report's property.");
+            }
+
+            if (!NibrsOffenseFields.UsesProperty(offense.OffenseCode))
+            {
+                throw new DomainException(PropertyLossNotUsedRefusal,
+                    $"{offense.OffenseCode} {offense.Offense.Name} reports no property (error 076), so it takes no property answer.");
+            }
+        }
+
+        if (offense.PropertyLoss == loss)
+            return;
+
+        offense.SetPropertyLoss(loss);
+        RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, $"{offense.OffenseCode} property loss", context);
+    }
+
     /// <summary>Removes an offense and disconnects every victim from it.</summary>
     public void RemoveOffense(Guid offenseId, IModificationContext context)
     {

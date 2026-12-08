@@ -10,6 +10,6 @@ public sealed record LinkCitationToIncidentCommand(
     Guid CitationId,
     Guid IncidentId) : IRequest, ITargetsRecords
 {
-    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
-    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), RecordTarget.Incident(IncidentId)];
+    /// <summary>The citation, which its permission's scope must cover, and the incident, which the user must be able to read (roadmap 1.3).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), RecordTarget.LinkedIncident(IncidentId)];
 }

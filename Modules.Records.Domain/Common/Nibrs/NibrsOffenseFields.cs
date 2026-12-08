@@ -59,6 +59,31 @@ public static class NibrsOffenseFields
             ? NibrsCodes.CriminalActivity.Codes.Where(c => allowed.Contains(c.Code)).ToList()
             : [];
 
+    /// <summary>
+    /// The offense needs property (errors 074, 076, 077): a Property Segment of a loss type it allows, from the report's
+    /// property, or its answer of None or Unknown (roadmap 1.10N, D8).
+    /// </summary>
+    public static bool UsesProperty(string code) => NibrsIncidentCheck.PropertyOffenses.Contains(code);
+
+    /// <summary>
+    /// The property answers (DE 14 1 = None, 8 = Unknown) error 081 allows for the offense with this DE 7: both when it
+    /// is attempted or DE 7 is not answered yet; when completed (U = Unfounded counts as completed, 1.10N D21), only those
+    /// 081 lists for it. Empty for an offense that does not use property.
+    /// </summary>
+    public static IReadOnlyList<NibrsCode> PropertyLossAnswers(string code, string? attemptedCompleted)
+    {
+        if (!UsesProperty(code))
+            return [];
+
+        var completed = NibrsIncidentCheck.CountsAsCompleted(attemptedCompleted);
+        var allowed = new HashSet<string>(StringComparer.Ordinal);
+        if (!completed || NibrsIncidentCheck.CompletedNoneOffenses.Contains(code))
+            allowed.Add(NibrsCodes.LossNone);
+        if (!completed || NibrsIncidentCheck.CompletedUnknownOffenses.Contains(code))
+            allowed.Add(NibrsCodes.LossUnknown);
+        return NibrsCodes.PropertyLossType.Codes.Where(c => allowed.Contains(c.Code)).ToList();
+    }
+
     /// <summary>DE 33 Type Injury applies to a victim connected to any of the codes (edit 419).</summary>
     public static bool UsesInjury(IEnumerable<string> codes) => codes.Any(NibrsIncidentCheck.InjuryOffenses.Contains);
 

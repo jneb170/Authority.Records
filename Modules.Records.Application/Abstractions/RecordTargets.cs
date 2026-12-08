@@ -7,6 +7,9 @@ namespace Modules.Records.Application.Abstractions;
 /// A request that acts on records which exist already (roadmap 1.3, PR 5, third part): it names each one, and
 /// <c>RecordScopeBehavior</c> refuses it unless the scope at which the user holds the request's permission covers every
 /// record named. A link names both records; a narrative, a person on a report or a case's task names what it hangs off.
+/// The incident an arrest or citation is linked to or unlinked from is named for reading only
+/// (<see cref="RecordTarget.ReadSuffices"/>): the user must be able to read it, and the scope of the request's permission
+/// need not reach it (the owner's decision of 8 December 2026).
 /// </summary>
 /// <remarks>
 /// A target the request leaves empty (<see cref="Guid.Empty"/>, an absent optional link) is skipped: validation answers it.
@@ -72,7 +75,14 @@ public enum RecordTargetKind
 /// deleted record's report is the records unit's, which holds no delete permission, D42); otherwise a deleted record is
 /// found only for a user who sees deleted records of its type (D30).
 /// </param>
-public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, string? Type = null, long? Number = null, bool DeletedOrNot = false)
+/// <param name="ReadSuffices">
+/// The request only names it, as the incident an arrest or citation is linked to or unlinked from: it must be one the user can
+/// read, and the scope at which they hold the request's permission need not reach it (the owner's decision of 8 December
+/// 2026, on 1.3 PR 6: a second officer, or the investigator assigned the case, makes the arrest on another officer's report).
+/// The arrest or citation itself is still named in full. Only an incident is named this way (<see cref="LinkedIncident"/>).
+/// </param>
+public readonly record struct RecordTarget(
+    RecordTargetKind Kind, Guid Id, string? Type = null, long? Number = null, bool DeletedOrNot = false, bool ReadSuffices = false)
 {
     public static RecordTarget Incident(Guid id) => new(RecordTargetKind.Incident, id);
     public static RecordTarget Arrest(Guid id) => new(RecordTargetKind.Arrest, id);
@@ -100,12 +110,18 @@ public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, strin
         _ => Incident(id) with { DeletedOrNot = true },
     };
 
-    /// <summary>Each of <paramref name="ids"/> as an incident, none for a null list.</summary>
-    public static IEnumerable<RecordTarget> Incidents(IEnumerable<Guid>? ids) => ids?.Select(Incident) ?? [];
+    /// <summary>
+    /// The incident an arrest or citation is linked to, unlinked from, or reported as the arrestee of, by id: named for reading
+    /// only (<see cref="ReadSuffices"/>).
+    /// </summary>
+    public static RecordTarget LinkedIncident(Guid id) => Incident(id) with { ReadSuffices = true };
 
-    /// <summary>Each of <paramref name="numbers"/> as an incident by its record number, none for a null list.</summary>
-    public static IEnumerable<RecordTarget> IncidentNumbers(IEnumerable<long>? numbers)
-        => numbers?.Select(n => ByNumber(InvolvementOwnerTypes.Incident, n)) ?? [];
+    /// <summary>Each of <paramref name="ids"/> as a <see cref="LinkedIncident"/>, none for a null list.</summary>
+    public static IEnumerable<RecordTarget> LinkedIncidents(IEnumerable<Guid>? ids) => ids?.Select(LinkedIncident) ?? [];
+
+    /// <summary>Each of <paramref name="numbers"/> as a linked incident by its record number (<see cref="ReadSuffices"/>), none for a null list.</summary>
+    public static IEnumerable<RecordTarget> LinkedIncidentNumbers(IEnumerable<long>? numbers)
+        => numbers?.Select(n => ByNumber(InvolvementOwnerTypes.Incident, n) with { ReadSuffices = true }) ?? [];
 
     /// <summary>True when the request named nothing here (an empty id, an absent optional link): skipped, validation answers it.</summary>
     public bool IsEmpty => Kind == RecordTargetKind.RecordNumber ? Number is null : Id == Guid.Empty;

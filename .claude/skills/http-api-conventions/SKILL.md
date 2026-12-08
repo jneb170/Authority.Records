@@ -50,6 +50,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the media blotter and public statistics, prepared and issued (1.21 PR 9: `/reports/public-outputs`, `/reports/issued`)
 - records release and victim pseudonyms (1.19 PR 4: `/release-requests`, `/release-copies`, `/release/calendar`, `/incidents/{id}/pseudonyms`, `/involvements/{involvementId}/pseudonym`, `/pseudonyms`)
 - record restrictions applied by a person and access lists (1.3 PR 4c: `/records/{type}/{id}/restrictions`, its `{category}/lift`, `/records/{type}/{id}/access-list`, and a unit's default, `/units/{unitId}/default-restriction`)
+- evidence custody (1.11 PR 2: the storage locations, `/evidence-locations` with its `move`, `deactivate` and `reactivate`, and `POST /evidence-defaults`; the items and their chains come with its later PRs)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 
 ## Adding an endpoint: the checklist
@@ -235,6 +236,7 @@ in the remarks on `ApiProblems`:
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
+| 409 | `evidence-defaults.changed` | Two seeds of the evidence defaults at once (`EvidenceDefaults.ChangedMeanwhileCode`): seed again |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |

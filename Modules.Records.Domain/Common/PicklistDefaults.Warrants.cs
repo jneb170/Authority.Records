@@ -32,7 +32,7 @@ public static partial class PicklistDefaults
                 ("RefusedEntry",    "Refused entry"),
                 ("Other",           "Other"),
             ],
-            _ => []
+            _ => EvidenceDefaults(picklistType)
         };
 
     private static readonly IReadOnlyList<(string Value, string Label)> GenericWarrantTypes =

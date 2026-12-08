@@ -115,6 +115,7 @@ public static class DeletedRecordCatalog
         new("AgencyPrintLogo", Kind.NotARecord, null, null, null, "The agency's print logo."),
         new("OrgUnit", Kind.NotARecord, null, null, null, "A unit: deactivated, never deleted (1.3)."),
         new("Shift", Kind.NotARecord, null, null, null, "A shift: deactivated, never deleted (1.3)."),
+        new("EvidenceStorageLocation", Kind.NotARecord, null, null, null, "An evidence storage location: deactivated, never deleted (1.11, D10)."),
         new("Personnel", Kind.NotARecord, null, null, null, "Dated assignments: ended or cancelled, never deleted (1.3)."),
         new("NameNickname", Kind.NotARecord, null, null, null, "The jurisdiction's nickname table (William and Bill), not a name's own: pairs are switched off, never deleted."),
         new("RecordOutput", Kind.NotARecord, null, null, null, "The print and export log (1.7): never deleted."),
@@ -122,6 +123,8 @@ public static class DeletedRecordCatalog
             "A media blotter or public statistics table prepared for release (1.21, D40): kept with its decisions, never deleted; a correction is prepared afresh."),
         new("IssuedPublicOutput", Kind.NotARecord, null, null, null,
             "What left the agency (1.21, D40): the issued output, its records and its cells, kept with its stored file and never deleted."),
+        new("NibrsSubmission", Kind.NotARecord, null, null, null,
+            "A log of what was sent to the state program (1.15, D1, D24): a month's NIBRS submission with its items, file and responses, discarded or withdrawn but never deleted."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

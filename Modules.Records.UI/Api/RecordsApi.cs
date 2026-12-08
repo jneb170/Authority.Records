@@ -226,6 +226,7 @@ public static class RecordsApi
         api.MapNameIndexApi();
         api.MapLocationApi();
         api.MapPropertyApi();
+        api.MapEvidenceApi();
         api.MapVehicleApi();
         api.MapReportPersonApi();
         api.MapProtectionOrderApi();
