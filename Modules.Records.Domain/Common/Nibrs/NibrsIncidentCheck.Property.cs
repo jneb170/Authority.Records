@@ -752,9 +752,11 @@ public static partial class NibrsIncidentCheck
         }
 
         // RMS-013: a 35A answered None beside seized drugs. One 35A per incident (262), so the answer or the items are wrong.
+        // An attempted 35A is left to 077 or 081, one of which reports the Seized segment then.
         if (seizedDrugItems.Count > 0)
         {
-            foreach (var drugs in propertyOffenses.Where(o => o.OffenseCode == NibrsPropertySegments.DrugViolations && o.PropertyLoss == NibrsCodes.LossNone))
+            foreach (var drugs in propertyOffenses.Where(o => o.OffenseCode == NibrsPropertySegments.DrugViolations
+                                                              && o.PropertyLoss == NibrsCodes.LossNone && !IsAttempted(o.AttemptedCompleted)))
             {
                 Add(findings, "RMS-013", PropertySegment, drugs.Id, OffenseLabel(drugs),
                     $"{OffenseLabel(drugs)} is answered None (no drugs seized), but the report has drugs seized "
@@ -833,8 +835,10 @@ public static partial class NibrsIncidentCheck
                 var category = NibrsCodes.MeasurementCategory(drug.Measurement);
                 AddPropertyDescription(findings, entries, "RMS-016", seized, seizedDrugs,
                     $"{DrugLabel(drug.DrugType)} totals {drug.Quantity!.Value.ToString("N3", System.Globalization.CultureInfo.InvariantCulture)} "
-                    + $"{drug.Measurement}, more than DE 21 holds (999,999,999.999). Check the quantities on the drug lines; recorded in a "
-                    + "larger unit (KG rather than GM, for example), the same amount takes fewer digits.",
+                    + $"{drug.Measurement}, more than DE 21 holds (999,999,999.999). Check the quantities on the drug lines"
+                    + (category is "Weight" or "Capacity"
+                        ? "; recorded in a larger unit (KG rather than GM, for example), the same amount takes fewer digits."
+                        : "."),
                     DrugItems(seizedDrugItems, l => l.DrugType == drug.DrugType && NibrsCodes.MeasurementCategory(l.Measurement) == category));
             }
         }
@@ -879,8 +883,10 @@ public static partial class NibrsIncidentCheck
         // RMS-020: an answer of None or Unknown on a completed offense beside reported items of a loss type the offense allows
         // (078's lists). Only the officer knows whether both are right (D8). An answer 081 rejects, and a 35A answered None
         // beside seized drugs (RMS-013), are reported there. Seized items another drug offense on the incident accounts for by
-        // their description (387's reading: drug equipment is the 35B's, drugs the 35A's) are not read against the other.
+        // their description (387's reading: drug equipment is the 35B's, drugs the 35A's) are not read against the other, nor
+        // the ones 387 reports when the 35A or 35B is the only offense that involves property.
         var codes = offenses.Select(o => o.OffenseCode).ToHashSet(StringComparer.Ordinal);
+        var onlyPropertyOffense = propertyOffenses.Select(o => o.OffenseCode).Distinct().Count() == 1;
         foreach (var offense in propertyOffenses.Where(o => (o.PropertyLoss is NibrsCodes.LossNone or NibrsCodes.LossUnknown)
                                                             && CountsAsCompleted(o.AttemptedCompleted)))
         {
@@ -890,8 +896,8 @@ public static partial class NibrsIncidentCheck
                 continue;
             var othersCode = offense.OffenseCode switch
             {
-                NibrsPropertySegments.DrugViolations when codes.Contains("35B") => DrugEquipment,
-                "35B" when codes.Contains(NibrsPropertySegments.DrugViolations) => NibrsCodes.PropertyDrugs,
+                NibrsPropertySegments.DrugViolations when codes.Contains("35B") || onlyPropertyOffense => DrugEquipment,
+                "35B" when codes.Contains(NibrsPropertySegments.DrugViolations) || onlyPropertyOffense => NibrsCodes.PropertyDrugs,
                 _ => null,
             };
             var items = entries

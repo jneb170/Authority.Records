@@ -613,6 +613,13 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal((null, NibrsIncidentCheck.PropertySegment, NibrsRules.Get("072").Summary, NibrsFindingSeverity.Error),
             (withheld.ItemId, withheld.ItemLabel, withheld.Message, withheld.Severity));
         Assert.Equal((full.ErrorCount, full.WarningCount), (reduced.ErrorCount, reduced.WarningCount));
+
+        // An RMS check is reduced the same way (1.10N PR 4c): the burglary answered Unknown beside the recovered cash (RMS-020)
+        // names the items for a reader of property only.
+        Assert.Contains("(item", Assert.Single(full.Findings, f => f.ErrorNumber == "RMS-020").Message);
+        var rms = Assert.Single(reduced.Findings, f => f.ErrorNumber == "RMS-020");
+        Assert.Equal((null, NibrsIncidentCheck.PropertySegment, NibrsRules.Get("RMS-020").Summary),
+            (rms.ItemId, rms.ItemLabel, rms.Message));
     }
 
     [Fact]
