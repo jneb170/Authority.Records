@@ -99,7 +99,7 @@ public sealed class SubmissionFileTests
     }
 
     [Fact]
-    public void A_second_entry_naming_the_same_report_is_refused_and_the_first_is_written()
+    public void Of_two_entries_naming_one_number_the_one_carrying_its_delete_is_written_whatever_the_order()
     {
         NibrsFileEntry[] entries =
         [
@@ -109,30 +109,54 @@ public sealed class SubmissionFileTests
             NibrsFileEntry.Replacement(AcceptedGroupB("AR-26-000050"), GroupB("AR-26-000050", MayDate)),
         ];
 
-        var file = Fbi.WriteFile(FileHeader(), entries, zeroReport: false, fileNumber: 1);
+        foreach (var given in new[] { entries, entries.Reverse().ToArray() })
+        {
+            var file = Fbi.WriteFile(FileHeader(), given, zeroReport: false, fileNumber: 1);
+            var items = file.Items.ToDictionary(i => i.Entry!);
 
-        Assert.True(file.Items[0].IsWritten);
-        Assert.Contains(file.Items[1].Result.Refusals, r => r.Reason.Contains("same incident number", StringComparison.Ordinal));
-        Assert.True(file.Items[2].IsWritten);
-        Assert.Contains(file.Items[3].Result.Refusals, r => r.Reason.Contains("same arrest transaction number", StringComparison.Ordinal));
-        Assert.Equal(["1I", "2I", "4I", "5I", "5I", "6I", "7A"], Shape(file.Lines));
+            Assert.Contains(items[entries[0]].Result.Refusals, r => r.Reason.Contains("same incident number", StringComparison.Ordinal));
+            Assert.True(items[entries[1]].IsWritten);
+            Assert.Contains(items[entries[2]].Result.Refusals, r => r.Reason.Contains("same arrest transaction number", StringComparison.Ordinal));
+            Assert.True(items[entries[3]].IsWritten);
+            Assert.Equal(["1D", "7D", "7A"], Shape(file.Lines));
+        }
     }
 
     [Fact]
-    public void A_replacement_whose_number_changed_holds_both_numbers_against_another_report()
+    public void Two_adds_or_two_deletes_of_one_number_write_the_first_in_file_order()
     {
-        // The incident was accepted as 26-000100 and is now numbered 26-000500, and another incident is now 26-000100:
-        // writing both would let one delete what the other adds.
+        var adds = Fbi.WriteFile(FileHeader(),
+            [NibrsFileEntry.First(Assault("26-000100", MayDate)), NibrsFileEntry.First(Assault("26-000100", MayDate))],
+            zeroReport: false, fileNumber: 1);
+        Assert.True(adds.Items[0].IsWritten);
+        Assert.False(adds.Items[1].IsWritten);
+
+        var deletes = Fbi.WriteFile(FileHeader(),
+            [NibrsFileEntry.Deletion(AcceptedIncident("26-000100")), NibrsFileEntry.Replacement(AcceptedIncident("26-000100"), Assault("26-000100", MayDate))],
+            zeroReport: false, fileNumber: 1);
+        Assert.True(deletes.Items[0].IsWritten);
+        Assert.False(deletes.Items[1].IsWritten);
+    }
+
+    [Fact]
+    public void A_replacement_whose_number_changed_is_written_before_a_new_report_that_took_its_old_number()
+    {
+        // The incident was accepted as 26-000100 and is now numbered 26-000500, and another incident is now 26-000100.
+        // The replacement deletes 26-000100 at the state, so the new 26-000100 waits for the next file, when the state no
+        // longer holds the number (an I now would be refused as a duplicate, 056).
         NibrsFileEntry[] entries =
         [
-            NibrsFileEntry.Replacement(AcceptedIncident("26-000100"), Assault("26-000500", MayDate)),
             NibrsFileEntry.First(Assault("26-000100", MayDate)),
+            NibrsFileEntry.Replacement(AcceptedIncident("26-000100"), Assault("26-000500", MayDate)),
         ];
 
         var file = Fbi.WriteFile(FileHeader(), entries, zeroReport: false, fileNumber: 1);
 
-        Assert.True(file.Items[1].IsWritten);
         Assert.False(file.Items[0].IsWritten);
+        Assert.True(file.Items[1].IsWritten);
+        Assert.Equal("1D", Shape(file.Lines)[0]);
+        Assert.Equal("26-000100", file.Lines[0][25..37].TrimEnd());
+        Assert.All(file.Lines.Skip(1), l => Assert.Equal("26-000500", l[25..37].TrimEnd()));
     }
 
     [Fact]
@@ -157,12 +181,18 @@ public sealed class SubmissionFileTests
         var groupB = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(GroupB(date: JuneDate))], zeroReport: true, fileNumber: 1);
         Assert.Contains(groupB.ZeroReport!.Result.Refusals, r => r.Rule == "029");
 
-        // A delete, or a report the writer refused, does not stand in the zero report's way.
-        var others = Fbi.WriteFile(FileHeader(),
-            [NibrsFileEntry.Deletion(AcceptedIncident(date: JuneDate)), NibrsFileEntry.First(Assault(date: JuneDate, ori: null))],
+        // A report the writer refused is still due, so the month is not empty (D20): an arrestee arrested after the month.
+        var refused = Fbi.WriteFile(FileHeader(),
+            [NibrsFileEntry.First(Assault(date: JuneDate) with { Arrestees = [ArresteeSegment(date: new DateOnly(2026, 7, 2))] })],
             zeroReport: true, fileNumber: 1);
-        Assert.True(others.ZeroReport!.IsWritten);
-        Assert.Equal(["1D", "0A"], Shape(others.Lines));
+        Assert.False(refused.Items[0].IsWritten);
+        Assert.Contains(refused.ZeroReport!.Result.Refusals, r => r.Rule == "028");
+        Assert.Empty(refused.Lines);
+
+        // A delete does not stand in the zero report's way.
+        var delete = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.Deletion(AcceptedIncident(date: JuneDate))], zeroReport: true, fileNumber: 1);
+        Assert.True(delete.ZeroReport!.IsWritten);
+        Assert.Equal(["1D", "0A"], Shape(delete.Lines));
     }
 
     [Fact]

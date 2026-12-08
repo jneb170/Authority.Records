@@ -351,15 +351,15 @@ public sealed class FlatFileWriterTests
         var refusals = Fbi.Refusals(NibrsFileEntry.Deletion(AcceptedIncident(ori: "TX9999999")));
 
         Assert.Contains(refusals, r => r.Reason.StartsWith("The ORI changed since the state accepted this report", StringComparison.Ordinal));
-        Assert.Contains(Fbi.Refusals(NibrsFileEntry.Deletion(AcceptedGroupB(ori: null))), r => r.Reason.StartsWith("The ORI changed", StringComparison.Ordinal));
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.Deletion(AcceptedGroupB(ori: null))), r => r.Reason.Contains("recorded with no ORI", StringComparison.Ordinal));
         Assert.Single(Fbi.Lines(NibrsFileEntry.Deletion(AcceptedIncident(ori: "tx0000000"))));
     }
 
     [Fact]
     public void A_delete_without_its_accepted_date_is_refused()
     {
-        var incident = new NibrsAcceptedReport(NibrsReportType.GroupAIncident, new NibrsReportKeys(Ori, "26-000100", null));
-        var groupB = new NibrsAcceptedReport(NibrsReportType.GroupBArrest, new NibrsReportKeys(Ori, "AR-26-000050", null));
+        var incident = new NibrsAcceptedReport(NibrsReportType.GroupAIncident, new NibrsReportKeys(Ori, "26-000100", null), StandaloneSegment9: false);
+        var groupB = new NibrsAcceptedReport(NibrsReportType.GroupBArrest, new NibrsReportKeys(Ori, "AR-26-000050", null), StandaloneSegment9: false);
 
         Assert.Contains(Fbi.Refusals(NibrsFileEntry.Deletion(incident)), r => r.Rule == "197");
         Assert.Contains(Fbi.Refusals(NibrsFileEntry.Deletion(groupB)), r => r.Rule == "797");
@@ -567,6 +567,21 @@ public sealed class FlatFileWriterTests
         {
             Administrative = Assault().Administrative with { IncidentHour = "23" },
         }))[0])[Administrative.IncidentHour]);
+    }
+
+    [Fact]
+    public void A_Segment_9_line_mixing_03_06_or_08_with_other_codes_is_written_extended_as_1_2_saves_it()
+    {
+        // T-935 asks 71 to 127 blank for 01, 02, 04, 05, 07 and 09, and the layout asks them for 03, 06 and 08: for a line
+        // with both, the writer follows 1.2's save rule (IncidentTexasSexOffense.IsExtended), extended when any code is
+        // 03, 06 or 08. A question for DPS with the open readings.
+        var line = TexasAssault().TexasSexualAssault[1] with { Codes = ["02", "03"] };
+        var lines = Texas.Lines(NibrsFileEntry.First(TexasAssault() with { TexasSexualAssault = [line] }));
+
+        var values = TexasSegment9.Layout.Read(lines[^1]);
+        Assert.Equal(["02", "03"], values.Each(TexasSegment9.SexOffenses));
+        Assert.Equal("AR-26-000001", values[TexasSegment9.ArrestTransactionNumber]);
+        Assert.Equal(line.Extended!.VictimAge, values[TexasSegment9.VictimAge]);
     }
 
     [Fact]

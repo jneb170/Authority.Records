@@ -134,9 +134,10 @@ public enum NibrsFileAction
 
 /// <summary>
 /// What the state holds for a report, as a delete names it (D4): its type, the ORI, number and date it was accepted
-/// with, and whether it was a standalone Texas Segment 9, which has no Level 1 to delete (D12).
+/// with, and whether it was a standalone Texas Segment 9, which has no Level 1 to delete (D12). The last has no default:
+/// it comes from the accepted projection (<see cref="From"/>), since the stored keys alone cannot say it.
 /// </summary>
-public sealed record NibrsAcceptedReport(NibrsReportType ReportType, NibrsReportKeys Keys, bool StandaloneSegment9 = false)
+public sealed record NibrsAcceptedReport(NibrsReportType ReportType, NibrsReportKeys Keys, bool StandaloneSegment9)
 {
     /// <summary>The accepted report's type and keys, from the projection the state accepted.</summary>
     public static NibrsAcceptedReport From(INibrsReport accepted)

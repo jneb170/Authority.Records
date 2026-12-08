@@ -89,42 +89,46 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             .ThenBy(i => i)
             .ToList();
 
-        // Rules no single report can see. A number is touched by one entry only: two entries naming one incident or
-        // transaction would add it twice (056) or delete what the other adds. A Group B number equal to an incident
-        // number in the file is error 088. Group A entries come first in the order, so their numbers are all known
-        // before the first Group B entry.
+        // Rules no single report can see. A number is named by one entry only, or one entry would undo another: two adds
+        // of one number (056), two deletes of it, or an add the state refuses while it still holds the number. When a
+        // delete and an add name the same number, the entry carrying the delete is written and the other waits for the
+        // next file, when the state no longer holds the number; otherwise the first in file order is written. The result
+        // does not depend on the order the entries were given in.
         var touched = new Dictionary<NibrsReportType, HashSet<string>>
         {
             [NibrsReportType.GroupAIncident] = new(StringComparer.Ordinal),
             [NibrsReportType.GroupBArrest] = new(StringComparer.Ordinal),
         };
-        var incidentNumbersAdded = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var i in order)
+        foreach (var i in order.OrderBy(i => entries[i].Accepted is null ? 1 : 0))
         {
             if (!results[i].IsWritten)
                 continue;
 
             var entry = entries[i];
-            var numbers = entry.Numbers;
-            if (numbers.Any(touched[entry.ReportType].Contains))
+            if (entry.Numbers.Any(touched[entry.ReportType].Contains))
             {
                 results[i] = NibrsWriteResult.Refused(new NibrsWriteRefusal(null, entry.ReportType == NibrsReportType.GroupAIncident
-                    ? "Another report in this file has the same incident number (DE 2)."
-                    : "Another report in this file has the same arrest transaction number (DE 41)."));
+                    ? "Another report in this file names the same incident number (DE 2)."
+                    : "Another report in this file names the same arrest transaction number (DE 41)."));
                 continue;
             }
 
-            if (entry is { ReportType: NibrsReportType.GroupBArrest, Report: { } groupB }
+            touched[entry.ReportType].UnionWith(entry.Numbers);
+        }
+
+        // Error 088: a Group B arrest transaction number equal to an incident number the file adds.
+        var incidentNumbersAdded = order
+            .Where(i => results[i].IsWritten && entries[i] is { ReportType: NibrsReportType.GroupAIncident, Report: not null })
+            .Select(i => NibrsFileEntry.NumberOf(entries[i].Report!))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var i in order)
+        {
+            if (results[i].IsWritten && entries[i] is { ReportType: NibrsReportType.GroupBArrest, Report: { } groupB }
                 && incidentNumbersAdded.Contains(NibrsFileEntry.NumberOf(groupB)))
             {
                 results[i] = NibrsWriteResult.Refused(new NibrsWriteRefusal("088",
                     "The Group B arrest transaction number (DE 41) is an incident number (DE 2) in this file."));
-                continue;
             }
-
-            touched[entry.ReportType].UnionWith(numbers);
-            if (entry is { ReportType: NibrsReportType.GroupAIncident, Report: { } groupA })
-                incidentNumbersAdded.Add(NibrsFileEntry.NumberOf(groupA));
         }
 
         var lines = new List<string>();
@@ -139,7 +143,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         NibrsFileItem? zero = null;
         if (zeroReport)
         {
-            var result = ZeroReportConflict(header, entries, results) is { } conflict
+            var result = ZeroReportConflict(header, entries) is { } conflict
                 ? NibrsWriteResult.Refused(conflict)
                 : WriteZeroReport(header);
             int? first = result.IsWritten ? lines.Count + 1 : null;
@@ -368,8 +372,15 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         }
 
         var keys = accepted.Keys;
-        if (!string.Equals(NibrsSettings.NormalizeOri(keys.Ori), header.Ori, StringComparison.Ordinal))
+        if (NibrsSettings.NormalizeOri(keys.Ori) is not { } acceptedOri)
+        {
+            refusals.Add(new(null, "The state's acceptance of this report was recorded with no ORI, so a delete can't name it: "
+                + "check with the state program, then record the acceptance or the deletion again by hand."));
+        }
+        else if (!string.Equals(acceptedOri, header.Ori, StringComparison.Ordinal))
+        {
             refusals.Add(new(null, "The ORI changed since the state accepted this report: resolve it with the state program."));
+        }
 
         if (accepted.ReportType == NibrsReportType.GroupAIncident)
         {
@@ -402,17 +413,18 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     }
 
     /// <summary>
-    /// The zero report says nothing happened in the reporting month, so it is refused beside a report the file adds that is
-    /// dated in that month (errors 028 and 029; D20).
+    /// The zero report says nothing happened in the reporting month, so it is refused beside any report the file was given
+    /// that is dated in that month, written or refused (errors 028 and 029; D20: nothing due with a DE 3 or DE 42 in the
+    /// month). A report the writer refused is still due, so the month is not empty. A delete does not count.
     /// </summary>
-    private static NibrsWriteRefusal? ZeroReportConflict(NibrsSubmissionHeader header, IReadOnlyList<NibrsFileEntry> entries, NibrsWriteResult[] results)
+    private static NibrsWriteRefusal? ZeroReportConflict(NibrsSubmissionHeader header, IReadOnlyList<NibrsFileEntry> entries)
     {
         bool InMonth(DateOnly? date) => date is { } d && d >= header.ReportingMonthStart && d <= header.ReportingMonthEnd;
 
-        var added = entries.Where((e, i) => results[i].IsWritten).Select(e => e.Report).OfType<INibrsReport>().ToList();
-        if (added.OfType<NibrsIncidentReport>().Any(r => InMonth(r.Administrative.IncidentDate)))
+        var reports = entries.Select(e => e.Report).OfType<INibrsReport>().ToList();
+        if (reports.OfType<NibrsIncidentReport>().Any(r => InMonth(r.Administrative.IncidentDate)))
             return new("028", "A zero report can't go with a Group A incident dated in the same month.");
-        if (added.OfType<NibrsGroupBArrestReport>().Any(r => InMonth(r.Arrestee.ArrestDate)))
+        if (reports.OfType<NibrsGroupBArrestReport>().Any(r => InMonth(r.Arrestee.ArrestDate)))
             return new("029", "A zero report can't go with a Group B arrest dated in the same month.");
         return null;
     }

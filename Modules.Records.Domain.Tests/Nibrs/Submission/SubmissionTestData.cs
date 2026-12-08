@@ -81,10 +81,10 @@ internal static class SubmissionTestData
     public static NibrsAcceptedReport Accepted(INibrsReport report) => NibrsAcceptedReport.From(report);
 
     public static NibrsAcceptedReport AcceptedIncident(string number = "26-000100", DateOnly? date = null, string? ori = Ori) =>
-        new(NibrsReportType.GroupAIncident, new NibrsReportKeys(ori, number, date ?? MayDate));
+        new(NibrsReportType.GroupAIncident, new NibrsReportKeys(ori, number, date ?? MayDate), StandaloneSegment9: false);
 
     public static NibrsAcceptedReport AcceptedGroupB(string number = "AR-26-000050", DateOnly? date = null, string? ori = Ori) =>
-        new(NibrsReportType.GroupBArrest, new NibrsReportKeys(ori, number, date ?? MayDate));
+        new(NibrsReportType.GroupBArrest, new NibrsReportKeys(ori, number, date ?? MayDate), StandaloneSegment9: false);
 
     /// <summary>
     /// A Property Segment. The type is empty until 1.10N fills it, so it is made without its constructor: the writer only
