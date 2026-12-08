@@ -148,8 +148,8 @@ internal static class EvidenceLocationRules
            ?? throw new InvalidOperationException("Evidence location record not found.");
 
     /// <summary>
-    /// Refuses a code another location of the agency already has, active or not: an old label must never scan as another place
-    /// (the unique index holds it too).
+    /// Refuses a code another location of the agency already has, active or not, so a label never scans as two places (the
+    /// unique index holds it too).
     /// </summary>
     public static async Task EnsureCodeFreeAsync(
         IApplicationDbContext db, Guid agencyId, Guid? locationId, string code, CancellationToken cancellationToken)
@@ -170,12 +170,28 @@ internal static class EvidenceLocationRules
     {
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await SaveAsync(db, cancellationToken);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
         {
             await EnsureCodeFreeAsync(db, agencyId, location.Id, location.Code, cancellationToken);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Saves, answering a save that lost to another change of the same locations (their concurrency tokens) as a stale
+    /// <c>ExpectedVersion</c> is answered, as the unit handlers do: someone else changed it, reload.
+    /// </summary>
+    public static async Task SaveAsync(IApplicationDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new InvalidOperationException(ChangedMeanwhile, ex);
         }
     }
 
@@ -242,6 +258,11 @@ public sealed class CreateEvidenceLocationHandler(IApplicationDbContext db, ITen
         var parent = request.ParentId is { } parentId
             ? await EvidenceLocationRules.FindAsync(db, agencyId, parentId, cancellationToken)
             : null;
+        // The new location's path and the rule that an active location sits under an active one are read from the parent: a
+        // move or deactivation of the parent saved meanwhile makes this save conflict instead of leaving a stale path or an
+        // active location under an inactive one.
+        if (parent is not null)
+            db.TouchConcurrencyToken(parent);
         await EvidenceLocationRules.EnsureCodeFreeAsync(db, agencyId, null, request.Code, cancellationToken);
 
         var location = EvidenceStorageLocation.Create(tenant.GetJurisdictionId(), agencyId, request.Code, request.Name, request.Kind,
@@ -286,7 +307,12 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
 
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
         location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
-        await db.SaveChangesAsync(cancellationToken);
+        // The new parent is written too, so two moves that cross (X under Y while Y goes under X), each checked against the
+        // other's old path, both write both locations and the second conflicts instead of making a cycle; and a deactivation
+        // or move of the parent saved meanwhile conflicts instead of leaving a stale path.
+        if (parent is not null)
+            db.TouchConcurrencyToken(parent);
+        await EvidenceLocationRules.SaveAsync(db, cancellationToken);
         return location.Version;
     }
 }
@@ -301,7 +327,7 @@ public sealed class DeactivateEvidenceLocationHandler(IApplicationDbContext db, 
         var hasActiveChildren = await db.EvidenceStorageLocations
             .AnyAsync(l => l.AgencyId == agencyId && l.ParentId == location.Id && l.IsActive, cancellationToken);
         location.Deactivate(hasActiveChildren, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
-        await db.SaveChangesAsync(cancellationToken);
+        await EvidenceLocationRules.SaveAsync(db, cancellationToken);
     }
 }
 
@@ -315,8 +341,11 @@ public sealed class ReactivateEvidenceLocationHandler(IApplicationDbContext db, 
         var parent = location.ParentId is { } parentId
             ? await EvidenceLocationRules.FindAsync(db, agencyId, parentId, cancellationToken)
             : null;
+        // The parent must stay active: its deactivation saved meanwhile makes this save conflict.
+        if (parent is not null && !location.IsActive)
+            db.TouchConcurrencyToken(parent);
         location.Reactivate(parent);
-        await db.SaveChangesAsync(cancellationToken);
+        await EvidenceLocationRules.SaveAsync(db, cancellationToken);
     }
 }
 

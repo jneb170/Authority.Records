@@ -152,7 +152,8 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
     /// <summary>
     /// Moves the location under <paramref name="parent"/> (null: to the top). <paramref name="descendants"/> are every location
     /// beneath this one; their paths are rewritten. Refused while it, or a location beneath it, holds items (D10: no item moves
-    /// with its shelf), for a parent beneath it, which would make a cycle, and past <see cref="MaxDepth"/> levels.
+    /// with its shelf), for a parent beneath it, which would make a cycle, and past <see cref="MaxDepth"/> levels. The handler
+    /// writes the new parent's concurrency token in the same save, so two moves that cross cannot both succeed.
     /// </summary>
     /// <param name="holdsItems">Whether this location or one beneath it holds an item now.</param>
     public void MoveTo(EvidenceStorageLocation? parent, IReadOnlyCollection<EvidenceStorageLocation> descendants, bool holdsItems)
@@ -185,10 +186,6 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
 
         AddDomainEvent(new EvidenceLocationChangedDomainEvent(Id, JurisdictionId, AgencyId,
             EvidenceLocationChanges.Moved, Code, Kind.ToString(), ParentId: ParentId));
-
-        // The new parent changes too, so two moves that cross (X under Y while Y goes under X), each checked against the
-        // other's old path, both write both locations and the second fails its concurrency check instead of making a cycle.
-        parent?.Touch();
     }
 
     /// <summary>
@@ -297,9 +294,4 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
         ParentId = parent?.Id;
         Path = path;
     }
-
-    /// <summary>Marks the location changed with no change of its own, so its concurrency token is checked and bumped.</summary>
-    private void Touch()
-        => AddDomainEvent(new EvidenceLocationChangedDomainEvent(Id, JurisdictionId, AgencyId,
-            EvidenceLocationChanges.Updated, Code, Kind.ToString(), ChangedFields: "children"));
 }

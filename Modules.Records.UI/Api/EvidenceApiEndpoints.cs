@@ -30,7 +30,7 @@ public static class EvidenceApiEndpoints
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
             .WithSummary("Add a storage location, under a parent or at the top")
-            .WithDescription("code: 1 to 20 letters, digits and dashes, stored upper-cased and unique in the agency for ever. An "
+            .WithDescription("code: 1 to 20 letters, digits and dashes, stored upper-cased and unique among the agency's locations, active or not. An "
                 + "address only for a facility. At most six levels.");
         locations.MapPut("/{id:guid}", async (Guid id, UpdateEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateEvidenceLocationCommand(

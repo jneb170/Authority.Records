@@ -186,7 +186,7 @@ public static class PermissionCatalog
     private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
-        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log.",
+        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log; oversee the property room (evidence holds, disposal approvals and audits).",
         [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on their unit's records and marking records Sensitive or Internal.",
         [RoleNames.Officer] = "Patrol officer: create reports, arrests and citations, edit their own, and work the cases assigned to them.",
         [RoleNames.Investigator] = "Investigator: works the cases assigned to them and edits their incidents, arrests and citations, with an officer's record access.",
@@ -197,7 +197,7 @@ public static class PermissionCatalog
         [RoleNames.EvidenceTechnician] = "Evidence technician: the property room's custodian, who takes evidence in, stores, moves and hands it off, and manages the storage locations; views records.",
         [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Sensitive and Internal ones included, edits the reports they wrote, and marks records Sensitive or Internal and lifts either.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
-        [RoleNames.Auditor] = "Auditor: reads the audit log, with no access to records.",
+        [RoleNames.Auditor] = "Auditor: reads the audit log and audits evidence storage locations, with no access to reports, arrests or citations.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

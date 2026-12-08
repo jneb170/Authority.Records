@@ -21,8 +21,8 @@ internal sealed class EvidenceStorageLocationConfiguration : IEntityTypeConfigur
         builder.Ignore(x => x.Depth);
         builder.Ignore(x => x.LabelBarcode);
 
-        // A code names one location of the agency for ever, active or not: an old label must never scan as another place.
-        // Codes are stored upper-cased, so the index is unique in any letter case.
+        // A code names one location of the agency, active or not, so a label never scans as two places. Codes are stored
+        // upper-cased, so the index is unique in any letter case.
         builder.HasIndex(x => new { x.AgencyId, x.Code }).IsUnique();
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ParentId });
         builder.HasIndex(x => x.Path);

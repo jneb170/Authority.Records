@@ -181,8 +181,11 @@ public static partial class EvidenceTags
 /// </summary>
 public static class EvidenceCategoryClasses
 {
-    /// <summary>The longest stored value: the agency configuration column.</summary>
-    public const int MaxValueLength = 4000;
+    /// <summary>
+    /// The longest stored value: the agency configuration column (<c>AgencyConfiguration.Value</c>, 500 characters), which
+    /// every setting's value must fit.
+    /// </summary>
+    public const int MaxValueLength = ConfigurationKeys.MaxValueLength;
 
     /// <summary>A mapping that maps nothing: every category is <see cref="EvidenceRetentionClasses.General"/>.</summary>
     public const string None = "None";

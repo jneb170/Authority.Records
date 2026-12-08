@@ -101,7 +101,7 @@ public sealed class EvidenceStorageLocationTests
     }
 
     [Fact]
-    public void A_move_rewrites_the_subtree_and_is_recorded_on_the_location_and_its_new_parent()
+    public void A_move_rewrites_the_subtree_and_is_recorded_on_the_location()
     {
         var room = Location("ROOM", kind: EvidenceLocationKind.Room);
         var vault = Location("VAULT", kind: EvidenceLocationKind.Vault);
@@ -116,8 +116,8 @@ public sealed class EvidenceStorageLocationTests
         Assert.Equal(3, bin.Depth);
         var moved = Assert.IsType<EvidenceLocationChangedDomainEvent>(Assert.Single(shelf.DomainEvents));
         Assert.Equal((EvidenceLocationChanges.Moved, vault.Id), (moved.Change, moved.ParentId));
-        // The new parent's version moves too, so two crossing moves cannot both succeed.
-        Assert.Single(vault.DomainEvents);
+        // The parent and the locations beneath record nothing of their own: their rows are written by the save.
+        Assert.Empty(vault.DomainEvents);
         Assert.Empty(bin.DomainEvents);
 
         // To the top.
