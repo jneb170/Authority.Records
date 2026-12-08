@@ -92,6 +92,14 @@ public sealed record StateProfile(string Code)
         HasTexasNibrsAddendum ? NibrsSubmissionFormat.TexasDpsFlatFile : NibrsSubmissionFormat.FbiFlatFile;
 
     /// <summary>
+    /// The default of <see cref="ConfigurationKeys.NibrsDrugPriority"/> (roadmap 1.10N, D7): which drug types are reported
+    /// first past three. Where the state has the Texas addendum P ranks third, because DPS lists synthetic narcotics such
+    /// as fentanyl under P; elsewhere the national order.
+    /// </summary>
+    public IReadOnlyList<string> DefaultNibrsDrugPriority =>
+        HasTexasNibrsAddendum ? Nibrs.NibrsDrugPriorities.Texas : Nibrs.NibrsDrugPriorities.National;
+
+    /// <summary>
     /// Offense levels in the Texas vocabulary: the DPS level and degree codes (FX, F1, F2, F3, FS, MA,
     /// MB, MC), Class A, B and C misdemeanors and the state jail felony (Penal Code chapter 12). Other
     /// states' charges record only felony or misdemeanor until the level model is state-neutral.

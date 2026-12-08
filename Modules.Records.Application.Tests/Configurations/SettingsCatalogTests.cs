@@ -85,6 +85,18 @@ public sealed class SettingsCatalogTests
     }
 
     [Fact]
+    public void The_drug_order_offers_every_reportable_drug_type_and_defaults_by_state()
+    {
+        // Roadmap 1.10N, D7: the settings page's hint lists the codes the order takes, A to P and U.
+        var definition = SettingsCatalog.Get(ConfigurationKeys.NibrsDrugPriority);
+
+        Assert.Equal(Modules.Records.Domain.Common.Nibrs.NibrsDrugPriorities.ReportableCodes, definition.AllowedValues.Select(c => c.Code));
+        Assert.Equal("D,H,P,A,B,L,F,G,J,I,K,M,N,O,C,E,U", definition.Default(StateProfile.Texas));
+        Assert.Equal("D,H,A,B,L,F,G,J,I,K,M,N,O,P,C,E,U", definition.Default(new StateProfile("OK")));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminConfig, definition.Permission);
+    }
+
+    [Fact]
     public void Required_settings_are_the_state_and_the_time_zone()
         => Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId], SettingsCatalog.RequiredKeys.Order());
 
@@ -271,6 +283,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
+        { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
+        { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
         { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
         { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
@@ -452,6 +466,8 @@ public sealed class SettingsCatalogTests
                 return string.Join("; ", (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ArrestTypeMap.Entries.Select(e => $"{e.Key}={e.Value}"));
             case ConfigurationKeys.NibrsReportsCargoTheft:
                 return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ReportsCargoTheft ? NibrsSettings.Yes : NibrsSettings.No;
+            case ConfigurationKeys.NibrsDrugPriority:
+                return Modules.Records.Domain.Common.Nibrs.NibrsDrugPriorities.Join((await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).DrugPriority);
             case ConfigurationKeys.ReleaseResponseDays: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ResponseDays.ToString();
             case ConfigurationKeys.ReleaseResponseDayKind: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ResponseDayKind;
             case ConfigurationKeys.ReleaseDueSoonBusinessDays: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).DueSoonBusinessDays.ToString();

@@ -40,6 +40,7 @@ public static class IncidentNibrsContext
             // midnight is reported as unknown (specification section 1; Open questions, 1).
             IncidentHour = local is { } at && at.TimeOfDay != TimeSpan.Zero ? at.Hour : null,
             IsReportDate = local is null,
+            DrugPriority = settings.DrugPriority,
         };
         return (context, arrests, settings);
     }

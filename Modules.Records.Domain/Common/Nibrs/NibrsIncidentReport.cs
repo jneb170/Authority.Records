@@ -92,7 +92,10 @@ public sealed record NibrsOffenseSegment(
 /// <param name="Descriptions">DE 15 to 17: up to ten, in code order; none for None and Unknown (352).</param>
 /// <param name="StolenVehicles">DE 18, on the Stolen segment with a completed 240; blank otherwise.</param>
 /// <param name="RecoveredVehicles">DE 19, on the Recovered segment with a completed 240; blank otherwise.</param>
-/// <param name="Drugs">DE 20 to 22, up to three (1.10N PR 2b).</param>
+/// <param name="Drugs">
+/// DE 20 to 22, up to three (<see cref="NibrsPropertyDrugs"/>): the seized drugs of a drug case on the Seized segment, the
+/// drug types not seized on the None segment of a 35A answered None; empty otherwise.
+/// </param>
 public sealed record NibrsPropertySegment(
     string LossType,
     IReadOnlyList<NibrsPropertyDescription> Descriptions,
@@ -106,7 +109,8 @@ public sealed record NibrsPropertySegment(
 public sealed record NibrsPropertyDescription(string Code, long? Value, DateOnly? DateRecovered);
 
 /// <summary>One suspected drug of a Property Segment: DE 20, and DE 21 and DE 22 unless the drug type is X or not seized.</summary>
-/// <param name="Quantity">DE 21 with up to three decimals.</param>
+/// <param name="Quantity">DE 21 with up to three decimals: 1 with XX (sent to the lab), null for X and for a drug type not seized.</param>
+/// <param name="Measurement">DE 22, null for X and for a drug type not seized.</param>
 public sealed record NibrsDrugEntry(string DrugType, decimal? Quantity, string? Measurement);
 
 /// <summary>The Victim Segment (Level 4): DE 23 to DE 35. Multi-valued elements are in code order, relationships by offender.</summary>
@@ -357,7 +361,7 @@ public sealed record NibrsIncidentReport(
                 .ToList();
         }
 
-        var property = context.Property is { } entries ? NibrsPropertySegments.Build(incident, entries) : [];
+        var property = context.Property is { } entries ? NibrsPropertySegments.Build(incident, entries, context.DrugPriorityList) : [];
 
         return new NibrsIncidentReport(context.Ori, administrative, offenses, property, victims, offenders, arrestees, familyViolence, sexualAssault);
     }

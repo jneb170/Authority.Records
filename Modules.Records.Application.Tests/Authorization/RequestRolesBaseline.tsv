@@ -184,6 +184,7 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SaveIncidentOffenseCommand	
 Modules.Records.Application.Incidents.Nibrs.Commands.SaveIncidentVictimCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.SetExceptionalClearanceCommand	Admin,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
+Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentDrugPriorityCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.SetOffensePropertyLossCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Queries.GetIncidentNibrsQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Queries.GetNibrsCodeListsQuery	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	incidents
