@@ -47,7 +47,7 @@ public static class RoleNames
     public const string EvidenceTechnician = "EvidenceTechnician";
 
     /// <summary>
-    /// Internal affairs investigators (1.3 PR 6): see and write Internal and Sensitive records, and hold <c>record.restrict</c>
+    /// Internal affairs investigators (1.3 PR 6): see Internal and Sensitive records, write the reports they wrote, and hold <c>record.restrict</c>
     /// with <c>restricted.internal</c> and <c>restricted.sensitive</c>, so someone can lift Internal from a record (the owner's
     /// ruling of 6 December 2026), and lift Sensitive or mark Internal on a sensitive one (the owner's decision of 8 December).
     /// </summary>
