@@ -673,6 +673,25 @@ internal static class AgencyScopeExtensions
             ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>
+    /// The active agency's warrants, sealed and deleted ones included, whatever the caller's warrant permissions or the
+    /// module's switch, read only to decide (roadmap 3.3 PR 3b: a court order's search for the person's other records,
+    /// counted for a caller who cannot open them).
+    /// </summary>
+    public static IQueryable<Warrant> ReadToDecide(this IQueryable<Warrant> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The active agency's protection orders, deleted ones included, whatever the caller's permissions or the module's
+    /// switch, read only to decide (roadmap 3.3 PR 3b, as for warrants).
+    /// </summary>
+    public static IQueryable<ProtectionOrder> ReadToDecide(this IQueryable<ProtectionOrder> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
     /// <summary>The active agency's release copies the caller may read (roadmap 1.19); the incident's own visibility is checked by the handler.</summary>
     public static IQueryable<ReleaseCopy> WhereVisibleTo(this IQueryable<ReleaseCopy> query, RecordAccess access)
         => access.CanReadRelease && access.AgencyId != Guid.Empty

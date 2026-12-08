@@ -105,7 +105,12 @@ public sealed record RemoveCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersio
 /// </summary>
 /// <param name="RecordType">One of <see cref="CourtOrders.RecordTypes"/>.</param>
 /// <param name="PersonNameId">The person the line concerns, where the record stays and holds other people.</param>
+/// <param name="Note">The order's retention clause, why the record is exempt, or why removing it is impracticable, as the disposition asks.</param>
 /// <param name="RetainClosed">For <c>Retain</c>: true when the retained record is closed to ordinary use (D16).</param>
+/// <param name="Instruction">
+/// The adviser's instruction, required on a line that needs one whatever its disposition (D12, D14); the note does not
+/// stand for it.
+/// </param>
 /// <remarks>
 /// The record and the person are left out of the audit trail like the subject (D21): the trail shows that the order was
 /// worked, never which arrest it reaches.
@@ -120,11 +125,12 @@ public sealed record AddCourtOrderScopeLineCommand(
     string Disposition,
     [property: AuditRedact(AuditMask.Omit)] Guid? PersonNameId = null,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
-    bool? RetainClosed = null) : IRequest<Guid>;
+    bool? RetainClosed = null,
+    [property: AuditRedact(AuditMask.Omit)] string? Instruction = null) : IRequest<Guid>;
 
 /// <summary>
-/// Changes what is to happen to a record in the scope. Like adding it, this needs the record readable by the caller;
-/// otherwise not found.
+/// Changes what is to happen to a record in the scope, replacing the line's decision whole (its note and instruction
+/// included). Like adding it, this needs the record readable by the caller; otherwise not found.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -135,34 +141,39 @@ public sealed record ChangeCourtOrderScopeLineCommand(
     string Disposition,
     [property: AuditRedact(AuditMask.Omit)] Guid? PersonNameId = null,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
-    bool? RetainClosed = null) : IRequest;
+    bool? RetainClosed = null,
+    [property: AuditRedact(AuditMask.Omit)] string? Instruction = null) : IRequest;
 
 /// <summary>Takes a record out of the scope. Like adding it, this needs the record readable by the caller; otherwise not found.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record RemoveCourtOrderScopeLineCommand(Guid Id, Guid? ExpectedVersion, Guid LineId) : IRequest;
 
-/// <summary>A candidate to set aside, named by its type and id.</summary>
-/// <param name="RecordType">Arrest, Citation, Incident or Case.</param>
+/// <summary>A candidate or one of the person's other records to set aside, named by its type and id.</summary>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
 public sealed record CourtOrderCandidateRef(
     [property: AuditRedact(AuditMask.Omit)] string RecordType,
     [property: AuditRedact(AuditMask.Omit)] Guid RecordId);
 
 /// <summary>
 /// Records that the order does not cover these candidates, with one reason (D8): <c>DifferentPerson</c>,
-/// <c>NotCoveredByOrder</c> or <c>Other</c>, the last two with a note. Each record must be one the candidate search
-/// proposes for the order now and one the caller can open; any other is refused or not found, as for a scope line. A record
-/// set aside before takes the new reason; one in the scope is refused until it is taken out. Like a change to the scope, it
-/// opens a scope that was declared or confirmed.
+/// <c>NotCoveredByOrder</c> or <c>Other</c>, the last two with a note; or, for the person's other records (a warrant, a
+/// protection order), which no scope line can carry, <c>HandledByHand</c> with a note saying how and by whom (PR 3b). Each
+/// record must be one the candidate search proposes for the order now and one the caller can open; any other is refused or
+/// not found, as for a scope line. A record set aside before takes the new reason; one in the scope is refused until it is
+/// taken out. Like a change to the scope, it opens a scope that was declared or confirmed.
 /// </summary>
-/// <remarks>The records and the note are left out of the audit trail, as a scope line's are (D21).</remarks>
+/// <remarks>
+/// The records, the reason and the note are left out of the audit trail, as a scope line's are (D21): <c>HandledByHand</c> is
+/// open only to a warrant or a protection order, so the reason would tell the trail what kind of record the order reaches.
+/// </remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record SetAsideCourtOrderCandidatesCommand(
     Guid Id,
     Guid? ExpectedVersion,
     IReadOnlyList<CourtOrderCandidateRef> Records,
-    string Reason,
+    [property: AuditRedact(AuditMask.Omit)] string Reason,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest;
 
 /// <summary>Takes a set-aside back, so its record is a candidate to decide again. Needs the record readable by the caller, as a scope line does.</summary>
@@ -300,6 +311,11 @@ internal static class CourtOrderRules
                 ? Row(await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
                     .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken))
                 : (false, null),
+            // The person's other records, set aside only: their module's read, deleted or not, as RecordNumbersAsync asks.
+            CourtOrders.WarrantRecord or CourtOrders.ProtectionOrderRecord =>
+                (await RecordNumbersAsync(db, access, recordType, [recordId], cancellationToken)).TryGetValue(recordId, out var number)
+                    ? (true, number)
+                    : (false, null),
             _ => (false, null),
         };
         return found.Found ? found.Number : throw new InvalidOperationException("Record not found.");
@@ -332,7 +348,11 @@ internal static class CourtOrderRules
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
     }
 
-    /// <summary>The read permission of a scope line's record type, which every step on the line needs, whatever became of the record.</summary>
+    /// <summary>
+    /// The read permission of a scope line's or set-aside's record type, which every step on it needs, whatever became of
+    /// the record. A warrant or a protection order needs its own module's read (a sealed warrant its sealed read as well,
+    /// which the record's own query asks).
+    /// </summary>
     private static bool CanReadType(RecordAccess access, string recordType) => recordType switch
     {
         CourtOrders.ArrestRecord => access.CanReadArrests,
@@ -340,6 +360,8 @@ internal static class CourtOrderRules
         CourtOrders.IncidentRecord => access.CanReadIncidents,
         CourtOrders.CaseRecord => access.CanReadCases,
         CourtOrders.NameRecord => access.CanReadNames,
+        CourtOrders.WarrantRecord => access.CanReadWarrants,
+        CourtOrders.ProtectionOrderRecord => access.CanReadProtectionOrders,
         _ => false,
     };
 
@@ -361,6 +383,9 @@ internal static class CourtOrderRules
             CourtOrders.CaseRecord => db.Cases.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             // Names carry the Visibility filter too (roadmap 1.3, D15): a name hidden from the caller still exists.
             CourtOrders.NameRecord => db.Names.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            // A sealed warrant exists whoever may read it (roadmap 1.16, D21), as a restricted record does.
+            CourtOrders.WarrantRecord => db.Warrants.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.ProtectionOrderRecord => db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             _ => Task.FromResult(false),
         };
     }
@@ -436,6 +461,15 @@ internal static class CourtOrderRules
             CourtOrders.NameRecord when access.CanReadNames =>
                 await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
                     .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
+            // The person's other records (PR 3b), each to the readers of its own module: the module on, its read held, the
+            // agency's, and a sealed warrant only with the sealed-warrant read (roadmap 1.16, D21). Deleted or not, as D8
+            // has it for every record an order reaches.
+            CourtOrders.WarrantRecord =>
+                await db.Warrants.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
+            CourtOrders.ProtectionOrderRecord =>
+                await db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             _ => [],
         };
         return found.ToDictionary(x => x.Id, x => x.Number);
@@ -468,15 +502,16 @@ internal static class CourtOrderRules
             db, db.Access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);
 
     /// <summary>
-    /// How many lines of <paramref name="order"/> have no note though they now need the adviser's instruction (as
-    /// <see cref="NoteNeededBecauseAsync"/> decides): the order or the record may have changed since the line was added (a
-    /// corrected subject, a victim added to a report), and a scope is not declared or confirmed with such a line.
+    /// How many lines of <paramref name="order"/> have no adviser's instruction though they now need one (as
+    /// <see cref="InstructionNeededBecauseAsync"/> decides): the order or the record may have changed since the line was
+    /// added (a corrected subject, a victim added to a report), and a scope is not declared or confirmed with such a line. A
+    /// line's note (a retention clause, why removal is impracticable) does not stand for the instruction.
     /// </summary>
-    public static async Task<int> LinesNeedingNoteAsync(
+    public static async Task<int> LinesNeedingInstructionAsync(
         IApplicationDbContext db, RecordAccess access, ITenantProvider tenant, IAgencyTimeZoneProvider zones, Guid agencyId,
         CourtOrder order, CancellationToken cancellationToken)
     {
-        var bare = order.ScopeLines.Where(l => l.Note is null).ToList();
+        var bare = order.ScopeLines.Where(l => l.Instruction is null).ToList();
         if (bare.Count == 0)
             return 0;
         var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
@@ -493,23 +528,23 @@ internal static class CourtOrderRules
     }
 
     /// <summary>Refuses a declaration or a confirmation while a line lacks the adviser's instruction it now needs.</summary>
-    public static async Task RequireNotesAsync(
+    public static async Task RequireInstructionsAsync(
         IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, Guid agencyId, CourtOrder order,
         CancellationToken cancellationToken)
     {
-        if (await LinesNeedingNoteAsync(db, db.Access, tenant, zones, agencyId, order, cancellationToken) > 0)
-            throw new DomainException("court-order.note",
-                "A line in this scope now needs the adviser's instruction as its note: the order or its record changed since "
-                + "the line was added. Change the line and give the instruction.");
+        if (await LinesNeedingInstructionAsync(db, db.Access, tenant, zones, agencyId, order, cancellationToken) > 0)
+            throw new DomainException("court-order.instruction",
+                "A line in this scope now needs the adviser's instruction: the order or its record changed since the line "
+                + "was added. Change the line and give the instruction.");
     }
 
     /// <summary>
-    /// Why a line on this record needs the adviser's instruction as its note whatever its disposition, or null: a known
-    /// juvenile's record under a kind whose law does not reach one (D12); removing whole a report that concerns someone
-    /// besides the person (D14); or removing an arrest, a citation or a name record that is not the person's. Read to
-    /// decide; the answer is the refusal's text and names nobody.
+    /// Why a line on this record needs the adviser's instruction whatever its disposition, or null: a known juvenile's
+    /// record under a kind whose law does not reach one (D12), on a retained or obliterated line as on any other; removing
+    /// whole a report that concerns someone besides the person (D14); or removing an arrest, a citation or a name record
+    /// that is not the person's. Read to decide; the answer is the refusal's text and names nobody.
     /// </summary>
-    public static async Task<string?> NoteNeededBecauseAsync(
+    public static async Task<string?> InstructionNeededBecauseAsync(
         IApplicationDbContext db, RecordAccess access, ITenantProvider tenant, IAgencyTimeZoneProvider zones, Guid agencyId,
         CourtOrder order, string recordType, Guid recordId, string disposition, CancellationToken cancellationToken)
     {
@@ -549,7 +584,8 @@ internal static class CourtOrderRules
     /// Putting a record on an order, changing its line, or setting a candidate aside is a judgement about who the person on
     /// it is, made against the name index the candidates come from: a caller who cannot read name records gets "not found"
     /// for every record, so neither a success nor a refusal (a set-aside answering only a candidate, a line refused for
-    /// want of the adviser's note on a juvenile's or someone else's record) tells them what the index or the record holds.
+    /// want of the adviser's instruction on a juvenile's or someone else's record) tells them what the index or the record
+    /// holds.
     /// </summary>
     public static void RequireNameRead(RecordAccess access)
     {
@@ -612,11 +648,12 @@ internal static class CourtOrderValidation
         m.RuleFor(x => x.StateTrackingNumber).MaximumLength(CourtOrders.TrackingNumberMaxLength);
     }
 
-    public static void ScopeLine<T>(AbstractValidator<T> v, Func<T, string> disposition, Func<T, string?> note)
+    public static void ScopeLine<T>(AbstractValidator<T> v, Func<T, string> disposition, Func<T, string?> note, Func<T, string?> instruction)
     {
         v.RuleFor(x => disposition(x)).Must(d => CourtOrders.Dispositions.Contains(d))
             .WithName("Disposition").WithMessage($"Use one of: {string.Join(", ", CourtOrders.Dispositions)}.");
         v.RuleFor(x => note(x)).MaximumLength(CourtOrders.NoteMaxLength).WithName("Note");
+        v.RuleFor(x => instruction(x)).MaximumLength(CourtOrders.InstructionMaxLength).WithName("Instruction");
     }
 }
 
@@ -690,7 +727,7 @@ public sealed class AddCourtOrderScopeLineValidator : AbstractValidator<AddCourt
         RuleFor(x => x.RecordId).NotEmpty();
         RuleFor(x => x.RecordType).Must(t => CourtOrders.RecordTypes.Contains(t))
             .WithMessage($"Use one of: {string.Join(", ", CourtOrders.RecordTypes)}.");
-        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note);
+        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction);
     }
 }
 
@@ -700,7 +737,7 @@ public sealed class ChangeCourtOrderScopeLineValidator : AbstractValidator<Chang
     {
         RuleFor(x => x.Id).NotEmpty();
         RuleFor(x => x.LineId).NotEmpty();
-        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note);
+        CourtOrderValidation.ScopeLine(this, x => x.Disposition, x => x.Note, x => x.Instruction);
     }
 }
 
@@ -715,8 +752,7 @@ public sealed class RemoveCourtOrderScopeLineValidator : AbstractValidator<Remov
 
 public sealed class SetAsideCourtOrderCandidatesValidator : AbstractValidator<SetAsideCourtOrderCandidatesCommand>
 {
-    private static readonly string[] CandidateTypes =
-        [CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord];
+    private static readonly IReadOnlyList<string> CandidateTypes = CourtOrders.SetAsideRecordTypes;
 
     public SetAsideCourtOrderCandidatesValidator()
     {
@@ -936,10 +972,10 @@ public sealed class AddCourtOrderScopeLineHandler(IApplicationDbContext db, ITen
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
         CourtOrderRules.RequireNoHiddenLineOn(access, order, request.RecordType, request.RecordId);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
-        var noteNeeded = await CourtOrderRules.NoteNeededBecauseAsync(
+        var instructionNeeded = await CourtOrderRules.InstructionNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
         var id = order.AddScopeLine(request.RecordType, request.RecordId, number, request.Disposition, request.PersonNameId,
-            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, noteNeeded);
+            request.Note, request.RetainClosed, tenant.GetUserId(), DateTime.UtcNow, instructionNeeded, request.Instruction);
         await db.SaveChangesAsync(cancellationToken);
         return id;
     }
@@ -958,11 +994,12 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
         if (order.ScopeLines.Any(l => l.Id == request.LineId))
             CourtOrderRules.RequireNameRead(access);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
-        var noteNeeded = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { } line
-            ? await CourtOrderRules.NoteNeededBecauseAsync(
+        var instructionNeeded = order.ScopeLines.FirstOrDefault(l => l.Id == request.LineId) is { } line
+            ? await CourtOrderRules.InstructionNeededBecauseAsync(
                 db, access, tenant, zones, agencyId, order, line.RecordType, line.RecordId, request.Disposition, cancellationToken)
             : null;
-        order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed, noteNeeded);
+        order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed,
+            instructionNeeded, request.Instruction);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -1038,11 +1075,16 @@ public sealed class DeclareCourtOrderScopeCompleteHandler(IApplicationDbContext 
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        // With no line, whether the scope can be declared turns on the reasons of its set-asides (one handled by hand is a
+        // record the order reaches): the declarer must be able to open each, or the answer would tell them the reason of
+        // one they cannot (D25).
+        if (order.Status == CourtOrders.Received && order.ScopeLines.Count == 0)
+            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "declare it complete", cancellationToken);
         var undecided = order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
         if (order.Status == CourtOrders.Received)
-            await CourtOrderRules.RequireNotesAsync(db, tenant, zones, agencyId, order, cancellationToken);
+            await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
         order.DeclareScopeComplete(tenant.GetUserId(), DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -1076,7 +1118,7 @@ public sealed class ConfirmCourtOrderScopeHandler(IApplicationDbContext db, ITen
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
         if (order.Status == CourtOrders.Scoped)
-            await CourtOrderRules.RequireNotesAsync(db, tenant, zones, agencyId, order, cancellationToken);
+            await CourtOrderRules.RequireInstructionsAsync(db, tenant, zones, agencyId, order, cancellationToken);
         order.Confirm(request.ScopeVersion, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -1116,6 +1158,11 @@ public sealed class ProposeCourtOrderCloseHandler(IApplicationDbContext db, ITen
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        // "No records" and "cannot identify" rest on the candidates set aside, and are refused while one is handled by hand:
+        // the proposer, like the confirmer, must be able to open each, or the answer would tell them the reason of one they
+        // cannot (D25).
+        if (request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received)
+            await CourtOrderRules.RequireAllReadableAsync(db, db.Access, order, "close it this way", cancellationToken);
         // "No records" and "cannot identify" need a search that leaves nothing undecided (D8); a withdrawal does not.
         var undecided = request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)

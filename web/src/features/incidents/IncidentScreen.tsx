@@ -53,6 +53,7 @@ import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
+import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
@@ -786,6 +787,21 @@ function IncidentEditor({
                 settings={settings}
                 headingId="sec-property"
                 onDraft={setPropertyDraft}
+              />
+            </section>
+          )}
+
+          {/* Vehicles (roadmap 1.9): withheld, not shown empty, without vehicle.read. It needs no lock on the report. */}
+          {hasPermission(user, Permissions.vehicleRead) && (
+            <section className={styles.card} aria-labelledby="sec-vehicles">
+              <h2 id="sec-vehicles" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                Vehicles
+              </h2>
+              <IncidentVehiclesSection
+                incident={incident}
+                settings={settings}
+                headingId="sec-vehicles"
+                approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
               />
             </section>
           )}

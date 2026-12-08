@@ -195,7 +195,7 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11). Done (the 1.3 spec's Progress list, "As built (PR 6)").
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part). Done, in 1.3 PR 6.
 - **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)", with the owner's two rulings on #572's questions (7 December, about 12:15 UTC).
-- **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
+- **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514). Done: the line's adviser's instruction has a field of its own (the 3.3 spec's Progress list, PR 3b).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
@@ -289,6 +289,10 @@ The owner answered "As recommended" on 7 December (13:40 CST) on #588's question
 
 The owner answered "All as recommended" on 7 December (14:10 CST) on the nine open questions of spec 1.13 (`Documents/specs/1.13-organization-index.md`, "Owner decisions (7 December 2026)"): organizations stay in the name index; gangs are left out of 1.13 and a roadmap item 4.12, "Gang intelligence under CCP ch. 67 and 28 CFR Part 23", is added, built only if an agency asks; organization type and contact role labels are fixed; the unused organization picklists are retired; existing business names stay "type not recorded"; contacts are due for review after 12 months; religious, nonprofit, school and unclassified organizations allow building contacts only. 1.13 is re-sized from M to L.
 
+## Owner decisions (7 December, about 23:20 UTC)
+
+The owner answered "All as recommended" on 7 December (17:20 CST). **A.** 3.3 open questions 12 and 13 (#593, `Documents/specs/3.3-sealing-and-expunction.md`): a sealed warrant is counted for a court-order clerk without `warrant.confidential`, and the records of a switched-off module are counted for everyone and hold the order until the module is on again; both kept as built. **B.** #594's questions (`Documents/specs/1.9-vehicle-index.md`, "Owner decisions"): the incident page's Vehicles card mount accepted; the property item for a stolen or recovered vehicle stays agency-kept; a recovery on a second report makes a second item; no extra review round. Queued: **B(3)**, a way to pick an existing property item for a vehicle recovery, once 1.10N's recovery handling needs the original item.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
@@ -311,7 +315,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
    for it is unclear.
-3. **3.3 (1.20): PR 3b, then PR 4 onward.** PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
+3. **3.3 (1.20): PR 4 onward** (PR 3b done). PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
 4. **1.25:** the next unticked lines are PR 8 (the deleted-arrests list, which has no route yet), PR 13
    (the relationship graph and the home page's counts and map; 13a is done) and PR 14 (administration no
    other track owns), then deleting `UpdateArrestDetailsCommand` and making record versions required.

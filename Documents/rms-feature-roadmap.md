@@ -210,7 +210,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.8-attachments.md`, eight build PRs; re-sized to L by the owner on 7 December 2026): mugshots only today |
-| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
+| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports, the HTTP API and the React screens built; the citation link next (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.12-location-index.md`, ten build PRs; re-sized from M to L by the owner on 7 December 2026): location kinds with intersections, numeric coordinates with a source and the legacy text read in the background, a per-agency geofile of dated boundary versions, areas stamped on reports at their event date, premise hazard notes kept to the writing agency, duplicate detection and search by block, area and distance |
@@ -672,7 +672,7 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history, vehicles on reports, and the HTTP API (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) built; the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history, vehicles on reports, the HTTP API (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) and the React screens (`web/src/features/vehicles/`, the incident's Vehicles card) built; the citation link (PR 7) next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.

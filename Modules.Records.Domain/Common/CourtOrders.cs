@@ -49,6 +49,28 @@ public static class CourtOrders
 
     public static readonly IReadOnlyList<string> RecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord, NameRecord];
 
+    /// <summary>The record types the candidate search proposes for a scope line (D8).</summary>
+    public static readonly IReadOnlyList<string> CandidateRecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord];
+
+    // ---- The person's other records: they name the person, but no scope line can carry them (Out of Scope) ----
+
+    /// <summary>A warrant (roadmap 1.16) whose subject is the person.</summary>
+    public const string WarrantRecord = "Warrant";
+    /// <summary>A protection order (roadmap 1.18) that names the person as a party.</summary>
+    public const string ProtectionOrderRecord = "ProtectionOrder";
+
+    /// <summary>
+    /// Records the search lists beside the candidates as the person's other records: each is set aside or handled by hand,
+    /// never put on a scope line; those the order reaches (handled by hand) the certificate lists as not covered (3.3 PR 3b
+    /// and PR 10).
+    /// </summary>
+    public static readonly IReadOnlyList<string> OtherRecordTypes = [WarrantRecord, ProtectionOrderRecord];
+
+    /// <summary>The record types a set-aside can name: a candidate, or one of the person's other records.</summary>
+    public static readonly IReadOnlyList<string> SetAsideRecordTypes = [.. CandidateRecordTypes, .. OtherRecordTypes];
+
+    public static bool IsOtherRecord(string recordType) => OtherRecordTypes.Contains(recordType);
+
     // ---- Statuses (D6) ----
 
     /// <summary>A petition or hearing notice has arrived; there is no order yet.</summary>
@@ -125,11 +147,17 @@ public static class CourtOrders
     /// <summary>The record is the person's, but not one the order reaches (another arrest, another matter).</summary>
     public const string NotCoveredByOrder = "NotCoveredByOrder";
     public const string OtherSetAside = "Other";
+    /// <summary>
+    /// One of the person's other records (<see cref="OtherRecordTypes"/>) that the order reaches but no scope line can carry:
+    /// the agency deals with it outside the register, and the note says how and by whom. The certificate lists it as not
+    /// covered (PR 10). Refused for any other record, which the order covers through a scope line.
+    /// </summary>
+    public const string HandledByHand = "HandledByHand";
 
-    public static readonly IReadOnlyList<string> SetAsideReasons = [DifferentPerson, NotCoveredByOrder, OtherSetAside];
+    public static readonly IReadOnlyList<string> SetAsideReasons = [DifferentPerson, NotCoveredByOrder, OtherSetAside, HandledByHand];
 
     /// <summary>A set-aside needs a note unless the record is plainly someone else's (D8).</summary>
-    public static bool SetAsideNeedsNote(string reason) => reason is NotCoveredByOrder or OtherSetAside;
+    public static bool SetAsideNeedsNote(string reason) => reason is NotCoveredByOrder or OtherSetAside or HandledByHand;
 
     // ---- Why the search proposed a candidate (D8) ----
 
@@ -143,7 +171,10 @@ public static class CourtOrders
     public const string MatchedMatterDate = "MatterDate";
     /// <summary>An incident or case linked to a candidate arrest or citation, or a case on a candidate incident.</summary>
     public const string MatchedLinked = "Linked";
-    /// <summary>A matched person is on the record in some role: one of the person's other records.</summary>
+    /// <summary>
+    /// A matched person is on the record in some role: one of the person's other records (a report, an arrest or citation
+    /// they are involved in, a warrant on them, a protection order naming them).
+    /// </summary>
     public const string MatchedPersonInvolved = "PersonInvolved";
 
     public static readonly IReadOnlyList<string> MatchReasons =
@@ -170,6 +201,8 @@ public static class CourtOrders
     public const int ArrestingAgencyMaxLength = 200;
     public const int TrackingNumberMaxLength = 50;
     public const int NoteMaxLength = 500;
+    /// <summary>The adviser's instruction on a scope line (D12, D14).</summary>
+    public const int InstructionMaxLength = 500;
     public const int DueBasisMaxLength = 200;
     public const int MaxMatters = 50;
     public const int MaxScopeLines = 500;
@@ -223,12 +256,12 @@ public static class CourtOrders
         || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
 
     /// <summary>
-    /// D14: why removing a whole report that concerns someone else needs the adviser's instruction as the line's note. Cites
-    /// no statute: whether a shared report is "subject to the order" is a legal question for the adviser, in every state.
+    /// D14: why removing a whole report that concerns someone else needs the adviser's instruction on the line. Cites no
+    /// statute: whether a shared report is "subject to the order" is a legal question for the adviser, in every state.
     /// </summary>
     public const string SharedReportNote =
         "This report concerns someone else as well: another person on it, a victim, or another arrest or citation. Removing "
-        + "it whole removes their report too. Type the adviser's instruction as the note, or take the person out of it instead.";
+        + "it whole removes their report too. Type the adviser's instruction, or take the person out of it instead.";
 
     /// <summary>
     /// Why removing an arrest, a citation or a name record that is not the person's needs the adviser's instruction: the
@@ -237,11 +270,12 @@ public static class CourtOrders
     /// </summary>
     public const string OtherPersonsRecordNote =
         "The person arrested, cited or named on this record is not one the name index matches to the order's subject. "
-        + "Removing it destroys their record. Type the adviser's instruction as the note.";
+        + "Removing it destroys their record. Type the adviser's instruction.";
 
     /// <summary>
     /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why
-    /// removing the record is impracticable, which is what the notice to the court says (D14).
+    /// removing the record is impracticable, which is what the notice to the court says (D14). The adviser's instruction a
+    /// line may also need (D12, D14) is a field of its own, so a note never stands for it.
     /// </summary>
     public static bool NeedsNote(string disposition) => disposition is Retain or Exempt or Obliterate;
 

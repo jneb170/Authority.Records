@@ -107,7 +107,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   old bookmark and carried on; those two replace such an address with the list without it (tested with a real router
   in `components/typedSearchRoutes.test.ts`). Not yet everywhere: the incident list's incident number stays a URL
   parameter (a record's number; `GET /incidents` has no POST twin), and the property list's description, make and
-  model are still GET parameters in its URL until its API has a POST form (its serial search is one already).
+  model are still GET parameters in its URL until its API has a POST form (its serial search is one already); the vehicle
+  list keeps its typed model in history state, but still sends it in `GET /vehicles`, which has no POST form yet.
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link; the key is a counter, not the URL's own key, or Back to the URL the form started on would not remount it), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
