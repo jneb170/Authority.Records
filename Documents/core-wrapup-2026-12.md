@@ -313,6 +313,10 @@ A(3) is queued under 1.4 PR 5e.
 
 The owner answered "All as recommended" on 8 December (05:10 CST), recorded in each spec's own owner-decisions text: #596's one more Opus `xhigh` review of commit 9b0b11a9 before merge (1.4); #599's demo Supervisor holding `reports.public` and the restricted permissions, and named in `PublicOutputPreparerRoles`, with no re-issue recovery screen queued (1.21); #600's read-only rule for linking and unlinking, and what a link brings (1.3); #602's error 081 None list omitting 23H, asked of DPS (1.10N); #603's `nibrs.submit` held by Records and the records supervisor (1.15); #604's reserved storage location codes (queued under 1.11 PR 7a), Admin's `evidence.intake` and `evidence.audit`, the Investigations supervisor's `evidence.read` and `evidence.intake`, and location names kept in audit criteria as declined (1.11).
 
+## Owner decisions (8 December, about 20:30 UTC)
+
+The owner answered "All as recommended" on 8 December (14:30 CST), recorded in `Documents/specs/1.4-complete-audit.md`, "Owner decisions", on #609's questions (1.4 PR 5e, merged): no further independent review round on its round-3 fixes (commit 646ca5e); a jurisdiction's change-log (`records:{jurisdiction}`) Integrity rows stay visible in the Logs page to that jurisdiction's audit managers, as PR 5c built them, while the new status shows the shared logs to agencies only as healthy or not and gives `audit.read`-only readers (Command) no break or acknowledgement detail; and nothing can acknowledge an alert until PR 6 adds the panel and `/api/v1/audit`, so alerts and breaks stay open, and retention held at breaks, until then (accepted; PR 6 stays next on the 1.4 track).
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
