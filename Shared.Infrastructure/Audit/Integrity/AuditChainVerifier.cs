@@ -112,6 +112,10 @@ public sealed class AuditChainVerifier(
 
         /// <summary>Whether the run of unauthenticated rows being read was reported as acknowledged.</summary>
         public bool UnauthenticatedAcknowledged;
+
+        /// <summary>The records context of the chain being read, and its id: where a break's rows are read for its state.</summary>
+        public AppDbContext? Db;
+        public string? ChainId;
     }
 
     private async Task<AuditVerificationResult> VerifyOnceAsync(
@@ -157,7 +161,9 @@ public sealed class AuditChainVerifier(
         }
 
         var result = new AuditVerificationResult(chainIds.Count, run.Entries, run.Full, run.Breaks, run.NewBreaks, run.Acknowledged);
-        if (result.Breaks == 0 && result.Entries > 0 && run.Failed == 0)
+        // An on-demand run reads only what is new in some chains: it writes no row saying nothing was found (its request's own
+        // audit row records it), so the trail's "no break found" is always the scheduled run's (review round 2).
+        if (!onDemand && result.Breaks == 0 && result.Entries > 0 && run.Failed == 0)
         {
             await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.VerificationPassed, Writer, "Information", null, null,
                 $"Verified {result.Entries:N0} audit entries in {result.Chains:N0} chains ({result.FullChains:N0} in full): no break found" +
@@ -193,6 +199,7 @@ public sealed class AuditChainVerifier(
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.ChainId == chainId && r.ChainSequence != null);
+        (run.Db, run.ChainId) = (db, chainId);
 
         var head = await auth.AuditChainHeads.AsNoTracking()
             .FirstOrDefaultAsync(h => h.ChainId == chainId && h.Epoch == run.Epoch, cancellationToken);
@@ -547,7 +554,14 @@ public sealed class AuditChainVerifier(
     private async Task<AuditBreakReport> FoundAsync(
         Run run, string chainId, long sequence, string detail, string kind, CancellationToken cancellationToken, long? through = null)
     {
-        var report = await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken, through);
+        // A break at an entry is bound to the state of the rows there, so an acknowledgement never covers them rewritten after
+        // it (review round 2); read only when a break is reported.
+        var fingerprint = kind is AuditBreakKinds.AlteredRow or AuditBreakKinds.AlteredContent or AuditBreakKinds.UnauthenticatedInsert
+                              or AuditBreakKinds.KeyUnavailable
+                          && run.Db is { } db && string.Equals(run.ChainId, chainId, StringComparison.Ordinal)
+            ? await AuditIntegrityReads.FingerprintAtAsync(db, chainId, sequence, cancellationToken)
+            : null;
+        var report = await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken, through, fingerprint);
         switch (report)
         {
             case AuditBreakReport.Acknowledged:

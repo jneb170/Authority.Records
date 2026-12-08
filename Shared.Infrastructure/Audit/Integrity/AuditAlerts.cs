@@ -127,6 +127,17 @@ public sealed class AuditAlertBook(
                 var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
                 var openKey = AuditAlert.KeyFor(kind, chainId, breakId);
                 var open = await auth.AuditAlerts.FirstOrDefaultAsync(a => a.OpenKey == openKey, cancellationToken);
+                if (open is { AcknowledgedUtc: not null })
+                {
+                    // The open key is not part of the MAC: one put back on an acknowledged alert by hand would take in every
+                    // later alert of its kind unseen (review round 2). It is taken off, and a new alert opens.
+                    logger.LogCritical(
+                        "The acknowledged audit alert {AlertId} held the open key of {Kind} on {Log}: it was altered in the accounts database. A new alert opens.",
+                        open.Id, kind, AuditChainNames.Describe(chainId));
+                    open.ReleaseOpenKey();
+                    await auth.SaveChangesAsync(cancellationToken);
+                    open = null;
+                }
                 if (open is not null)
                 {
                     for (var i = 0; i < seen; i++)

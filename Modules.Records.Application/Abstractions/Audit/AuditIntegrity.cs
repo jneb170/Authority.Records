@@ -53,6 +53,9 @@ public static class AuditChainNames
     public const string RecordsSystem = "records:system";
     public const string AccessSystem = "access:system";
 
+    /// <summary>What an alert about one audit key (its purpose: integrity, identifier, username) is filed under: no log.</summary>
+    public static string Key(string purpose) => $"key:{purpose}";
+
     /// <summary>
     /// The jurisdiction and agency a chain belongs to. Only a <c>records:</c> or <c>access:</c> chain has one; an agency only
     /// an <c>access:</c> chain of a jurisdiction. Anything else (and no chain at all) is the system's.
@@ -83,6 +86,7 @@ public static class AuditChainNames
         AccessSystem => "the system's access log",
         _ when chainId.StartsWith("records:", StringComparison.Ordinal) => "the jurisdiction's change log",
         _ when chainId.StartsWith("access:", StringComparison.Ordinal) => "the agency's access log",
+        _ when chainId.StartsWith("key:", StringComparison.Ordinal) => "the audit trail as a whole",
         _ => "the integrity records",
     };
 }

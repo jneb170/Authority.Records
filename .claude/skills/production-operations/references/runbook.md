@@ -501,7 +501,10 @@ exception (retention above). The requests exist from PR 5e (`AcknowledgeAuditAle
 `VerifyAuditIntegrityCommand`); the Logs page's integrity panel and `/api/v1/audit` that send them come with PR 6, so until
 then no screen acknowledges an alert, and each stays open (and in the log) once raised. A gap (missing rows, a deleted tail
 or chain) is acknowledged only as far as it reached when recorded: entries deleted next to it later are a new break, with
-its own alert. `/health`, `/health/live` and `/health/ready` do not change: they are anonymous and must not say whether
+its own alert; a break at an entry is acknowledged with the entry as it was, and the entry changed afterwards reopens it
+(a critical line, a `BreakDetected` row saying it "is open again", a new alert). A rollback to the image from before 1.4
+PR 5e keeps every break record valid for it (the scope these use has a MAC of its own); it knows no alert, and after it
+the alerts acknowledged meanwhile stay as they were. `/health`, `/health/live` and `/health/ready` do not change: they are anonymous and must not say whether
 tampering was seen. A record altered in `auth.AuditAlerts` by hand fails its MAC and reads as open while it is open or was
 acknowledged in the last 30 days; someone holding the accounts database can still delete an alert row, or mark one
 acknowledged with an older date (the break records, MAC'd, and the trail's rows remain), accepted until 1.6I. After the

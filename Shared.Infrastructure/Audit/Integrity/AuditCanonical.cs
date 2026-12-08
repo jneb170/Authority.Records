@@ -28,7 +28,9 @@ internal static class AuditCanonical
     public const string BreakLabel = "authority-records/audit/break/v1";
     public const string CheckpointLabel = "authority-records/audit/checkpoint/v1";
     public const string RetentionLabel = "authority-records/audit/retention/v1";
+    public const string BreakScopeLabel = "authority-records/audit/break-scope/v1";
     public const string AlertLabel = "authority-records/audit/alert/v1";
+    public const string EntryFingerprintLabel = "authority-records/audit/entry-fingerprint/v1";
     public const string VerifierRunLabel = "authority-records/audit/verifier-run/v1";
     public const string KeyCheckLabel = "authority-records/audit/key-check/v1";
     public const string IdentifierTokenLabel = "authority-records/audit/identifier-token/v1";
@@ -125,12 +127,6 @@ internal static class AuditCanonical
 
         public Writer Number(string name, long? value) =>
             Field(name, (byte)'n', value is null ? null : Encoding.ASCII.GetBytes(value.Value.ToString(CultureInfo.InvariantCulture)));
-
-        /// <summary>
-        /// A number written only when there is one: a field added to a record after records were MAC'd without it, so those
-        /// still check out, and one with a value cannot be made to by clearing it.
-        /// </summary>
-        public Writer NumberIfAny(string name, long? value) => value is null ? this : Number(name, value);
 
         public Writer Time(string name, DateTime? value) =>
             Field(name, (byte)'t', value is null ? null : Encoding.ASCII.GetBytes(

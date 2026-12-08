@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
 {
     [DbContext(typeof(AuthDbContext))]
-    [Migration("20261208184447_AuditAlerts")]
+    [Migration("20261208192109_AuditAlerts")]
     partial class AuditAlerts
     {
         /// <inheritdoc />
@@ -259,6 +259,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.Property<DateTime>("DetectedUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("EntryFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<int>("Epoch")
                         .HasColumnType("integer");
 
@@ -271,7 +275,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasColumnType("character varying(32)");
 
                     b.Property<string>("Mac")
+                        .IsConcurrencyToken()
                         .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ScopeMac")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 

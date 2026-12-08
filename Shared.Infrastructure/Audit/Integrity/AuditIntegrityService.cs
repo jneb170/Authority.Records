@@ -83,8 +83,11 @@ internal sealed class AuditIntegrityService(
         foreach (var group in breakRecords.GroupBy(b => b.ChainId, StringComparer.Ordinal))
         {
             var states = new List<AuditBreakState>();
+            // As the application wrote it: its MAC, and its scope (or none set, a record from before PR 5e).
             foreach (var found in group.Take(BreaksPerChain))
-                states.Add(StateOf(found, await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)));
+                states.Add(StateOf(found, await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)
+                    && (await AuditBreakReporter.ScopeChecksOutAsync(keys, found, cancellationToken)
+                        || found is { ScopeMac: null, ThroughSequence: null, EntryFingerprint: null })));
             breaksByChain[group.Key] = states;
         }
 
@@ -162,8 +165,12 @@ internal sealed class AuditIntegrityService(
         if (alert.BreakId is { } breakId && alertChecksOut)
         {
             found = await auth.AuditChainBreaks.FirstOrDefaultAsync(b => b.Id == breakId, cancellationToken);
+            // Its scope (how far a gap reaches, the state of the rows it was found in) must check out too, or have never been
+            // set (a record from before PR 5e): signing a scope altered by hand would let the acknowledgement cover more.
             if (found is not null && (!string.Equals(found.ChainId, alert.ChainId, StringComparison.Ordinal)
-                                      || !await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)))
+                                      || !await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken)
+                                      || !(await AuditBreakReporter.ScopeChecksOutAsync(keys, found, cancellationToken)
+                                           || found is { ScopeMac: null, ThroughSequence: null, EntryFingerprint: null })))
                 return new AuditAcknowledgement(AuditAcknowledgementOutcome.BreakRecordAltered, StateOf(alert, alertChecksOut));
         }
 
@@ -171,9 +178,13 @@ internal sealed class AuditIntegrityService(
         // nothing is acknowledged unrecorded (CJIS AU-2 c (5)).
         var (jurisdictionId, agencyId) = AuditChainNames.Owner(alert.ChainId);
         var request = AuditScope.Current;
+        // A gap names how far it is acknowledged: the trail, not only the accounts database, says what was covered (review
+        // round 2).
         var what = found is null
             ? $"{AuditAlertKinds.Describe(alert.Kind).ToLowerInvariant()} ({AuditChainNames.Describe(alert.ChainId)})"
-            : $"{AuditBreakReporter.Describe(found.Kind)} at entry {found.Sequence} of {AuditChainNames.Describe(found.ChainId)}";
+            : $"{AuditBreakReporter.Describe(found.Kind)} at entry {found.Sequence}" +
+              (found.ThroughSequence is { } reach && reach > found.Sequence ? $" to {reach}" : "") +
+              $" of {AuditChainNames.Describe(found.ChainId)}";
         var entry = new AuditAccessEntry
         {
             Category = AuditCategories.Integrity,
@@ -202,6 +213,8 @@ internal sealed class AuditIntegrityService(
                 breakKind = found?.Kind,
                 epoch = found?.Epoch,
                 sequence = found?.Sequence,
+                through = found?.ThroughSequence,
+                entryFingerprint = found?.EntryFingerprint,
                 reason,
             }),
         };
@@ -229,12 +242,14 @@ internal sealed class AuditIntegrityService(
         {
             await auth.SaveChangesAsync(CancellationToken.None);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException conflict) when (conflict.Entries.All(e => e.Entity is AuditAlert))
         {
             // Another audit manager acknowledged it between the read and this save (its MAC changed): theirs stands.
             logger.LogWarning("Audit alert {AlertId} was acknowledged by someone else at the same moment.", alert.Id);
             return new AuditAcknowledgement(AuditAcknowledgementOutcome.AlreadyAcknowledged, null);
         }
+        // A conflict on the break (a verification recorded it further at the same moment) is the request's Conflict: nothing
+        // was saved, and the reader tries again on the break as it now stands.
         logger.LogWarning("Audit alert {AlertId} ({Kind} on {ChainId}) acknowledged by {UserId}.", alert.Id, alert.Kind, alert.ChainId, userId);
         return new AuditAcknowledgement(AuditAcknowledgementOutcome.Acknowledged, StateOf(alert, checksOut: true));
     }

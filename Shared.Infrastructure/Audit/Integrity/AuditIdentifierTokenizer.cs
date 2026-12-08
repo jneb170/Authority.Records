@@ -168,7 +168,7 @@ public sealed class AuditIdentifierTokenizer(
                 purpose, recorded, previous, current.Id);
             // CJIS AU-5 (PR 5e): an investigator can no longer find who searched an identifier before the replacement.
             if (alerts is not null)
-                await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, null,
+                await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, AuditChainNames.Key(purpose),
                     $"The audit {name} key the trail names is {previous}; a new key replaced it, and the tokens made with the old one can no longer be matched.",
                     cancellationToken);
         }

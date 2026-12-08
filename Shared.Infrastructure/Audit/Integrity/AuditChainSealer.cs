@@ -245,7 +245,8 @@ public sealed class AuditChainSealer(
                 var detail = count == 1
                     ? first.Detail
                     : $"{count} entries, from {first.Sequence} to {runOf[^1].Sequence}. The first: {first.Detail}";
-                await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken);
+                await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken,
+                    fingerprint: await AuditIntegrityReads.FingerprintAtAsync(db, first.ChainId, first.Sequence, cancellationToken));
             }
         }
         return ids.Count;

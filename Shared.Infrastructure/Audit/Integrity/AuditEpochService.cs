@@ -135,7 +135,7 @@ public sealed class AuditEpochService(
         if (started.Reason == AuditEpochReasons.KeyUnavailable)
         {
             // CJIS AU-5: the entries the lost key sealed can no longer be verified, which audit staff must hear of (PR 5e).
-            await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, null,
+            await alerts.OpenOrRaiseAsync(AuditAlertKinds.KeyUnavailable, AuditChainNames.Key(AuditKeyPurposes.Integrity),
                 $"The audit integrity key could not be read, so a new one began epoch {started.Number}. Entries sealed with the old key can no longer be verified.",
                 cancellationToken);
         }

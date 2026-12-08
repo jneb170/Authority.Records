@@ -633,7 +633,12 @@ public sealed class AuditRetention(
                 if (problems.Count > 0)
                 {
                     known ??= await KnownBreaks.ReadAsync(auth, keys, chainId, epoch, cancellationToken);
-                    if (!problems.All(p => known.Acknowledged(p, runStarts)))
+                    // The rows at this place as they are now, where a break is recorded here: an acknowledgement covers them only
+                    // as they were (review round 2).
+                    var fingerprint = known.RecordedAt(sequence)
+                        ? await AuditIntegrityReads.FingerprintAtAsync(db, chainId, sequence, cancellationToken)
+                        : null;
+                    if (!problems.All(p => known.Acknowledged(p, runStarts, sequence, fingerprint)))
                     {
                         stopped = true;
                         break;
@@ -825,47 +830,60 @@ public sealed class AuditRetention(
     /// through some entry, then from the entry after, another, until the gap is taken in; entries deleted next to an
     /// acknowledged gap are a break of their own, which must be acknowledged too (the security review of PR 5e).
     /// </summary>
-    private sealed class KnownBreaks(List<AuditChainBreak> records)
+    private sealed class KnownBreaks(List<(AuditChainBreak Record, bool ScopeChecksOut)> records)
     {
         private static readonly string[] Gaps = [AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail, AuditBreakKinds.DeletedChain];
 
         public static async Task<KnownBreaks> ReadAsync(
             AuthDbContext auth, AuditKeyRing keys, string chainId, int epoch, CancellationToken cancellationToken)
         {
-            var genuine = new List<AuditChainBreak>();
+            var genuine = new List<(AuditChainBreak, bool)>();
             foreach (var record in await auth.AuditChainBreaks.AsNoTracking()
                          .Where(b => b.ChainId == chainId && b.Epoch == epoch).ToListAsync(cancellationToken))
             {
                 if (await AuditBreakReporter.ChecksOutAsync(keys, record, cancellationToken))
-                    genuine.Add(record);
+                    genuine.Add((record, await AuditBreakReporter.ScopeChecksOutAsync(keys, record, cancellationToken)));
             }
             return new KnownBreaks(genuine);
         }
 
-        public bool Acknowledged(Problem problem, IReadOnlyDictionary<string, long> runStarts)
+        /// <summary>Whether a break is recorded at this very entry.</summary>
+        public bool RecordedAt(long sequence) => records.Any(g => g.Record.Sequence == sequence);
+
+        /// <summary>
+        /// Whether the problem's break is acknowledged, for the entry at <paramref name="sequence"/> whose rows are in the state
+        /// <paramref name="fingerprint"/>: a break at that very entry only while its rows are as they were acknowledged (and its
+        /// scope checks out), a gap only as far as it was acknowledged.
+        /// </summary>
+        public bool Acknowledged(Problem problem, IReadOnlyDictionary<string, long> runStarts, long sequence, string? fingerprint)
         {
             if (problem.Kind == AuditBreakKinds.MissingRows)
             {
                 for (var from = problem.Sequence; from <= problem.Through;)
                 {
-                    var covered = records.Where(b => b.Sequence == from && Gaps.Contains(b.Kind) && b.AcknowledgedUtc is not null)
-                        .Select(b => (long?)b.Through).Max();
+                    var covered = records
+                        .Where(g => g.Record.Sequence == from && Gaps.Contains(g.Record.Kind) && g.Record.AcknowledgedUtc is not null)
+                        .Select(g => (long?)g.Record.ThroughWhen(g.ScopeChecksOut)).Max();
                     if (covered is not { } through)
                         return false;
                     from = through + 1;
                 }
                 return true;
             }
-            string[] kinds = [problem.Kind];
+            long at;
             if (problem.Matching == Matching.Place)
-                return records.Any(b => b.Sequence == problem.Sequence && kinds.Contains(b.Kind) && b.AcknowledgedUtc is not null);
-            var nearest = records.Where(b => kinds.Contains(b.Kind) && b.Sequence <= problem.Sequence)
-                .Select(b => (long?)b.Sequence).Max();
-            if (nearest is not { } at)
-                return false;
-            if (problem.Matching == Matching.Run && (!runStarts.TryGetValue(problem.Kind, out var start) || at < start))
-                return false;
-            return records.Any(b => b.Sequence == at && kinds.Contains(b.Kind) && b.AcknowledgedUtc is not null);
+                at = problem.Sequence;
+            else
+            {
+                var nearest = records.Where(g => g.Record.Kind == problem.Kind && g.Record.Sequence <= problem.Sequence)
+                    .Select(g => (long?)g.Record.Sequence).Max();
+                if (nearest is not { } found || !runStarts.TryGetValue(problem.Kind, out var start) || found < start)
+                    return false;
+                at = found;
+            }
+            return records.Any(g => g.Record.Sequence == at && g.Record.Kind == problem.Kind && g.Record.AcknowledgedUtc is not null
+                // The record at this very entry binds its rows' state; one at a run's start was held to its own when walked.
+                && (at != sequence || (g.ScopeChecksOut && g.Record.EntryFingerprint is not null && g.Record.EntryFingerprint == fingerprint)));
         }
     }
 

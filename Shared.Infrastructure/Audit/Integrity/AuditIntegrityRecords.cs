@@ -408,18 +408,33 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
     /// For a gap (missing rows, a deleted tail or chain, PR 5e), the last entry it is known to take in: the entry before the
     /// first one left after it, or the furthest the chain was known to reach. An acknowledgement covers the gap this far and
     /// no further, so rows deleted after it are a break of their own. Null for any other kind, and for a gap recorded
-    /// before PR 5e (taken as covering its own entry only).
+    /// before PR 5e (taken as covering its own entry only). Covered by <see cref="ScopeMac"/>.
     /// </summary>
     public long? ThroughSequence { get; private set; }
 
+    /// <summary>
+    /// For a break at an entry (an altered or inserted row, PR 5e), the state of the rows at that place when the break was last
+    /// found open (<see cref="AuditIntegrityReads.FingerprintAtAsync"/>): an acknowledgement covers them as they were, and the
+    /// rows changed again after it reopen the break. Covered by <see cref="ScopeMac"/>.
+    /// </summary>
+    public string? EntryFingerprint { get; private set; }
+
     public Guid KeyId { get; private set; }
     public string Mac { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The MAC of how far the break reaches and of the rows it was found in (<see cref="ScopeCanonical"/>), with
+    /// <see cref="KeyId"/>, beside <see cref="Mac"/>, whose form is unchanged since PR 5a: an image from before PR 5e still finds
+    /// every record genuine after a rollback, and an acknowledgement whose scope does not check out covers nothing past the
+    /// break's own entry.
+    /// </summary>
+    public string? ScopeMac { get; private set; }
 
     private AuditChainBreak() { }
 
     public static AuditChainBreak Detected(
         string chainId, int epoch, long sequence, string kind, string? detail, DateTime nowUtc, AuditIntegrityKey key,
-        long? throughSequence = null)
+        long? throughSequence = null, string? entryFingerprint = null)
     {
         var found = new AuditChainBreak
         {
@@ -428,26 +443,46 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
             Epoch = epoch,
             Sequence = sequence,
             Kind = kind,
-            Detail = detail is { Length: > 512 } ? detail[..512] : detail,
+            Detail = Cut(detail),
             DetectedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc),
             ThroughSequence = throughSequence,
+            EntryFingerprint = entryFingerprint,
         };
-        found.KeyId = key.Id;
-        found.Mac = key.Mac(found.Canonical(key.Id));
+        found.Sign(key);
         return found;
     }
 
-    /// <summary>The last entry the gap takes in, as far as it is recorded: its own entry when no extent was recorded.</summary>
-    public long Through => ThroughSequence is { } through && through > Sequence ? through : Sequence;
+    /// <summary>The last entry the gap takes in: as recorded when its scope checks out, its own entry otherwise.</summary>
+    public long ThroughWhen(bool scopeChecksOut) =>
+        scopeChecksOut && ThroughSequence is { } through && through > Sequence ? through : Sequence;
 
     /// <summary>A gap not yet acknowledged found reaching further: the same break, recorded as far as it now reaches.</summary>
     public void Extend(long throughSequence, AuditIntegrityKey key)
     {
-        if (AcknowledgedUtc is not null || throughSequence <= Through)
-            return;
         ThroughSequence = throughSequence;
-        KeyId = key.Id;
-        Mac = key.Mac(Canonical(key.Id));
+        Sign(key);
+    }
+
+    /// <summary>A break not yet acknowledged found again with its rows in another state: recorded as they are now.</summary>
+    public void Pin(string entryFingerprint, AuditIntegrityKey key)
+    {
+        EntryFingerprint = entryFingerprint;
+        Sign(key);
+    }
+
+    /// <summary>
+    /// An acknowledged break whose rows changed after the acknowledgement (or whose scope no longer checks out): open again,
+    /// recorded as it is now; the earlier acknowledgement stays in the trail (its <c>AlertAcknowledged</c> row) and its alert.
+    /// </summary>
+    public void Reopen(string? entryFingerprint, long? throughSequence, string note, AuditIntegrityKey key)
+    {
+        AcknowledgedUtc = null;
+        AcknowledgedByUserId = null;
+        AcknowledgedReason = null;
+        EntryFingerprint = entryFingerprint;
+        ThroughSequence = throughSequence;
+        Detail = Cut(note + " " + Detail);
+        Sign(key);
     }
 
     /// <summary>Records the break as a known exception, MAC'd again with the current key.</summary>
@@ -456,10 +491,19 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
         AcknowledgedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
         AcknowledgedByUserId = userId;
         AcknowledgedReason = reason;
-        KeyId = key.Id;
-        Mac = key.Mac(Canonical(key.Id));
+        Sign(key);
     }
 
+    private void Sign(AuditIntegrityKey key)
+    {
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+        ScopeMac = key.Mac(ScopeCanonical(key.Id));
+    }
+
+    private static string? Cut(string? detail) => detail is { Length: > 512 } ? detail[..512] : detail;
+
+    /// <summary>The form <see cref="Mac"/> covers, unchanged since PR 5a.</summary>
     public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.BreakLabel)
         .Id("Id", Id)
         .Text("ChainId", ChainId)
@@ -471,8 +515,19 @@ public sealed class AuditChainBreak : IAuditIntegrityRecord
         .Time("AcknowledgedUtc", AcknowledgedUtc)
         .Id("AcknowledgedByUserId", AcknowledgedByUserId)
         .Text("AcknowledgedReason", AcknowledgedReason)
-        // Only when there is one (PR 5e), so a record made before it still checks out as it was MAC'd.
-        .NumberIfAny("ThroughSequence", ThroughSequence)
+        .Id("KeyId", keyId)
+        .ToArray();
+
+    /// <summary>The form <see cref="ScopeMac"/> covers: the break's place, its extent and rows, and its acknowledgement.</summary>
+    public byte[] ScopeCanonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.BreakScopeLabel)
+        .Id("Id", Id)
+        .Text("ChainId", ChainId)
+        .Number("Epoch", Epoch)
+        .Number("Sequence", Sequence)
+        .Text("Kind", Kind)
+        .Number("ThroughSequence", ThroughSequence)
+        .Text("EntryFingerprint", EntryFingerprint)
+        .Time("AcknowledgedUtc", AcknowledgedUtc)
         .Id("KeyId", keyId)
         .ToArray();
 }
@@ -599,6 +654,9 @@ public sealed class AuditAlert : IAuditIntegrityRecord
         Detail = marked.Length > DetailLength ? marked[..DetailLength] : marked;
         Acknowledge(userId, reason, nowUtc, key);
     }
+
+    /// <summary>Takes the open key off an alert that is not open (it was put back by hand), so a new one can open.</summary>
+    public void ReleaseOpenKey() => OpenKey = null;
 
     public void Notified(DateTime nowUtc)
     {

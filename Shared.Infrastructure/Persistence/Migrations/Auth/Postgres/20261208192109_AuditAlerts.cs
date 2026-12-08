@@ -11,6 +11,22 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<string>(
+                name: "EntryFingerprint",
+                schema: "auth",
+                table: "AuditChainBreaks",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "ScopeMac",
+                schema: "auth",
+                table: "AuditChainBreaks",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: true);
+
             migrationBuilder.AddColumn<long>(
                 name: "ThroughSequence",
                 schema: "auth",
@@ -89,6 +105,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
             migrationBuilder.DropTable(
                 name: "AuditVerifierRuns",
                 schema: "auth");
+
+            migrationBuilder.DropColumn(
+                name: "EntryFingerprint",
+                schema: "auth",
+                table: "AuditChainBreaks");
+
+            migrationBuilder.DropColumn(
+                name: "ScopeMac",
+                schema: "auth",
+                table: "AuditChainBreaks");
 
             migrationBuilder.DropColumn(
                 name: "ThroughSequence",
