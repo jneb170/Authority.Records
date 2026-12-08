@@ -28,7 +28,7 @@ const outputs = createRoute({
 
 const blotter = createRoute({
   getParentRoute: () => signedInRoute,
-  path: '/reports/blotter',
+  path: '/reports/public/blotter',
   beforeLoad: readable,
   validateSearch: blotterSearch,
   component: function PrepareBlotterRoute() {

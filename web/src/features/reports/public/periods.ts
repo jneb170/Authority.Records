@@ -75,6 +75,25 @@ export function endedPeriods(kind: PeriodKind, today: string, count: number): { 
   return out;
 }
 
+/**
+ * The ended periods offered, with `start` added where it is the first day of an ended period of the kind older than the
+ * list reaches (a correction of an old issue starts there rather than on another period).
+ */
+export function offeredPeriods(
+  kind: PeriodKind,
+  today: string,
+  count: number,
+  start: string | undefined,
+): { start: string; label: string }[] {
+  const periods = endedPeriods(kind, today, count);
+  if (!start || periods.some((p) => p.start === start)) return periods;
+  const m = /^(\d{4})-(\d{2})-01$/.exec(start);
+  const month = m ? Number(m[2]) : 0;
+  const aligned = kind === 'Year' ? month === 1 : kind === 'Quarter' ? month % 3 === 1 : month >= 1 && month <= 12;
+  const oldest = periods[periods.length - 1]?.start;
+  return m && aligned && oldest && start < oldest ? [...periods, { start, label: periodLabel(kind, start) }] : periods;
+}
+
 const quarterLabel = (y: number, q: number) =>
   `Q${q + 1} ${y} (${shortMonths[q * 3] ?? ''} to ${shortMonths[q * 3 + 2] ?? ''})`;
 

@@ -129,7 +129,7 @@ export function PublicOutputsScreen() {
             fallbackName={`${i.outputNumber}.pdf`}
           />
           {i.kind === mediaBlotter ? (
-            <Link to="/reports/blotter" search={{ date: i.date ?? undefined }} className={styles.inlineLink}>
+            <Link to="/reports/public/blotter" search={{ date: i.date ?? undefined }} className={styles.inlineLink}>
               Prepare a correction<span className="sr-only"> of {i.outputNumber}</span>
             </Link>
           ) : (
@@ -159,8 +159,8 @@ export function PublicOutputsScreen() {
       />
       <p className={styles.note}>
         What is issued leaves the agency and cannot be recalled. Each output is built from a fixed list of what may
-        print; locations are cut to the hundred block and small numbers are withheld. A correction is a new issue that
-        replaces the last one.
+        print; locations are cut to the hundred block (or the area, where the agency chooses) and small numbers are
+        withheld. A correction is a new issue that replaces the last one.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       <section aria-labelledby="public-prepare">
@@ -169,7 +169,7 @@ export function PublicOutputsScreen() {
         </h2>
         <ul className={styles.catalog}>
           <li className={styles.catalogItem}>
-            <Link to="/reports/blotter" search={{}} className={styles.catalogLink}>
+            <Link to="/reports/public/blotter" search={{}} className={styles.catalogLink}>
               <Newspaper aria-hidden="true" />
               Media blotter
             </Link>

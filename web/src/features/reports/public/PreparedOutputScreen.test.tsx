@@ -231,7 +231,7 @@ it('offers to prepare it again when it changed since it was prepared', async () 
   await user.click(await screen.findByRole('button', { name: 'Issue' }));
   await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Issue' }));
   expect(await screen.findByText('The records changed since it was prepared.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Prepare it again' })).toHaveAttribute('href', '/app/reports/blotter');
+  expect(screen.getByRole('link', { name: 'Prepare it again' })).toHaveAttribute('href', '/app/reports/public/blotter');
 });
 
 it('shows a table’s figures as the server words them, and no Issue where it may not be issued', async () => {

@@ -56,8 +56,14 @@ public sealed class DemoPublicOutputsTests(DemoDatasetSeedTests.SeededHost host)
         await InScopeAsync(db => db.AgencyConfigurations.IgnoreQueryFilters()
             .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.PublicOutputPreparerRoles)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.Value, "Command")));
+        var withoutPublic = string.Join(Modules.Records.Domain.Entities.AgencyRole.Separator,
+            grants.Where(g => g != Permissions.ReportsPublic).Order(StringComparer.Ordinal));
+        await InScopeAsync(db => db.AgencyRoles.IgnoreQueryFilters()
+            .Where(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Permissions, withoutPublic)));
         await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoPublicOutputsTests)));
         Assert.Equal("Command", await SettingAsync(agencyId));
+        Assert.DoesNotContain(Permissions.ReportsPublic, await SupervisorGrantsAsync(agencyId));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("media blotter", StringComparison.OrdinalIgnoreCase));
     }
 

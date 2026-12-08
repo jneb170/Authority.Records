@@ -187,7 +187,7 @@ it('lists what was issued with its file, the issue it replaces, and a correction
   expect(within(correction).getByRole('button', { name: 'Download' })).toBeInTheDocument();
   expect(within(correction).getByRole('link', { name: /Prepare a correction/ })).toHaveAttribute(
     'href',
-    '/app/reports/blotter?date=2026-12-05',
+    '/app/reports/public/blotter?date=2026-12-05',
   );
   expect(within(list).getByRole('row', { name: /^PUB-2026-000001/ })).not.toHaveTextContent('Replaces the output');
 });

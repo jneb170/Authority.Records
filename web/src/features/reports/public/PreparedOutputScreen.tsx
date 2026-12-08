@@ -264,6 +264,9 @@ function HeldRows({ blotter }: { blotter: PreparedBlotter }) {
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Preparing…' : 'Prepare again with these decisions'}
           </Button>
+          <span role="status" className="sr-only">
+            {busy ? 'Preparing the blotter again…' : ''}
+          </span>
         </div>
       </form>
       {problem !== undefined && <ProblemMessage error={problem} action="Could not prepare the blotter again" />}
@@ -378,7 +381,7 @@ function IssuePanel({
   // Prepared again from the same day, or the same table and period: what to do once it changed, or for a correction.
   const again =
     kind === mediaBlotter && blotter ? (
-      <Link to="/reports/blotter" search={{ date: blotter.date }} className={styles.inlineLink}>
+      <Link to="/reports/public/blotter" search={{ date: blotter.date }} className={styles.inlineLink}>
         Prepare it again
       </Link>
     ) : statistics ? (
@@ -415,6 +418,9 @@ function IssuePanel({
             <Send aria-hidden="true" />
             {busy ? 'Issuing…' : 'Issue'}
           </Button>
+          <span role="status" className="sr-only">
+            {busy ? 'Issuing…' : ''}
+          </span>
         </>
       ) : (
         <p className={styles.note}>

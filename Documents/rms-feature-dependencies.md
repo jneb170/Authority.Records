@@ -65,8 +65,8 @@ with each other; they are not a calendar.
   - #126 and #181 (NIBRS) feed 1.2, which feeds 1.10N, 1.15 and 1.21 (1.21 also needs
     1.12, for reporting by area).
   - #180 (NCIC code tables) feeds 1.9 vehicles, 1.10 property and 1.16 warrants.
-  - 1.7 prints and export feeds 1.19 release, 3.1 portability and 3.8 the prosecutor
-    portal.
+  - 1.7 prints and export feeds 1.19 release, 1.28 the custom report builder (with 1.21),
+    3.1 portability and 3.8 the prosecutor portal.
   - D5 (permissions model) feeds 1.3, which feeds 1.3R the role editor; D0 (technology
     stack) feeds D1.
 - **Corrections to the roadmap.** The roadmap had the whole of 1.10 depending on 1.2. Only
@@ -281,6 +281,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 1.19 Records release and redaction |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  | G |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.20 Sealing, nondisclosure, expunction |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.21 Standard reports and statistics |  |  |  |  |  |  |  |  |  |  |  |  | G |  | B | G |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |
+| 1.28 Custom report builder |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.23 Field-usable layout |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.25 Authenticated HTTP API over the MediatR requests |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  | G |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 1.26 Agency configuration and setup |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | E |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -422,7 +423,7 @@ an item mostly touches:
 | Area | Main code touched | Items |
 |---|---|---|
 | Incidents | `Incident` aggregate, narratives, incident pages | #123, #127, 1.1, 2.4, 2.6, 2.7 |
-| NIBRS | NIBRS segments and rules, charge catalog, reporting projections | #126, #134, #181, 1.2, 1.10N, 1.15, 1.21, 2.8, 3.7, 4.1, 4.9 |
+| NIBRS | NIBRS segments and rules, charge catalog, reporting projections | #126, #134, #181, 1.2, 1.10N, 1.15, 1.21, 1.28, 2.8, 3.7, 4.1, 4.9 |
 | Indices | Name, location, vehicle, property and organization aggregates | #128, #135, #180, #183, 1.9, 1.10, 1.12, 1.13, 1.14, 5.8 |
 | Evidence | New evidence module | 1.11, 4.7 |
 | Security | Identity, `AuthorizationBehavior`, `Permissions` and `RolePermissions`, audit | #133, 1.3, 1.3R, 1.4, 1.5, 2.3, 4.3, 4.5, 4.10 |

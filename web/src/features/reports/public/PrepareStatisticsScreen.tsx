@@ -18,7 +18,7 @@ import {
   seedPrepared,
   type PublicTableDefinition,
 } from './api';
-import { endedPeriods, periodKindLabels, todayIn, type PeriodKind } from './periods';
+import { offeredPeriods, periodKindLabels, todayIn, type PeriodKind } from './periods';
 import type { StatisticsSearch } from './publicSearch';
 import styles from '../reports.module.css';
 
@@ -86,7 +86,7 @@ function StatisticsForm({
   const kinds = table.periods.filter((p): p is PeriodKind => p in offered);
   const [chosenKind, setKind] = useState<PeriodKind | undefined>(search.period);
   const kind: PeriodKind = chosenKind && kinds.includes(chosenKind) ? chosenKind : (kinds[0] ?? 'Year');
-  const periods = endedPeriods(kind, today, offered[kind]);
+  const periods = offeredPeriods(kind, today, offered[kind], search.start);
   const [chosenStart, setStart] = useState<string | undefined>(search.start);
   const start = periods.find((p) => p.start === chosenStart)?.start ?? periods[0]?.start ?? '';
   const [problem, setProblem] = useState<unknown>();
@@ -143,6 +143,9 @@ function StatisticsForm({
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Preparing…' : 'Prepare'}
           </Button>
+          <span role="status" className="sr-only">
+            {busy ? 'Preparing the table…' : ''}
+          </span>
         </div>
       </form>
       {problem !== undefined && <ProblemMessage error={problem} action="Could not prepare the table" />}

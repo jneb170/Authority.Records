@@ -1,4 +1,4 @@
-// Prepare the media blotter (D38 to D40; spec "UI (React)", /app/reports/blotter): one agency-local day, today or earlier
+// Prepare the media blotter (D38 to D40; spec "UI (React)", /app/reports/public/blotter): one agency-local day, today or earlier
 // (yesterday unless the link says otherwise, as a correction's does). Prepare builds it on the server, which leaves out,
 // reduces and holds rows by its rules and records who prepared it (audited as a List naming every record on it); the
 // prepared blotter opens with what each row prints and the rows held for a decision. Nothing is prepared until Prepare is
@@ -35,7 +35,8 @@ export function PrepareBlotterScreen({ search }: { search: BlotterSearch }) {
         The blotter lists the reports approved that day with a Group A offense that is not unfounded, and the custodial
         arrests made that day. A juvenile&apos;s or a sensitive record is left out; a sexual, family violence, hate
         crime or child-victim offense prints only as the kind of crime and the date; a row about someone whose age is
-        not known is held for you to decide. Locations are cut to the hundred block. No name ever prints.
+        not known is held for you to decide. Locations are cut to the hundred block, or to the area where the agency
+        chooses. No name ever prints.
       </p>
       {settingsError !== undefined && settingsError !== null ? (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
@@ -94,6 +95,9 @@ function BlotterForm({ search, today }: { search: BlotterSearch; today: string }
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Preparing…' : 'Prepare'}
           </Button>
+          <span role="status" className="sr-only">
+            {busy ? 'Preparing the blotter…' : ''}
+          </span>
         </div>
       </form>
       {problem !== undefined && <ProblemMessage error={problem} action="Could not prepare the blotter" />}
