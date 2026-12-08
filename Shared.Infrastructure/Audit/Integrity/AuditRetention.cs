@@ -105,6 +105,14 @@ public sealed class AuditRetention(
         var applied = Math.Clamp(
             state?.AppliedDays ?? ConfigurationKeys.MaxAuditAccessRetentionDays,
             ConfigurationKeys.MinAuditAccessRetentionDays, ConfigurationKeys.MaxAuditAccessRetentionDays);
+        // No trusted state: retention begins (or begins again), always with a row, so the trail's last record of the state is
+        // always the state saved (see RetentionDaysAsync).
+        if (state is null)
+        {
+            return stored >= applied
+                ? new AuditRetentionDecision(applied, null, null, AuditRetentionChange.Began, applied)
+                : new AuditRetentionDecision(applied, stored, nowUtc, AuditRetentionChange.Began, applied);
+        }
         if (stored >= applied)
         {
             var change = stored > applied ? AuditRetentionChange.Lengthened
@@ -119,8 +127,7 @@ public sealed class AuditRetention(
                 ? new AuditRetentionDecision(stored, null, null, AuditRetentionChange.CutApplied, applied)
                 : new AuditRetentionDecision(applied, stored, since, AuditRetentionChange.None, applied);
         }
-        return new AuditRetentionDecision(applied, stored, nowUtc,
-            state is null ? AuditRetentionChange.Began : AuditRetentionChange.CutSaved, applied);
+        return new AuditRetentionDecision(applied, stored, nowUtc, AuditRetentionChange.CutSaved, applied);
     }
 
     private async Task<AuditRetentionResult> ApplyOnceAsync(CancellationToken cancellationToken)
@@ -236,9 +243,10 @@ public sealed class AuditRetention(
 
     /// <summary>
     /// Decides the retention the chain is kept under now (<see cref="Decide"/>), writes a
-    /// <see cref="IntegrityActions.RetentionChanged"/> row for a change, then saves the state, so a change is never kept
-    /// without its row (a row written twice, when the save fails, is the lesser harm). A state that fails its MAC is reported
-    /// and replaced, as if there were none. A suspension (<c>AuditPurgeSuspended</c>) is kept as the longest period: it
+    /// <see cref="IntegrityActions.RetentionChanged"/> row for a change, then saves the state, so no change is saved before
+    /// its row was tried (a row written twice, when the save fails, is the lesser harm; a row the audit store refuses is
+    /// logged as an error, and the next run finds the state no longer matching the trail). A state that fails its MAC, or
+    /// does not match the trail's last record of it, is reported and replaced, as if there were none. A suspension (<c>AuditPurgeSuspended</c>) is kept as the longest period: it
     /// applies at once, and lifting it is a cut, which waits 30 days and is recorded, so a hold lifted outside the
     /// application (the setting's row changed in the records database) removes nothing for a month (review round 2).
     /// </summary>
@@ -277,6 +285,19 @@ public sealed class AuditRetention(
                 }
             }
 
+            // A state whose MAC checks out may still be an older one put back from a copy of the accounts database (its MAC binds
+            // no version), which would let a cut apply at once: it must match the trail's last record of it, the latest
+            // RetentionChanged row, in the records database (review round 3).
+            if (trusted is not null
+                && await LastRecordedAsync(jurisdictionId, agencyId, chainId, cancellationToken) is { } recorded
+                && (recorded.AppliedDays != trusted.AppliedDays || recorded.PendingDays != trusted.PendingDays))
+            {
+                trusted = null;
+                await breaks.ReportAsync(chainId, epoch, 0, AuditBreakKinds.AlteredHead,
+                    $"Its retention state in the accounts database (kept {state!.AppliedDays:N0} days, waiting {state.PendingDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}) does not match the audit trail's last record of it (kept {recorded.AppliedDays:N0} days, waiting {recorded.PendingDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}): an older state was put back, or the last change's row could not be written. Retention starts again keeping everything, and the saved period waits 30 days.",
+                    cancellationToken);
+            }
+
             decision = Decide(trusted, suspended ? ConfigurationKeys.MaxAuditAccessRetentionDays : storedDays, now);
             if (decision.Change != AuditRetentionChange.None)
                 await RecordChangeAsync(chainId, jurisdictionId, agencyId, decision, suspended);
@@ -298,6 +319,45 @@ public sealed class AuditRetention(
         return decision.AppliedDays;
     }
 
+    private sealed record Recorded(int AppliedDays, int? PendingDays);
+
+    /// <summary>
+    /// What the chain's latest <see cref="IntegrityActions.RetentionChanged"/> row says the state became: the trail's own
+    /// record, MAC'd and sealed in the records database, which a copy of the accounts database put back cannot change. Null
+    /// when there is none (a chain from before retention, a records database created afresh) or it cannot be read.
+    /// </summary>
+    private async Task<Recorded?> LastRecordedAsync(Guid? jurisdictionId, Guid? agencyId, string chainId, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var payloads = await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.Category == AuditCategories.Integrity && r.ActionType == IntegrityActions.RetentionChanged
+                        && r.JurisdictionId == jurisdictionId && r.AgencyId == (jurisdictionId == null ? null : agencyId))
+            .OrderByDescending(r => r.OccurredOnUtc)
+            .Select(r => r.Payload)
+            .Take(8)
+            .ToListAsync(cancellationToken);
+        foreach (var payload in payloads)
+        {
+            try
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(payload);
+                var root = json.RootElement;
+                if (root.GetProperty("chainId").GetString() != chainId)
+                    continue;
+                var pending = root.GetProperty("pendingDays");
+                return new Recorded(root.GetProperty("retentionDays").GetInt32(),
+                    pending.ValueKind == System.Text.Json.JsonValueKind.Null ? null : pending.GetInt32());
+            }
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                // An altered payload is the verifier's to report; this check then has nothing to compare.
+                return null;
+            }
+        }
+        return null;
+    }
+
     /// <summary>The <see cref="IntegrityActions.RetentionChanged"/> row of a change, written whatever the run's token says.</summary>
     private async Task RecordChangeAsync(string chainId, Guid? jurisdictionId, Guid? agencyId, AuditRetentionDecision decision, bool suspended)
     {
@@ -311,6 +371,10 @@ public sealed class AuditRetention(
                 " Once it is lifted, the saved period waits 30 days.",
             AuditRetentionChange.Lengthened =>
                 $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}).",
+            AuditRetentionChange.Began when decision.PendingDays is null =>
+                suspended
+                    ? "Retention of access entries begins with removal suspended (a hold): none is removed while it lasts. Once it is lifted, the saved period waits 30 days."
+                    : $"Retention of access entries begins: they are kept {decision.AppliedDays:N0} days.",
             AuditRetentionChange.Began =>
                 $"Access entries are to be kept {decision.PendingDays:N0} days: the oldest are removed from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on. Until then none is removed.",
             AuditRetentionChange.CutSaved =>
@@ -449,8 +513,8 @@ public sealed class AuditRetention(
                 .ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        // Every entry removed is counted, those a stopped run left behind its checkpoint too: no removal goes unnamed (review
-        // round 2).
+        // Every entry removed is counted, those a stopped run left behind its checkpoint too, so the run's row names them
+        // (review round 2).
         return new Page(newRows + leftovers, leftovers, through, !stopped && page.Count == PageSize);
     }
 

@@ -40,6 +40,9 @@ internal static class AuditCheckpoints
             foreach (var checkpoint in checkpoints)
             {
                 var (state, key) = await keys.FindAsync(checkpoint.KeyId, cancellationToken);
+                // A key another process made since this one last read the ring is not taken for a forgery (review round 3).
+                if (state == AuditKeyState.Unknown)
+                    (state, key) = await keys.FindAsync(checkpoint.KeyId, refreshNow: true, cancellationToken);
                 if (retainable && state == AuditKeyState.Available && key!.Verifies(checkpoint.Canonical(checkpoint.KeyId), checkpoint.Mac))
                 {
                     trusted = checkpoint;

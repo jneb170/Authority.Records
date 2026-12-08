@@ -23,8 +23,8 @@ public sealed record AuditVerificationResult(int Chains, long Entries, int FullC
 /// </summary>
 /// <remarks>
 /// For each chain it checks that every row's content matches its digest, that every row MAC and chain hash recomputes with
-/// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 without a
-/// gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
+/// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 (or from the
+/// entry after the chain's retention checkpoint, PR 5d) without a gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
 /// ahead of the table is a deleted tail, a head whose chain is gone a deleted chain. Each break is reported once
 /// (<see cref="AuditBreakReporter"/>); every row before and after it is still checked.
 /// </remarks>

@@ -415,6 +415,46 @@ public sealed class AuditRetentionTests : IAsyncLifetime
             var state = await auth.AuditRetentionStates.AsNoTracking().SingleAsync(x => x.ChainId == ChainA);
             Assert.Equal((2000, (int?)null), (state.AppliedDays, state.PendingDays));
         }
+        // Every change matched the trail's record of it: no break.
+        Assert.Empty(await _h.BreaksAsync());
+    }
+
+    [Fact]
+    public async Task An_older_retention_state_put_back_is_found_against_the_trail_and_a_cut_still_waits()
+    {
+        // Entries of four years. The first run starts the default's wait; that state is copied. The agency then keeps ten
+        // years, which applies once its own wait is over, and the entries stay.
+        var kept = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-1500));
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        AuditRetentionState copy;
+        await using (var auth = _h.RawAccounts())
+            copy = await auth.AuditRetentionStates.AsNoTracking().SingleAsync(x => x.ChainId == ChainA);
+        Assert.Equal((int?)1095, copy.PendingDays);
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "3650");
+        await RetainAsync();
+        _h.Clock.Now += TimeSpan.FromDays(31);
+        Assert.Equal(0, (await RetainAsync()).Removed);
+
+        // Someone puts the copied state back (its MAC still checks out: its cut waiting since the first run, long enough)
+        // and saves 1,095 again. Without the trail's record of the state, the cut would apply the same day (review round 3).
+        await using (var auth = _h.RawAccounts())
+        {
+            await auth.AuditRetentionStates.Where(x => x.ChainId == ChainA).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.AppliedDays, copy.AppliedDays)
+                .SetProperty(x => x.PendingDays, copy.PendingDays)
+                .SetProperty(x => x.PendingSinceUtc, copy.PendingSinceUtc)
+                .SetProperty(x => x.UpdatedUtc, copy.UpdatedUtc)
+                .SetProperty(x => x.KeyId, copy.KeyId)
+                .SetProperty(x => x.Mac, copy.Mac));
+        }
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "1095");
+
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(kept, id => Assert.Contains(id, left));
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == ChainA && b.Sequence == 0 && b.Kind == AuditBreakKinds.AlteredHead
+            && b.Detail!.Contains("does not match the audit trail's last record"));
     }
 
     [Fact]
@@ -570,7 +610,9 @@ public sealed class AuditRetentionTests : IAsyncLifetime
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root!.FullName, project), "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(root.FullName, file).Replace('\\', '/');
-                if (relative.Contains("/bin/") || relative.Contains("/obj/") || relative.Contains("/Migrations/"))
+                // Migrations too: a migration's SQL must never delete audit entries either.
+                if (relative.Contains("/bin/") || relative.Contains("/obj/") || relative.EndsWith(".Designer.cs", StringComparison.Ordinal)
+                    || relative.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal))
                     continue;
                 foreach (var statement in File.ReadAllText(file).Split(';'))
                 {
@@ -587,7 +629,7 @@ public sealed class AuditRetentionTests : IAsyncLifetime
     [Theory]
     [InlineData(null, 400, 36500, 400, AuditRetentionChange.Began)]
     [InlineData(null, 2000, 36500, 2000, AuditRetentionChange.Began)]
-    [InlineData(null, 36500, 36500, null, AuditRetentionChange.None)]
+    [InlineData(null, 36500, 36500, null, AuditRetentionChange.Began)]
     [InlineData(1095, 3000, 3000, null, AuditRetentionChange.Lengthened)]
     [InlineData(1095, 100, 1095, 365, AuditRetentionChange.CutSaved)]
     public void A_shorter_period_waits_and_a_longer_one_applies_at_once(int? applied, int stored, int expectedApplied, int? expectedPending, AuditRetentionChange change)

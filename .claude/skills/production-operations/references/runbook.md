@@ -463,7 +463,10 @@ everything (a hold for litigation or an investigation); lifting the hold waits 3
 chains`; each chain's removal is a `RetentionApplied` row. Rows deleted from the start of a chain by hand, with no
 checkpoint of the application's, are reported as missing rows; a checkpoint changed in `auth.db` fails its MAC and is
 reported (`AlteredHead`). Restoring `auth.db` from before a purge makes the verifier report the purged rows as missing;
-restore the databases together. After the Data Protection keys are lost, each chain retention had shortened is reported
+restore the databases together. A rollback to an image from before 1.4 PR 5d after retention has removed anything
+(at the earliest 30 days after that deploy) makes the older verifier report each trimmed chain's start as missing rows:
+it knows no checkpoint. A retention state put back from an older copy of the accounts database no longer matches the
+trail's last `RetentionChanged` row and is reported, and retention starts again keeping everything. After the Data Protection keys are lost, each chain retention had shortened is reported
 as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key
 sealed until the break is dealt with (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
 updates, each write one `MaintenanceUpdate` Integrity row naming the job and how many rows it changed.
