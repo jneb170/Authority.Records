@@ -195,6 +195,24 @@ public sealed class SubmissionFileTests
         Assert.Equal(["1D", "0A"], Shape(delete.Lines));
     }
 
+    [Theory]
+    [InlineData(2026, 5, 31, true)]
+    [InlineData(2026, 6, 1, false)]
+    [InlineData(2026, 6, 30, false)]
+    public void The_zero_report_s_month_runs_from_its_first_day_to_its_last(int year, int month, int day, bool zeroReportWritten)
+    {
+        var date = new DateOnly(year, month, day);
+
+        var incident = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault(date: date))], zeroReport: true, fileNumber: 1);
+        var replacement = Fbi.WriteFile(FileHeader(),
+            [NibrsFileEntry.Replacement(AcceptedIncident(), Assault(date: date) with { Arrestees = [] })], zeroReport: true, fileNumber: 1);
+        var groupB = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(GroupB(date: date))], zeroReport: true, fileNumber: 1);
+
+        Assert.Equal(zeroReportWritten, incident.ZeroReport!.IsWritten);
+        Assert.Equal(zeroReportWritten, replacement.ZeroReport!.IsWritten);
+        Assert.Equal(zeroReportWritten, groupB.ZeroReport!.IsWritten);
+    }
+
     [Fact]
     public void A_zero_report_alone_is_one_line()
     {

@@ -92,8 +92,9 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         // Rules no single report can see. A number is named by one entry only, or one entry would undo another: two adds
         // of one number (056), two deletes of it, or an add the state refuses while it still holds the number. When a
         // delete and an add name the same number, the entry carrying the delete is written and the other waits for the
-        // next file, when the state no longer holds the number; otherwise the first in file order is written. The result
-        // does not depend on the order the entries were given in.
+        // next file, when the state no longer holds the number, whatever order the entries were given in. Between two of
+        // the same kind (two adds, or two that both carry a delete) the first in file order is written, and for one number
+        // that is the order given.
         var touched = new Dictionary<NibrsReportType, HashSet<string>>
         {
             [NibrsReportType.GroupAIncident] = new(StringComparer.Ordinal),
