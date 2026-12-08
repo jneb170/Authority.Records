@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208102557_AddNibrsSubmissions")]
+    [Migration("20261208104450_AddNibrsSubmissions")]
     partial class AddNibrsSubmissions
     {
         /// <inheritdoc />
@@ -11251,6 +11251,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                             b1.Property<int?>("PremisesEntered")
                                 .HasColumnType("integer");
+
+                            b1.Property<string>("PropertyLoss")
+                                .HasMaxLength(1)
+                                .HasColumnType("character varying(1)");
 
                             b1.Property<string>("Weapons")
                                 .IsRequired()
