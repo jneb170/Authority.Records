@@ -285,6 +285,10 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("nibrs.submission.sent-future", "The date the file was sent can't be after today.");
         if (sentOn < ReportingMonthStart)
             throw new DomainException("nibrs.submission.sent-before-month", "The date the file was sent can't be before the month it reports.");
+        // Nor before it was prepared: the earliest local date of that instant anywhere (UTC-12), as the domain has no
+        // agency clock; the handler may hold it to the agency's own date.
+        if (PreparedAtUtc is { } prepared && sentOn < DateOnly.FromDateTime(prepared.AddHours(-12)))
+            throw new DomainException("nibrs.submission.sent-before-prepared", "The date the file was sent can't be before it was prepared.");
         var trimmed = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
         if (trimmed is { Length: > StateReferenceMaxLength })
             throw new DomainException("nibrs.submission.reference-too-long", $"The state's reference is at most {StateReferenceMaxLength} characters.");
@@ -375,11 +379,13 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         }
 
         var reopened = 0;
+        var restored = 0;
         foreach (var item in set)
         {
             if (item.RestoresPriorOutcome)
             {
                 item.RestorePriorOutcome();
+                restored++;
             }
             else
             {
@@ -396,7 +402,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
             ClosedAtUtc = null;
         }
         Recount();
-        AddDomainEvent(new NibrsSubmissionResponseRemovedDomainEvent(Id, ReportingYear, ReportingMonth, Sequence, response.Id, set.Count, userId));
+        AddDomainEvent(new NibrsSubmissionResponseRemovedDomainEvent(Id, ReportingYear, ReportingMonth, Sequence, response.Id, reopened, restored, userId));
     }
 
     /// <summary>

@@ -762,7 +762,7 @@ internal static partial class AuditLogEntryFactory
                     $"{DescribeSubmission(loaded.ReportingYear, loaded.ReportingMonth, loaded.Sequence)} response loaded ({loaded.Kind}{(loaded.HasEndingRecord ? ", with its ending record" : string.Empty)}): {loaded.Matched} lines matched, {loaded.Unmatched} unmatched.");
             case NibrsSubmissionResponseRemovedDomainEvent removed:
                 return new AuditLogMetadata("Warning", NibrsSubmissionRecordType, "ResponseRemoved",
-                    $"{DescribeSubmission(removed.ReportingYear, removed.ReportingMonth, removed.Sequence)} response removed; {removed.OutcomesReset} outcomes back to pending.");
+                    $"{DescribeSubmission(removed.ReportingYear, removed.ReportingMonth, removed.Sequence)} response removed; {removed.OutcomesReset} outcomes back to pending{(removed.AcceptancesRestored > 0 ? $", {removed.AcceptancesRestored} acceptances given back" : string.Empty)}.");
             case NibrsSubmissionClosedDomainEvent closed:
                 return new AuditLogMetadata("Information", NibrsSubmissionRecordType, "Closed",
                     $"{DescribeSubmission(closed.ReportingYear, closed.ReportingMonth, closed.Sequence)} closed: {closed.Accepted} accepted, {closed.AcceptedWithWarnings} accepted with warnings, {closed.Rejected} rejected.");

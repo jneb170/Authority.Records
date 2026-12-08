@@ -10,7 +10,8 @@ namespace Modules.Records.Domain.Entities;
 /// What the state program holds of one report (roadmap 1.2, specification section 5): the projection the state
 /// accepted, its fingerprint and keys, and whether the record still reports the same. One row per reported unit, a
 /// Group A Incident Report of an incident or a Group B Arrest Report of an apprehension's primary arrest or citation; no
-/// row means never accepted. Created through <see cref="Factories.NibrsReportStateFactory"/>. It writes only itself,
+/// row means never accepted. A row can also hold a copy the state has that the agency never recorded (roadmap 1.15,
+/// <see cref="RecordStateCopy"/>): its keys and no projection. Created through <see cref="Factories.NibrsReportStateFactory"/>. It writes only itself,
 /// never the record, so it needs no lock.
 /// </summary>
 public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned

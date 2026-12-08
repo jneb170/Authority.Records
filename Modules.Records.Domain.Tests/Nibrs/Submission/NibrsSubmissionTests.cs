@@ -106,6 +106,7 @@ public sealed class NibrsSubmissionTests
     [InlineData("TX0000000", 2027, 1, "nibrs.submission.future-month")]
     [InlineData("TX0000000", 1990, 12, "nibrs.submission.month-out-of-range")]
     [InlineData("TX0000000", 2026, 13, "nibrs.submission.month-out-of-range")]
+    [InlineData("TX0000000", 10000, 1, "nibrs.submission.month-out-of-range")]
     public void Preparing_is_refused_without_an_ori_or_for_a_month_out_of_range(string? ori, int year, int month, string code)
     {
         var refusal = Assert.Throws<DomainException>(() => new NibrsSubmissionFactory().Prepare(
@@ -345,9 +346,9 @@ public sealed class NibrsSubmissionTests
         var held = submission.AddItem(HeldReport("101"));
         submission.MarkPrepared(File(4), Now);
 
-        submission.RecordSent(Today.AddDays(-1), Today, " DPS-77 ", Clerk, Now);
+        submission.RecordSent(Today, Today, " DPS-77 ", Clerk, Now);
 
-        Assert.Equal((NibrsSubmissionStatus.Sent, (DateOnly?)Today.AddDays(-1), "DPS-77", (Guid?)Clerk),
+        Assert.Equal((NibrsSubmissionStatus.Sent, (DateOnly?)Today, "DPS-77", (Guid?)Clerk),
             (submission.Status, submission.SentOn, submission.StateReference, submission.SentByUserId));
         Assert.Equal((NibrsSubmissionOutcome.Pending, NibrsSubmissionOutcome.None), (written.Outcome, held.Outcome));
         Assert.Equal(1, submission.PendingCount);
@@ -368,6 +369,9 @@ public sealed class NibrsSubmissionTests
 
         Assert.Equal("nibrs.submission.sent-future", Assert.Throws<DomainException>(() => Prepared().RecordSent(Today.AddDays(1), Today, null, Clerk, Now)).Code);
         Assert.Equal("nibrs.submission.sent-before-month", Assert.Throws<DomainException>(() => Prepared().RecordSent(new DateOnly(2026, 10, 31), Today, null, Clerk, Now)).Code);
+        // Prepared on 8 December (15:00 UTC): not sent on 1 November, nor on the 7th anywhere; the 8th is fine.
+        Assert.Equal("nibrs.submission.sent-before-prepared", Assert.Throws<DomainException>(() => Prepared().RecordSent(new DateOnly(2026, 11, 1), Today, null, Clerk, Now)).Code);
+        Assert.Equal("nibrs.submission.sent-before-prepared", Assert.Throws<DomainException>(() => Prepared().RecordSent(Today.AddDays(-1), Today, null, Clerk, Now)).Code);
         Assert.Equal("nibrs.submission.reference-too-long", Assert.Throws<DomainException>(() => Prepared().RecordSent(Today, Today, new string('R', 51), Clerk, Now)).Code);
         var (sent, _, _) = Sent();
         Assert.Equal("nibrs.submission.wrong-status", Assert.Throws<DomainException>(() => sent.RecordSent(Today, Today, null, Clerk, Now)).Code);
@@ -545,6 +549,8 @@ public sealed class NibrsSubmissionTests
 
         submission.RemoveResponse(later, Clerk, Now.AddDays(4));
 
+        var removed = Assert.IsType<NibrsSubmissionResponseRemovedDomainEvent>(submission.DomainEvents.Last());
+        Assert.Equal((0, 1), (removed.OutcomesReset, removed.AcceptancesRestored));
         Assert.Equal((NibrsSubmissionOutcome.Accepted, false, (Guid?)eds.Id, (NibrsSubmissionOutcome?)null),
             (report.Outcome, report.RejectedAfterAcceptance, report.OutcomeResponseId, report.PriorOutcome));
         Assert.Equal((NibrsSubmissionStatus.Closed, 2, 0), (submission.Status, submission.AcceptedCount, submission.RejectedCount));

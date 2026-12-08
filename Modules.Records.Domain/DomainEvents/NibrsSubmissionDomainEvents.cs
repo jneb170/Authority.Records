@@ -36,9 +36,13 @@ public sealed record NibrsSubmissionResponseLoadedDomainEvent(
     Guid SubmissionId, int ReportingYear, int ReportingMonth, int Sequence, Guid ResponseId, NibrsSubmissionResponseKind Kind,
     bool HasEndingRecord, int Matched, int Unmatched, Guid UserId) : DomainEvent;
 
-/// <summary>A response loaded against the wrong expectation was removed, with the outcomes it had set.</summary>
+/// <summary>
+/// A response loaded against the wrong expectation was removed, with the outcomes it had set: those back to pending, and the
+/// acceptances its rejections after acceptance had replaced given back (D15).
+/// </summary>
 public sealed record NibrsSubmissionResponseRemovedDomainEvent(
-    Guid SubmissionId, int ReportingYear, int ReportingMonth, int Sequence, Guid ResponseId, int OutcomesReset, Guid UserId) : DomainEvent;
+    Guid SubmissionId, int ReportingYear, int ReportingMonth, int Sequence, Guid ResponseId, int OutcomesReset, int AcceptancesRestored,
+    Guid UserId) : DomainEvent;
 
 /// <summary>Every item the submission sent has an outcome.</summary>
 public sealed record NibrsSubmissionClosedDomainEvent(

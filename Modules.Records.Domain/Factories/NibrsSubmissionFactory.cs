@@ -36,7 +36,7 @@ public sealed class NibrsSubmissionFactory
             throw new DomainException("nibrs.submission.ori-required",
                 "Set the agency's nine-character ORI before preparing a NIBRS submission (FBI error 101).");
         }
-        if (reportingMonth is < 1 or > 12 || reportingYear < NibrsSubmission.FirstReportingYear)
+        if (reportingMonth is < 1 or > 12 || reportingYear < NibrsSubmission.FirstReportingYear || reportingYear > DateOnly.MaxValue.Year)
         {
             throw new DomainException("nibrs.submission.month-out-of-range",
                 $"The month to report is a month from January {NibrsSubmission.FirstReportingYear} on.");
