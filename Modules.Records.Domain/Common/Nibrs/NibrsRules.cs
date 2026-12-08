@@ -182,6 +182,18 @@ public static class NibrsRules
         new("1342", W, "Property", "DE 15, 16", "A property value of $1,000,000 or more."),
         new("1343", W, "Property", "DE 6, 14, 15", "A 280 and a 240 with a vehicle recovered and none stolen."),
 
+        // The RMS checks of the Property Segment (roadmap 1.10N PR 4c), in the same segment, reduced the same way. RMS-017
+        // runs only where the state profile has the Texas NIBRS addendum (StateProfile.HasTexasNibrsAddendum).
+        new("RMS-012", W, "Property", "DE 15", "The item's description has changed since it was added to the report; the report still reports its copy.", Rms),
+        new("RMS-013", W, "Property", "DE 14, 20", "A 35A is answered None, but the report has seized drugs.", Rms),
+        new("RMS-014", W, "Property", "DE 16", "Part of a description's value is unknown; the known total is reported.", Rms),
+        new("RMS-015", W, "Property", "DE 16", "The FBI fixes this description's value ($0, or $1 for Pending Inventory); the recorded value is not reported.", Rms),
+        new("RMS-016", E, "Property", "DE 16, 21", "A total is too large for its field (DE 16 over 999,999,999; DE 21 over 999,999,999.999).", Rms),
+        new("RMS-017", E, "Property", "Seg 8, DE 20", "Texas reports at most sixteen drug entries: two in Segment 3 and fourteen in Segment 8.", Rms),
+        new("RMS-018", W, "Property", "DE 22", "Some of a drug is waiting for the lab (XX) and the rest is measured; only the measured quantity is reported.", Rms),
+        new("RMS-019", W, "Property", "Segment 3", "A linked arrest or citation has property in a NIBRS role; only the incident's property is reported.", Rms),
+        new("RMS-020", W, "Property", "DE 14", "An offense is answered None or Unknown, but the incident reports a loss type that offense allows.", Rms),
+
         // Group B Arrest Report Segment (roadmap 1.2).
         new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),
         new("701", E, "Group B", "DE 1, 43, 45, 46, 47, 48, 49", "A mandatory Group B arrest field is blank."),

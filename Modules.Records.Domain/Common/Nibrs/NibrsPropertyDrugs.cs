@@ -16,6 +16,12 @@ public static class NibrsPropertyDrugs
     /// <summary>DE 21 for a drug sent to the lab (measurement XX): 1 = None (error 384, Texas T-884).</summary>
     public const decimal NotReportedQuantity = 1m;
 
+    /// <summary>
+    /// The drug entries Texas Segment 8 carries past the two reported first (D19, DPS: "up to an additional fourteen drug
+    /// types"), so Texas reports at most sixteen; more is RMS-017.
+    /// </summary>
+    public const int TexasOverflowMax = 14;
+
     private const string Weight = "Weight";
     private const string Capacity = "Capacity";
     private const string Units = "Units";
@@ -125,6 +131,21 @@ public static class NibrsPropertyDrugs
             .Order(StringComparer.Ordinal)
             .Select(c => new NibrsDrugEntry(c, null, null))
             .ToList();
+
+    /// <summary>
+    /// The drug types, in code order, with a line sent to the lab (XX) beside a measured one: <see cref="Entries"/> reports
+    /// only the measured quantity for them (D6), which RMS-018 says. Lines the save never stores are left out, as there.
+    /// </summary>
+    public static IReadOnlyList<string> PartlyAtTheLab(IEnumerable<NibrsPropertyDrugLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        return lines.Where(Usable)
+            .GroupBy(l => l.DrugType, StringComparer.Ordinal)
+            .Where(g => g.Any(l => l.Measurement == NibrsCodes.MeasurementNotReported) && g.Any(l => l.Measurement != NibrsCodes.MeasurementNotReported))
+            .Select(g => g.Key)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
 
     /// <summary>A line the property save can store (1.10): a reportable drug type, a DE 22 code and, unless XX, a positive quantity.</summary>
     private static bool Usable(NibrsPropertyDrugLine line) =>

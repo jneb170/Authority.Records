@@ -6,7 +6,7 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// The Property Segment's offense tables and rules (roadmap 1.10N). The derivation of the segments
 /// (<see cref="NibrsPropertySegments"/>) and the entry screens (<see cref="NibrsOffenseFields"/>) read the tables; the rules
 /// check the segments the projection reports (PR 4a: 072, 073, 074, 076, 077, 078, 081, 084, 301, 356 and 382; PR 4b: 305,
-/// 306, 351, 358, 387, 390, 392 and the warnings 1302 to 1343; the RMS checks follow in 4c). A finding about a description names the loss type, the code
+/// 306, 351, 358, 387, 390, 392 and the warnings 1302 to 1343; PR 4c: the RMS checks RMS-012 to RMS-020). A finding about a description names the loss type, the code
 /// and the report's item numbers and carries the first item's involvement id (D18); one about an offense carries the
 /// offense. Every property finding is in segment <see cref="PropertySegment"/>, which the view reduces for a reader without
 /// <c>property.read</c> (D15).
@@ -151,6 +151,8 @@ public static partial class NibrsIncidentCheck
                         : $"Add the property it involved in its role ({LossTypesFor(offense)}){AnswerHint(offense)}.{LocalHint(local)}"));
             }
 
+            // RMS-019 matters most here: the property may be on a linked arrest or citation. The other RMS checks need a segment.
+            CheckPropertyRms(incident, context, segments, entries, findings);
             return;
         }
 
@@ -322,6 +324,7 @@ public static partial class NibrsIncidentCheck
         // needs a segment.
         CheckPropertyDetails(incident, context, segments, entries, findings);
         CheckPropertyWarnings(incident, segments, entries, findings);
+        CheckPropertyRms(incident, context, segments, entries, findings);
     }
 
     // ---------------------------------------------------------------------
@@ -704,6 +707,223 @@ public static partial class NibrsIncidentCheck
             }
         }
     }
+
+    // ---------------------------------------------------------------------
+    // The RMS checks (1.10N PR 4c)
+    // ---------------------------------------------------------------------
+
+    /// <summary>The most drug entries Texas reports (D19): two in the Property Segment and fourteen in Segment 8 (RMS-017).</summary>
+    internal const int TexasMaxDrugEntries = NibrsPropertyDrugs.MaxReported - 1 + NibrsPropertyDrugs.TexasOverflowMax;
+
+    /// <summary>
+    /// RMS-012 to RMS-020 (specification 1.10N, "RMS checks"): what the derivation decides that the FBI's rules leave
+    /// unnumbered, on the segments the projection reports. Runs also when the incident reports no segment, for RMS-019; the
+    /// others need one. RMS-017 runs only where the state profile has the Texas NIBRS addendum, whose Segment 8 carries the
+    /// drug entries past the first two (D19).
+    /// </summary>
+    private static void CheckPropertyRms(Incident incident, NibrsCheckContext context, IReadOnlyList<NibrsPropertySegment> segments,
+        IReadOnlyList<NibrsPropertyEntry> entries, List<NibrsFinding> findings)
+    {
+        var offenses = incident.Offenses;
+        var propertyOffenses = offenses.Where(o => PropertyOffenses.Contains(o.OffenseCode)).ToList();
+        var itemSegments = segments.Where(s => PropertyInvolvementRoles.OfficialLossTypes.Contains(s.LossType)).ToList();
+        var drugCase = offenses.Any(o => o.OffenseCode == NibrsPropertySegments.DrugViolations && CountsAsCompleted(o.AttemptedCompleted));
+        var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
+        var seizedDrugs = seized?.Descriptions.FirstOrDefault(d => d.Code == NibrsCodes.PropertyDrugs);
+        var seizedDrugItems = entries
+            .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs)
+            .OrderBy(e => e.ItemNumber)
+            .ToList();
+
+        // RMS-012: the item's description changed after the report took its copy (D1). DE 15 is the copy's; one finding per item.
+        foreach (var segment in itemSegments)
+        {
+            foreach (var entry in entries.Where(e => e.LossType == segment.LossType).OrderBy(e => e.ItemNumber))
+            {
+                if (entry.ItemDescriptionCode is not { } live || live == entry.DescriptionCode
+                    || DescriptionOf(segment, entry) is not { } description)
+                    continue;
+                AddPropertyDescription(findings, entries, "RMS-012", segment, description,
+                    $"Item {Number(entry.ItemNumber)} is now described as {DescriptionLabel(live)} in the property index, and this report "
+                    + $"still reports its copy of the item, {DescriptionLabel(entry.DescriptionCode)}. Refresh the report's copy of the "
+                    + "item if the report should report the new description.",
+                    [entry]);
+            }
+        }
+
+        // RMS-013: a 35A answered None beside seized drugs. One 35A per incident (262), so the answer or the items are wrong.
+        if (seizedDrugItems.Count > 0)
+        {
+            foreach (var drugs in propertyOffenses.Where(o => o.OffenseCode == NibrsPropertySegments.DrugViolations && o.PropertyLoss == NibrsCodes.LossNone))
+            {
+                Add(findings, "RMS-013", PropertySegment, drugs.Id, OffenseLabel(drugs),
+                    $"{OffenseLabel(drugs)} is answered None (no drugs seized), but the report has drugs seized "
+                    + $"({Items(seizedDrugItems.Select(e => e.ItemNumber))}). Clear the answer if the drugs were seized in this offense; "
+                    + "if they were not, give the items a local role such as Evidence, which NIBRS does not report.");
+            }
+        }
+
+        foreach (var segment in itemSegments)
+        {
+            foreach (var description in segment.Descriptions)
+            {
+                // Seized drugs in a drug case report no value (D3): DE 20 to 22 instead.
+                if (drugCase && segment.LossType == NibrsCodes.LossSeized && description.Code == NibrsCodes.PropertyDrugs)
+                    continue;
+                var described = NibrsPropertySegments.EntriesOf(segment, description, entries);
+
+                // RMS-014: a code with some values unknown and some known reports the known total (D3). A folded 77 is read
+                // code by code, as D2 totals it; the codes whose value the FBI fixes are RMS-015's.
+                var partly = described
+                    .Where(e => !NibrsPropertySegments.FixedValues.ContainsKey(e.DescriptionCode))
+                    .GroupBy(e => e.DescriptionCode, StringComparer.Ordinal)
+                    .Where(g => g.Any(e => e.IsValueUnknown) && g.Any(HasRecordedValue))
+                    .SelectMany(g => g)
+                    .ToList();
+                if (partly.Count > 0)
+                {
+                    var unknown = partly.Where(e => e.IsValueUnknown).OrderBy(e => e.ItemNumber).ToList();
+                    var known = partly.Where(HasRecordedValue).ToList();
+                    AddPropertyDescription(findings, entries, "RMS-014", segment, description,
+                        $"The value of {Items(unknown.Select(e => e.ItemNumber))} is unknown and that of {Items(known.Select(e => e.ItemNumber))} "
+                        + $"is known. NIBRS takes one value per description, so the report counts only the known values "
+                        + $"({Dollars(known.Sum(e => e.Value!.Value))}). Record a value or an estimate on the {(unknown.Count == 1 ? "item" : "items")} "
+                        + "whose value is unknown if one can be made.",
+                        unknown);
+                }
+
+                // RMS-015: a value recorded on a code whose value the FBI fixes (D3), which the report does not send.
+                foreach (var code in described.Where(e => NibrsPropertySegments.FixedValues.TryGetValue(e.DescriptionCode, out var fixedValue)
+                                                          && HasRecordedValue(e) && e.Value != fixedValue)
+                             .GroupBy(e => e.DescriptionCode, StringComparer.Ordinal))
+                {
+                    var items = code.OrderBy(e => e.ItemNumber).ToList();
+                    var fixedValue = NibrsPropertySegments.FixedValues[code.Key];
+                    var pending = code.Key == NibrsPropertySegments.PendingInventory;
+                    AddPropertyDescription(findings, entries, "RMS-015", segment, description,
+                        $"The FBI fixes the value of {DescriptionLabel(code.Key)} at {Dollars(fixedValue)}"
+                        + (pending ? " (unknown until the inventory is done)" : string.Empty)
+                        + $", so the report gives that and not the {Dollars(items.Sum(e => e.Value!.Value))} recorded on "
+                        + $"{Items(items.Select(e => e.ItemNumber))}. The record keeps the value entered. "
+                        + (pending
+                            ? "Once the inventory is done, record the items under their own descriptions."
+                            : "Nothing needs changing unless the item's description is wrong."),
+                        items);
+                }
+
+                // RMS-016: a description's total past DE 16's nine digits (302 holds for one item by the save's range).
+                if (description.Value is { } value && value > PropertyInvolvement.ValueMax)
+                {
+                    AddPropertyDescription(findings, entries, "RMS-016", segment, description,
+                        $"The items' values total {Dollars(value)}, more than DE 16 holds ({Dollars(PropertyInvolvement.ValueMax)}). Check "
+                        + "that the values are in whole dollars (cents entered as dollars multiply them by 100); if they are right, ask "
+                        + "the state program how to report the property.");
+                }
+            }
+        }
+
+        // RMS-016: a drug entry's quantity past DE 21's nine digits and three decimals. The entries reported in Segment 3; in
+        // Texas, Segment 8 carries the rest (D19), so every seized drug entry is reported.
+        var texas = context.State.HasTexasNibrsAddendum;
+        var allDrugEntries = NibrsPropertySegments.SeizedDrugEntries(incident, entries);
+        if (seized is not null && seizedDrugs is not null)
+        {
+            foreach (var drug in (texas ? allDrugEntries : seized.Drugs).Where(d => d.Quantity > PropertyInvolvement.DrugQuantityMax))
+            {
+                var category = NibrsCodes.MeasurementCategory(drug.Measurement);
+                AddPropertyDescription(findings, entries, "RMS-016", seized, seizedDrugs,
+                    $"{DrugLabel(drug.DrugType)} totals {drug.Quantity!.Value.ToString("N3", System.Globalization.CultureInfo.InvariantCulture)} "
+                    + $"{drug.Measurement}, more than DE 21 holds (999,999,999.999). Check the quantities on the drug lines; recorded in a "
+                    + "larger unit (KG rather than GM, for example), the same amount takes fewer digits.",
+                    DrugItems(seizedDrugItems, l => l.DrugType == drug.DrugType && NibrsCodes.MeasurementCategory(l.Measurement) == category));
+            }
+        }
+
+        // RMS-017 (Texas): more drug entries than Segment 3 and Segment 8 hold together (D19).
+        if (texas && allDrugEntries.Count > TexasMaxDrugEntries && seized is not null && seizedDrugs is not null)
+        {
+            AddPropertyDescription(findings, entries, "RMS-017", seized, seizedDrugs,
+                $"The seized drugs make {allDrugEntries.Count} drug entries (one per drug type and measurement category), and Texas "
+                + $"reports at most {TexasMaxDrugEntries}: two in the Property Segment and {NibrsPropertyDrugs.TexasOverflowMax} in Segment 8, "
+                + "so the rest are not reported. Check the drug lines (a drug recorded in two measurement categories makes two entries), "
+                + "and ask DPS how to report the rest.");
+        }
+
+        // RMS-018: a drug type partly at the lab (XX) and partly measured, in a drug case: only the measured quantity is
+        // reported (D6). The finding names the items holding the XX lines, which are the ones to update.
+        if (drugCase && seized is not null && seizedDrugs is not null)
+        {
+            foreach (var drugType in NibrsPropertyDrugs.PartlyAtTheLab(seizedDrugItems.SelectMany(e => e.DrugLineList)))
+            {
+                var atTheLab = DrugItems(seizedDrugItems, l => l.DrugType == drugType && l.Measurement == NibrsCodes.MeasurementNotReported);
+                AddPropertyDescription(findings, entries, "RMS-018", seized, seizedDrugs,
+                    $"{DrugLabel(drugType)} is partly waiting for the lab (XX) and partly measured, so the report gives only the measured "
+                    + $"quantity. Update the drug {(atTheLab.Count == 1 ? "line" : "lines")} on {Items(atTheLab.Select(e => e.ItemNumber))} "
+                    + "when the lab's results arrive.",
+                    atTheLab);
+            }
+        }
+
+        // RMS-019: property in a NIBRS role on a linked arrest or citation, which NIBRS never reports (D1). Only beside an
+        // offense that involves property: otherwise the incident takes no Property Segment (076), and the property is the
+        // arrest's or citation's own.
+        var linked = context.LinkedRecordPropertyCount;
+        if (linked > 0 && propertyOffenses.Count > 0)
+        {
+            Add(findings, "RMS-019", PropertySegment, null, "Linked arrests and citations",
+                $"{Count(linked, "item on an arrest or citation linked to this incident is", "items on the arrests and citations linked to this incident are")} "
+                + "in a NIBRS role (stolen, recovered or seized, for example), and NIBRS reports only the incident's own property. If "
+                + "the property belongs to an offense on this incident, add it to the incident's property as well.");
+        }
+
+        // RMS-020: an answer of None or Unknown on a completed offense beside reported items of a loss type the offense allows
+        // (078's lists). Only the officer knows whether both are right (D8). An answer 081 rejects, and a 35A answered None
+        // beside seized drugs (RMS-013), are reported there. Seized items another drug offense on the incident accounts for by
+        // their description (387's reading: drug equipment is the 35B's, drugs the 35A's) are not read against the other.
+        var codes = offenses.Select(o => o.OffenseCode).ToHashSet(StringComparer.Ordinal);
+        foreach (var offense in propertyOffenses.Where(o => (o.PropertyLoss is NibrsCodes.LossNone or NibrsCodes.LossUnknown)
+                                                            && CountsAsCompleted(o.AttemptedCompleted)))
+        {
+            if (!NibrsOffenseFields.PropertyLossAnswers(offense.OffenseCode, offense.AttemptedCompleted).Any(c => c.Code == offense.PropertyLoss)
+                || (offense.OffenseCode == NibrsPropertySegments.DrugViolations && offense.PropertyLoss == NibrsCodes.LossNone && seizedDrugItems.Count > 0)
+                || !CompletedOffenseLossTypes.TryGetValue(offense.OffenseCode, out var allowed))
+                continue;
+            var othersCode = offense.OffenseCode switch
+            {
+                NibrsPropertySegments.DrugViolations when codes.Contains("35B") => DrugEquipment,
+                "35B" when codes.Contains(NibrsPropertySegments.DrugViolations) => NibrsCodes.PropertyDrugs,
+                _ => null,
+            };
+            var items = entries
+                .Where(e => allowed.Contains(e.LossType) && PropertyInvolvementRoles.OfficialLossTypes.Contains(e.LossType)
+                            && !(e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == othersCode))
+                .OrderBy(e => e.ItemNumber)
+                .ToList();
+            if (items.Count == 0)
+                continue;
+            var also = items.Select(e => e.LossType).Distinct(StringComparer.Ordinal).OrderByDescending(c => c, StringComparer.Ordinal).ToList();
+            Add(findings, "RMS-020", PropertySegment, offense.Id, OffenseLabel(offense),
+                $"{OffenseLabel(offense)} is answered {LossLabel(offense.PropertyLoss!)}, but the incident reports property "
+                + $"{string.Join(" and ", also.Select(c => LossLabel(c).ToLowerInvariant()))} ({Items(items.Select(e => e.ItemNumber))}), "
+                + $"which {offense.OffenseCode} also reports. Clear the answer if the property was found since, or if it belongs to this "
+                + "offense; keep it only if the property belongs to another offense on the incident (a burglary where nothing was "
+                + "taken beside a theft from a car, for example).");
+        }
+    }
+
+    /// <summary>A value was recorded: not unknown, and present (D3 totals these).</summary>
+    private static bool HasRecordedValue(NibrsPropertyEntry entry) => !entry.IsValueUnknown && entry.Value is not null;
+
+    /// <summary>The description of <paramref name="segment"/> that reports <paramref name="entry"/>: its own code, or 77 Other it was folded into (D2).</summary>
+    private static NibrsPropertyDescription? DescriptionOf(NibrsPropertySegment segment, NibrsPropertyEntry entry) =>
+        segment.Descriptions.FirstOrDefault(d => d.Code == entry.DescriptionCode)
+        ?? segment.Descriptions.FirstOrDefault(d => d.Code == NibrsPropertySegments.OtherDescription);
+
+    /// <summary>The seized-drug items with a drug line that <paramref name="matches"/>, in item order.</summary>
+    private static IReadOnlyList<NibrsPropertyEntry> DrugItems(IReadOnlyList<NibrsPropertyEntry> seizedDrugItems, Func<NibrsPropertyDrugLine, bool> matches) =>
+        seizedDrugItems.Where(e => e.DrugLineList.Any(matches)).ToList();
+
+    private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// A finding about one description (D18): the loss type, the code and the report's items, pointing at the first; or only
