@@ -210,4 +210,53 @@ public sealed class NibrsOffenseFieldsTests
         Assert.False(NibrsOffenseFields.UsesJustifiableHomicideCircumstance([]));
         Assert.Equal(NibrsOffenseFields.Circumstances(["09C"]).Select(c => c.Code), NibrsCodes.JustifiableHomicideCircumstances.Order());
     }
+
+    // ---------------------------------------------------------------------
+    // Property (roadmap 1.10N, D8)
+    // ---------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("220", true)]
+    [InlineData("23H", true)]
+    [InlineData("100", true)]
+    [InlineData("35A", true)]
+    [InlineData("35B", true)]
+    [InlineData("39D", true)]
+    [InlineData("510", true)]
+    [InlineData("13A", false)]
+    [InlineData("11A", false)]
+    [InlineData("520", false)]
+    [InlineData("26H", false)] // federal and tribal only
+    public void UsesProperty_TheCrimesAgainstPropertyKidnappingDrugsAndGambling(string code, bool expected) =>
+        Assert.Equal(expected, NibrsOffenseFields.UsesProperty(code));
+
+    [Fact]
+    public void UsesProperty_IsEveryLocalCrimeAgainstPropertyWith100DrugsAndGambling()
+    {
+        // Error 074's list read against the offense catalog, so the table and the catalog cannot drift apart.
+        var expected = NibrsOffenseFields.IncidentOffenses
+            .Where(o => o.CrimeAgainst == "Property" || o.Code is "100" or "35A" or "35B" || o.Code.StartsWith("39", StringComparison.Ordinal))
+            .Select(o => o.Code)
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(expected, NibrsOffenseFields.IncidentOffenses.Select(o => o.Code).Where(NibrsOffenseFields.UsesProperty).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("23H", "A", "1,8")]
+    [InlineData("23H", "C", "")]
+    [InlineData("23H", "U", "")]      // D21: unfounded counts as completed
+    [InlineData("23H", null, "1,8")]  // DE 7 not answered yet: both, until it says otherwise
+    [InlineData("220", "C", "1,8")]
+    [InlineData("100", "C", "1,8")]
+    [InlineData("510", "C", "1,8")]
+    [InlineData("35A", "C", "1")]
+    [InlineData("35B", "C", "1")]
+    [InlineData("280", "C", "1")]
+    [InlineData("280", "A", "1,8")]
+    [InlineData("200", "C", "")]
+    [InlineData("39A", "C", "")]
+    [InlineData("13A", "A", "")]
+    public void PropertyLossAnswers_FollowError081(string code, string? attemptedCompleted, string expected) =>
+        Assert.Equal(expected, string.Join(",", NibrsOffenseFields.PropertyLossAnswers(code, attemptedCompleted).Select(c => c.Code)));
 }
