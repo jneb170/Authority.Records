@@ -392,8 +392,9 @@ public static partial class NibrsIncidentCheck
         var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
         var none = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossNone);
 
-        // 305: DE 17, the description's earliest recovery (D4), earlier than DE 3 or after today. The finding names the items
-        // whose date is wrong, not every item of the description.
+        // 305: DE 17, the description's earliest recovery (D4), earlier than DE 3 or after today. The FBI rejects only a date
+        // past the submission month; "after today" is the check's reading, as for its other dates (105, 705). The finding
+        // names the items whose date is wrong, not every item of the description.
         foreach (var description in recovered?.Descriptions ?? [])
         {
             if (description.DateRecovered is not { } on)
@@ -530,7 +531,10 @@ public static partial class NibrsIncidentCheck
     // The warnings (1.10N PR 4b)
     // ---------------------------------------------------------------------
 
-    /// <summary>Warning 1305's list: the descriptions improbable stolen from a coin-operated machine (23E).</summary>
+    /// <summary>
+    /// Warning 1305's list: the descriptions improbable stolen from a coin-operated machine (23E, which only the warning's
+    /// title names). The skill's transcription ends the list at 72 at a page break and marks it VERIFY, so it may be longer.
+    /// </summary>
     internal static readonly IReadOnlySet<string> CoinMachineImprobable = Set(
         ["01", "03", "05", "12", "13", "15", "18", "24", "28", .. Structures, "37", "39", "43", "47", "49", "64", "65", "66", "67", "68",
          "69", "71", "72"]);
@@ -626,7 +630,9 @@ public static partial class NibrsIncidentCheck
                 + "equipment fixed in the vehicle is 38 Vehicle Parts/Accessories; keep 26 for equipment that was loose in it.");
         }
 
-        // 1314: 35B possessing or concealing (DE 12 P), and the report says no property was involved. P "typically" goes with
+        // 1314: 35B possessing or concealing (DE 12 P), and the report says no property was involved. The FBI's text names no
+        // offense (DE 12 P also goes with 250, 280, 35A, 39C and 370); its title, "Drug equipment violations", is read as 35B, as
+        // the specification's row does. P "typically" goes with
         // Recovered or Seized, so the warning is left out when either is reported (a None from another offense's answer).
         if (segments.Any(s => s.LossType == NibrsCodes.LossNone) && recovered is null && seized is null)
         {

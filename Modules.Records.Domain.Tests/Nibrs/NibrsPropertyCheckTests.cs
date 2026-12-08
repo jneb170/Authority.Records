@@ -591,6 +591,30 @@ public sealed class NibrsPropertyCheckTests
         None(PropertyFindings(withBurglary, [car]));
     }
 
+    /// <summary>Rows of Table 3-28 for each group of offenses, with a code the group's row does not list.</summary>
+    [Theory]
+    [InlineData("220", "29", true)]
+    [InlineData("220", "03", false)]
+    [InlineData("240", "35", true)]
+    [InlineData("23A", "04", true)]
+    [InlineData("23A", "66", true)]
+    [InlineData("23B", "78", true)]
+    [InlineData("23C", "04", false)]
+    [InlineData("23C", "39", true)]
+    [InlineData("23D", "37", true)]
+    [InlineData("23E", "05", true)]
+    [InlineData("23F", "34", true)]
+    [InlineData("23G", "30", true)]
+    [InlineData("23D", "39", false)]
+    [InlineData("23H", "28", true)]
+    [InlineData("23H", "29", false)]
+    public void Error390_follows_table_3_28_for_each_listed_offense(string offense, string code, bool illogical)
+    {
+        var (incident, _) = IncidentWith((offense, "C"));
+
+        Assert.Equal(illogical, PropertyFindings(incident, [Entry(Stolen, code, 100)]).Any(f => f.ErrorNumber == "390"));
+    }
+
     [Fact]
     public void Error390_is_bypassed_by_a_property_offense_the_table_does_not_list_and_reads_recovered_property_too()
     {
