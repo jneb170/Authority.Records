@@ -60,8 +60,8 @@ public sealed record NibrsCheckContext(
 
     /// <summary>
     /// How many property entries in an official role are on the arrests and citations linked to the incident, which NIBRS
-    /// never reports (roadmap 1.10N, D1): RMS-019 points them out (1.10N PR 4). Loaded with <see cref="Property"/>, inside the
-    /// incident's agency; 0 while <see cref="Property"/> is null.
+    /// never reports (roadmap 1.10N, D1), leaving out an item the incident itself reports: RMS-019 points them out (1.10N
+    /// PR 4c). Loaded with <see cref="Property"/>, inside the incident's agency; 0 while <see cref="Property"/> is null.
     /// </summary>
     public int LinkedRecordPropertyCount { get; init; }
 

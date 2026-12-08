@@ -107,7 +107,7 @@ public static class IncidentNibrsProperty
             .Select(r => new NibrsLocalPropertyEntry(r.Id, r.ItemNumber, string.IsNullOrWhiteSpace(r.RoleLabel) ? r.Role! : r.RoleLabel))
             .ToList();
 
-        return (entries, localEntries, await LinkedRecordPropertyCountAsync(db, incident, cancellationToken));
+        return (entries, localEntries, await LinkedRecordPropertyCountAsync(db, incident, itemIds, cancellationToken));
     }
 
     /// <summary>
@@ -115,9 +115,12 @@ public static class IncidentNibrsProperty
     /// incident's agency. NIBRS reports property per incident, so these are never reported. The same whoever asks (D12):
     /// the links are read by the incident's id, not through the arrests a reader may open, and the arrests and citations
     /// past their Visibility filter (a read scope or a restriction would otherwise lower the count for one reader), which
-    /// leaves a deleted one out and keeps the agency. It decides a count; nothing of those records is read.
+    /// leaves a deleted one out and keeps the agency. An item the incident itself holds in an official role
+    /// (<paramref name="reportedItemIds"/>) is reported already, so it is not counted. It decides a count; nothing of those
+    /// records is read.
     /// </summary>
-    private static Task<int> LinkedRecordPropertyCountAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    private static Task<int> LinkedRecordPropertyCountAsync(IApplicationDbContext db, Incident incident, IReadOnlyList<Guid> reportedItemIds,
+        CancellationToken cancellationToken)
     {
         var jurisdictionId = incident.JurisdictionId;
         var agencyId = incident.AgencyId;
@@ -125,7 +128,8 @@ public static class IncidentNibrsProperty
         var official = PropertyInvolvementRoles.OfficialLossTypes.ToList();
         return db.PropertyInvolvements.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Visibility])
-            .Where(x => x.JurisdictionId == jurisdictionId && x.AgencyId == agencyId && x.UnlinkedAtUtc == null)
+            .Where(x => x.JurisdictionId == jurisdictionId && x.AgencyId == agencyId && x.UnlinkedAtUtc == null
+                        && !reportedItemIds.Contains(x.PropertyItemId))
             .Where(x => (x.OwnerType == InvolvementOwnerTypes.Arrest
                          && db.IncidentArrestLinks.Any(l => l.IncidentId == incidentId && l.ArrestId == x.OwnerId && l.JurisdictionId == jurisdictionId)
                          && db.Arrests.Any(a => a.Id == x.OwnerId && a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId))
