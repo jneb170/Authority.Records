@@ -159,7 +159,7 @@ public static class NibrsRules
         new("084", E, "Property", "DE 6, 15, 16", "Recovered property cannot be worth more than the same property reported stolen."),
         new("301", E, "Property", "DE 16, 20, 21, 22", "A mandatory property field is blank."),
         new("356", E, "Property", "DE 16, 17", "A recovered description with a recovery date needs a value."),
-        new("382", E, "Property", "DE 6, 15, 16", "Drugs/Narcotics (10) need a value unless a completed 35A is on the incident."),
+        new("382", E, "Property", "DE 6, 15, 16", "Drugs/Narcotics (10) need a value unless a 35A is on the incident."),
 
         // Group B Arrest Report Segment (roadmap 1.2).
         new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),

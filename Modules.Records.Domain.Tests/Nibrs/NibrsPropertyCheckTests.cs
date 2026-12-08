@@ -141,9 +141,13 @@ public sealed class NibrsPropertyCheckTests
         var car = Entry(Stolen, "03", 1_000);
 
         var finding = Only(PropertyFindings(vehicleTheft, [car, Entry(Recovered, "38", 1_500, on: new DateOnly(2026, 6, 20))]), "084");
-        Assert.Contains("vehicles and parts", finding.Message);
+        Assert.Contains("$1,500, more than the $1,000 reported stolen as vehicles", finding.Message);
 
         None(PropertyFindings(vehicleTheft, [car, Entry(Recovered, "38", 900, on: new DateOnly(2026, 6, 20))]));
+
+        // With parts stolen too, the recovered parts are held to them, as for any other code.
+        Assert.Contains("under the same description", Only(PropertyFindings(vehicleTheft,
+            [Entry(Stolen, "03", 10_000), Entry(Stolen, "38", 300), Entry(Recovered, "38", 2_000, on: new DateOnly(2026, 6, 20))]), "084").Message);
     }
 
     // ---------------------------------------------------------------------
@@ -184,6 +188,10 @@ public sealed class NibrsPropertyCheckTests
         None(PropertyFindings(burglary, [Entry(Stolen, "07", 500)]));
         burglary.SetOffensePropertyLoss(offenses[0].Id, "1", null, Context);
         None(PropertyFindings(burglary, []));
+
+        // An attempt beside an offense whose DE 7 is blank (so no None is derived) is told to answer, not to add property.
+        var (mixed, attempted) = IncidentWith(("220", "A"), ("23H", null));
+        Assert.Contains("An attempt takes nothing", Assert.Single(PropertyFindings(mixed, []), f => f.ItemId == attempted[0].Id).Message);
     }
 
     [Fact]
@@ -196,6 +204,9 @@ public sealed class NibrsPropertyCheckTests
         Assert.Equal(gun.InvolvementId, finding.ItemId);
         Assert.Equal($"Seized: item {gun.ItemNumber}", finding.ItemLabel);
         Assert.Contains("Evidence role", finding.Message);
+
+        // The value rules still run beside it.
+        Assert.Equal(["076", "301"], PropertyFindings(assault, [Entry(Seized, "13")]).Select(f => f.ErrorNumber).Order());
 
         // With a drug offense beside the assault, the seized gun has an offense that takes it.
         var (withDrugs, _) = IncidentWith(("13A", "C"), ("35A", "C"));
@@ -379,6 +390,10 @@ public sealed class NibrsPropertyCheckTests
         Only(PropertyFindings(shoplifting, [Entry(Stolen, "10")]), "382");
 
         None(PropertyFindings(shoplifting, [Entry(Stolen, "10", 60)]));
+
+        // The FBI's 382 names 35A whatever its DE 7: beside an attempted 35A the blank value is 301's.
+        var (withAttempt, _) = IncidentWith(("23C", "C"), ("35A", "A"));
+        Only(PropertyFindings(withAttempt, [Entry(Stolen, "10")]), "301");
         var (drugCase, _) = IncidentWith(("35A", "C"));
         None(PropertyFindings(drugCase, [Entry(Seized, "10", drugs: Marijuana)]));
     }

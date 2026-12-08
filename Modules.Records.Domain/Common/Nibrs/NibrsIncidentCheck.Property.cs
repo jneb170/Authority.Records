@@ -130,6 +130,7 @@ public static partial class NibrsIncidentCheck
         var local = context.LocalPropertyList;
         var allAttempted = propertyOffenses.Count > 0 && propertyOffenses.All(o => IsAttempted(o.AttemptedCompleted));
         var drugCase = offenses.Any(o => o.OffenseCode == NibrsPropertySegments.DrugViolations && CountsAsCompleted(o.AttemptedCompleted));
+        var anyDrugOffense = offenses.Any(o => o.OffenseCode == NibrsPropertySegments.DrugViolations);
         var itemSegments = segments.Where(s => PropertyInvolvementRoles.OfficialLossTypes.Contains(s.LossType)).ToList();
 
         void AddDescription(string number, NibrsPropertySegment segment, NibrsPropertyDescription description, string message)
@@ -152,15 +153,17 @@ public static partial class NibrsIncidentCheck
             foreach (var offense in propertyOffenses)
             {
                 Add(findings, "074", PropertySegment, offense.Id, OffenseLabel(offense),
-                    $"{OffenseLabel(offense)} involves property, and the report has none in a NIBRS role. Add the property it "
-                    + $"involved in its role ({LossTypesFor(offense)}){AnswerHint(offense)}.{LocalHint(local)}");
+                    $"{OffenseLabel(offense)} involves property, and the report has none in a NIBRS role. "
+                    + (IsAttempted(offense.AttemptedCompleted)
+                        ? "An attempt takes nothing: answer None or Unknown on the offense."
+                        : $"Add the property it involved in its role ({LossTypesFor(offense)}){AnswerHint(offense)}.{LocalHint(local)}"));
             }
 
             return;
         }
 
         // 076: segments, but no offense on the incident involves property. Only items make them: an answer on an offense
-        // that does not use property is never reported (D8).
+        // that does not use property is never reported (D8). The value rules below still run, as the FBI's would.
         if (propertyOffenses.Count == 0)
         {
             foreach (var segment in itemSegments)
@@ -170,8 +173,6 @@ public static partial class NibrsIncidentCheck
                     + "so NIBRS takes no Property Segment. If the items are held as evidence (a weapon in an assault, for example), "
                     + "give them the Evidence role, which NIBRS does not report; otherwise add the offense they belong to.");
             }
-
-            return;
         }
 
         // 077: every property offense attempted, and property in a loss type 2 to 7: an attempt took nothing.
@@ -212,7 +213,7 @@ public static partial class NibrsIncidentCheck
                 + "whether the offense was attempted or completed.");
         }
 
-        if (!allAttempted)
+        if (propertyOffenses.Count > 0 && !allAttempted)
         {
             foreach (var segment in itemSegments)
             {
@@ -263,31 +264,24 @@ public static partial class NibrsIncidentCheck
                 + "the agency's incidents, record the recovery on that incident.");
         }
 
-        // 084: a recovered description worth more than the stolen one of the same code; 38 recovered after a stolen vehicle
-        // against the stolen parts and vehicles together. Blank values are 301's and 356's.
+        // 084: a recovered description worth more than the stolen one of the same code; 38 recovered with no 38 stolen, after
+        // a stolen vehicle, against the stolen vehicles' total (the case 072 lets through). Blank values are 301's and 356's.
         if (recovered is not null && stolen is not null && !recoveredWithoutTheft)
         {
             var stolenValues = stolen.Descriptions.ToDictionary(d => d.Code, d => d.Value, StringComparer.Ordinal);
-            // A stolen vehicle or stolen 38 with no value is 301's, so a recovered 38 is not compared until it has one.
+            // A stolen vehicle with no value is 301's, so the parts are not compared until every vehicle has one.
             long? vehiclesValue = stolenVehicles.All(d => d.Value is not null) ? stolenVehicles.Sum(d => d.Value!.Value) : null;
             foreach (var description in recovered.Descriptions)
             {
                 if (description.Value is not { } value)
                     continue;
-                var againstVehicles = description.Code == VehicleParts && stolenVehicles.Count > 0;
-                long? bound;
-                if (!againstVehicles)
-                    bound = stolenValues.GetValueOrDefault(description.Code);
-                else if (vehiclesValue is not { } vehicles
-                         || (stolenValues.TryGetValue(VehicleParts, out var stolenParts) && stolenParts is null))
-                    bound = null;
-                else
-                    bound = vehicles + (stolenValues.GetValueOrDefault(VehicleParts) ?? 0);
+                var againstVehicles = description.Code == VehicleParts && stolenVehicles.Count > 0 && !stolenValues.ContainsKey(VehicleParts);
+                var bound = againstVehicles ? vehiclesValue : stolenValues.GetValueOrDefault(description.Code);
                 if (bound is not { } stolenValue || value <= stolenValue)
                     continue;
                 AddDescription("084", recovered, description,
-                    $"Recovered at ${value:N0}, more than the ${stolenValue:N0} reported stolen "
-                    + (againstVehicles ? "as vehicles and parts" : "under the same description")
+                    $"Recovered at {Dollars(value)}, more than the {Dollars(stolenValue)} reported stolen "
+                    + (againstVehicles ? "as vehicles" : "under the same description")
                     + ". A recovery cannot be worth more than the theft: correct either value"
                     + (stolenValue == NibrsPropertySegments.UnknownValue ? " (a theft of unknown value is reported as $1)." : "."));
             }
@@ -302,11 +296,12 @@ public static partial class NibrsIncidentCheck
                 if (isDrugs && drugCase && segment.LossType == NibrsCodes.LossSeized)
                     continue; // D3: reported by DE 20 to 22 instead (383).
 
-                if (isDrugs && !drugCase)
+                if (isDrugs && !anyDrugOffense)
                 {
                     AddDescription("382", segment, description,
-                        "No value is recorded for these drugs. Only seized drugs with a completed 35A are reported without a value "
-                        + "(by drug type and quantity); record the value on the items, or mark it unknown (reported as $1).");
+                        "No value is recorded for these drugs, and no 35A is on the incident. Only seized drugs with a completed 35A "
+                        + "are reported without a value (by drug type and quantity); record the value on the items, or mark it unknown "
+                        + "(reported as $1).");
                 }
                 else if (segment.LossType == NibrsCodes.LossRecovered && description.DateRecovered is { } on)
                 {
@@ -359,6 +354,8 @@ public static partial class NibrsIncidentCheck
             _ => $"items {string.Join(", ", list.Take(list.Count - 1))} and {list[^1]}",
         };
     }
+
+    private static string Dollars(long value) => "$" + value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
 
