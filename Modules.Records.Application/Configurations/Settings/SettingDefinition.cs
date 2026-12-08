@@ -46,7 +46,11 @@ public sealed record SettingChoice(string Code, string Label);
 /// What a setting's agency-dependent rules need: the agency's state (legal floors follow it) and what its
 /// roles hold (<see cref="ConfigurationKeys.LockTakeoverRoles"/> may name only roles that edit records).
 /// </summary>
-public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles);
+/// <param name="SentNibrsWithCargoTheft">
+/// A submission the agency sent used the 0088 Administrative Segment (roadmap 1.15, D8), so it can no longer stop reporting
+/// cargo theft; false where the caller does not change that setting.
+/// </param>
+public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles, bool SentNibrsWithCargoTheft = false);
 
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
@@ -236,6 +240,10 @@ public static class SettingAreas
     public const string PrintsAndExports = "Prints and exports";
     public const string RecordsRelease = "Records release";
     public const string CourtOrders = "Court orders";
+
+    /// <summary>The monthly NIBRS submission to the state program (roadmap 1.15).</summary>
+    public const string NibrsSubmission = "NIBRS submission";
+
     public const string Reports = "Reports";
     public const string Maps = "Maps";
     public const string Notices = "Notices";
@@ -255,5 +263,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, SignInAndSessions, Audit, System];
 }

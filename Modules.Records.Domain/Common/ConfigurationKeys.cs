@@ -225,6 +225,32 @@ public static class ConfigurationKeys
     public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
 
     /// <summary>
+    /// The month, as YYYY-MM, from which the agency reports NIBRS through Authority.Records (roadmap 1.15, D21): no report
+    /// dated before it is sent. Unset by default, and preparing a submission is refused until it is set, as it is for the
+    /// ORI. An agency moving from another RMS starts where that RMS stopped.
+    /// </summary>
+    public const string NibrsSubmissionStartMonth = "NibrsSubmissionStartMonth";
+
+    /// <summary>
+    /// Whether a report the NIBRS check finds an error in is held out of the month's submission (roadmap 1.15, D5): "Yes"
+    /// (default) keeps the agency's error rate down (User Manual 5.2, criterion 3); "No" sends it and lets the state's
+    /// edits decide. A report the writer cannot write is held either way.
+    /// </summary>
+    public const string NibrsHoldReportsWithErrors = "NibrsHoldReportsWithErrors";
+
+    public const string DefaultNibrsHoldReportsWithErrors = NibrsSettings.Yes;
+
+    /// <summary>
+    /// The day of the following month by which the agency aims to have sent a month's NIBRS submission (roadmap 1.15):
+    /// 1 to 28, default 15. A target, not a deadline: the work queue shows a month as due after it.
+    /// </summary>
+    public const string NibrsSubmissionDueDay = "NibrsSubmissionDueDay";
+
+    public const int DefaultNibrsSubmissionDueDay = 15;
+    public const int MinNibrsSubmissionDueDay = 1;
+    public const int MaxNibrsSubmissionDueDay = 28;
+
+    /// <summary>
     /// How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an
     /// arrest type picklist value and O, S, T or X, separated by semicolons (see
     /// <see cref="Common.NibrsArrestTypeMap"/>). X means another agency reports the arrest, so this

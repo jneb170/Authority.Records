@@ -118,7 +118,7 @@ internal static partial class ConfigurationImportPlan
         if (changeStateAndTimeZone && incomingState is not null
             && SettingsCatalog.Get(ConfigurationKeys.AgencyState).Validate(incomingState) is null)
             state = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(incomingState));
-        var context = new SettingContext(state, agencyId, rolesAfter);
+        var context = new SettingContext(state, agencyId, rolesAfter, configuration.SentNibrsWithCargoTheft);
 
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {

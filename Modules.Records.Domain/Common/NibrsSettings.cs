@@ -39,6 +39,35 @@ public static class NibrsSettings
     /// <summary>"Yes" or "No" whatever the case, or null for anything else.</summary>
     public static string? Canonical(string? value) =>
         YesNo.FirstOrDefault(v => string.Equals(v, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a report with a check error is held out of a submission (roadmap 1.15, D5): its setting, or Yes.</summary>
+    public static bool HoldsReportsWithErrors(string? configured) =>
+        (Canonical(configured) ?? ConfigurationKeys.DefaultNibrsHoldReportsWithErrors) == Yes;
+
+    /// <summary>The first month NIBRS reports were taken (the FBI's NIBRS began in 1991).</summary>
+    public const int FirstStartYear = 1991;
+
+    /// <summary>
+    /// Reads a start month (roadmap 1.15, D21) written YYYY-MM, from January <see cref="FirstStartYear"/>; false for anything
+    /// else. Whether it is after the agency's current month is the caller's to decide, since that needs the agency's clock.
+    /// </summary>
+    public static bool TryParseStartMonth(string? value, out DateOnly firstDay)
+    {
+        firstDay = default;
+        var text = value?.Trim();
+        if (text is not { Length: 7 } || text[4] != '-'
+            || !int.TryParse(text.AsSpan(0, 4), System.Globalization.NumberStyles.None, null, out var year)
+            || !int.TryParse(text.AsSpan(5, 2), System.Globalization.NumberStyles.None, null, out var month)
+            || year < FirstStartYear || month is < 1 or > 12)
+        {
+            return false;
+        }
+        firstDay = new DateOnly(year, month, 1);
+        return true;
+    }
+
+    /// <summary>The start month's stored form: YYYY-MM.</summary>
+    public static string StartMonth(DateOnly firstDay) => firstDay.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>

@@ -42,7 +42,11 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
             EnsureMayMove(definition, _currentUser, settings.Effective(request.Key), definition.Resolve(value, settings.State));
         }
-        if ((definition.NotApplicable(state) ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles))) is { } error)
+        // Roadmap 1.15, D8: asked only when it decides, so no other setting reads the submissions.
+        var sentCargoTheft = request.Key == ConfigurationKeys.NibrsReportsCargoTheft && value == NibrsSettings.No
+            && await Nibrs.Submissions.NibrsSubmissionFacts.SentWithCargoTheftAsync(_dbContext, agencyId, cancellationToken);
+        if ((definition.NotApplicable(state)
+             ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles, sentCargoTheft))) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
         // Saving the state the agency already has changes no floor.
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)

@@ -298,6 +298,11 @@ await Shared.Infrastructure.Persistence.LegacyRoleBasis.RunAsync(
 await Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleDefaultsGrant)));
+// Once (roadmap 1.15, D23): nibrs.submit for the Records and records supervisor roles an agency edited, which no one in
+// such an agency could otherwise give (restricted access; D37).
+await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));
