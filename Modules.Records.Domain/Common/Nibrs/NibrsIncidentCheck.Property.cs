@@ -193,7 +193,7 @@ public static partial class NibrsIncidentCheck
         {
             if (!CompletedOffenseLossTypes.TryGetValue(offense.OffenseCode, out var allowed) || allowed.Overlaps(lossTypes))
                 continue;
-            var seizes = allowed.Contains(NibrsCodes.LossSeized) && !allowed.Contains(NibrsCodes.LossStolen);
+            var seizes = offense.OffenseCode is "35A" or "35B" || Gambling.Contains(offense.OffenseCode);
             Add(findings, "078", PropertySegment, offense.Id, OffenseLabel(offense),
                 $"{OffenseLabel(offense)} is {CompletedLabel(offense)}, so the report needs property {LossTypesFor(offense)} for "
                 + $"it{AnswerHint(offense)}."

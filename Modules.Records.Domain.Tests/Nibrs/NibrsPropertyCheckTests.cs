@@ -247,6 +247,14 @@ public sealed class NibrsPropertyCheckTests
     }
 
     [Fact]
+    public void Error078_tells_only_drug_and_gambling_offenses_that_seized_items_take_the_seized_role()
+    {
+        var (incident, _) = IncidentWith(("250", "C"), ("290", "C"));
+
+        Assert.DoesNotContain("Seized role", Only(PropertyFindings(incident, [Entry(Damaged, "07", 500)]), "078").Message);
+    }
+
+    [Fact]
     public void Error078_an_unfounded_offense_reads_as_completed()
     {
         // D21: U counts as C for 074, 077, 078 and 081 until the state program says otherwise.
