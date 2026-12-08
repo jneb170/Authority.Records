@@ -115,6 +115,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     WithdrawnByUserId = table.Column<Guid>(type: "uuid", nullable: true),
                     ClosedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     ResponseCount = table.Column<int>(type: "integer", nullable: false),
+                    ItemChanges = table.Column<int>(type: "integer", nullable: false),
                     NewReportCount = table.Column<int>(type: "integer", nullable: false),
                     ReplacementCount = table.Column<int>(type: "integer", nullable: false),
                     DeleteCount = table.Column<int>(type: "integer", nullable: false),

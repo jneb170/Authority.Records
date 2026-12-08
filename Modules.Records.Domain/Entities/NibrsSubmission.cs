@@ -87,6 +87,12 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The responses loaded and not removed.</summary>
     public int ResponseCount { get; private set; }
 
+    /// <summary>
+    /// How many times its items changed once it was sent. Every change to an item moves it, so the submission's row, and
+    /// its concurrency token, changes with each one: an item is an owned row, whose change alone would not.
+    /// </summary>
+    public int ItemChanges { get; private set; }
+
     /// <summary>Written items by action: first reports, replacements and deletes.</summary>
     public int NewReportCount { get; private set; }
     public int ReplacementCount { get; private set; }
@@ -280,6 +286,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
 
         foreach (var item in _items.Where(i => !i.Held))
             item.Send();
+        ItemChanges++;
 
         Status = NibrsSubmissionStatus.Sent;
         SentOn = sentOn;
@@ -309,6 +316,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
             item.Withdraw(nowUtc);
             withdrawn++;
         }
+        ItemChanges++;
 
         Status = NibrsSubmissionStatus.Withdrawn;
         WithdrawnAtUtc = nowUtc;
@@ -359,6 +367,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
 
         foreach (var item in set)
             item.ResetOutcome();
+        ItemChanges++;
         response.MarkRemoved(userId, nowUtc);
         ResponseCount--;
         if (Status == NibrsSubmissionStatus.Closed && set.Count > 0)
@@ -400,6 +409,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         }
 
         item.SetOutcome(outcome, source, responseId, rejectedAfterAcceptance: afterAcceptance, nowUtc);
+        ItemChanges++;
         AddDomainEvent(new NibrsSubmissionItemOutcomeDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, item.Id, item.SourceKind, item.SourceId, item.SourceRecordNumber,
             item.Action, previous, outcome, source));
@@ -416,6 +426,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         if (item.Outcome != NibrsSubmissionOutcome.Rejected)
             throw new DomainException("nibrs.submission.not-rejected", "Only a rejected report is marked resolved.");
         item.SetOutcome(NibrsSubmissionOutcome.Resolved, NibrsOutcomeSource.Clerk, null, item.RejectedAfterAcceptance, nowUtc);
+        ItemChanges++;
         AddDomainEvent(new NibrsSubmissionItemOutcomeDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, item.Id, item.SourceKind, item.SourceId, item.SourceRecordNumber,
             item.Action, NibrsSubmissionOutcome.Rejected, NibrsSubmissionOutcome.Resolved, NibrsOutcomeSource.Clerk));
@@ -429,7 +440,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     public void MarkReportStateUpdated(Guid itemId, DateTime nowUtc)
     {
         EnsureAnswerable();
-        WrittenItem(itemId).MarkReportStateUpdated(nowUtc);
+        if (WrittenItem(itemId).MarkReportStateUpdated(nowUtc))
+            ItemChanges++;
     }
 
     private void CloseWhenAnswered(DateTime nowUtc)
@@ -757,11 +769,14 @@ public sealed class NibrsSubmissionItem
         RejectedAfterAcceptance = false;
     }
 
-    internal void MarkReportStateUpdated(DateTime nowUtc)
+    internal bool MarkReportStateUpdated(DateTime nowUtc)
     {
         if (Outcome is NibrsSubmissionOutcome.None or NibrsSubmissionOutcome.Pending or NibrsSubmissionOutcome.Withdrawn)
             throw new DomainException("nibrs.submission.no-outcome", "This report has no outcome to record on its state yet.");
-        ReportStateUpdatedAtUtc ??= nowUtc;
+        if (ReportStateUpdatedAtUtc is not null)
+            return false;
+        ReportStateUpdatedAtUtc = nowUtc;
+        return true;
     }
 }
 

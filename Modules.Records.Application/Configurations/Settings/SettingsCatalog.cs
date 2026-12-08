@@ -1220,6 +1220,9 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.NibrsSubmissionStartMonth,
+            // This agency's own history, as its ORI is: a file from another agency must not move the month from which this
+            // one reports (D21), so it is never exported and an import leaves it as it is.
+            IdentifiesAgency = true,
             Area = SettingAreas.NibrsSubmission,
             Title = "First month reported to NIBRS from here",
             Description = "The month, written YYYY-MM, from which the agency reports NIBRS through Authority.Records. No report dated " +

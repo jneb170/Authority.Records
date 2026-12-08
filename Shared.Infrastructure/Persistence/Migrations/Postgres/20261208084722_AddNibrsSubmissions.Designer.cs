@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208081902_AddNibrsSubmissions")]
+    [Migration("20261208084722_AddNibrsSubmissions")]
     partial class AddNibrsSubmissions
     {
         /// <inheritdoc />
@@ -7407,6 +7407,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("ItemChanges")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");

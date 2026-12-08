@@ -742,7 +742,7 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
             case NibrsSubmissionFailedDomainEvent failed:
                 return new AuditLogMetadata("Warning", NibrsSubmissionRecordType, "Failed", Truncate(
-                    $"{DescribeSubmission(failed.ReportingYear, failed.ReportingMonth, failed.Sequence)} failed to prepare: {failed.Reason}",
+                    $"{DescribeSubmission(failed.ReportingYear, failed.ReportingMonth, failed.Sequence)} failed to prepare: {Scrubbed(failed.Reason, tokenizer)}",
                     AuditMessageMaxLength));
             case NibrsSubmissionDiscardedDomainEvent discarded:
                 return new AuditLogMetadata(discarded.FileWasDownloaded ? "Warning" : "Information", NibrsSubmissionRecordType, "Discarded",

@@ -7405,6 +7405,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("ItemChanges")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 

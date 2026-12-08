@@ -503,9 +503,14 @@ public sealed class NibrsSubmissionTests
         var response = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
         submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Accepted, NibrsOutcomeSource.Response, response.Id, Now);
 
+        var changes = submission.ItemChanges;
+
         submission.MarkReportStateUpdated(report.Id, Now);
+        submission.MarkReportStateUpdated(report.Id, Now.AddMinutes(1));
 
         Assert.Equal((DateTime?)Now, report.ReportStateUpdatedAtUtc);
+        // An item's change alone moves the submission's row, so its concurrency token guards it (once, not twice).
+        Assert.Equal(changes + 1, submission.ItemChanges);
         Assert.Equal("nibrs.submission.response-reached-reports", Assert.Throws<DomainException>(() => submission.RemoveResponse(response, Clerk, Now)).Code);
         Assert.Throws<ArgumentException>(() => Sent().Submission.RemoveResponse(response, Clerk, Now));
     }
