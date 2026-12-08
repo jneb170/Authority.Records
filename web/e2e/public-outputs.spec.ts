@@ -53,14 +53,20 @@ test('prepare a blotter, issue it as a second visitor, and prepare a correction 
   await other.context().close();
 });
 
+// A year no test writes a report into: a draft report holds its year open, so no statistics are prepared for it
+// (PublicPeriods), and incident-create.spec.ts leaves a draft that occurred at a time it varies from 2020 to 2024.
+const statisticsYear = '2019';
+
 test('prepare a table of public statistics for a year that has ended', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.goto('/app/reports/public/statistics?table=offenses-by-month&period=Year&start=2020-01-01');
+  await page.goto(`/app/reports/public/statistics?table=offenses-by-month&period=Year&start=${statisticsYear}-01-01`);
   await expect(page.getByRole('heading', { level: 1, name: 'Prepare public statistics' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Period/ })).toContainText('2020');
+  await expect(page.getByRole('button', { name: /Period/ })).toContainText(statisticsYear);
   await page.getByRole('button', { name: 'Prepare' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Offenses by category and month, 2020' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Offenses by category and month, ${statisticsYear}` }),
+  ).toBeVisible();
   const table = page.getByRole('table', { name: 'Offenses by category and month' });
   await expect(table).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'How this table counts' })).toBeVisible();
