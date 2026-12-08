@@ -405,6 +405,19 @@ public sealed class NibrsPropertySegmentsTests
         Assert.Null(recovered.StolenVehicles);
     }
 
+    [Fact]
+    public void D5_each_vehicle_is_counted_so_neither_count_is_less_than_the_vehicle_codes_reported()
+    {
+        // Errors 388 and 389 by construction: every vehicle code reported is at least one entry, and each entry is counted.
+        var incident = IncidentWith(("240", "C"));
+
+        var segments = Build(incident, Entry(Stolen, "03", 9_000), Entry(Stolen, "37", 20_000),
+            Entry(Recovered, "03", 8_000, on: new DateOnly(2026, 6, 2)), Entry(Recovered, "37", 15_000, on: new DateOnly(2026, 6, 3)));
+
+        Assert.Equal((2, 2), (Only(segments, Stolen).StolenVehicles, Only(segments, Recovered).RecoveredVehicles));
+        Assert.Equal(2, Only(segments, Recovered).Descriptions.Count(d => NibrsCodes.MotorVehicleDescriptions.Contains(d.Code)));
+    }
+
     [Theory]
     [InlineData("A", null)]
     [InlineData("C", 2)]

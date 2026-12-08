@@ -5,9 +5,9 @@ using static Modules.Records.Domain.Tests.Nibrs.NibrsTestIncident;
 namespace Modules.Records.Domain.Tests.Nibrs;
 
 /// <summary>
-/// The Property Segment's FBI errors of roadmap 1.10N PR 4a (specification "The rules (PR 4)"): one test per rule number,
-/// each with a case the FBI accepts and one it rejects. Only the property findings are read: the incidents carry no victim
-/// or offender, whose rules have their own tests.
+/// The Property Segment's FBI errors and warnings of roadmap 1.10N PRs 4a and 4b (specification "The rules (PR 4)"): one
+/// test or more per rule number, named after it, each with a case the FBI accepts and one it flags. Only the property
+/// findings are read: the incidents carry no victim or offender, whose rules have their own tests.
 /// </summary>
 public sealed class NibrsPropertyCheckTests
 {
@@ -31,10 +31,11 @@ public sealed class NibrsPropertyCheckTests
         return (incident, added);
     }
 
+    /// <summary>The check's property findings, with today 26 November 2026 (<see cref="NibrsCheckContext.ForTests"/>).</summary>
     private static List<NibrsFinding> PropertyFindings(Incident incident, NibrsPropertyEntry[] entries,
-        IReadOnlyList<NibrsLocalPropertyEntry>? local = null) =>
+        IReadOnlyList<NibrsLocalPropertyEntry>? local = null, DateOnly? incidentDate = null, bool isReportDate = false) =>
         Check(incident, NibrsCheckContext.ForTests(state: CheckContext.State, ori: CheckContext.Ori, reportsCargoTheft: false,
-                property: entries, localProperty: local))
+                property: entries, localProperty: local, incidentDate: incidentDate, isReportDate: isReportDate))
             .Where(f => f.Segment == NibrsIncidentCheck.PropertySegment)
             .ToList();
 
@@ -56,14 +57,40 @@ public sealed class NibrsPropertyCheckTests
         Assert.DoesNotContain(Check(incident), f => f.Segment == NibrsIncidentCheck.PropertySegment);
     }
 
+    /// <summary>The FBI errors built so far (PRs 4a and 4b), each with tests named <c>Error{number}_</c>.</summary>
+    private static readonly string[] Errors =
+        ["072", "073", "074", "076", "077", "078", "081", "084", "301", "305", "306", "351", "356", "358", "382", "387", "390", "392"];
+
+    /// <summary>The FBI warnings (PR 4b), each with tests named <c>Warning{number}_</c>.</summary>
+    private static readonly string[] Warnings =
+        ["1302", "1304", "1305", "1306", "1308", "1310", "1312", "1314", "1316", "1317", "1318", "1342", "1343"];
+
     [Fact]
-    public void Every_property_finding_is_in_the_rule_table_as_an_fbi_error_of_the_property_segment()
+    public void Every_property_rule_is_in_the_rule_table_as_an_fbi_rule_of_the_property_segment_and_no_other_is()
     {
-        foreach (var number in new[] { "072", "073", "074", "076", "077", "078", "081", "084", "301", "356", "382" })
+        foreach (var (numbers, severity) in new[] { (Errors, NibrsFindingSeverity.Error), (Warnings, NibrsFindingSeverity.Warning) })
         {
-            var rule = NibrsRules.Get(number);
-            Assert.Equal((NibrsFindingSeverity.Error, NibrsRuleSource.Fbi, NibrsIncidentCheck.PropertySegment), (rule.Severity, rule.Source, rule.Segment));
+            foreach (var number in numbers)
+            {
+                var rule = NibrsRules.Get(number);
+                Assert.Equal((severity, NibrsRuleSource.Fbi, NibrsIncidentCheck.PropertySegment), (rule.Severity, rule.Source, rule.Segment));
+            }
         }
+
+        // The table lists no property rule that is not built: the RMS checks (PR 4c) add their own numbers here.
+        Assert.Equal(Errors.Concat(Warnings).Order(StringComparer.Ordinal),
+            NibrsRules.All.Where(r => r.Segment == NibrsIncidentCheck.PropertySegment).Select(r => r.Number).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Every_property_rule_has_tests_named_after_its_number()
+    {
+        var names = typeof(NibrsPropertyCheckTests).GetMethods().Select(m => m.Name).ToList();
+        var untested = Errors.Select(n => $"Error{n}_").Concat(Warnings.Select(n => $"Warning{n}_"))
+            .Where(prefix => !names.Any(name => name.StartsWith(prefix, StringComparison.Ordinal)))
+            .ToList();
+
+        Assert.Empty(untested);
     }
 
     // ---------------------------------------------------------------------
@@ -404,5 +431,402 @@ public sealed class NibrsPropertyCheckTests
         Only(PropertyFindings(withAttempt, [Entry(Stolen, "10")]), "301");
         var (drugCase, _) = IncidentWith(("35A", "C"));
         None(PropertyFindings(drugCase, [Entry(Seized, "10", drugs: Marijuana)]));
+    }
+
+    // ---------------------------------------------------------------------
+    // 305 and 306: dates and drug entries (PR 4b)
+    // ---------------------------------------------------------------------
+
+    private static readonly DateOnly IncidentDay = new(2026, 6, 10);
+
+    [Fact]
+    public void Error305_a_recovery_date_cannot_be_earlier_than_the_incident_date()
+    {
+        var (burglary, _) = IncidentWith(("220", "C"));
+        var stolen = Entry(Stolen, "07", 500);
+        var early = Entry(Recovered, "07", 300, on: new DateOnly(2026, 6, 5));
+
+        var finding = Only(PropertyFindings(burglary, [stolen, early], incidentDate: IncidentDay), "305");
+        Assert.Equal(early.InvolvementId, finding.ItemId);
+        Assert.Contains("before the incident date (2026-06-10, DE 3)", finding.Message);
+
+        // A report taken with the occurrence date unknown reports the report date as DE 3, and the message says so.
+        Assert.Contains("the date the report was taken (2026-06-10)",
+            Only(PropertyFindings(burglary, [stolen, early], incidentDate: IncidentDay, isReportDate: true), "305").Message);
+
+        None(PropertyFindings(burglary, [stolen, Entry(Recovered, "07", 300, on: IncidentDay)], incidentDate: IncidentDay));
+
+        // Of two recoveries reported as one description, only the one dated too early is named and pointed at.
+        var onTime = Entry(Recovered, "07", 100, on: new DateOnly(2026, 6, 20));
+        var tooEarly = Entry(Recovered, "07", 100, on: new DateOnly(2026, 6, 5));
+        var named = Only(PropertyFindings(burglary, [stolen, onTime, tooEarly], incidentDate: IncidentDay), "305");
+        Assert.Equal((tooEarly.InvolvementId, $"Recovered, 07 Computer Hardware/Software: item {tooEarly.ItemNumber}"), (named.ItemId, named.ItemLabel));
+    }
+
+    [Fact]
+    public void Error305_a_recovery_date_cannot_be_after_today()
+    {
+        var (burglary, _) = IncidentWith(("220", "C"));
+        var stolen = Entry(Stolen, "07", 500);
+
+        Assert.Contains("after today", Only(PropertyFindings(burglary,
+            [stolen, Entry(Recovered, "07", 300, on: new DateOnly(2026, 11, 27))], incidentDate: IncidentDay), "305").Message);
+
+        None(PropertyFindings(burglary, [stolen, Entry(Recovered, "07", 300, on: new DateOnly(2026, 11, 26))], incidentDate: IncidentDay));
+    }
+
+    [Fact]
+    public void Error306_dosage_units_and_plants_of_one_drug_type_are_a_duplicate()
+    {
+        var (drugCase, _) = IncidentWith(("35A", "C"));
+        // K Other Hallucinogens: plants are allowed (367), and dosage units do not warn (1316).
+        var pills = Entry(Seized, "10", drugs: [new("K", 10m, "DU")]);
+        var plants = Entry(Seized, "10", drugs: [new("K", 15m, "NP")]);
+
+        var finding = Only(PropertyFindings(drugCase, [pills, plants]), "306");
+        Assert.Equal(pills.InvolvementId, finding.ItemId);
+        Assert.Equal($"Seized, 10 Drugs/Narcotics: items {pills.ItemNumber} and {plants.ItemNumber}", finding.ItemLabel);
+        Assert.Contains("dosage units (DU) and plants (NP)", finding.Message);
+
+        // Weight and plants are two measurement categories, which 306 allows.
+        None(PropertyFindings(drugCase, [Entry(Seized, "10", drugs: [new("K", 5m, "LB")]), plants]));
+    }
+
+    [Fact]
+    public void Error306_an_unknown_drug_type_is_reported_only_once()
+    {
+        var (drugCase, _) = IncidentWith(("35A", "C"));
+        var powder = Entry(Seized, "10", drugs: [new("U", 5m, "GM")]);
+        var pills = Entry(Seized, "10", drugs: [new("U", 20m, "DU")]);
+
+        var finding = Only(PropertyFindings(drugCase, [powder, pills]), "306");
+        Assert.Equal(powder.InvolvementId, finding.ItemId);
+        Assert.Contains("NIBRS takes U only once", finding.Message);
+
+        None(PropertyFindings(drugCase, [powder, Entry(Seized, "10", drugs: [new("U", 2m, "GM")])]));
+    }
+
+    // ---------------------------------------------------------------------
+    // 351, 358, 387, 390 and 392 (PR 4b)
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void Error351_a_value_of_zero_only_for_the_fbis_zero_value_descriptions_and_77()
+    {
+        var (burglary, _) = IncidentWith(("220", "C"));
+        var laptop = Entry(Stolen, "07", 0);
+
+        var finding = Only(PropertyFindings(burglary, [laptop]), "351");
+        Assert.Equal(laptop.InvolvementId, finding.ItemId);
+
+        // 77 may be $0, and a card is reported at $0 whatever was recorded (D3).
+        None(PropertyFindings(burglary, [Entry(Stolen, "77", 0), Entry(Stolen, "09", 250)]));
+    }
+
+    [Fact]
+    public void Error358_a_completed_motor_vehicle_theft_needs_a_stolen_vehicle()
+    {
+        var (vehicleTheft, offenses) = IncidentWith(("240", "C"));
+
+        var finding = Only(PropertyFindings(vehicleTheft, [Entry(Stolen, "38", 300)]), "358");
+        Assert.Equal(offenses[0].Id, finding.ItemId);
+        Assert.Contains("23F or 23G", finding.Message);
+
+        None(PropertyFindings(vehicleTheft, [Entry(Stolen, "03", 9_000), Entry(Stolen, "38", 300)]));
+
+        // An attempted 240 reports no vehicle count, beside a completed theft of parts; the FBI asks it only of C, so not of an
+        // unfounded 240 either.
+        var (parts, _) = IncidentWith(("240", "A"), ("23G", "C"));
+        None(PropertyFindings(parts, [Entry(Stolen, "38", 300)]));
+        var (unfounded, _) = IncidentWith(("240", "U"));
+        None(PropertyFindings(unfounded, [Entry(Stolen, "38", 300)]));
+    }
+
+    [Fact]
+    public void Error387_seized_drug_equipment_needs_a_35b_beside_a_lone_35a()
+    {
+        var (drugCase, _) = IncidentWith(("35A", "C"));
+        var pipe = Entry(Seized, "11", 20);
+
+        var finding = Only(PropertyFindings(drugCase, [Entry(Seized, "10", drugs: Marijuana), pipe]), "387");
+        Assert.Equal(pipe.InvolvementId, finding.ItemId);
+        Assert.Contains("35B Drug Equipment Violation", finding.Message);
+
+        var (both, _) = IncidentWith(("35A", "C"), ("35B", "C"));
+        None(PropertyFindings(both, [Entry(Seized, "10", drugs: Marijuana), pipe]));
+    }
+
+    [Fact]
+    public void Error387_seized_drugs_need_a_35a_beside_a_lone_35b()
+    {
+        var (equipmentCase, _) = IncidentWith(("35B", "C"));
+        var pipe = Entry(Seized, "11", 20);
+        var drugs = Entry(Seized, "10", 40);
+
+        var finding = Only(PropertyFindings(equipmentCase, [pipe, drugs]), "387");
+        Assert.Equal(drugs.InvolvementId, finding.ItemId);
+        Assert.Contains("35A Drug/Narcotic Violation", finding.Message);
+
+        None(PropertyFindings(equipmentCase, [pipe]));
+
+        // Another offense that involves property bypasses the edit.
+        var (withBurglary, _) = IncidentWith(("35B", "C"), ("220", "C"));
+        None(PropertyFindings(withBurglary, [pipe, drugs, Entry(Stolen, "07", 500)]));
+    }
+
+    [Fact]
+    public void Error390_a_description_illogical_for_every_listed_offense()
+    {
+        var (shoplifting, _) = IncidentWith(("23C", "C"));
+        var car = Entry(Stolen, "03", 5_000);
+
+        var finding = Only(PropertyFindings(shoplifting, [car]), "390");
+        Assert.Equal(car.InvolvementId, finding.ItemId);
+        Assert.Contains("240 Motor Vehicle Theft", finding.Message);
+
+        None(PropertyFindings(shoplifting, [Entry(Stolen, "07", 500)]));
+
+        // Logical for one listed offense (a car taken from a garage in a burglary): accepted.
+        var (withBurglary, _) = IncidentWith(("23C", "C"), ("220", "C"));
+        None(PropertyFindings(withBurglary, [car]));
+    }
+
+    /// <summary>Rows of Table 3-28 for each group of offenses, with a code the group's row does not list.</summary>
+    [Theory]
+    [InlineData("220", "29", true)]
+    [InlineData("220", "03", false)]
+    [InlineData("240", "35", true)]
+    [InlineData("23A", "04", true)]
+    [InlineData("23A", "66", true)]
+    [InlineData("23B", "78", true)]
+    [InlineData("23C", "04", false)]
+    [InlineData("23C", "39", true)]
+    [InlineData("23D", "37", true)]
+    [InlineData("23E", "05", true)]
+    [InlineData("23F", "34", true)]
+    [InlineData("23G", "30", true)]
+    [InlineData("23D", "39", false)]
+    [InlineData("23H", "28", true)]
+    [InlineData("23H", "29", false)]
+    public void Error390_follows_table_3_28_for_each_listed_offense(string offense, string code, bool illogical)
+    {
+        var (incident, _) = IncidentWith((offense, "C"));
+
+        Assert.Equal(illogical, PropertyFindings(incident, [Entry(Stolen, code, 100)]).Any(f => f.ErrorNumber == "390"));
+    }
+
+    [Fact]
+    public void Error390_is_bypassed_by_a_property_offense_the_table_does_not_list_and_reads_recovered_property_too()
+    {
+        var (withEmbezzlement, _) = IncidentWith(("23H", "C"), ("270", "C"));
+        None(PropertyFindings(withEmbezzlement, [Entry(Stolen, "03", 5_000)]));
+
+        // A crime against society beside the larceny does not bypass it.
+        var (withDrugs, _) = IncidentWith(("23H", "C"), ("35A", "C"));
+        var recovered = Entry(Recovered, "03", 4_000, on: new DateOnly(2026, 6, 20));
+        var findings = PropertyFindings(withDrugs, [Entry(Stolen, "03", 5_000), recovered, Entry(Seized, "10", drugs: Marijuana)]);
+        Assert.Equal(["390", "390"], findings.Select(f => f.ErrorNumber));
+        Assert.Contains(findings, f => f.ItemId == recovered.InvolvementId);
+    }
+
+    [Fact]
+    public void Error392_a_35a_with_no_drugs_seized_reports_the_drug_types_involved()
+    {
+        var (drugCase, offenses) = IncidentWith(("35A", "C"));
+        drugCase.SetOffensePropertyLoss(offenses[0].Id, "1", null, Context);
+
+        var finding = Only(PropertyFindings(drugCase, []), "392");
+        Assert.Equal(offenses[0].Id, finding.ItemId);
+        Assert.Contains("Add them to the offense's answer", finding.Message);
+
+        drugCase.SetOffensePropertyLoss(offenses[0].Id, "1", ["E"], Context);
+        None(PropertyFindings(drugCase, []));
+    }
+
+    [Fact]
+    public void Error392_counts_the_derived_none_and_not_a_35a_beside_another_offense()
+    {
+        // The derived None of an attempted 35A (D9) is a None the FBI reads: the officer is asked to answer it.
+        var (attempt, _) = IncidentWith(("35A", "A"));
+        Assert.Contains("Answer None on the offense", Only(PropertyFindings(attempt, []), "392").Message);
+
+        // The FBI's exception: another offense of any kind, here an assault.
+        var (withAssault, offenses) = IncidentWith(("35A", "C"), ("13B", "C"));
+        withAssault.SetOffensePropertyLoss(offenses[0].Id, "1", null, Context);
+        None(PropertyFindings(withAssault, []));
+    }
+
+    // ---------------------------------------------------------------------
+    // The warnings (PR 4b)
+    // ---------------------------------------------------------------------
+
+    private static void Warns(List<NibrsFinding> findings, string number, Guid itemId)
+    {
+        var finding = Only(findings, number);
+        Assert.Equal((NibrsFindingSeverity.Warning, itemId), (finding.Severity, finding.ItemId));
+    }
+
+    [Fact]
+    public void Warning1302_burned_77_other_at_10000_or_more()
+    {
+        var (arson, _) = IncidentWith(("200", "C"));
+        var other = Entry("2", "77", 12_000);
+
+        Warns(PropertyFindings(arson, [other]), "1302", other.InvolvementId);
+        None(PropertyFindings(arson, [Entry("2", "77", 9_999)]));
+    }
+
+    [Fact]
+    public void Warning1304_an_aircraft_stolen_in_a_larceny()
+    {
+        var (larceny, _) = IncidentWith(("23H", "C"));
+        var aircraft = Entry(Stolen, "01", 50_000);
+
+        Warns(PropertyFindings(larceny, [aircraft]), "1304", aircraft.InvolvementId);
+
+        var (robbery, _) = IncidentWith(("120", "C"));
+        None(PropertyFindings(robbery, [aircraft]));
+
+        // Where 390 already rejects the description (an aircraft cannot be shoplifted), the warning is left out.
+        var (shoplifting, _) = IncidentWith(("23C", "C"));
+        Only(PropertyFindings(shoplifting, [aircraft]), "390");
+    }
+
+    [Fact]
+    public void Warning1305_improbable_property_from_a_coin_operated_machine()
+    {
+        var (coinMachine, _) = IncidentWith(("23E", "C"));
+        var gun = Entry(Stolen, "13", 300);
+
+        Warns(PropertyFindings(coinMachine, [gun]), "1305", gun.InvolvementId);
+        None(PropertyFindings(coinMachine, [Entry(Stolen, "20", 50)]));
+    }
+
+    [Fact]
+    public void Warning1306_a_structure_stolen_in_a_larceny()
+    {
+        var (larceny, _) = IncidentWith(("23H", "C"));
+        var shed = Entry(Stolen, "31", 4_000);
+
+        Warns(PropertyFindings(larceny, [shed]), "1306", shed.InvolvementId);
+
+        // 34 Storage is not on the warning's list.
+        None(PropertyFindings(larceny, [Entry(Stolen, "34", 4_000)]));
+
+        // Where 390 already rejects the structure (23E's row), neither 1305 nor 1306 is added.
+        var (coinMachine, _) = IncidentWith(("23E", "C"));
+        Only(PropertyFindings(coinMachine, [shed]), "390");
+    }
+
+    [Fact]
+    public void Warning1308_more_than_five_vehicles_stolen()
+    {
+        var (vehicleTheft, _) = IncidentWith(("240", "C"));
+        var cars = Enumerable.Range(0, 6).Select(_ => Entry(Stolen, "03", 9_000)).ToArray();
+
+        Warns(PropertyFindings(vehicleTheft, cars), "1308", cars[0].InvolvementId);
+        None(PropertyFindings(vehicleTheft, cars[..5]));
+    }
+
+    [Fact]
+    public void Warning1310_credit_cards_stolen_beside_26b()
+    {
+        var (fraud, _) = IncidentWith(("26B", "C"));
+        var card = Entry(Stolen, "09", 0);
+
+        Warns(PropertyFindings(fraud, [card]), "1310", card.InvolvementId);
+        None(PropertyFindings(fraud, [Entry(Stolen, "20", 400)]));
+    }
+
+    [Fact]
+    public void Warning1312_radios_tvs_and_vcrs_in_a_theft_from_a_motor_vehicle()
+    {
+        var (fromVehicle, _) = IncidentWith(("23F", "C"));
+        var radio = Entry(Stolen, "26", 300);
+
+        Warns(PropertyFindings(fromVehicle, [radio]), "1312", radio.InvolvementId);
+        None(PropertyFindings(fromVehicle, [Entry(Stolen, "38", 300)]));
+    }
+
+    [Fact]
+    public void Warning1314_a_35b_of_possessing_with_no_property_seized()
+    {
+        var possessing = Create();
+        var equipment = possessing.AddOffense("35B", Offense(activities: ["P"]), Context);
+        possessing.SetOffensePropertyLoss(equipment.Id, "1", null, Context);
+
+        Warns(PropertyFindings(possessing, []), "1314", equipment.Id);
+
+        var consuming = Create();
+        var used = consuming.AddOffense("35B", Offense(activities: ["U"]), Context);
+        consuming.SetOffensePropertyLoss(used.Id, "1", null, Context);
+        None(PropertyFindings(consuming, []));
+
+        // The None is another offense's (drugs flushed) and the pipe is seized: what P typically goes with is reported.
+        var both = Create();
+        var drugs = both.AddOffense("35A", Offense(), Context);
+        both.AddOffense("35B", Offense(activities: ["P"]), Context);
+        both.SetOffensePropertyLoss(drugs.Id, "1", ["E"], Context);
+        None(PropertyFindings(both, [Entry(Seized, "11", 20)]));
+    }
+
+    [Fact]
+    public void Warning1316_crack_cocaine_or_marijuana_in_dosage_units()
+    {
+        var (drugCase, _) = IncidentWith(("35A", "C"));
+        var rocks = Entry(Seized, "10", drugs: [new("A", 3m, "DU")]);
+
+        Warns(PropertyFindings(drugCase, [rocks]), "1316", rocks.InvolvementId);
+        None(PropertyFindings(drugCase, [Entry(Seized, "10", drugs: [new("A", 2m, "GM"), new("H", 4m, "DU")])]));
+    }
+
+    [Fact]
+    public void Warning1317_every_property_offense_unfounded_and_property_recovered()
+    {
+        var stolen = Entry(Stolen, "07", 500);
+        var recovered = Entry(Recovered, "07", 300, on: new DateOnly(2026, 6, 20));
+
+        var (unfounded, _) = IncidentWith(("23F", "U"));
+        Warns(PropertyFindings(unfounded, [stolen, recovered]), "1317", recovered.InvolvementId);
+
+        var (completed, _) = IncidentWith(("23F", "U"), ("220", "C"));
+        None(PropertyFindings(completed, [stolen, recovered]));
+    }
+
+    [Fact]
+    public void Warning1318_a_drug_equipment_violation_with_property_seized_at_1()
+    {
+        var (equipmentCase, _) = IncidentWith(("35B", "C"));
+        var pipe = Entry(Seized, "11", unknown: true);
+
+        Warns(PropertyFindings(equipmentCase, [pipe]), "1318", pipe.InvolvementId);
+        None(PropertyFindings(equipmentCase, [Entry(Seized, "11", 20)]));
+
+        // 88 Pending Inventory is always reported at $1 (D3): no value recorded on the items can change it.
+        None(PropertyFindings(equipmentCase, [Entry(Seized, "88", 500)]));
+    }
+
+    [Fact]
+    public void Warning1342_a_value_of_1000000_or_more()
+    {
+        var (burglary, _) = IncidentWith(("220", "C"));
+        var painting = Entry(Stolen, "77", 1_000_000);
+
+        Warns(PropertyFindings(burglary, [painting]), "1342", painting.InvolvementId);
+        None(PropertyFindings(burglary, [Entry(Stolen, "77", 999_999)]));
+    }
+
+    [Fact]
+    public void Warning1343_a_280_and_a_240_with_a_vehicle_recovered_and_none_stolen()
+    {
+        var (incident, _) = IncidentWith(("280", "C"), ("240", "C"));
+        var car = Entry(Recovered, "03", 5_000, on: new DateOnly(2026, 6, 20));
+
+        // 073 reports the count beside it, as the FBI's would (DE 19 is 1, DE 18 blank).
+        var findings = PropertyFindings(incident, [car]);
+        Assert.Equal(["073", "1343"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Equal(car.InvolvementId, Assert.Single(findings, f => f.ErrorNumber == "1343").ItemId);
+
+        None(PropertyFindings(incident, [Entry(Stolen, "03", 9_000), car]));
     }
 }
