@@ -90,12 +90,20 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         var amendmentId = await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft the DA noted."));
 
+        // Roadmap 1.10N, D16: the drug types reported first decide what the report says past three drug entries, so the
+        // choice alone is the amendment's first change, with no exemption.
+        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E", "A"]));
+        await using (var first = CreateDb())
+        {
+            var afterChoice = await first.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+            Assert.NotNull(Assert.Single(afterChoice.Amendments).FirstChangedAtUtc);
+            Assert.True(afterChoice.ChangedAfterApproval);
+        }
+
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
         // Roadmap 1.10N, D16: no exemption for the property answer, which is what the report says.
         await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1", null));
-        // Nor for the drug types reported first, which decide what the report says past three drug entries.
-        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E", "A"]));
 
         await using var db = CreateDb();
         var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);

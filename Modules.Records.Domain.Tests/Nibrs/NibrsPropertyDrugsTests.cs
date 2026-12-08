@@ -219,6 +219,16 @@ public sealed class NibrsPropertyDrugsTests
     }
 
     [Fact]
+    public void D6_two_drug_types_in_four_entries_also_report_x()
+    {
+        // Past three entries X is reported whatever the number of drug types: one drug in weight, capacity and units and
+        // another in weight cannot fit three occurrences either (the reading of open question 5, put to DPS with it).
+        NibrsPropertyEntry[] entries = [Drugs(Line("A", 1m, "GM"), Line("A", 2m, "ML"), Line("A", 3m, "DU")), Drugs(Line("B", 4m, "GM"))];
+
+        Assert.Equal("A 1.000 GM | A 2.000 ML | X - -", Show(Assert.Single(Build(DrugCase(), NibrsDrugPriorities.National, entries)).Drugs));
+    }
+
+    [Fact]
     public void D7_a_chosen_drug_type_with_two_entries_takes_both_places_weight_first()
     {
         // Three drug types in four entries (marijuana in plants and in pounds): three occurrences cannot hold four entries,
