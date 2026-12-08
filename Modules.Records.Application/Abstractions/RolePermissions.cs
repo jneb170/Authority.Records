@@ -97,6 +97,9 @@ public static partial class RolePermissions
     [
         .. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
         Permissions.RecordsRoute,
+        // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
+        // alone, restricted access, kept apart from administration as release.issue is.
+        Permissions.NibrsSubmit,
         // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
         Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
         .. WarrantDesk, Permissions.WarrantConfidential,
@@ -263,7 +266,11 @@ public static partial class RolePermissions
         // split (D15).
         Permissions.EvidenceCustody,
         Permissions.EvidenceApproveDisposition,
-        Permissions.EvidenceHold);
+        Permissions.EvidenceHold,
+        // The monthly NIBRS submission (roadmap 1.15, D23): its file holds the reportable data of every record of the month,
+        // juvenile, sensitive and internal ones included, so the permission that reaches it is kept apart from
+        // administration, as release.issue is.
+        Permissions.NibrsSubmit);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)

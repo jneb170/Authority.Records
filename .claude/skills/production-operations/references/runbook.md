@@ -492,7 +492,10 @@ it; the audit trail keeps the role's earlier changes. Deleting the row of a role
 An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
 took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
-log names each) is restored this way if the agency asks.
+log names each) is restored this way if the agency asks. Likewise an agency whose Records or records supervisor role was
+edited before roadmap 1.15 PR 3 gets `nibrs.submit` (the monthly NIBRS submission) from the start-up step
+`EditedRecordsRoleNibrsSubmitGrant`, once, where the role holds `nibrs.report` and the agency never took `nibrs.submit`
+off it.
 
 ## When something is wrong
 

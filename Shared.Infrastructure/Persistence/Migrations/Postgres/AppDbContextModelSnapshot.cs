@@ -7430,6 +7430,351 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("NibrsReportStates", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AcceptedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AcceptedWithWarningsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DeleteCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("DiscardedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DiscardedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("FileDownloadedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FileLineCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FileSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("HeldCount")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ItemChanges")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("NewReportCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Ori")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
+
+                    b.Property<int>("PendingCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PreparedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PreparedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RejectedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReplacementCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReportingMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReportingYear")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ReportsCargoTheft")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("ResponseCount")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SentByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("SentOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StateReference")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("WithdrawnAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("WithdrawnByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ZeroReportRequested")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NibrsSubmissions_AgencyId_Unsent")
+                        .HasFilter("\"Status\" IN ('Preparing', 'Prepared')");
+
+                    b.HasIndex("AgencyId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("AgencyId", "ReportingYear", "ReportingMonth");
+
+                    b.ToTable("NibrsSubmissions", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionResponse", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("HasEndingRecord")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Length")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LoadedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("LoadedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("MatchedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("UnmatchedCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmissionId", "LoadedAtUtc");
+
+                    b.HasIndex("SubmissionId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live")
+                        .HasFilter("\"RemovedAtUtc\" IS NULL");
+
+                    b.ToTable("NibrsSubmissionResponses", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DataElement")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("ResponseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ResponseLine")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReturnedNumber")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("SegmentLevel")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("SubmissionRecordNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ValueInError")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResponseId");
+
+                    b.HasIndex("SubmissionId", "ItemId");
+
+                    b.ToTable("NibrsSubmissionResults", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionStoredFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Length")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmissionId")
+                        .IsUnique();
+
+                    b.ToTable("NibrsSubmissionFiles", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.OrgUnit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11703,6 +12048,142 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("SupplementReviews");
 
                     b.Navigation("SupplementWriters");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmission", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.NibrsSubmissionItem", "Items", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Action")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<Guid>("AgencyId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ContributingRecords")
+                                .HasColumnType("text");
+
+                            b1.Property<DateOnly?>("DeleteDate")
+                                .HasColumnType("date");
+
+                            b1.Property<int?>("DeleteLine")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("DeleteNumber")
+                                .HasMaxLength(50)
+                                .HasColumnType("character varying(50)");
+
+                            b1.Property<string>("DeleteOri")
+                                .HasMaxLength(9)
+                                .HasColumnType("character varying(9)");
+
+                            b1.Property<string>("Fingerprint")
+                                .HasMaxLength(80)
+                                .HasColumnType("character varying(80)");
+
+                            b1.Property<int?>("FirstLine")
+                                .HasColumnType("integer");
+
+                            b1.Property<bool>("Held")
+                                .HasColumnType("boolean");
+
+                            b1.Property<int>("HeldRuleCount")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("HeldRules")
+                                .HasMaxLength(250)
+                                .HasColumnType("character varying(250)");
+
+                            b1.Property<string>("HoldReasons")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<Guid>("JurisdictionId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int?>("LastLine")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<DateTime?>("OutcomeAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("OutcomeResponseId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("OutcomeSource")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("PriorOutcome")
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<DateTime?>("PriorOutcomeAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("PriorOutcomeResponseId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("PriorOutcomeSource")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("Projection")
+                                .HasColumnType("text");
+
+                            b1.Property<int?>("ProjectionVersion")
+                                .HasColumnType("integer");
+
+                            b1.Property<bool>("RejectedAfterAcceptance")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("ReportNumber")
+                                .HasMaxLength(50)
+                                .HasColumnType("character varying(50)");
+
+                            b1.Property<DateTime?>("ReportStateUpdatedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<string>("ReportType")
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<Guid?>("SourceId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("SourceKind")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<long?>("SourceRecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.Property<Guid>("SubmissionId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("SubmissionId");
+
+                            b1.HasIndex("AgencyId", "SourceKind", "SourceId");
+
+                            b1.ToTable("NibrsSubmissionItems", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("SubmissionId");
+                        });
+
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Personnel", b =>

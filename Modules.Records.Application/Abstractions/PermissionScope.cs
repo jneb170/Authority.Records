@@ -110,6 +110,9 @@ public static class PermissionScopes
                                     + "record's read scope, so a scope on it would only compete with that one.",
         [Permissions.RecordsExport] = "an export holds the rows of a list the user already sees, which the read scope of each "
                                       + "record's type narrows.",
+        // Roadmap 1.15, D23: NIBRS reporting is complete or it is wrong, so a submission cut to part of the agency would
+        // under-report.
+        [Permissions.NibrsSubmit] = "it acts on the agency's whole monthly submission.",
     };
 
     private static readonly IReadOnlyList<PermissionScope> UnitDivisionAgency =

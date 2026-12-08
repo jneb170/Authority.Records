@@ -73,7 +73,7 @@ public static class EditedRoleEvidenceGrant
         => OneTimeDataStep.RunAsync(services, logger, StepKey, "Giving edited roles the evidence permissions (roadmap 1.11 PR 2)",
             async (db, tenant, ct) =>
             {
-                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, KeptApart);
+                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, notWith: KeptApart);
                 foreach (var (role, added) in granted)
                     logger.LogWarning(
                         "Gave {Permissions} to the edited {Role} role of agency {AgencyId} (roadmap 1.11 PR 2).",

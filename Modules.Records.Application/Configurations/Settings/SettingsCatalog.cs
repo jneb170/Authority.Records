@@ -50,6 +50,16 @@ public static class SettingsCatalog
     private static string Trim(string value) => value.Trim();
 
     /// <summary>
+    /// The first day of the latest month that is the current month anywhere (UTC+14), for a setting that may not name a later
+    /// month: the catalog's checks have no agency clock, so no agency is refused its own current month.
+    /// </summary>
+    private static DateOnly LatestCurrentMonth()
+    {
+        var latest = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(14));
+        return new DateOnly(latest.Year, latest.Month, 1);
+    }
+
+    /// <summary>
     /// The pseudonym notice's default (roadmap 1.19 PR 6, D26): the state's pseudonym law where one is on file
     /// (<see cref="StateProfile.VictimPseudonymLawName"/>), then a reminder not to put the victim's identity back. No
     /// state's law is named for an agency outside it.
@@ -141,6 +151,13 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultNibrsReportsCargoTheft,
             ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
             Check = ChoiceCheck(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.YesNo),
+            // Roadmap 1.15, D8: once an agency sent a file whose Administrative Segment carries DE 2A (0088), every later one
+            // must (errors 178, 284 and 584), and 0088 needs DE 2A on the cargo theft offenses (122).
+            CheckForAgency = (v, ctx) => v == NibrsSettings.No && ctx.NibrsCargoTheftLocked
+                ? "NibrsReportsCargoTheft can't be set to No: this agency sent, or has ready to send, NIBRS submissions that report " +
+                  "cargo theft, and once an agency does, every later Administrative Segment must too (FBI error 178). A prepared " +
+                  "submission not yet sent can be discarded first."
+                : null,
         },
         new()
         {
@@ -1267,6 +1284,62 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultCourtOrderTargetDays.ToString(),
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
+        },
+
+        // ---- NIBRS submission (roadmap 1.15, Documents/specs/1.15-nibrs-submission.md, "Settings") ----
+        new()
+        {
+            Key = ConfigurationKeys.NibrsSubmissionStartMonth,
+            // This agency's own history, as its ORI is: a file from another agency must not move the month from which this
+            // one reports (D21), so it is never exported and an import leaves it as it is.
+            IdentifiesAgency = true,
+            Area = SettingAreas.NibrsSubmission,
+            Title = "First month reported to NIBRS from here",
+            Description = "The month, written YYYY-MM, from which the agency reports NIBRS through Authority.Records. No report dated " +
+                          "before it is sent: an agency begins NIBRS submissions on the first day of a month and must not report data " +
+                          "for months before it (FBI NIBRS User Manual 5.1). An agency moving from another RMS starts with the month " +
+                          "after the last one that system sent. Preparing a submission is refused until it is set.",
+            Kind = SettingKind.Text,
+            MaxLength = 7,
+            UnsetMeans = "Not set: preparing a NIBRS submission is refused until it is set.",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !NibrsSettings.TryParseStartMonth(v, out var first)
+                ? $"NibrsSubmissionStartMonth is a month written YYYY-MM, from {NibrsSettings.FirstStartYear}-01, for example 2027-01."
+                : first > LatestCurrentMonth()
+                    ? "NibrsSubmissionStartMonth can't be after the current month."
+                    : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsHoldReportsWithErrors,
+            Area = SettingAreas.NibrsSubmission,
+            Title = "Hold back reports with NIBRS errors",
+            Description = "Yes: a report the NIBRS check finds an error in stays out of the month's submission until it is corrected, " +
+                          "so the agency's error rate stays under the FBI's 4 percent (NIBRS User Manual 5.2). No: it is sent, and the " +
+                          "state program's edits decide; some state programs prefer this while an agency tests its submissions. A " +
+                          "report the file cannot carry is held either way, and warnings never hold a report.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NibrsSettings.Yes, "Yes"), (NibrsSettings.No, "No")),
+            DefaultFor = _ => ConfigurationKeys.DefaultNibrsHoldReportsWithErrors,
+            ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.NibrsHoldReportsWithErrors, NibrsSettings.YesNo),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsSubmissionDueDay,
+            Area = SettingAreas.NibrsSubmission,
+            Title = "NIBRS submission due by day",
+            Description = "The day of the following month by which the agency aims to have sent a month's NIBRS submission: after it, " +
+                          "the month shows as due. The agency's own target, not a deadline the state program sets; confirm the " +
+                          "state program's schedule.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinNibrsSubmissionDueDay,
+            Maximum = ConfigurationKeys.MaxNibrsSubmissionDueDay,
+            DefaultFor = _ => ConfigurationKeys.DefaultNibrsSubmissionDueDay.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinNibrsSubmissionDueDay, ConfigurationKeys.MaxNibrsSubmissionDueDay,
+                $"NibrsSubmissionDueDay must be a whole number between {ConfigurationKeys.MinNibrsSubmissionDueDay} and {ConfigurationKeys.MaxNibrsSubmissionDueDay}."),
         },
 
         // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----

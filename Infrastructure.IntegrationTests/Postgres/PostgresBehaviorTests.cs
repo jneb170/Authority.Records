@@ -104,6 +104,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal(filtered, partial);
     }
 
+    private const string UnsentNibrsSubmission =
+        "((\"Status\")::text = ANY ((ARRAY['Preparing'::character varying, 'Prepared'::character varying])::text[]))";
+
     [PostgresFact]
     public void EachPartialIndex_CoversTheRowsItIsMeantTo()
     {
@@ -138,6 +141,11 @@ public sealed class PostgresBehaviorTests : IDisposable
         // (roadmap 1.4 PR 5a).
         Assert.Equal("(\"ChainSequence\" IS NOT NULL)", predicates["IX_AuditTrailEntries_ChainId_ChainSequence"]);
         Assert.Equal("(\"ChainSequence\" IS NULL)", predicates["IX_AuditTrailEntries_Unsealed"]);
+        // One unsent NIBRS submission per agency, preparing or prepared; failed, discarded, sent, withdrawn and closed ones
+        // are kept beside it (roadmap 1.15, D17).
+        Assert.Equal(UnsentNibrsSubmission, predicates["IX_NibrsSubmissions_AgencyId_Unsent"]);
+        // A live response's place is unique; removed ones keep theirs beside it (roadmap 1.15).
+        Assert.Equal("(\"RemovedAtUtc\" IS NULL)", predicates["IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -155,6 +163,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"UnitId\" IS NOT NULL)",
             "(\"ChainSequence\" IS NOT NULL)",
             "(\"ChainSequence\" IS NULL)",
+            UnsentNibrsSubmission,
+            "(\"RemovedAtUtc\" IS NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

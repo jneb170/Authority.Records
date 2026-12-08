@@ -52,7 +52,12 @@ logged in the output log, `RecordOutput`), `records.pseudonym` for recording a v
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
 module `court-orders`; Records holds all four and nobody else does, the administrator included: all four are
-restricted access, because the register names people a court has ordered the agency to forget or to shield), `case.read`,
+restricted access, because the register names people a court has ordered the agency to forget or to shield),
+`nibrs.report` (record the state's acceptance or deletion of a NIBRS report, the work queue) and `nibrs.submit` (the
+monthly NIBRS submission: prepare, download, send, load the state's responses; 1.15 PR 3; restricted access and
+agency-wide only, since the file carries every reported record's data whoever may open it; held by Records and the
+records supervisor, and given once to edited records roles holding `nibrs.report` by the start-up step
+`EditedRecordsRoleNibrsSubmitGrant`), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin

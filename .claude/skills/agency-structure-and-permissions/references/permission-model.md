@@ -50,7 +50,7 @@ extend it in the same change that adds a feature.
 | `record.seal`, `record.expunge` | Carry out a court order |
 | `release.prepare`, `release.approve` | Redact and release to the public |
 | `report.run`, `export.bulk` | Statistical reports; bulk data export |
-| `state-reporting.submit` | Build and send NIBRS and other state submissions |
+| `state-reporting.submit` | Build and send NIBRS and other state submissions (in Authority.Records, `nibrs.submit`, roadmap 1.15: restricted access, agency-wide only) |
 | `lock.override` | Take over another user's record lock |
 | `audit.read` | View the audit trail |
 | `admin.users`, `admin.roles`, `admin.picklists`, `admin.charges`, `admin.org`, `admin.config` | Agency administration, each separately grantable |

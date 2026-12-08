@@ -233,6 +233,75 @@ public sealed class DefaultRoleSetStepsTests
         Assert.Equal(rowsBefore + 5, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
     }
 
+    // ---- nibrs.submit for edited records roles (roadmap 1.15) ----
+
+    [Fact]
+    public async Task On_SQLite_edited_records_roles_gain_nibrs_submit_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsNibrsSubmitAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_records_roles_gain_nibrs_submit_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsNibrsSubmitAsync(h);
+    }
+
+    private static async Task GrantsNibrsSubmitAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        // Edited before 1.15 (lists of the time): the Records and records supervisor roles that report NIBRS get it.
+        var records = await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["incident.read", "nibrs.report", "records.read"], Before);
+        var recordsSupervisor = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.RecordsSupervisor,
+            ["incident.read", "nibrs.report", "records.read"], Before);
+        // A records role the agency took NIBRS reporting off gets nothing; nor does any other role.
+        var noNibrs = await EditAsync(h, jurisdiction, Guid.NewGuid(), RoleNames.Records, ["incident.read", "records.read"], Before);
+        var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "admin.users", "nibrs.report"], Before);
+        // One holding nibrs.report only for its unit is not given agency-wide nibrs.submit: a warning names it.
+        var narrowedAgency = Guid.NewGuid();
+        var narrowed = await EditAsync(h, jurisdiction, narrowedAgency, RoleNames.Records, ["incident.read", "nibrs.report@unit", "records.read"], Before);
+        // Taken off on the Roles page: left without it.
+        var strippedAgency = Guid.NewGuid();
+        var stripped = await EditAsync(h, jurisdiction, strippedAgency, RoleNames.Records, ["incident.read", "nibrs.report", "nibrs.submit"], Before);
+        await EditAsync(h, jurisdiction, strippedAgency, RoleNames.Records, ["incident.read", "nibrs.report"], Before);
+
+        var before = await RolesAsync(h);
+        var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        var log = await RunAsync(h, EditedRecordsRoleNibrsSubmitGrant.RunAsync);
+        Assert.Single(log.Warnings, w => w.Contains(strippedAgency.ToString()) && w.Contains("took it off"));
+        Assert.Single(log.Warnings, w => w.Contains(narrowedAgency.ToString()) && w.Contains("narrower scope"));
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal("incident.read nibrs.report nibrs.submit records.read", after[records]);
+        Assert.Equal("incident.read nibrs.report nibrs.submit records.read", after[recordsSupervisor]);
+        foreach (var unchanged in new[] { noNibrs, admin, stripped, narrowed })
+            Assert.Equal(before.Single(r => r.Id == unchanged).Permissions, after[unchanged]);
+
+        // One change row by the system for each role changed, MAC'd and sealed without a break.
+        var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
+        Assert.Equal(new[] { records, recordsSupervisor }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.All(added, a =>
+        {
+            Assert.Null(a.UserId);
+            Assert.NotNull(a.RowMac);
+            Assert.Contains("nibrs.submit", a.Message);
+        });
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: a role the agency strips of it afterwards keeps it off.
+        await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["incident.read", "nibrs.report", "records.read"]);
+        await RunAsync(h, EditedRecordsRoleNibrsSubmitGrant.RunAsync);
+        Assert.Equal("incident.read nibrs.report records.read", (await RolesAsync(h)).Single(r => r.Id == records).Permissions);
+    }
+
     // ---- Evidence permissions for edited roles (roadmap 1.11 PR 2) ----
 
     [Fact]
