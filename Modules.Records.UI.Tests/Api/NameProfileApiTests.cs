@@ -168,8 +168,9 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
     {
         var agency = Guid.NewGuid();
         const string role = RoleNames.Records;
-        // Before anyone in the agency signs in, so the role's permissions are read fresh.
-        await host.SetAgencyRolePermissionsAsync(agency, role, [Permissions.RecordsRead, Permissions.NameWrite]);
+        // Before anyone in the agency signs in, so the role's permissions are read fresh. name.write is held only with
+        // name.read (D34, roadmap 1.3 PR 6); the role reads no location.
+        await host.SetAgencyRolePermissionsAsync(agency, role, [Permissions.RecordsRead, Permissions.NameRead, Permissions.NameWrite]);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var nameId = await CreatePersonAsync(officer);
         var home = await CreateLocationAsync(officer);
@@ -199,14 +200,11 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         // A location or business the name already has is not a new link: the writer adds it again under another type.
         await JsonAsync(await writer.PostAsync($"/api/v1/names/{nameId}/employers", new { employerName = "Acme again", employerNameId = business }));
 
-        // The ones already chosen stay: the writer corrects the dates and the occupation around them. Without
-        // name.read, the profile is not read back.
+        // The ones already chosen stay: the writer corrects the dates and the occupation around them.
         Assert.Equal(HttpStatusCode.OK, (await writer.PutAsync($"/api/v1/names/{nameId}/addresses/{address}",
             new { locationId = home, fromDate = "2021-05-01" })).StatusCode);
-        var kept = await JsonAsync(await writer.PutAsync($"/api/v1/names/{nameId}/employers/{employer}",
-            new { employerName = "Acme", employerNameId = business, occupation = "Clerk" }));
-        Assert.Equal(JsonValueKind.Null, kept.GetProperty("profile").ValueKind);
-        Assert.Equal(HttpStatusCode.Forbidden, (await writer.GetAsync($"/api/v1/names/{nameId}/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await writer.PutAsync($"/api/v1/names/{nameId}/employers/{employer}",
+            new { employerName = "Acme", employerNameId = business, occupation = "Clerk" })).StatusCode);
 
         // A location that is not there is the body's, not the route's: 422.
         Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(

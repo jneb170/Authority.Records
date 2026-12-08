@@ -6,6 +6,11 @@ namespace Modules.Records.Application.Abstractions;
 /// <see cref="RolePermissions"/>). Role names remain for assigning users, for settings that list roles, and for
 /// the jurisdiction-level <see cref="Super"/> role.
 /// </summary>
+/// <remarks>
+/// The keys are stored (Identity roles, <c>AgencyRoles.RoleName</c>, settings that list roles), so a key never changes once
+/// released; what people read is <see cref="DisplayName"/>. The thirteen agency roles are 1.3's default role set (PR 6,
+/// <c>Documents/specs/1.3-permissions-remaining.md</c>, "Default roles").
+/// </remarks>
 public static class RoleNames
 {
     public const string Super = "Super";
@@ -26,16 +31,70 @@ public static class RoleNames
     /// <summary>Crime analysts: view agency-wide, no writes. Reports and statistics come with 1.21.</summary>
     public const string Analyst = "Analyst";
 
+    /// <summary>Supervisors of investigations (1.3 PR 6): screen, assign and supervise cases, and work their unit's cases.</summary>
+    public const string InvestigationsSupervisor = "InvestigationsSupervisor";
+
+    /// <summary>
+    /// Records unit supervisors (1.3 PR 6): a records clerk's work, plus deleting and restoring incidents, arrests and
+    /// citations, and the sensitive and internal records a court order can reach (3.3 Q11).
+    /// </summary>
+    public const string RecordsSupervisor = "RecordsSupervisor";
+
+    /// <summary>Property and evidence technicians (1.3 PR 6): reads until the evidence custody permissions come with 1.11.</summary>
+    public const string EvidenceTechnician = "EvidenceTechnician";
+
+    /// <summary>
+    /// Internal affairs investigators (1.3 PR 6): see and write Internal records, and hold both <c>record.restrict</c> and
+    /// <c>restricted.internal</c>, so someone can lift Internal from a record (the owner's ruling of 6 December 2026).
+    /// </summary>
+    public const string InternalAffairs = "InternalAffairs";
+
+    /// <summary>Auditors (1.3 PR 6): read the audit log, with no record access.</summary>
+    public const string Auditor = "Auditor";
+
     /// <summary>
     /// Roles whose members can be made primary investigator on a case. Officers are included
     /// because a sergeant can assign follow-up back to the reporting officer, and at a small
-    /// agency that is the normal path; supervisors are included because they work cases too.
+    /// agency that is the normal path; supervisors are included because they work cases too, and investigations
+    /// supervisors because they work their unit's cases (1.3 PR 6).
     /// </summary>
-    public static readonly IReadOnlyList<string> CaseHolders = [Investigator, Officer, Supervisor];
+    public static readonly IReadOnlyList<string> CaseHolders = [Investigator, Officer, Supervisor, InvestigationsSupervisor];
 
     /// <summary>Every role, in the order they are seeded and listed in the admin UI.</summary>
-    public static readonly IReadOnlyList<string> All = [Super, Admin, Command, Supervisor, Officer, Investigator, Dispatcher, Records, Analyst];
+    public static readonly IReadOnlyList<string> All =
+    [
+        Super, Admin, Command, Supervisor, Officer, Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor,
+        EvidenceTechnician, InternalAffairs, Analyst, Auditor,
+    ];
 
     /// <summary>The roles an agency assigns and tailors: every one but the jurisdiction-level <see cref="Super"/>.</summary>
     public static readonly IReadOnlyList<string> Agency = All.Where(r => r != Super).ToArray();
+
+    /// <summary>
+    /// The agency roles that existed before the default role set (1.3 PR 6): the roles an agency with data keeps on their
+    /// legacy basis (D26, <see cref="RolePermissions.Legacy"/>). A role added later has no legacy.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BeforeDefaultRoleSet =
+        [Admin, Command, Supervisor, Officer, Investigator, Dispatcher, Records, Analyst];
+
+    private static readonly IReadOnlyDictionary<string, string> DisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Super] = "Platform administrator",
+        [Admin] = "Agency administrator",
+        [Command] = "Command staff",
+        [Supervisor] = "Patrol supervisor",
+        [Officer] = "Patrol officer",
+        [Investigator] = "Investigator",
+        [InvestigationsSupervisor] = "Investigations supervisor",
+        [Dispatcher] = "Dispatcher",
+        [Records] = "Records clerk",
+        [RecordsSupervisor] = "Records supervisor",
+        [EvidenceTechnician] = "Evidence technician",
+        [InternalAffairs] = "Internal affairs investigator",
+        [Analyst] = "Crime analyst",
+        [Auditor] = "Auditor",
+    };
+
+    /// <summary>What people read for <paramref name="role"/>; the key itself for a name that is not a role.</summary>
+    public static string DisplayName(string role) => DisplayNames.GetValueOrDefault(role, role);
 }

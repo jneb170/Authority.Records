@@ -27,6 +27,7 @@ public sealed class IncidentReopenRequestApiTests(ApiTestHost host) : IClassFixt
     public async Task An_officer_asks_and_a_supervisor_approves_which_reopens_the_report()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await ClosedReportAsync(officer, supervisor);
@@ -65,6 +66,7 @@ public sealed class IncidentReopenRequestApiTests(ApiTestHost host) : IClassFixt
     public async Task A_decline_needs_a_reason_and_keeps_the_report_closed()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
@@ -95,6 +97,7 @@ public sealed class IncidentReopenRequestApiTests(ApiTestHost host) : IClassFixt
     public async Task Refusals_name_their_code_and_another_agency_finds_nothing()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
@@ -135,6 +138,7 @@ public sealed class IncidentReopenRequestApiTests(ApiTestHost host) : IClassFixt
     public async Task The_allowed_actions_answer_as_the_commands_would()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await ClosedReportAsync(officer, supervisor);

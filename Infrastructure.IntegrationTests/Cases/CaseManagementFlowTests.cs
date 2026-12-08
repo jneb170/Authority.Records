@@ -99,7 +99,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         var incident = await CreateOpenIncidentAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var unassigned = await Send(new GetCasesQuery(CaseQueue.Unassigned));
         var row = Assert.Single(unassigned);
         Assert.Equal(incident.Id, row.IncidentId);
@@ -120,7 +120,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         await SetIntakeModeAsync(CaseIntakeModes.Manual);
         var incident = await CreateOpenIncidentAsync();
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.All)));
 
         await Send(new OpenCaseCommand(incident.Id));
@@ -145,7 +145,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
         await Send(new AssignCaseCommand(caseId, DetectiveB, null, "Workload"));
 
@@ -182,7 +182,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new AssignCaseCommand(caseId, Dispatcher, null, null)));
 
@@ -196,7 +196,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, null));
 
         ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
@@ -215,7 +215,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, null));
 
         // No arrest is linked, so "cleared by arrest" is refused.
@@ -231,7 +231,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
 
         // Detective A has left: the reopened case goes back to the queue.
         _directory.Remove(DetectiveA);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ReopenCaseCommand(caseId, "Pawn hit."));
         var reopened = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Unassigned)));
         Assert.Null(reopened.PrimaryInvestigatorUserId);
@@ -245,7 +245,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         var caseId = await CaseIdAsync(incident.Id);
         _directory.Add(OtherAgencySergeant, AgencyB);
 
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.All)));
         Assert.Null(await Send(new GetCaseByIncidentQuery(incident.RecordNumber)));
         Assert.DoesNotContain(await Send(new GetCaseloadQuery()), r => r.Total > 0);
@@ -258,7 +258,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, null));
         await Send(new SuspendCaseCommand(caseId, CaseDispositions.VictimUnreachable, "Three attempts."));
 
@@ -277,7 +277,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
     {
         var first = await CreateOpenIncidentAsync();
         var second = await CreateOpenIncidentAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new AssignCaseCommand(await CaseIdAsync(first.Id), DetectiveA, null, null));
         await Send(new AssignCaseCommand(await CaseIdAsync(second.Id), DetectiveA, null, null));
         await Send(new ChangeCaseStatusCommand(await CaseIdAsync(second.Id), CaseStatus.PendingWarrant, null));

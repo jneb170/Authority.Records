@@ -89,15 +89,15 @@ of 4 December is unclear from the merge log.
 
 The owner accepted all the conductor's recommendations.
 
-- **Who lifts Internal, and who sets or clears a unit's Internal default (#509, #513):** whoever applied it, plus anyone holding both `record.restrict` and `restricted.internal`. Ruled at 15:36 UTC: PR 6 adds an Internal Affairs default role holding both `record.restrict` and `restricted.internal`. This replaces "Command gets both"; Command keeps `restricted.internal` and gets no `record.restrict`.
-- **Edited roles (#509):** a data step grants the new permissions to agencies' edited Command and Supervisor roles, in 1.3 PR 6.
+- **Who lifts Internal, and who sets or clears a unit's Internal default (#509, #513):** whoever applied it, plus anyone holding both `record.restrict` and `restricted.internal`. Ruled at 15:36 UTC: PR 6 adds an Internal Affairs default role holding both `record.restrict` and `restricted.internal`. This replaces "Command gets both"; Command keeps `restricted.internal` and gets no `record.restrict`. Done in 1.3 PR 6.
+- **Edited roles (#509):** a data step grants the new permissions to agencies' edited Command and Supervisor roles, in 1.3 PR 6. Done (`EditedRoleDefaultsGrant`).
 - **Role defaults (#509):** `record.restrict` for Supervisor only, `restricted.internal` for Command. Kept.
-- **Stray contributor grants (#512, #513):** cleared in the next 1.3 PR, as a start-up data step through the application's context (runbook migration rule 7).
+- **Stray contributor grants (#512, #513):** cleared in the next 1.3 PR, as a start-up data step through the application's context (runbook migration rule 7). Done in 1.3 PR 6 (`StrayContributorGrantCleanup`).
 - **`OrganizationScope` back to `AgencyWide` (#518):** needs `admin.roles` as well, in 1.3 PR 5 third part.
 - **A restricted case's unit (ruled at 15:41 UTC):** a restricted case stays covered by its incident's unit for now. Coverage by the case's assigned unit is a queued 1.3 follow-up, bundled with decision 6c (the juvenile duplicate checks: warrant and order checks on a new name that look past D15).
 - **Juvenile-only names (#516):** (a) orders and warrants show their people alike: kept. (b) "Not found" telling that a name is hidden: accepted. (c) Warrant and order checks on a new name look past D15: queued as a follow-up.
 - **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Done: the 1.4 spec's Progress list, "Follow-up: the restricted-record timing probe".
-- **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. `OtherPersonsRecordNote`: kept.
+- **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. Done: the records supervisor role holds the court-order permissions with `restricted.sensitive` and `restricted.internal`. `OtherPersonsRecordNote`: kept.
 - **Vehicles (#515):** (a) and (c), another agency's removed plate confirmed by a refused reason and a different 422: fix with one generic refusal. (d) `/vehicles/{id}/reports` answering `[]` for an unreadable type: answer "withheld". (b) name ids without `name.read`: kept. (a), (c) and (d) are queued as one follow-up.
 - **Audit (#517):** a replaced records database counts as an epoch: kept. The first-start legacy step at about 1 ms a row: batched before a real agency's data is loaded, in 1.4 PR 5d. One known break stops `VerificationPassed` until 5e: accepted. Someone holding both databases can hide changes: accepted until 1.6I.
 - **1.27 (#508):** keep the true name on the citation and in the prosecutor packet; internal screens and the name print use pseudonyms. Queued.
@@ -162,7 +162,8 @@ The owner answered "As recommended" (13:27 CST) on the open questions of #542 (1
     requests.
 - **1.3 PR 5 third part (#530):**
   - Officer, Investigator, and an agency's edited Supervisor, Admin and Records roles cannot move records until 1.3 PR 6's
-    data step grants `records.route`. Accepted: it fails closed.
+    data step grants `records.route`. Accepted: it fails closed. Done: 1.3 PR 6's `EditedRoleDefaultsGrant` gives it to edited
+    Supervisor, Admin and Records roles that hold `records.write` (Officer and Investigator: see the 1.3 spec, "As built (PR 6)").
   - `records.read` and `records.export` stay agency-wide only.
 
 ## Owner decisions (6 December, 20:30 UTC)
@@ -191,8 +192,8 @@ The owner answered "As recommended" on the four questions #544 raised (spec 1.21
   `xhigh`, a PR of its own. Done: a one-time start-up step, `EditedAdminAuditManageGrant` (the spec's Progress list).
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
-- **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
-- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
+- **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11). Done (the 1.3 spec's Progress list, "As built (PR 6)").
+- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part). Done, in 1.3 PR 6.
 - **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15. Done: the 1.3 spec's Progress list and "As built (follow-up: a case's assigned unit and decision 6c)", with the owner's two rulings on #572's questions (7 December, about 12:15 UTC).
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514). Done: the line's adviser's instruction has a field of its own (the 3.3 spec's Progress list, PR 3b).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
@@ -288,6 +289,23 @@ The owner answered "As recommended" on 7 December (13:40 CST) on #588's question
 
 The owner answered "All as recommended" on 7 December (14:10 CST) on the nine open questions of spec 1.13 (`Documents/specs/1.13-organization-index.md`, "Owner decisions (7 December 2026)"): organizations stay in the name index; gangs are left out of 1.13 and a roadmap item 4.12, "Gang intelligence under CCP ch. 67 and 28 CFR Part 23", is added, built only if an agency asks; organization type and contact role labels are fixed; the unused organization picklists are retired; existing business names stay "type not recorded"; contacts are due for review after 12 months; religious, nonprofit, school and unclassified organizations allow building contacts only. 1.13 is re-sized from M to L.
 
+## Owner decisions (7 December, about 23:20 UTC)
+
+The owner answered "All as recommended" on 7 December (17:20 CST). **A.** 3.3 open questions 12 and 13 (#593, `Documents/specs/3.3-sealing-and-expunction.md`): a sealed warrant is counted for a court-order clerk without `warrant.confidential`, and the records of a switched-off module are counted for everyone and hold the order until the module is on again; both kept as built. **B.** #594's questions (`Documents/specs/1.9-vehicle-index.md`, "Owner decisions"): the incident page's Vehicles card mount accepted; the property item for a stolen or recovered vehicle stays agency-kept; a recovery on a second report makes a second item; no extra review round. Queued: **B(3)**, a way to pick an existing property item for a vehicle recovery, once 1.10N's recovery handling needs the original item.
+
+## Owner decisions (8 December, about 04:10 UTC)
+
+The owner answered "All as recommended" on 8 December (22:10 CST on 7 December). **A.** #596 (1.4 PR 5d,
+`Documents/specs/1.4-complete-audit.md`, "Owner decisions"): one more independent Opus `xhigh` review of its last commit
+(76e1df59) before merge; D6 kept, with 1.17's disposal residue met through 1.20's tombstones, not audit retention (noted in
+`Documents/specs/1.17-field-interviews.md`); in PR 5e, acknowledging a chain break with a reason lets retention remove the
+entries after it once past the cutoff. **B.** #597 (1.3 PR 6, `Documents/specs/1.3-permissions-remaining.md`, "As built
+(PR 6)"): `records.route` for edited Supervisor, Admin and Records roles only, the records supervisor reading of 3.3 Q11,
+no `record.restrict` for RecordsSupervisor, and narrower defaults only in a new agency, all kept. Queued as one 1.3
+follow-up (Opus `xhigh`): B(5), an arrest or citation on another officer's incident in a new agency (Investigator gets
+`arrest.write` and `citation.write` at `assigned`), with flow tests, and B(6), Internal affairs also gets
+`restricted.sensitive`. A(3) is queued under 1.4 PR 5e.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
@@ -305,9 +323,10 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 1. **1.3: PR 5 second part (draft #519), PR 5 third part, PR 6, PR 7**
    (`Documents/specs/1.3-permissions-remaining.md`). `xhigh`.
    - PR 5 second part: scopes on restricted access. Third part: scopes on commands.
-   - PR 6: default roles ("who lifts Internal" is decided: see 6 December). PR 7: separation of duties and user roles,
+   - PR 6: default roles ("who lifts Internal" is decided: see 6 December). Done. Queued after it: one follow-up
+     (Opus `xhigh`), B(5) and B(6) of 8 December. PR 7: separation of duties and user roles,
      then the final report.
-2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
+2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e (with A(3) of 8 December), then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
    for it is unclear.
 3. **3.3 (1.20): PR 4 onward** (PR 3b done). PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.

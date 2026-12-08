@@ -139,7 +139,7 @@ public sealed class ReadScopeTests : OrganizationHarness
         Assert.Null(CurrentUserScopeOf(Permissions.CitationWrite));
         Assert.Equal(4, (await IncidentsSeenAsync(OfficerA, layout)).Count);
 
-        // And a role the agency never edited holds its default, agency-wide, too.
+        // And a role the agency never edited, kept on its legacy basis (1.3 PR 6, D26), holds every permission agency-wide, too.
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
         foreach (var permission in RolePermissions.For(RoleNames.Supervisor))
             Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(permission));

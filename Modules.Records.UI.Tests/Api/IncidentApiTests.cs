@@ -161,19 +161,17 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
-    public async Task RoleThatMayWriteButNotRead_StillGetsSuccessForItsWrites_NotA403()
+    public async Task RoleThatHoldsWriteWithoutRead_HoldsNeither_AndItsWritesAre403()
     {
-        // An agency may tailor its roles; here its officers may write incidents but not read them.
+        // D34 (roadmap 1.3 PR 6): a role stored with incident.write but not incident.read (around the Roles page, which
+        // refuses one) holds no incident.write until it is fixed, so its writes are refused as its reads are.
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
         var writer = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var client = await host.SignedInAsync(writer);
 
-        var created = await client.PostAsync("/api/v1/incidents", new { description = "write-only" });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var recordNumber = (await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("recordNumber").GetInt64();
-        Assert.True(recordNumber > 0);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/incidents", new { description = "write-only" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/incidents")).StatusCode);
     }
 

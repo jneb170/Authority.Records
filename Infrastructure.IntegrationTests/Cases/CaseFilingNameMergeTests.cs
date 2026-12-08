@@ -32,7 +32,7 @@ public sealed partial class CaseManagementFlowTests
         }
 
         var reviewer = Guid.NewGuid();
-        ActAs(reviewer, AgencyA, RoleNames.Supervisor);
+        ActAs(reviewer, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Contains(await Send(new GetNameLinksQuery(s.DefendantId)), l => l.RecordId == filingId);
 
         _actor.Scopes[Permissions.CaseRead] = PermissionScope.Own;
@@ -58,7 +58,7 @@ public sealed partial class CaseManagementFlowTests
             survivorId = survivor.Id;
         }
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new MergeNamesCommand(survivorId, s.DefendantId, [], "Same person"));
 
         // The detective's filing form was opened before the merge.

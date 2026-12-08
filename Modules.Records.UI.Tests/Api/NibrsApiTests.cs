@@ -680,10 +680,11 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     [Fact]
     public async Task TheView_NamesTheLinkedPerson_OnlyToAReaderOfTheNameIndex()
     {
-        // An agency whose Dispatcher role reads incidents but not names.
+        // An agency whose Dispatcher role reads incidents but not names (its role from before the default role set, 1.3 PR 6,
+        // which read incidents).
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
-            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.NameRead).ToArray());
+            RolePermissions.Legacy(RoleNames.Dispatcher).Where(p => p != Permissions.NameRead).ToArray());
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
         using var supervisor = await host.SignedInAsync(supervisorAccount);
         using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));

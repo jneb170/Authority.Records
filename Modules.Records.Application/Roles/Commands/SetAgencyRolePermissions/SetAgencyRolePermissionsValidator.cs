@@ -31,6 +31,12 @@ public sealed class SetAgencyRolePermissionsValidator : AbstractValidator<SetAge
                 $"The {c.RoleName} role always keeps {string.Join(" and ", RolePermissions.LockedFor(c.RoleName).Order(StringComparer.Ordinal))}, " +
                 "so someone in the agency can always manage users and roles.");
 
+        // A permission only with what it requires (roadmap 1.3, D34), naming both, so the Roles page cannot store one alone.
+        RuleFor(c => c.Permissions)
+            .Must(p => PermissionCatalog.MissingRequirements(p) is null)
+            .When(c => c.Permissions is not null && c.Permissions.All(p => p is not null))
+            .WithMessage(c => PermissionCatalog.MissingRequirements(c.Permissions)!);
+
         RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }

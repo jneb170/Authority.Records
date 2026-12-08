@@ -225,7 +225,8 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         var agency = Guid.NewGuid();
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        // A reader who neither wrote nor reviews it: an analyst (a default dispatcher reads no report since 1.3 PR 6).
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
         var id = await CreateCompleteIncidentAsync(officer);
         var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
             .GetProperty("pendingReviewId").GetGuid();
@@ -242,8 +243,10 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task A_reviewer_who_cannot_read_incidents_gets_an_empty_queue()
+    public async Task A_reviewer_who_cannot_read_incidents_holds_no_approval_and_is_refused_the_queue()
     {
+        // D34 (roadmap 1.3 PR 6): incident.approve is held only with incident.read, so a role stored without the read
+        // neither sees the queue nor approves.
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead).ToList());
@@ -252,8 +255,7 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         var id = await CreateCompleteIncidentAsync(officer);
         await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { }));
 
-        // incident.approve alone shows nothing of a report: no row, so no description or number.
-        Assert.Empty((await JsonAsync(await supervisor.GetAsync("/api/v1/incidents/reviews/awaiting"))).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.GetAsync("/api/v1/incidents/reviews/awaiting")).StatusCode);
     }
 
     [Fact]

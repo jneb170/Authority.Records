@@ -60,7 +60,7 @@ public sealed partial class IncidentReviewFlowTests
 
         // Another agency's requirement is not this agency's.
         var other = await CreateArrestAsync(AgencyB, named: true);
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.True((await Send(new GetArrestReadinessQuery(other.Id)))!.IsComplete);
     }
 

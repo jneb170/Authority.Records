@@ -77,15 +77,15 @@ public sealed partial class CaseManagementFlowTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new LogCaseActivityCommand(caseId, "Canvass", DateTime.UtcNow, "Dispatch note")));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new LogCaseActivityCommand(caseId, "ProsecutorConference", DateTime.UtcNow, "Discussed charges with the ADA."));
 
         _directory.Add(OtherAgencySergeant, AgencyB);
-        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new LogCaseActivityCommand(caseId, "Canvass", DateTime.UtcNow, "Other agency")));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single((await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!.Activities);
     }
 
@@ -102,7 +102,7 @@ public sealed partial class CaseManagementFlowTests
         await Assert.ThrowsAsync<DomainException>(() =>
             Send(new LogCaseActivityCommand(caseId, "Canvass", DateTime.UtcNow.AddDays(2), "Future canvass")));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.Unfounded, "No offense occurred."));
         var closed = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new LogCaseActivityCommand(caseId, "Canvass", DateTime.UtcNow, "Late note")));
@@ -170,7 +170,7 @@ public sealed partial class CaseManagementFlowTests
         var (_, freshId) = await AssignedCaseAsync(DetectiveA);
         await BackdateCaseAsync(caseId, days: 45);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var stalled = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Stalled)));
         Assert.Equal(caseId, stalled.Id);
         Assert.True(stalled.IsStalled);
@@ -182,20 +182,20 @@ public sealed partial class CaseManagementFlowTests
         // Old work, logged late, doesn't count as recent.
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new LogCaseActivityCommand(caseId, "Canvass", DateTime.UtcNow.AddDays(-40), "Canvass from last month."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Single(await Send(new GetCasesQuery(CaseQueue.Stalled)));
 
         // A supplement written today does.
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Progress supplement", "Still waiting on the lab."));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Stalled)));
         Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).Stalled);
 
         // A reassignment restarts the clock: the new investigator isn't blamed for the old silence.
         var (_, handedOver) = await AssignedCaseAsync(DetectiveA);
         await BackdateCaseAsync(handedOver, days: 60);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Contains(await Send(new GetCasesQuery(CaseQueue.Stalled)), r => r.Id == handedOver);
         await Send(new AssignCaseCommand(handedOver, DetectiveB, null, "Transfer"));
         Assert.DoesNotContain(await Send(new GetCasesQuery(CaseQueue.Stalled)), r => r.Id == handedOver);
@@ -208,7 +208,7 @@ public sealed partial class CaseManagementFlowTests
         var (_, caseId) = await AssignedCaseAsync(DetectiveA);
         await BackdateCaseAsync(caseId, days: 10);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Stalled)));
 
         await using (var db = CreateDb())
@@ -232,7 +232,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new StrikeCaseActivityCommand(struck, "Typo."));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Video shows two suspects."));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var before = (await Send(new GetCasesQuery(CaseQueue.All))).OrderBy(r => r.Id).ToList();
         Assert.NotNull(before.Single(r => r.Id == caseId).LastActivityAtUtc);
         Assert.Null(before.Single(r => r.Id == quietId).LastActivityAtUtc);
@@ -252,7 +252,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var incident = await CreateOpenIncidentAsync();
         var caseId = await CaseIdAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
         await Send(new AssignCaseCommand(caseId, investigator, null, null));
         return (incident, caseId);

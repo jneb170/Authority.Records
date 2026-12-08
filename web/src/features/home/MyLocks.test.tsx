@@ -80,7 +80,7 @@ describe('releasing an open lock', () => {
     ['Location', 'locations', true],
     ['Narrative', 'narratives', false],
     ['PropertyItem', 'property', true],
-    ['Vehicle', 'vehicles', false],
+    ['Vehicle', 'vehicles', true],
     ['ProtectionOrder', 'protection-orders', true],
     ['Warrant', 'warrants', true],
   ])(

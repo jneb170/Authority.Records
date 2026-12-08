@@ -1,0 +1,404 @@
+using System.Text.Json;
+using Infrastructure.IntegrationTests.Audit.Integrity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// The three one-time start-up steps of the default role set (roadmap 1.3 PR 6), on SQLite and on a real PostgreSQL, with the
+/// production row MAC interceptor and key ring:
+/// <list type="bullet">
+/// <item><see cref="LegacyRoleBasis"/> keeps each agency with data on the access it had (D26), and a records database empty at
+/// the start gets the new defaults;</item>
+/// <item><see cref="EditedRoleDefaultsGrant"/> gives edited roles what their defaults gained (the owner's rulings of 6 December
+/// 2026);</item>
+/// <item><see cref="StrayContributorGrantCleanup"/> ends the contributor grants nothing recorded explains (#512, #513).</item>
+/// </list>
+/// Each writes its change rows through the application, MAC'd and sealed without a break, and runs once.
+/// </summary>
+public sealed class DefaultRoleSetStepsTests
+{
+    private static readonly Guid OtherJurisdiction = Guid.NewGuid();
+
+    // ---- The legacy basis (D26) ----
+
+    [Fact]
+    public async Task On_SQLite_existing_agencies_keep_their_roles_on_the_legacy_basis_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await KeepsExistingAgenciesOnTheLegacyBasisAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_existing_agencies_keep_their_roles_on_the_legacy_basis_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await KeepsExistingAgenciesOnTheLegacyBasisAsync(h);
+    }
+
+    private static async Task KeepsExistingAgenciesOnTheLegacyBasisAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+
+        // Agency A edited its Officer role before PR 6 (taking arrest.write off the default of the time) and has no other
+        // data; agency B has only a reset Command role (a row that follows the default); agency C, in another jurisdiction,
+        // has only a module switched off; agency D has nothing in this database.
+        var agencyA = Guid.NewGuid();
+        var editedOfficer = await EditAsync(h, jurisdiction, agencyA, RoleNames.Officer,
+            RolePermissions.Legacy(RoleNames.Officer).Where(p => p != Permissions.ArrestWrite), RolePermissions.Legacy(RoleNames.Officer).ToArray());
+        var agencyB = Guid.NewGuid();
+        var resetCommand = await EditAsync(h, jurisdiction, agencyB, RoleNames.Command, ["audit.read", "incident.read"],
+            RolePermissions.Legacy(RoleNames.Command).ToArray());
+        await EditAsync(h, jurisdiction, agencyB, RoleNames.Command, RolePermissions.Legacy(RoleNames.Command), RolePermissions.Legacy(RoleNames.Command).ToArray());
+        var agencyC = Guid.NewGuid();
+        await using (var scope = h.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(OtherJurisdiction);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var module = AgencyModule.Create(OtherJurisdiction, agencyC, ModuleCatalog.Reports);
+            module.SetEnabled(false);
+            db.AgencyModules.Add(module);
+            await db.SaveChangesAsync();
+        }
+        var agencyD = Guid.NewGuid();
+
+        var before = await RolesAsync(h);
+        Assert.Null(before.Single(r => r.Id == resetCommand).Permissions);
+
+        var log = await RunAsync(h, (s, l) => LegacyRoleBasis.RunAsync(s, l, recordsDatabaseEmpty: false));
+        Assert.Single(log.Warnings, w => w.Contains("legacy basis"));
+
+        var after = await RolesAsync(h);
+        // A: the edited Officer keeps its own list; the seven others get rows on the legacy basis.
+        Assert.Equal(before.Single(r => r.Id == editedOfficer).Permissions, after.Single(r => r.Id == editedOfficer).Permissions);
+        Assert.Null(after.Single(r => r.Id == editedOfficer).Basis);
+        Assert.Equal(
+            RoleNames.BeforeDefaultRoleSet.Where(r => r != RoleNames.Officer).Order(StringComparer.Ordinal),
+            after.Where(r => r.AgencyId == agencyA && r.IsLegacy).Select(r => r.RoleName).Order(StringComparer.Ordinal));
+        // B: its existing reset row is kept on it, and the other seven get rows; C, in its own jurisdiction, all eight.
+        Assert.True(after.Single(r => r.Id == resetCommand).IsLegacy);
+        Assert.Equal(8, after.Count(r => r.AgencyId == agencyB && r.IsLegacy));
+        Assert.Equal(8, after.Count(r => r.AgencyId == agencyC && r.IsLegacy && r.JurisdictionId == OtherJurisdiction));
+        // D has no data here: nothing, so it follows the new defaults.
+        Assert.DoesNotContain(after, r => r.AgencyId == agencyD);
+        // No new role is kept on a legacy basis, and no list is stored.
+        Assert.DoesNotContain(after, r => r.IsLegacy && !RoleNames.BeforeDefaultRoleSet.Contains(r.RoleName));
+        Assert.All(after.Where(r => r.IsLegacy), r => Assert.Null(r.Permissions));
+
+        // What a legacy role holds: the frozen set at agency scope together with today's default.
+        var legacyOfficer = after.Single(r => r.AgencyId == agencyB && r.RoleName == RoleNames.Officer);
+        var held = RoleGrants.Held(legacyOfficer);
+        Assert.Equal(PermissionScope.Agency, held[Permissions.IncidentWrite]);
+        Assert.Equal(PermissionScope.Agency, held[Permissions.CaseWork]);
+        var legacySupervisor = after.Single(r => r.AgencyId == agencyB && r.RoleName == RoleNames.Supervisor);
+        Assert.Contains(Permissions.CaseSupervise, RoleGrants.Held(legacySupervisor).Keys);
+        var legacyDispatcher = after.Single(r => r.AgencyId == agencyB && r.RoleName == RoleNames.Dispatcher);
+        Assert.Contains(Permissions.IncidentRead, RoleGrants.Held(legacyDispatcher).Keys);
+
+        // One change row per role kept, by the system, in its agency and jurisdiction, naming what it keeps beyond the default.
+        var rows = await RowsAsync(h, "AgencyRoleKeptOnLegacyBasisDomainEvent");
+        Assert.Equal(after.Count(r => r.IsLegacy), rows.Count);
+        var officerRow = rows.Single(a => a.AggregateId == legacyOfficer.Id);
+        Assert.Equal(agencyB, officerRow.AgencyId);
+        Assert.Equal(jurisdiction, officerRow.JurisdictionId);
+        Assert.Null(officerRow.UserId);
+        Assert.Equal(AuditCategories.Change, officerRow.Category);
+        Assert.Equal("KeptOnLegacyBasis", officerRow.ActionType);
+        Assert.NotNull(officerRow.RowMac);
+        Assert.Contains("incident.write", officerRow.Message);
+        using (var payload = JsonDocument.Parse(officerRow.Payload))
+            Assert.Contains("incident.write", payload.RootElement.GetProperty("Kept").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(OtherJurisdiction, rows.First(a => a.AgencyId == agencyC).JurisdictionId);
+
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: run again, nothing more.
+        await RunAsync(h, (s, l) => LegacyRoleBasis.RunAsync(s, l, recordsDatabaseEmpty: false));
+        Assert.Equal(rows.Count, (await RowsAsync(h, "AgencyRoleKeptOnLegacyBasisDomainEvent")).Count);
+
+        // A reset puts the legacy role on the new default, recorded as a change that removes what it kept.
+        await EditAsync(h, jurisdiction, agencyB, RoleNames.Officer, RoleGrants.StoredDefaults(RoleNames.Officer));
+        var reset = (await RolesAsync(h)).Single(r => r.Id == legacyOfficer.Id);
+        Assert.False(reset.IsLegacy);
+        Assert.Null(reset.Permissions);
+        Assert.Equal(PermissionScope.Own, RoleGrants.Held(reset)[Permissions.IncidentWrite]);
+        var resetRow = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Single(a => a.AggregateId == legacyOfficer.Id);
+        Assert.Contains("incident.write", resetRow.Message);
+        Assert.EndsWith("It now follows the default.", resetRow.Message);
+    }
+
+    [Fact]
+    public async Task A_records_database_empty_at_the_start_keeps_nothing_and_only_marks_the_step_done()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await h.StartAllAsync(recordsDatabaseEmpty: true);
+        // Whatever start-up wrote before the step, an empty database at the start has no agency to keep.
+        await EditAsync(h, AuditIntegrityHarness.Jurisdiction, Guid.NewGuid(), RoleNames.Officer, ["incident.read"]);
+
+        await RunAsync(h, (s, l) => LegacyRoleBasis.RunAsync(s, l, recordsDatabaseEmpty: true));
+
+        await using var db = h.RawRecords();
+        Assert.True(await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == LegacyRoleBasis.StepKey));
+        Assert.False(await db.AgencyRoles.IgnoreQueryFilters().AnyAsync(r => r.Basis != null));
+    }
+
+    // ---- Edited roles ----
+
+    [Fact]
+    public async Task On_SQLite_edited_roles_gain_what_their_defaults_gained_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsEditedRolesAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_roles_gain_what_their_defaults_gained_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsEditedRolesAsync(h);
+    }
+
+    /// <summary>A default of long ago, holding none of the permissions the step gives, so an edit against it removes none.</summary>
+    private static readonly string[] Before = ["incident.read"];
+
+    private static async Task GrantsEditedRolesAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        // Edited before the permissions existed (lists of the time, as the Roles page stored them).
+        var command = await EditAsync(h, jurisdiction, agency, RoleNames.Command, ["audit.read", "incident.read", "restricted.juvenile"], Before);
+        var supervisor = await EditAsync(h, jurisdiction, agency, RoleNames.Supervisor, ["incident.read", "incident.write@unit", "records.read", "records.write"], Before);
+        var admin = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Admin, ["admin.roles", "admin.users", "records.read", "records.write"], Before);
+        var records = await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["incident.read", "records.read", "records.write"], Before);
+        // Without records.write: no records.route.
+        var supervisorReadOnly = await EditAsync(h, jurisdiction, Guid.NewGuid(), RoleNames.Supervisor, ["incident.read", "records.read"], Before);
+        // Stripped of records.route on the Roles page: left without it.
+        var strippedAgency = Guid.NewGuid();
+        var stripped = await EditAsync(h, jurisdiction, strippedAgency, RoleNames.Records, ["incident.read", "records.read", "records.route", "records.write"], Before);
+        await EditAsync(h, jurisdiction, strippedAgency, RoleNames.Records, ["incident.read", "records.read", "records.write"], Before);
+        // Officer and Investigator get nothing: routing is supervisory (D38).
+        var officer = await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read", "records.read", "records.write"], Before);
+
+        var before = await RolesAsync(h);
+        var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        var log = await RunAsync(h, EditedRoleDefaultsGrant.RunAsync);
+        Assert.Single(log.Warnings, w => w.Contains(strippedAgency.ToString()) && w.Contains("took it off"));
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal("audit.read incident.read restricted.internal restricted.juvenile", after[command]);
+        Assert.Equal("incident.read incident.write@unit record.restrict@unit records.read records.route@unit records.write", after[supervisor]);
+        Assert.Equal("admin.roles admin.users records.read records.route records.write", after[admin]);
+        Assert.Equal("incident.read records.read records.route records.write", after[records]);
+        Assert.Equal("incident.read record.restrict@unit records.read", after[supervisorReadOnly]);
+        Assert.Equal(before.Single(r => r.Id == stripped).Permissions, after[stripped]);
+        Assert.Equal(before.Single(r => r.Id == officer).Permissions, after[officer]);
+
+        // One change row by the system for each role changed, MAC'd.
+        var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
+        Assert.Equal(new[] { command, supervisor, admin, records, supervisorReadOnly }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.All(added, a =>
+        {
+            Assert.Null(a.UserId);
+            Assert.NotNull(a.RowMac);
+            Assert.Contains("added ", a.Message);
+        });
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once.
+        await RunAsync(h, EditedRoleDefaultsGrant.RunAsync);
+        Assert.Equal(rowsBefore + 5, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
+    }
+
+    // ---- Stray contributor grants ----
+
+    [Fact]
+    public async Task On_SQLite_contributor_grants_nothing_explains_are_ended_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await EndsStrayGrantsAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_contributor_grants_nothing_explains_are_ended_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await EndsStrayGrantsAsync(h);
+    }
+
+    private static async Task EndsStrayGrantsAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        var agency = AuditIntegrityHarness.AgencyA;
+        await h.StartAllAsync();
+        Guid record;
+        await using (var scope = h.Services.CreateAsyncScope())
+        using (SystemAccess.Begin())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdiction);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var incident = new IncidentFactory().Create(new CreateIncidentRequest
+            {
+                JurisdictionId = jurisdiction,
+                AgencyId = agency,
+                Details = new IncidentDetails { IncidentNum = "26-000123", LocalNum = "", CFSNum = "", Description = "A report." },
+            });
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+            record = incident.Id;
+        }
+        var narrative = Guid.NewGuid();
+        Guid User() => Guid.NewGuid();
+        var (stray, lockOnly, saved, changedIt, namedIt, onItsNarrative, stamped, author) =
+            (User(), User(), User(), User(), User(), User(), User(), User());
+
+        await using (var scope = h.Services.CreateAsyncScope())
+        using (SystemAccess.Begin())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdiction);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTime.UtcNow;
+            RecordAccessGrant Grant(Guid user, RecordAccessReason reason = RecordAccessReason.Contributor) =>
+                new(jurisdiction, agency, RestrictableRecordTypes.Incident, record, user, reason, now);
+            db.Set<RecordAccessGrant>().AddRange(
+                Grant(stray), Grant(lockOnly), Grant(saved), Grant(changedIt), Grant(namedIt), Grant(onItsNarrative), Grant(stamped),
+                Grant(author, RecordAccessReason.Author));
+            // Explained: saved the incident (the rebuild restores it).
+            db.IncidentContributors.Add(new IncidentContributor(jurisdiction, agency, record, saved, now));
+            // Explained by a change row: on the record; naming it in the payload; on a narrative on it; stamped with it.
+            db.AuditLogReadModels.Add(Change(changedIt, record, "Updated"));
+            db.AuditLogReadModels.Add(Change(namedIt, Guid.NewGuid(), "Linked", payload: $"{{\"OwnerId\":\"{record}\"}}"));
+            db.AuditLogReadModels.Add(Change(onItsNarrative, narrative, "Updated"));
+            var stampedRow = Change(stamped, Guid.NewGuid(), "Updated");
+            stampedRow.StampRestrictedRecord(record);
+            db.AuditLogReadModels.Add(stampedRow);
+            // Not explained: a lock on the record or its narrative only.
+            db.AuditLogReadModels.Add(Change(lockOnly, record, "LockAcquired"));
+            db.AuditLogReadModels.Add(Change(lockOnly, narrative, "LockReleased"));
+            // The narrative on the record, written by someone else.
+            db.NarrativeLinks.Add(new NarrativeLink(jurisdiction, narrative, NarrativeOwnerTypes.Incident, record, User(), displayOrder: 1));
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(h, StrayContributorGrantCleanup.RunAsync);
+
+        await using (var db = h.RawRecords())
+        {
+            var left = await db.Set<RecordAccessGrant>().IgnoreQueryFilters().AsNoTracking().Select(g => g.UserId).ToListAsync();
+            Assert.Equal(new[] { saved, changedIt, namedIt, onItsNarrative, stamped, author }.Order(), left.Order());
+        }
+        // One change row per grant ended, by the system, naming the record (its subject) and the user, so it can be given back.
+        var rows = (await RowsAsync(h, "RecordAccessGrantEnded")).Where(a => a.Message.Contains("only opening a narrative")).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(agency, row.AgencyId);
+            Assert.Null(row.UserId);
+            Assert.NotNull(row.RowMac);
+            Assert.Equal(record, row.RestrictedRecordId);
+        });
+        Assert.Equal(
+            new[] { stray, lockOnly }.Select(u => u.ToString()).Order(),
+            rows.Select(r => JsonDocument.Parse(r.Payload).RootElement.GetProperty("grantedUserId").GetGuid().ToString()).Order());
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once.
+        await RunAsync(h, StrayContributorGrantCleanup.RunAsync);
+        Assert.Equal(2, (await RowsAsync(h, "RecordAccessGrantEnded")).Count(a => a.Message.Contains("only opening a narrative")));
+    }
+
+    private static AuditLogReadModel Change(Guid user, Guid aggregate, string action, string payload = "{}") => AuditLogReadModel.Create(
+        Guid.NewGuid(), Guid.NewGuid(), "SomethingChangedDomainEvent", "Information", DateTime.UtcNow, AuditIntegrityHarness.Jurisdiction,
+        aggregate, 1, "Incident", action, user, "Something changed.", payload, userDisplayName: "Someone", agencyId: AuditIntegrityHarness.AgencyA);
+
+    // ---- Helpers ----
+
+    private static async Task<StepLogger> RunAsync(AuditIntegrityHarness h, Func<IServiceProvider, ILogger, Task> step)
+    {
+        var logger = new StepLogger();
+        await step(h.Services, logger);
+        Assert.Empty(logger.Failures);
+        return logger;
+    }
+
+    private static Task<StepLogger> RunAsync(AuditIntegrityHarness h, Func<IServiceProvider, ILogger, CancellationToken, Task> step)
+        => RunAsync(h, (s, l) => step(s, l, CancellationToken.None));
+
+    /// <summary>A change to a role as the Roles page makes one, against <paramref name="defaults"/> (today's by default).</summary>
+    private static async Task<Guid> EditAsync(
+        AuditIntegrityHarness h, Guid jurisdiction, Guid agency, string roleName, IEnumerable<string> permissions, string[]? defaults = null)
+    {
+        await using var scope = h.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdiction);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AgencyRoles.IgnoreQueryFilters().SingleOrDefaultAsync(r => r.AgencyId == agency && r.RoleName == roleName);
+        if (row is null)
+        {
+            row = AgencyRole.Create(jurisdiction, agency, roleName);
+            db.AgencyRoles.Add(row);
+        }
+        row.SetPermissions(permissions.ToArray(), defaults ?? RoleGrants.StoredDefaults(roleName).ToArray(), RoleGrants.StoredFallback(row));
+        await db.SaveChangesAsync();
+        return row.Id;
+    }
+
+    private static async Task<List<AgencyRole>> RolesAsync(AuditIntegrityHarness h)
+    {
+        await using var db = h.RawRecords();
+        return await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+    }
+
+    private static async Task<List<AuditLogReadModel>> RowsAsync(AuditIntegrityHarness h, string eventType)
+    {
+        await using var db = h.RawRecords();
+        var type = eventType.EndsWith("DomainEvent", StringComparison.Ordinal) ? eventType[..^"DomainEvent".Length] : eventType;
+        return await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.EventType == type || a.ActionType == type)
+            .OrderBy(a => a.OccurredOnUtc)
+            .ToListAsync();
+    }
+
+    /// <summary>The step's log: failures, which fail the test, and warnings.</summary>
+    private sealed class StepLogger : ILogger
+    {
+        public List<string> Failures { get; } = [];
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+                Failures.Add($"{formatter(state, exception)} {exception}");
+            else if (logLevel == LogLevel.Warning)
+                Warnings.Add(formatter(state, exception));
+        }
+    }
+}

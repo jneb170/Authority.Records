@@ -137,9 +137,11 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         {
             var defaults = Roles.RoleGrants.StoredDefaults(change.Role);
             var role = existing.FirstOrDefault(r => r.RoleName == change.Role);
-            // Read again for the save: a role changed since the plan was read means the plan is stale.
-            if (role?.IsCustomized == true != target.CustomizedRoles.ContainsKey(change.Role)
-                || (role?.IsCustomized == true && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role)))))
+            // Read again for the save: a role changed since the plan was read means the plan is stale. A role on its legacy
+            // basis counts as changed (1.3 PR 6, D26), as the plan read it.
+            var changed = role is { } stored && (stored.IsCustomized || stored.IsLegacy);
+            if (changed != target.CustomizedRoles.ContainsKey(change.Role)
+                || (changed && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role!)))))
                 throw Changed();
             if (role is null)
             {
@@ -150,7 +152,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             }
             else
             {
-                role.SetPermissions(change.Permissions, defaults);
+                role.SetPermissions(change.Permissions, defaults, Roles.RoleGrants.StoredFallback(role));
             }
         }
     }

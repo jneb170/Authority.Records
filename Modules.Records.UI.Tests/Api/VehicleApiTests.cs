@@ -146,33 +146,24 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
-    public async Task AWriterWhoMayNotRead_GetsTheRecordNumberOnly_AndADuplicateWithNoCandidates()
+    public async Task ARoleWithoutVehicleRead_HoldsNoVehicleWrite_AndLearnsOfNoMatch()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var vin = NewVin();
-        await CreateVehicleAsync(officer, vin);
+        var existing = await CreateVehicleAsync(officer, vin);
 
+        // D34 (roadmap 1.3 PR 6): vehicle.write is held only with vehicle.read.
         var noRead = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(noRead, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.VehicleRead).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noRead));
 
-        var created = await JsonAsync(await writer.PostAsync("/api/v1/vehicles", new { details = Details(NewVin()) }), HttpStatusCode.Created);
-        Assert.True(created.GetProperty("recordNumber").GetInt64() > 0);
-        Assert.False(created.TryGetProperty("id", out _));
-
-        var duplicate = await Problem.ReadAsync(await writer.PostAsync("/api/v1/vehicles", new { details = Details(vin) }), HttpStatusCode.Conflict);
-        Assert.Equal("vehicle.possible-duplicate", Problem.Code(duplicate));
-        Assert.Empty(duplicate.GetProperty("matches").EnumerateArray());
-        Assert.DoesNotContain("No.", duplicate.GetProperty("detail").GetString());
-
-        // A save and a plate change the vehicle but answer none of the index: a 204, and the plate's id alone.
-        var own = await CreateVehicleAsync(officer, NewVin());
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/vehicles/{own}", new { details = Details(NewVin()) })).StatusCode);
-        var plate = await JsonAsync(await writer.PostAsync($"/api/v1/vehicles/{own}/plates", new { number = NewPlate(), stateCode = "TX" }),
-            HttpStatusCode.Created);
-        Assert.NotEqual(Guid.Empty, plate.GetProperty("plateId").GetGuid());
-        Assert.False(plate.TryGetProperty("crossReferences", out _));
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.PostAsync("/api/v1/vehicles", new { details = Details(NewVin()) })).StatusCode);
+        var duplicate = await writer.PostAsync("/api/v1/vehicles", new { details = Details(vin) });
+        Assert.Equal(HttpStatusCode.Forbidden, duplicate.StatusCode);
+        Assert.DoesNotContain(existing.ToString(), await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await writer.PostAsync($"/api/v1/vehicles/{existing}/plates", new { number = NewPlate(), stateCode = "TX" })).StatusCode);
     }
 
     [Fact]
@@ -556,16 +547,18 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(replacement, Assert.Single(restored.GetProperty("matches").EnumerateArray()).GetProperty("vehicleId").GetGuid());
         Assert.DoesNotContain(restoreVin, restored.GetRawText());
 
-        // A writer who may not read the index is told only that there is a match.
+        // A role without the index's read holds neither its write nor its delete (D34, roadmap 1.3 PR 6), so it saves and
+        // restores nothing and is told of no match.
         var noRead = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(noRead, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.VehicleRead).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, noRead));
-        var withheldSave = await Problem.ReadAsync(await writer.PutAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) }), HttpStatusCode.Conflict);
-        Assert.Empty(withheldSave.GetProperty("matches").EnumerateArray());
-        var withheldRestore = await Problem.ReadAsync(await writer.PostAsync($"/api/v1/vehicles/{deleted}/restore"), HttpStatusCode.Conflict);
-        Assert.Empty(withheldRestore.GetProperty("matches").EnumerateArray());
-        Assert.DoesNotContain("No.", withheldRestore.GetProperty("detail").GetString());
+        var withheldSave = await writer.PutAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) });
+        Assert.Equal(HttpStatusCode.Forbidden, withheldSave.StatusCode);
+        Assert.DoesNotContain(existing.ToString(), await withheldSave.Content.ReadAsStringAsync());
+        var withheldRestore = await writer.PostAsync($"/api/v1/vehicles/{deleted}/restore");
+        Assert.Equal(HttpStatusCode.Forbidden, withheldRestore.StatusCode);
+        Assert.DoesNotContain(replacement.ToString(), await withheldRestore.Content.ReadAsStringAsync());
     }
 
     [Fact]

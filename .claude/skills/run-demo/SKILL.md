@@ -91,7 +91,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor, Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6), Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 
@@ -118,7 +118,7 @@ pending lab with one; trespass `10002` was suspended at Whitfield's request with
 so its history shows the ask and the approval). The assault `26-004530` (`/incidents/10005/case`) waits in
 "Awaiting approval" (`/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
 asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
-`CaseClosureApproval` is `Supervisor`. Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
+`CaseClosureApproval` is `Supervisor`. Visitors hold Supervisor and InvestigationsSupervisor (the case screening and supervision since 1.3 PR 6), so they can record solvability factors, screen cases in or out, log and
 strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
 requests, suspend, close and reopen (in one step, as the approver; the investigators' "Ask to suspend" side
 can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts and the shared demo account are left out of the
@@ -154,7 +154,7 @@ visitors hold, has `release.prepare` and `release.issue`: a visitor can prepare 
 refuses the issue of a copy they prepared (another visitor issues it). The stalking report is approved, so it has a case
 in "To screen" too.
 
-**Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor,
+**Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor and InvestigationsSupervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users
 and locking works between them. The create limit (30 per hour) is per visitor; all visitors together are
 capped at 600 per hour (only records made by demo accounts count, so an Admin's /admin/test-data run doesn't

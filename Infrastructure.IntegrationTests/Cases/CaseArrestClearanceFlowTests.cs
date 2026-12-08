@@ -74,7 +74,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         var arrestedOn = await RobberyArrestAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "The DA declined.", Declined with { Date = arrestedOn })));
         Assert.Equal("nibrs.clearance.arrested", ex.Code);
@@ -106,7 +106,7 @@ public sealed partial class CaseManagementFlowTests
 
         await RobberyArrestAsync(incident.Id);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveCaseClosureCommand(caseId)));
         Assert.Equal("nibrs.clearance.arrested", ex.Code);
         Assert.NotEqual(CaseStatus.Closed, (await CaseAsync(caseId)).Status);
@@ -119,7 +119,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         await RobberyArrestAsync(incident.Id, reportAsArrestee: false);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedByArrest, "A bystander was arrested for another offense.")));
         Assert.Equal("case.close.no-arrest", ex.Code);

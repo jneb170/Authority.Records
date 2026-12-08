@@ -31,11 +31,13 @@ internal sealed record ConfigurationTarget(
         var required = await db.PicklistSettings.AsNoTracking()
             .Where(s => s.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
+        // A role with a list of its own, and one kept on its legacy basis (1.3 PR 6, D26), which holds more than its default
+        // and so counts as changed: exported with what it holds, and reset by an import that leaves it out.
         var roles = await db.AgencyRoles.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && r.Permissions != null)
+            .Where(r => r.AgencyId == agencyId && (r.Permissions != null || r.Basis != null))
             .ToListAsync(cancellationToken);
         // Only the roles an agency can configure; a stored row for any other name means nothing to the application.
-        roles = roles.Where(r => RoleNames.Agency.Contains(r.RoleName)).ToList();
+        roles = roles.Where(r => RoleNames.Agency.Contains(r.RoleName) && (r.IsCustomized || r.IsLegacy)).ToList();
 
         return new ConfigurationTarget(
             settings,
@@ -50,10 +52,10 @@ internal sealed record ConfigurationTarget(
 
     /// <summary>
     /// The role's grants now, as stored (a permission alone at agency scope, <c>permission@scope</c> otherwise): the agency's
-    /// own list, or the default.
+    /// own list, the default with the legacy set on the legacy basis, or the default.
     /// </summary>
     public IReadOnlySet<string> PermissionsOf(string role) =>
-        CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : RolePermissions.For(role);
+        CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : Roles.RoleGrants.StoredDefaults(role);
 
     /// <summary>
     /// A hash of the agency's configuration (System settings aside, which the application changes on its own) and of what

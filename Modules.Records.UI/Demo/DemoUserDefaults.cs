@@ -24,6 +24,14 @@ public static class DemoUserDefaults
     public const string Role = RoleNames.Supervisor;
 
     /// <summary>
+    /// The second role of the public demo account (roadmap 1.3 PR 6): screening, assigning and supervising cases moved from
+    /// the patrol supervisor to the investigations supervisor, so the demo account holds both and the case screening the
+    /// demo script shows keeps working. Given at every start to the demo account and the visitors' accounts that hold
+    /// <see cref="Role"/> (<c>DemoSeeder</c>); a visitor copies the demo account's roles.
+    /// </summary>
+    public const string CaseRole = RoleNames.InvestigationsSupervisor;
+
+    /// <summary>
     /// Admin account scoped to the Demo Police Department. Use this to fix
     /// data, update settings, or manage the demo agency. Not surfaced on the
     /// login screen. Its password comes from configuration

@@ -23,9 +23,10 @@ public sealed class RestrictedJuvenileGrantTests
     {
         // The permission the SQL names is the one the code checks, and the roles are the ones whose defaults hold it.
         Assert.Equal("restricted.juvenile", Permissions.RestrictedJuvenile);
+        // The defaults of the time, frozen as the legacy sets (1.3 PR 6).
         Assert.Equal(
             new[] { RoleNames.Command, RoleNames.Records, RoleNames.Supervisor },
-            RoleNames.Agency.Where(r => RolePermissions.For(r).Contains(Permissions.RestrictedJuvenile)).Order(StringComparer.Ordinal));
+            RoleNames.BeforeDefaultRoleSet.Where(r => RolePermissions.Legacy(r).Contains(Permissions.RestrictedJuvenile)).Order(StringComparer.Ordinal));
 
         using var database = new PostgresTestDatabase();
         await using (var db = database.CreateAppContext())
@@ -70,9 +71,11 @@ public sealed class RestrictedJuvenileGrantTests
         Assert.Equal("Supervisor", payload.RootElement.GetProperty("RoleName").GetString());
         Assert.Equal("restricted.juvenile", payload.RootElement.GetProperty("Added")[0].GetString());
 
-        // The application reads the stored role as holding it.
+        // The application reads the stored role as holding it, once the database is upgraded to the model it reads with (later
+        // migrations add columns to the table, such as 1.3 PR 6's Basis).
         await using (var db = database.CreateAppContext())
         {
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync();
             var stored = await db.AgencyRoles.IgnoreQueryFilters().SingleAsync(r => r.Id == supervisor);
             Assert.Contains(Permissions.RestrictedJuvenile, stored.EffectivePermissions([]));
         }

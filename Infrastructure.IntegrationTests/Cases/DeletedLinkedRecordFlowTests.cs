@@ -30,7 +30,7 @@ public sealed partial class CaseManagementFlowTests
         var (incident, caseId) = await AssignedToDetectiveAAsync();
         var (arrestId, citationId) = await LinkDraftArrestAndCitationAsync(incident);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await AssertLinkedCountsAsync(incident, arrests: 1, citations: 1);
 
         await Send(new SoftDeleteArrestCommand(arrestId));
@@ -55,7 +55,7 @@ public sealed partial class CaseManagementFlowTests
         // The rebuild counts live records only.
         ActAs(Sergeant, AgencyA, RoleNames.Admin);
         await Send(new RebuildReadModelsCommand());
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await AssertLinkedCountsAsync(incident, arrests: 0, citations: 0);
 
         // Restored, they count again, as projected and as rebuilt.
@@ -66,7 +66,7 @@ public sealed partial class CaseManagementFlowTests
 
         ActAs(Sergeant, AgencyA, RoleNames.Admin);
         await Send(new RebuildReadModelsCommand());
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await AssertLinkedCountsAsync(incident, arrests: 1, citations: 1);
 
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedByArrest, "Arrested"));

@@ -210,8 +210,11 @@ internal static class RecordRestrictionStamper
                     touched.NameIds.Add(name.Id);
                     touched.AddNameIds(entry, nameof(Name.MergedIntoNameId));
                     break;
+                // A supplement's link whose concurrency token alone moves (its lock taken, renewed or taken over, which holds
+                // the link as it was read: IncidentReviewFreeze) is no part in the record either (1.3 PR 6's review).
                 case NarrativeLink link:
-                    touched.Add(link.OwnerType, link.OwnerId, hasUser);
+                    touched.Add(link.OwnerType, link.OwnerId,
+                        hasUser && !(entry.State == EntityState.Modified && AuditInterceptor.IsConcurrencyOnlyChange(db.Entry<AggregateRoot>(link))));
                     break;
                 // Opening a narrative for editing is no more taking part than opening the report (PR 4c, review): only a
                 // narrative written or changed makes its writer a contributor to the records it is on.
@@ -334,6 +337,29 @@ internal static class RecordRestrictionStamper
                 new { grantedUserId = grant.UserId, reason = grant.Reason.ToString() },
                 subjects: [new AuditSubject(grant.RecordType, grant.RecordId, null)]));
         }
+    }
+
+    /// <summary>
+    /// A change row for each contributor grant the one-time clean-up ends (roadmap 1.3 PR 6, <see cref="StrayContributorGrantCleanup"/>):
+    /// grants that only opening a narrative for editing had written, which nothing recorded explains. Shaped as the row for any
+    /// grant ended (the record as subject, the user in the payload), by the system, so a grant ended in error can be found and
+    /// given back.
+    /// </summary>
+    internal static void AuditStrayContributorGrantsEnded(AppDbContext db, IReadOnlyCollection<RecordAccessGrant> ended, DateTime now)
+    {
+        foreach (var grant in ended)
+            db.AuditLogReadModels.Add(GrantRow(
+                grant.JurisdictionId, grant.AgencyId, userId: null, now,
+                "RecordAccessGrantEnded",
+                $"A user's sight of the {grant.RecordType.ToLowerInvariant()} as its contributor ended: only opening a narrative for editing had given it.",
+                new
+                {
+                    grantedUserId = grant.UserId,
+                    reason = grant.Reason.ToString(),
+                    cause = "A save that only took or released a narrative's lock wrote a contributor grant (roadmap 1.3, fixed in #512); "
+                            + "nothing recorded explains this one, so the one-time clean-up of 1.3 PR 6 (StrayContributorGrantCleanup) ended it.",
+                },
+                subjects: [new AuditSubject(grant.RecordType, grant.RecordId, null)]));
     }
 
     private static string GrantPart(RecordAccessReason reason) => reason switch

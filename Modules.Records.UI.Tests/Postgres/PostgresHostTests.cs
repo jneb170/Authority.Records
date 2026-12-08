@@ -106,6 +106,14 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
 
         var visitor = await visitors.CreateVisitorAsync(template);
         Assert.NotNull(visitor);
+        // The seeder gives the demo account the investigations supervisor's role beside its own (1.3 PR 6), since
+        // cases are screened and supervised by that role, and a visitor holds what the demo account holds.
+        foreach (var account in new[] { template!, visitor! })
+        {
+            var roles = await users.GetRolesAsync(account);
+            Assert.Contains(DemoUserDefaults.Role, roles);
+            Assert.Contains(DemoUserDefaults.CaseRole, roles);
+        }
         Assert.Equal(0, await visitors.DeleteExpiredAsync());
 
         clock.Now += TimeSpan.FromDays(options.Value.RetentionDays + 1);

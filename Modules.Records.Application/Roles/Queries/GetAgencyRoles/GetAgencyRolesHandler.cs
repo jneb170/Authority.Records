@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
@@ -30,9 +31,11 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
                 held,
                 defaults,
                 InCatalogueOrder(RolePermissions.LockedFor(role)),
-                row?.IsCustomized == true,
+                row is not null && (row.IsCustomized || row.IsLegacy),
                 row?.Version ?? 0,
-                held.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(grants[p]))).ToList());
+                held.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(grants[p]))).ToList(),
+                RoleNames.DisplayName(role),
+                row?.IsLegacy == true ? AgencyRole.LegacyBasis : null);
         }).ToList();
     }
 

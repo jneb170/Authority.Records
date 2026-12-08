@@ -556,6 +556,16 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
         }
 
+        // The upgrade to the default role set kept a role on its legacy basis (1.3 PR 6, D26): the row names what the agency
+        // keeps beyond the new default, so the log shows why its role holds more than a new agency's.
+        if (domainEvent is AgencyRoleKeptOnLegacyBasisDomainEvent legacy)
+        {
+            var kept = legacy.Kept.Length > 0 ? $" It keeps, beyond the default: {string.Join(", ", legacy.Kept)}." : "";
+            return new AuditLogMetadata("Warning", "Role", "KeptOnLegacyBasis",
+                Truncate($"Role {legacy.RoleName} kept on its legacy basis: it holds what it held before the default role set, together with the default.{kept}",
+                    AuditMessageMaxLength));
+        }
+
         // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
         if (domainEvent is AgencyModuleChangedDomainEvent module)
         {

@@ -59,6 +59,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task ACitation_IsCreatedEditedUnderItsLock_AndIssued()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var choices = await ChoicesAsync(officer, agency);
@@ -260,15 +261,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
-    public async Task ARoleThatMaySaveButNotRead_GetsNoContent_AndCannotSendTheMaskBack()
+    public async Task AReadersMaskKeepsTheStoredNumber_AndARoleWithoutCitationReadHoldsNoCitationWrite()
     {
-        var agency = Guid.NewGuid();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationRead).ToArray());
-        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var created = await JsonAsync(await writer.PostAsync("/api/v1/citations", new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }),
             HttpStatusCode.Created);
-        Assert.False(created.TryGetProperty("id", out _)); // may create, not read: only the record number
         var id = await host.CitationIdAsync(created.GetProperty("recordNumber").GetInt64());
 
         object Save(string ssn) => new
@@ -276,17 +273,27 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             description = "Speeding", issueDate = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
         };
-        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393"))).StatusCode);
-        var masked = await Problem.ReadAsync(await writer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393")), HttpStatusCode.BadRequest);
-        Assert.True(masked.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), masked.GetRawText());
+        Assert.True((await writer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
+        // A reader is shown the mask, and sending it back keeps what is stored.
+        Assert.True((await writer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
         Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
-        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await writer.GetAsync($"/api/v1/citations/{id}"), HttpStatusCode.Forbidden)));
+
+        // D34 (roadmap 1.3 PR 6): a role stored with citation.write but not citation.read holds neither.
+        var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await withoutRead.PostAsync("/api/v1/citations", new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await withoutRead.GetAsync($"/api/v1/citations/{id}"), HttpStatusCode.Forbidden)));
     }
 
     [Fact]
     public async Task TheSnapshotAndThePickerFields_AreCheckedAsThePageLimitsThem()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var choices = await ChoicesAsync(officer, agency);
         var id = await CreateCitationAsync(officer);
@@ -351,6 +358,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task TheCourt_IsRequiredWhereTheAgencySaysSo()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var court = await host.AddPicklistItemAsync(agency, PicklistTypes.Court, "MC", "Municipal Court");
         var id = await CreateCitationAsync(officer);
@@ -401,6 +409,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task TheChargesAndTheirStatute_AreRead_AndAChargeNotForCitationsIsRefused()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var id = await CreateCitationAsync(officer);
         object Save(params Guid[] chargeIdsToAdd) => new { description = "Speeding", issueDate = "2026-11-20T14:30:00", chargeIdsToAdd };
@@ -608,6 +617,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task ARoleWithoutTheCitationPermissions_IsRefused()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.CitationWrite or Permissions.CitationRead)).ToArray());
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -628,6 +638,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task TheList_FiltersByDateIssuedAndCorrection_AndRefusesAnUnknownSort()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var choices = await ChoicesAsync(officer, agency);
         var marker = $"List{Guid.NewGuid():N}"[..20];
@@ -687,6 +698,8 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var nameId = named.GetProperty("name").GetProperty("id").GetGuid();
 
         var agency = Guid.NewGuid();
+
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var choices = await ChoicesAsync(officer, agency);
         var id = await CreateCitationAsync(officer);
@@ -729,6 +742,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // Roadmap 1.3: a write that links another record needs that record's read permission. The page's name and
         // location pickers ask for it; the API takes an id, so the save checks it.
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.NameRead or Permissions.LocationRead)).ToArray());
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -789,6 +803,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     {
         // Roadmap 1.3: an empty list would say the citation is linked to no incident. It is refused instead (#284).
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -803,6 +818,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task CorrectingAnIssuedCitation_NeedsAReasonByDefault_AndEachCorrectionIsListedWithWhoAndWhy()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var officer = await host.SignedInAsync(officerAccount);
         var choices = await ChoicesAsync(officer, agency);
@@ -857,6 +873,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     public async Task OnceIssued_TheFormerHolderIsToldWhoTookTheLock_AndTheNumberCannotBeBlanked()
     {
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var choices = await ChoicesAsync(officer, agency);
@@ -899,6 +916,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The conductor's ruling (1.25 PR 8's IncidentLinkRules), on the citation's paths as on the arrest's. An agency
         // of its own, so its citation numbers count only this test's citations; it opens reports without review.
         var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));

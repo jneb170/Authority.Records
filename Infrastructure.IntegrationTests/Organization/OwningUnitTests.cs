@@ -292,11 +292,12 @@ public sealed class OwningUnitTests : OrganizationHarness
         Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, theirs.Id, traffic)))).Message);
 
-        // A role that may write incidents but not read them does not find one.
+        // A role stored with incident.write but not incident.read holds no incident.write (D34, 1.3 PR 6), so it may not
+        // move one.
         await SetRolePermissionsAsync(AgencyA, RoleNames.Records,
             [.. RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.IncidentRead)]);
         ActAs(OfficerA2, AgencyA, RoleNames.Records);
-        Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        Assert.Contains(Permissions.IncidentWrite, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic)))).Message);
 
         // With the incidents module switched off, nobody in the agency can move one.

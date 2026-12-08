@@ -145,7 +145,7 @@ public sealed partial class CaseManagementFlowTests
             new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true)));
         Assert.Equal("incident.supplement.case", notOnTheCase.Code);
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new OpenCaseCommand(incident.Id)); // opened with the report already, unless the agency opens cases by hand
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
 
@@ -168,7 +168,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var caseId = await Send(new OpenCaseCommand(incident.Id));
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
 
@@ -194,13 +194,13 @@ public sealed partial class CaseManagementFlowTests
     public async Task A_supplement_on_a_closed_report_is_changed_only_by_its_author_and_never_deleted()
     {
         var incident = await CreateClosedIncidentAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new OpenCaseCommand(incident.Id));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Canvass done", AsSupplement: true));
         var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
 
         // Another supervisor works the case too, but did not write this supplement.
-        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor);
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var notTheAuthor = await Assert.ThrowsAsync<DomainException>(() => Send(
             new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten by someone else")));
         Assert.Equal("incident.supplement.author", notTheAuthor.Code);
@@ -213,7 +213,7 @@ public sealed partial class CaseManagementFlowTests
             (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(supplement.Id)))).Code);
 
         // The case page never deletes or restores one; neither does the command, even for its author.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal("incident.supplement.remove",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNarrativeCommand(supplement.Id)))).Code);
         Assert.Equal("incident.supplement.remove",
@@ -283,7 +283,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("Narrative record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
             new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Message);
         // A supervisor, who may see and restore it, is told why its narratives can't be changed.
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
     }
@@ -294,7 +294,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var caseId = await Send(new OpenCaseCommand(incident.Id));
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
 
@@ -323,7 +323,7 @@ public sealed partial class CaseManagementFlowTests
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var caseId = await Send(new OpenCaseCommand(incident.Id));
         await Send(new AssignCaseCommand(caseId, DetectiveA, null, "Property crimes rotation"));
 
@@ -358,7 +358,7 @@ public sealed partial class CaseManagementFlowTests
     {
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var narrative = Assert.Single(await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id)));
         await Send(new SoftDeleteNarrativeCommand(narrative.Id));
         await Send(new SoftDeleteIncidentCommand(incident.Id));
@@ -395,7 +395,7 @@ public sealed partial class CaseManagementFlowTests
         await Send(new ReleaseNarrativeLockCommand(narrative.Id));
         Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true)))).Code);
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Text", AsSupplement: true));
         var supplement = (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement);
         await Send(new AcquireNarrativeLockCommand(supplement.Id));
@@ -420,7 +420,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task An_archived_report_takes_no_narratives_at_all()
     {
         var incident = await CreateClosedIncidentAsync();
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ArchiveIncidentCommand(incident.Id));
 
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
@@ -441,7 +441,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ArchiveIncidentCommand(incident.Id)));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new ArchiveIncidentCommand(incident.Id));
         Assert.Equal(RecordStatus.Archived, await StatusAsync(incident.Id));
     }
@@ -454,7 +454,7 @@ public sealed partial class CaseManagementFlowTests
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReopenIncidentCommand(incident.Id, "Typo")));
 
-        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new ReopenIncidentCommand(incident.Id, "  ")));
         await Send(new ReopenIncidentCommand(incident.Id, "Wrong victim address"));
 

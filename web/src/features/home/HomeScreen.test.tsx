@@ -218,7 +218,7 @@ describe('the home page', () => {
       pinnedAtUtc: '2026-12-06T10:00:00Z',
     });
 
-    it('lists the pins as links to their pages, a record with no page of its own as text, and passes axe', async () => {
+    it('lists the pins as links to their pages and passes axe', async () => {
       pinned = [
         pin('Incident', 'i1', '26-000123', 'Open'),
         pin('Warrant', 'w1', 'CPF-1'),
@@ -232,9 +232,7 @@ describe('the home page', () => {
       expect(within(section).getByRole('link', { name: '26-000123' })).toHaveAttribute('href', '/app/incidents/i1');
       expect(within(section).getByRole('link', { name: 'CPF-1' })).toHaveAttribute('href', '/app/warrants/w1');
       expect(within(section).getByRole('link', { name: 'Computer #7' })).toHaveAttribute('href', '/app/property/p1');
-      // Vehicles have no React page yet: named, not linked.
-      expect(within(section).getByText('2003 Accord #4')).toBeInTheDocument();
-      expect(within(section).queryByRole('link', { name: '2003 Accord #4' })).toBeNull();
+      expect(within(section).getByRole('link', { name: '2003 Accord #4' })).toHaveAttribute('href', '/app/vehicles/v1');
       expect(within(section).getByText('Open')).toBeInTheDocument();
       expect((await axe(container)).violations).toEqual([]);
     });

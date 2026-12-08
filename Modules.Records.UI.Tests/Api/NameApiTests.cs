@@ -342,29 +342,17 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public async Task RoleThatMayWriteButNotRead_StillGetsSuccessForItsWrites_NotA403()
+    public async Task RoleThatHoldsWriteWithoutRead_HoldsNeither_AndItsWritesAre403()
     {
+        // D34 (roadmap 1.3 PR 6): name.write is held only with name.read.
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
         var writer = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var client = await host.SignedInAsync(writer);
-        var last = Unique("WriteOnly");
 
-        var created = await client.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = last, firstName = "Wy" });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        Assert.Null(created.Headers.Location);
-        var body = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.Equal(JsonValueKind.Null, body.GetProperty("name").ValueKind);
-        Assert.True(body.GetProperty("recordNumber").GetInt64() > 0);
-
-        // The id comes from someone who may read; the write-only role saves it and gets 204.
-        var reader = await host.CreateUserAsync(RoleNames.Officer);
-        using var readerClient = await host.SignedInAsync(reader);
-        var page = await (await readerClient.GetAsync($"/api/v1/names?nameContains={Uri.EscapeDataString(last)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        var id = Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Wyn" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/names/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = Unique("WriteOnly"), firstName = "Wy" })).StatusCode);
     }
 
     [Fact]

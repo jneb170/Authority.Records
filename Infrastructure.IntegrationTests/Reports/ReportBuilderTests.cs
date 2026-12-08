@@ -30,7 +30,10 @@ public sealed partial class ReportBuilderTests : MasterIndexHarness
 {
     private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
     private static readonly IReadOnlySet<string> Analyst = RolePermissions.For(RoleNames.Analyst);
-    private static readonly IReadOnlySet<string> Supervisor = RolePermissions.For(RoleNames.Supervisor);
+    // A sergeant who also supervises cases: the default role set (1.3 PR 6) moved case supervision to the investigations
+    // supervisor, and the two together hold what the patrol supervisor held before.
+    private static readonly IReadOnlySet<string> Supervisor =
+        RolePermissions.For(RoleNames.Supervisor).Union(RolePermissions.For(RoleNames.InvestigationsSupervisor)).ToHashSet(StringComparer.Ordinal);
     private static readonly ReportParameters Spring = new() { From = new DateOnly(2026, 3, 1), To = new DateOnly(2026, 4, 30) };
 
     private static ReportDefinition OffensesByCategory => new()
