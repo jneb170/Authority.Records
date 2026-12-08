@@ -192,8 +192,6 @@ internal static class DemoProperty
         /// <summary>The property the NIBRS property rules need (roadmap 1.10N PR 4d), each item from the narrative.</summary>
         public async Task RunNibrsPropertyAsync(ILogger logger)
         {
-            const string registerCash = "Cash from the register drawer.";
-            const string medication = "Boxes of over-the-counter medication from the shelves.";
             await TryAsync(logger, "26-004512", "the burglary's stolen property", async incident =>
             {
                 var stolen = await RoleAsync("7", incident);
@@ -203,7 +201,7 @@ internal static class DemoProperty
                     PropertyDescriptionCode = "20",
                     IsIdentifiable = false,
                     SerialNumberState = PropertySerialStates.None,
-                    Description = registerCash
+                    Description = "Cash from the register drawer."
                 });
                 // Over-the-counter drugs are 10 Drugs/Narcotics (DE 15 guidance); stolen, not seized, so no drug line.
                 var boxes = await CreateAsync(new PropertyItemDetailsInput
@@ -211,7 +209,7 @@ internal static class DemoProperty
                     PropertyDescriptionCode = "10",
                     IsIdentifiable = false,
                     SerialNumberState = PropertySerialStates.None,
-                    Description = medication
+                    Description = "Boxes of over-the-counter medication from the shelves."
                 });
                 await LinkAsync(incident, cash, stolen, null, new()
                 {
@@ -223,8 +221,6 @@ internal static class DemoProperty
                 });
             });
 
-            const string cosmetics = "Two cosmetics items.";
-            const string phoneCase = "Phone case.";
             await TryAsync(logger, "26-004571", "the shoplifted goods", async incident =>
             {
                 var stolen = await RoleAsync("7", incident);
@@ -236,7 +232,7 @@ internal static class DemoProperty
                     ?? DateTime.UtcNow.Date;
                 // Cosmetics are grooming products (08 Consumable Goods); a phone case has no more specific value than
                 // 19 Merchandise (DE 15 guidance). $64.18 at retail, in whole dollars.
-                foreach (var (code, description, quantity, value) in new[] { ("08", cosmetics, 2, 38L), ("19", phoneCase, 1, 26L) })
+                foreach (var (code, description, quantity, value) in new[] { ("08", "Two cosmetics items.", 2, 38L), ("19", "Phone case.", 1, 26L) })
                 {
                     var item = await CreateAsync(new PropertyItemDetailsInput
                     {
@@ -257,7 +253,6 @@ internal static class DemoProperty
                 }
             });
 
-            const string pipe = "Glass pipe.";
             await TryAsync(logger, "26-004102", "the seized pipe", async incident =>
             {
                 var seized = await RoleAsync("6", incident);
@@ -267,7 +262,7 @@ internal static class DemoProperty
                     PropertyDescriptionCode = "11",
                     IsIdentifiable = false,
                     SerialNumberState = PropertySerialStates.None,
-                    Description = pipe
+                    Description = "Glass pipe."
                 });
                 // Seized equipment carries a value (error 301), unlike the drugs themselves in a drug case.
                 await LinkAsync(incident, item, seized, null, new()
