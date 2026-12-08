@@ -608,6 +608,9 @@ public sealed class AuditRetention(
         long evidence = 0;
         var stopped = false;
         var more = false;
+        // Where the run of each kind the walk is in began (rows flagged, or whose key cannot be read or is unknown), as the
+        // verifier tracks it: from one row to the next it walks, gaps aside.
+        var runStarts = new Dictionary<string, long>(StringComparer.Ordinal);
         while (true)
         {
             var (page, _) = await AuditChainVerifier.ReadPageAsync(rows, expected, cancellationToken, PageSize);
@@ -626,10 +629,11 @@ public sealed class AuditRetention(
                     chainId, sequence, row, subjects.GetValueOrDefault(id, []), expected, previous, previousKnown,
                     checkpoint is not null && sequence == purgedThrough ? checkpoint.HashAtSequence : null, head.FirstSequence,
                     cancellationToken);
+                TrackRuns(runStarts, sequence, row is null, problems);
                 if (problems.Count > 0)
                 {
                     known ??= await KnownBreaks.ReadAsync(auth, keys, chainId, epoch, cancellationToken);
-                    if (!problems.All(known.Acknowledged))
+                    if (!problems.All(p => known.Acknowledged(p, runStarts)))
                     {
                         stopped = true;
                         break;
@@ -707,8 +711,44 @@ public sealed class AuditRetention(
         return new Page(newRows + leftovers, leftovers, through, more, evidence);
     }
 
-    /// <summary>One break an entry is the evidence of: its kind and place, and whether it is one of a run (see <see cref="KnownBreaks"/>).</summary>
-    private readonly record struct Problem(string Kind, long Sequence, bool InRun);
+    /// <summary>How the break a problem is the evidence of is found among the records (see <see cref="KnownBreaks"/>).</summary>
+    private enum Matching
+    {
+        /// <summary>A break at the problem's own place (for a gap, at its first missing entry).</summary>
+        Place,
+
+        /// <summary>
+        /// The break of the run the entry is in, reported at the run's first entry (or at a later one where a verification
+        /// began inside the run): the nearest record of its kind at or before the entry, inside the run.
+        /// </summary>
+        Run,
+
+        /// <summary>
+        /// An entry the sealer flagged as unverified (its key could not be read when sealed): the sealer reports one break for
+        /// each batch, at its first such entry, which other entries may separate from the next; only the sealer flags one.
+        /// </summary>
+        SealerBatch,
+    }
+
+    /// <summary>One break an entry is the evidence of: its kind and place, and how its record is found.</summary>
+    private readonly record struct Problem(string Kind, long Sequence, Matching Matching);
+
+    /// <summary>
+    /// Moves the run starts on to <paramref name="sequence"/>: each kind of run the entry is in keeps its start, or begins
+    /// here; every other kind ends. An entry that cannot be read ends only a run of rows the sealer flagged, as the verifier
+    /// counts it.
+    /// </summary>
+    private static void TrackRuns(Dictionary<string, long> runStarts, long sequence, bool unreadable, List<Problem> problems)
+    {
+        var kinds = problems.Where(p => p.Matching == Matching.Run).Select(p => p.Kind).ToHashSet(StringComparer.Ordinal);
+        foreach (var kind in runStarts.Keys.ToList())
+        {
+            if (!kinds.Contains(kind) && (!unreadable || kind == AuditBreakKinds.UnauthenticatedInsert))
+                runStarts.Remove(kind);
+        }
+        foreach (var kind in kinds)
+            runStarts.TryAdd(kind, sequence);
+    }
 
     /// <summary>
     /// The breaks a sealed entry is the evidence of, as the verifier and the sealer report them, and whether its chain hash
@@ -722,26 +762,26 @@ public sealed class AuditRetention(
     {
         var problems = new List<Problem>();
         if (sequence != expected)
-            problems.Add(new Problem(AuditBreakKinds.MissingRows, expected, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.MissingRows, expected, Matching.Place));
         if (row is null)
         {
             // A value in it is one the application never stores: an altered row, at its own place.
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
             return (problems, false);
         }
         if (sequence == expected && previousKnown && !SameOrBothNull(row.PreviousHash, previous))
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
         if (checkpointHash is not null && !AuditCanonical.Same(row.Hash, checkpointHash))
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
         // Flagged by the sealer: reported once for each run of them, at its first entry.
         if (row.SealFlag == AuditSealFlags.Unauthenticated)
-            problems.Add(new Problem(AuditBreakKinds.UnauthenticatedInsert, sequence, InRun: true));
+            problems.Add(new Problem(AuditBreakKinds.UnauthenticatedInsert, sequence, Matching.Run));
         else if (row.SealFlag == AuditSealFlags.Unverified)
-            problems.Add(new Problem(AuditBreakKinds.KeyUnavailable, sequence, InRun: true));
+            problems.Add(new Problem(AuditBreakKinds.KeyUnavailable, sequence, Matching.SealerBatch));
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
         if (row.ContentDigest is null || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
-            problems.Add(new Problem(AuditBreakKinds.AlteredContent, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredContent, sequence, Matching.Place));
 
         // Both keys must be readable: an entry whose key was lost could have had its time changed unseen (only its MAC
         // covers it), and removing it would hide that, so it is kept, as a break's evidence is (review round 2). From the
@@ -751,7 +791,7 @@ public sealed class AuditRetention(
         if (macState != AuditKeyState.Available)
             problems.Add(KeyProblem(macState, sequence, sealedThisEpoch));
         else if (row.ContentDigest is null || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
 
         var hashChecks = true;
         var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
@@ -765,23 +805,25 @@ public sealed class AuditRetention(
                      row.Hash))
         {
             hashChecks = false;
-            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false));
+            problems.Add(new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place));
         }
         return (problems, hashChecks);
 
         static Problem KeyProblem(AuditKeyState state, long sequence, bool sealedThisEpoch) =>
-            sealedThisEpoch ? new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: false)
-            : state == AuditKeyState.Unavailable ? new Problem(AuditBreakKinds.KeyUnavailable, sequence, InRun: true)
-            : new Problem(AuditBreakKinds.AlteredRow, sequence, InRun: true);
+            sealedThisEpoch ? new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Place)
+            : state == AuditKeyState.Unavailable ? new Problem(AuditBreakKinds.KeyUnavailable, sequence, Matching.Run)
+            : new Problem(AuditBreakKinds.AlteredRow, sequence, Matching.Run);
     }
 
     /// <summary>
     /// The chain's breaks in the epoch whose records check out (MAC'd with a key that can be read), and which of them were
     /// acknowledged as known exceptions. A problem at one entry is acknowledged when a record of its kind at that place is;
     /// gaps are one break whatever they were first reported as (missing rows, a deleted tail or chain). A problem in a run
-    /// (rows flagged by the sealer, or whose key cannot be read or is unknown) is the run's break, reported at its first entry,
-    /// or at the first of each batch the sealer sealed: the nearest record of its kind at or before the entry, which must be
-    /// acknowledged. A run that began after an acknowledged one has its own break, at its own start, so it is not covered.
+    /// (rows flagged by the sealer as unauthenticated, or whose key cannot be read or is unknown) is the run's break: the
+    /// nearest record of its kind at or before the entry, which must lie inside the run (at or after its start), so an earlier
+    /// break of the same kind, acknowledged, never covers a later run the verifier has not recorded yet, and must be
+    /// acknowledged. An entry the sealer flagged as unverified is covered by the nearest such record at or before it: the
+    /// sealer reports each batch's at its first, and only the sealer gives that flag (it is bound into the chain hash).
     /// </summary>
     private sealed class KnownBreaks(List<AuditChainBreak> records)
     {
@@ -800,14 +842,18 @@ public sealed class AuditRetention(
             return new KnownBreaks(genuine);
         }
 
-        public bool Acknowledged(Problem problem)
+        public bool Acknowledged(Problem problem, IReadOnlyDictionary<string, long> runStarts)
         {
             var kinds = problem.Kind == AuditBreakKinds.MissingRows ? Gaps : [problem.Kind];
-            if (!problem.InRun)
+            if (problem.Matching == Matching.Place)
                 return records.Any(b => b.Sequence == problem.Sequence && kinds.Contains(b.Kind) && b.AcknowledgedUtc is not null);
             var nearest = records.Where(b => kinds.Contains(b.Kind) && b.Sequence <= problem.Sequence)
                 .Select(b => (long?)b.Sequence).Max();
-            return nearest is { } at && records.Any(b => b.Sequence == at && kinds.Contains(b.Kind) && b.AcknowledgedUtc is not null);
+            if (nearest is not { } at)
+                return false;
+            if (problem.Matching == Matching.Run && (!runStarts.TryGetValue(problem.Kind, out var start) || at < start))
+                return false;
+            return records.Any(b => b.Sequence == at && kinds.Contains(b.Kind) && b.AcknowledgedUtc is not null);
         }
     }
 

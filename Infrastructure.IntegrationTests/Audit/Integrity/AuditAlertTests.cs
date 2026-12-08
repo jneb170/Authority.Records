@@ -288,6 +288,35 @@ public sealed class AuditAlertTests : IAsyncLifetime
         Assert.All(second, id => Assert.Contains(id, left));
     }
 
+    [Fact]
+    public async Task An_acknowledged_run_never_covers_a_later_run_whose_break_is_not_recorded_yet()
+    {
+        await WriteOldAsync(AgencyA, 2);
+        await _h.SealAllAsync();
+        var first = await InsertUnauthenticatedAsync(2, Old.AddHours(1));
+        await WriteOldAsync(AgencyA, 2, Old.AddHours(2));
+        await _h.SealAllAsync();
+        var second = await InsertUnauthenticatedAsync(2, Old.AddHours(3));
+        await WriteOldAsync(AgencyA, 1, Old.AddHours(4));
+        await _h.SealAllAsync();
+        await ArmAsync();
+
+        // The later run's break is not recorded (the sealer's report of it failed, and no verification has run since).
+        var runs = (await _h.BreaksAsync()).Where(b => b.ChainId == ChainA && b.Kind == AuditBreakKinds.UnauthenticatedInsert).OrderBy(b => b.Sequence).ToList();
+        await using (var auth = _h.RawAccounts())
+        {
+            await auth.AuditAlerts.Where(a => a.BreakId == runs[1].Id).ExecuteDeleteAsync();
+            await auth.AuditChainBreaks.Where(b => b.Id == runs[1].Id).ExecuteDeleteAsync();
+        }
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(ScopeA, (await BreakAlertAsync(ChainA, 3)).Id)).Outcome);
+
+        // The earlier run's break is the nearest of its kind, but outside the later run: retention stops at the later run.
+        Assert.Equal(6, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(first, id => Assert.DoesNotContain(id, left));
+        Assert.All(second, id => Assert.Contains(id, left));
+    }
+
     private async Task<List<Guid>> InsertUnauthenticatedAsync(int count, DateTime at)
     {
         var ids = new List<Guid>();
@@ -356,12 +385,19 @@ public sealed class AuditAlertTests : IAsyncLifetime
         var status = AuditStatusViews.For(AuditIntegrityScope.Everything, await WithIntegrityAsync(i => i.ReadAsync(AuditIntegrityScope.Everything, CancellationToken.None)));
         Assert.Contains(status.Alerts, x => x.Id == shared.Id && x.RecordAltered);
 
+        // Super may close it (it no longer says whose it is), but that closes the alert alone: the agency-or-shared break it
+        // names is not acknowledged, and the monitor gives the break, still open, an alert of its own.
+        Assert.Equal(AuditAcknowledgementOutcome.Acknowledged, (await AcknowledgeAsync(AuditIntegrityScope.Everything, shared.Id)).Outcome);
+        Assert.Null(Assert.Single(await _h.BreaksAsync(), x => x.Id == shared.BreakId).AcknowledgedUtc);
+        await _h.AlertMonitor.CheckAsync(CancellationToken.None);
+        Assert.Contains(await AlertsAsync(), x => x.BreakId == shared.BreakId && x.AcknowledgedUtc == null && x.ChainId == RecordsChain);
+
         // A break record moved to another entry by hand is not signed again by an acknowledgement.
         await using (var auth = _h.RawAccounts())
             await auth.AuditChainBreaks.Where(x => x.Id == alertB.BreakId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Sequence, 2L));
         Assert.Equal(AuditAcknowledgementOutcome.BreakRecordAltered, (await AcknowledgeAsync(ScopeB, alertB.Id)).Outcome);
         Assert.Null(Assert.Single(await _h.BreaksAsync(), x => x.Id == alertB.BreakId).AcknowledgedUtc);
-        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged));
+        Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.AlertAcknowledged));
     }
 
     [Fact]

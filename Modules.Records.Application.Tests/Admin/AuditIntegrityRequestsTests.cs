@@ -32,7 +32,7 @@ public sealed class AuditIntegrityRequestsTests
         Guid.NewGuid(), kind, chainId, null, "Seen.", Now, Now, 1, null, null, null, checksOut);
 
     private static AuditChainState Chain(string chainId, params AuditBreakState[] breaks) =>
-        new(chainId, 10, Now, 10, Now, Now, null, breaks);
+        new(chainId, 10, Now, 10, Now, Now, null, breaks.Count(b => b.AcknowledgedUtc is null), breaks);
 
     [Fact]
     public void An_agency_reader_sees_its_own_log_in_full_and_each_shared_log_only_as_healthy_or_not()
@@ -162,6 +162,14 @@ public sealed class AuditIntegrityRequestsTests
         Assert.Equal(first.NextAllowedUtc, second.NextAllowedUtc);
         Assert.Equal(2, integrity.Verifications);
         Assert.True(throttle.TryTake(Guid.NewGuid(), out _));
+
+        // None started (another run under way): the minute is given back.
+        clock.Now += TimeSpan.FromMinutes(2);
+        integrity.Verified = false;
+        var busy = await handler.Handle(new VerifyAuditIntegrityCommand(), CancellationToken.None);
+        integrity.Verified = true;
+        var after = await handler.Handle(new VerifyAuditIntegrityCommand(), CancellationToken.None);
+        Assert.Equal((false, clock.Now.UtcDateTime, true), (busy.Verified, busy.NextAllowedUtc, after.Verified));
     }
 
     [Theory]
@@ -180,6 +188,7 @@ public sealed class AuditIntegrityRequestsTests
         public string? Reason { get; private set; }
         public Guid? UserId { get; private set; }
         public int Verifications { get; private set; }
+        public bool Verified { get; set; } = true;
 
         public Task<AuditIntegritySnapshot> ReadAsync(AuditIntegrityScope scope, CancellationToken cancellationToken) =>
             Task.FromResult(new AuditIntegritySnapshot(Now, 1, [], [], null));
@@ -187,7 +196,7 @@ public sealed class AuditIntegrityRequestsTests
         public Task<bool> VerifyAsync(AuditIntegrityScope scope, CancellationToken cancellationToken)
         {
             Verifications++;
-            return Task.FromResult(true);
+            return Task.FromResult(Verified);
         }
 
         public Task<AuditAcknowledgement> AcknowledgeAsync(

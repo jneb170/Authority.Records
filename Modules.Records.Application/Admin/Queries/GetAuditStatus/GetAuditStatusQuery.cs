@@ -122,9 +122,11 @@ public static class AuditStatusViews
 
     public static AuditStatusView For(AuditIntegrityScope scope, AuditIntegritySnapshot snapshot)
     {
+        // Healthy: no open alert on it, no break without an acknowledgement (counted in full), and none whose
+        // acknowledgement cannot be trusted among those read.
         bool Healthy(string? chainId) =>
             !snapshot.Alerts.Any(a => a.Open && a.ChainId == chainId)
-            && !snapshot.Chains.Where(c => c.ChainId == chainId).SelectMany(c => c.Breaks).Any(b => !b.Acknowledged);
+            && !snapshot.Chains.Where(c => c.ChainId == chainId).Any(c => c.UnacknowledgedBreaks > 0 || c.Breaks.Any(b => !b.Acknowledged));
 
         var full = snapshot.Chains.Where(c => scope.IsEverything || AuditChainNames.IsAgencyLog(c.ChainId)).ToList();
         var logs = full.Select(c =>
@@ -143,7 +145,8 @@ public static class AuditStatusViews
             .Select(a => new AuditAlertView(
                 a.Id, a.Kind, AuditAlertKinds.Describe(a.Kind), a.ChainId, AuditChainNames.Describe(a.ChainId), a.BreakId, a.Detail,
                 a.OpenedUtc, a.LastSeenUtc, a.Count,
-                Acknowledgeable: scope.Acknowledges(a.ChainId) && (a.RecordChecksOut || scope.IsEverything),
+                // One whose record does not check out is Super's to close, whatever log it names now.
+                Acknowledgeable: a.RecordChecksOut ? scope.Acknowledges(a.ChainId) : scope.IsEverything,
                 RecordAltered: !a.RecordChecksOut))
             .ToList();
 

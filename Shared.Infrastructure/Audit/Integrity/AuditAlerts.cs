@@ -95,13 +95,13 @@ public sealed class AuditAlertBook(
                     continue;
                 try
                 {
-                    await OpenOrRefreshAsync(pending.Kind, pending.ChainId, null, pending.Detail, cancellationToken, pending.Count);
+                    await OpenOrRefreshAsync(pending.Kind, pending.ChainId, null, pending.Detail, cancellationToken, pending.Count, pending.FirstUtc);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     logger.LogError(exception, "Audit alert {Kind} on {Log} could not be recorded yet; it is tried again shortly.",
                         pending.Kind, AuditChainNames.Describe(pending.ChainId));
-                    _pending.AddOrUpdate(key, pending, (_, newer) => newer with { Count = newer.Count + pending.Count });
+                    _pending.AddOrUpdate(key, pending, (_, newer) => newer with { FirstUtc = pending.FirstUtc, Count = newer.Count + pending.Count });
                     return;
                 }
             }
@@ -110,10 +110,12 @@ public sealed class AuditAlertBook(
 
     /// <summary>
     /// Opens the alert, or refreshes the one of its kind open for the same log and break (<paramref name="seen"/> more times).
-    /// Returns the alert and whether it was opened now. Throws when the accounts database cannot be written.
+    /// Returns the alert and whether it was opened now. Throws when the accounts database cannot be written. One raised
+    /// earlier and written only now opens at <paramref name="firstSeenUtc"/>, when it was first seen.
     /// </summary>
     public async Task<(AuditAlert Alert, bool Opened)> OpenOrRefreshAsync(
-        string kind, string? chainId, Guid? breakId, string? detail, CancellationToken cancellationToken, int seen = 1)
+        string kind, string? chainId, Guid? breakId, string? detail, CancellationToken cancellationToken, int seen = 1,
+        DateTime? firstSeenUtc = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
@@ -152,7 +154,7 @@ public sealed class AuditAlertBook(
                 {
                     logger.LogError(exception, "No audit integrity key could be read to sign the alert {Kind}; it is recorded unsigned.", kind);
                 }
-                var alert = AuditAlert.Open(kind, chainId, breakId, detail, now, key);
+                var alert = AuditAlert.Open(kind, chainId, breakId, detail, firstSeenUtc is { } first && first < now ? first : now, key);
                 for (var i = 1; i < seen; i++)
                     alert.Refresh(now);
                 auth.AuditAlerts.Add(alert);
@@ -228,6 +230,9 @@ public sealed class AuditAlertMonitor(
     TimeProvider time,
     ILogger<AuditAlertMonitor> logger)
 {
+    /// <summary>When this process began watching: the scheduled verifier's first run comes minutes after it.</summary>
+    private readonly DateTime _startedUtc = time.GetUtcNow().UtcDateTime;
+
     public async Task CheckAsync(CancellationToken cancellationToken)
     {
         await alerts.FlushAsync(cancellationToken);
@@ -270,7 +275,9 @@ public sealed class AuditAlertMonitor(
 
     /// <summary>
     /// Overdue when the verifier's last completed run over every chain (its MAC checking out) is more than 48 hours old, or,
-    /// with none, the current epoch began more than 48 hours ago.
+    /// with none, the current epoch began more than 48 hours ago. With no record of a run at all (an installation upgraded to
+    /// PR 5e, whose epoch began long before), from this process's start too, so the upgrade does not open an alert minutes
+    /// before the scheduled run's first; a record that does not check out still counts from the epoch's start.
     /// </summary>
     private async Task CheckVerifierAsync(CancellationToken cancellationToken)
     {
@@ -287,12 +294,14 @@ public sealed class AuditAlertMonitor(
             await using var scope = scopes.CreateAsyncScope();
             var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             since = await auth.AuditEpochs.AsNoTracking().Where(e => e.Number == epoch.Number).Select(e => e.StartedUtc).FirstOrDefaultAsync(cancellationToken);
+            if (since < _startedUtc && !await auth.AuditVerifierRuns.AsNoTracking().AnyAsync(r => r.Name == AuditVerifierRun.Scheduled, cancellationToken))
+                since = _startedUtc;
         }
         if (now - since < AuditAlertThresholds.VerifierOverdue)
             return;
         await alerts.OpenOrRefreshAsync(AuditAlertKinds.VerifierOverdue, null, null,
             last is null
-                ? $"The audit verification has not completed a run since epoch {epoch.Number} began at {since:u}."
+                ? $"The audit verification has not completed a run in epoch {epoch.Number} since {since:u}."
                 : $"The audit verification last completed a run at {since:u}.",
             cancellationToken);
     }
@@ -304,22 +313,38 @@ public sealed class AuditAlertMonitor(
     /// </summary>
     private async Task CheckBreaksAsync(CancellationToken cancellationToken)
     {
-        List<AuditChainBreak> unalerted;
-        await using (var scope = scopes.CreateAsyncScope())
+        // Page by when each was found (then its id), so records that do not check out, which never get an alert, cannot keep
+        // the ones that do from being reached. A bounded number of pages each check: the rest are reached on the next. A break
+        // given its alert meanwhile leaves the set, so the next page may pass over one; the next check reaches it.
+        for (var page = 0; page < BreakPages; page++)
         {
-            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            unalerted = await auth.AuditChainBreaks.AsNoTracking()
-                .Where(b => b.AcknowledgedUtc == null && !auth.AuditAlerts.Any(a => a.BreakId == b.Id && a.AcknowledgedUtc == null))
-                .OrderBy(b => b.DetectedUtc)
-                .Take(1000)
-                .ToListAsync(cancellationToken);
-        }
-        foreach (var found in unalerted)
-        {
-            if (await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken))
+            List<AuditChainBreak> unalerted;
+            await using (var scope = scopes.CreateAsyncScope())
+            {
+                var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+                unalerted = await auth.AuditChainBreaks.AsNoTracking()
+                    .Where(b => b.AcknowledgedUtc == null && !auth.AuditAlerts.Any(a => a.BreakId == b.Id && a.AcknowledgedUtc == null))
+                    .OrderBy(b => b.DetectedUtc).ThenBy(b => b.Id)
+                    .Skip(page * BreakPageSize)
+                    .Take(BreakPageSize)
+                    .ToListAsync(cancellationToken);
+            }
+            var opened = 0;
+            foreach (var found in unalerted)
+            {
+                if (!await AuditBreakReporter.ChecksOutAsync(keys, found, cancellationToken))
+                    continue;
                 await alerts.OpenOrRefreshAsync(AuditAlertKinds.Break, found.ChainId, found.Id, AuditBreakReporter.AlertDetail(found), cancellationToken);
+                opened++;
+            }
+            // Those given an alert left the set: the next page starts that much earlier.
+            if (unalerted.Count < BreakPageSize || opened > 0)
+                return;
         }
     }
+
+    private const int BreakPageSize = 500;
+    private const int BreakPages = 20;
 }
 
 /// <summary>Reads and records the verifier's last completed run (<see cref="AuditVerifierRun"/>).</summary>
@@ -430,8 +455,9 @@ public sealed class AuditAlertWebhook(
             }
             catch (DbUpdateConcurrencyException)
             {
-                // Acknowledged meanwhile: nothing more to post for it.
-                auth.ChangeTracker.Clear();
+                // Acknowledged meanwhile: nothing more to post for it. Only it is let go: the alerts still to post stay
+                // tracked, so their own posts are saved and not posted again.
+                auth.Entry(alert).State = EntityState.Detached;
             }
         }
         return taken;

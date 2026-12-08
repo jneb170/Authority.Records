@@ -131,9 +131,11 @@ public sealed record AuditBreakState(
 }
 
 /// <summary>One chain in the current epoch: how far it is sealed and verified, and where retention removed its start.</summary>
+/// <param name="UnacknowledgedBreaks">How many of its breaks have no acknowledgement, counted in full.</param>
+/// <param name="Breaks">Its newest breaks, open and acknowledged, as many as are read to be shown.</param>
 public sealed record AuditChainState(
     string ChainId, long? SealedThrough, DateTime? SealedUtc, long? VerifiedThrough, DateTime? VerifiedUtc,
-    DateTime? FullVerifiedUtc, long? PurgedThrough, IReadOnlyList<AuditBreakState> Breaks);
+    DateTime? FullVerifiedUtc, long? PurgedThrough, int UnacknowledgedBreaks, IReadOnlyList<AuditBreakState> Breaks);
 
 /// <summary>One alert as the accounts database records it.</summary>
 /// <param name="RecordChecksOut">The record's MAC checks out with a key that can be read: its acknowledgement can be trusted.</param>

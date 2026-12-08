@@ -30,7 +30,12 @@ public sealed class VerifyAuditIntegrityHandler(IAuditIntegrity integrity, ITena
         var scope = AuditIntegrityScope.Agency(tenant.GetJurisdictionId(), tenant.GetAgencyId());
         var verified = false;
         if (throttle.TryTake(scope.AgencyId!.Value, out var next))
+        {
             verified = await integrity.VerifyAsync(scope, cancellationToken);
+            // None started (another run is under way): the minute is given back, so the reader may try again at once.
+            if (!verified)
+                next = throttle.GiveBack(scope.AgencyId.Value, next);
+        }
         var status = AuditStatusViews.For(scope, await integrity.ReadAsync(scope, cancellationToken));
         return new AuditVerificationView(verified, next, status);
     }
@@ -46,6 +51,14 @@ public sealed class AuditVerificationThrottle(TimeProvider? time = null)
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<Guid, DateTime> _last = new();
+
+    /// <summary>Gives back the minute <see cref="TryTake"/> took (<paramref name="taken"/> is when it said the agency may next); returns now.</summary>
+    public DateTime GiveBack(Guid agencyId, DateTime taken)
+    {
+        var at = taken - Interval;
+        _last.TryRemove(new KeyValuePair<Guid, DateTime>(agencyId, at));
+        return _time.GetUtcNow().UtcDateTime;
+    }
 
     /// <summary>True, and the minute begins, when the agency has not verified in the last minute; either way, when it may next.</summary>
     public bool TryTake(Guid agencyId, out DateTime nextAllowedUtc)
