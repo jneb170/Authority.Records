@@ -268,15 +268,21 @@ public static partial class NibrsIncidentCheck
         if (recovered is not null && stolen is not null && !recoveredWithoutTheft)
         {
             var stolenValues = stolen.Descriptions.ToDictionary(d => d.Code, d => d.Value, StringComparer.Ordinal);
-            var vehiclesValue = stolenVehicles.Sum(d => d.Value ?? 0);
+            // A stolen vehicle or stolen 38 with no value is 301's, so a recovered 38 is not compared until it has one.
+            long? vehiclesValue = stolenVehicles.All(d => d.Value is not null) ? stolenVehicles.Sum(d => d.Value!.Value) : null;
             foreach (var description in recovered.Descriptions)
             {
                 if (description.Value is not { } value)
                     continue;
-                var bound = stolenValues.GetValueOrDefault(description.Code);
                 var againstVehicles = description.Code == VehicleParts && stolenVehicles.Count > 0;
-                if (againstVehicles)
-                    bound = (bound ?? 0) + vehiclesValue;
+                long? bound;
+                if (!againstVehicles)
+                    bound = stolenValues.GetValueOrDefault(description.Code);
+                else if (vehiclesValue is not { } vehicles
+                         || (stolenValues.TryGetValue(VehicleParts, out var stolenParts) && stolenParts is null))
+                    bound = null;
+                else
+                    bound = vehicles + (stolenValues.GetValueOrDefault(VehicleParts) ?? 0);
                 if (bound is not { } stolenValue || value <= stolenValue)
                     continue;
                 AddDescription("084", recovered, description,

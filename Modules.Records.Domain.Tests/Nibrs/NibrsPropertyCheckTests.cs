@@ -96,6 +96,30 @@ public sealed class NibrsPropertyCheckTests
     }
 
     [Fact]
+    public void Error072_does_not_apply_with_250_on_the_incident()
+    {
+        var (forgery, _) = IncidentWith(("250", "C"));
+
+        None(PropertyFindings(forgery, [Entry(Recovered, "13", 100, on: new DateOnly(2026, 6, 20))]));
+    }
+
+    [Fact]
+    public void Error084_does_not_apply_with_280_on_the_incident()
+    {
+        var (incident, _) = IncidentWith(("220", "C"), ("280", "C"));
+
+        None(PropertyFindings(incident, [Entry(Stolen, "07", 100), Entry(Recovered, "07", 500, on: new DateOnly(2026, 6, 20))]));
+    }
+
+    [Fact]
+    public void Error084_waits_for_a_stolen_vehicles_value_which_301_asks_for()
+    {
+        var (vehicleTheft, _) = IncidentWith(("240", "C"));
+
+        Only(PropertyFindings(vehicleTheft, [Entry(Stolen, "03"), Entry(Recovered, "38", 100, on: new DateOnly(2026, 6, 20))]), "301");
+    }
+
+    [Fact]
     public void Error084_recovered_value_cannot_exceed_the_stolen_value()
     {
         var (burglary, _) = IncidentWith(("220", "C"));
@@ -173,7 +197,9 @@ public sealed class NibrsPropertyCheckTests
         Assert.Equal($"Seized: item {gun.ItemNumber}", finding.ItemLabel);
         Assert.Contains("Evidence role", finding.Message);
 
-        None(PropertyFindings(assault, []));
+        // With a drug offense beside the assault, the seized gun has an offense that takes it.
+        var (withDrugs, _) = IncidentWith(("13A", "C"), ("35A", "C"));
+        None(PropertyFindings(withDrugs, [gun]));
     }
 
     [Fact]
@@ -185,8 +211,10 @@ public sealed class NibrsPropertyCheckTests
         var finding = Only(PropertyFindings(attempt, [laptop]), "077");
         Assert.Equal(laptop.InvolvementId, finding.ItemId);
 
-        // Nothing reported: the derived None (D9).
+        // Nothing reported: the derived None (D9). A completed property offense beside the attempt takes the property.
         None(PropertyFindings(attempt, []));
+        var (withTheft, _) = IncidentWith(("220", "A"), ("23F", "C"));
+        None(PropertyFindings(withTheft, [laptop]));
     }
 
     // ---------------------------------------------------------------------
@@ -205,6 +233,63 @@ public sealed class NibrsPropertyCheckTests
         Assert.Contains("Item 4 (Evidence)", finding.Message);
 
         None(PropertyFindings(incident, [Entry(Stolen, "07", 500), Entry(Seized, "10", drugs: Marijuana)]));
+    }
+
+    [Fact]
+    public void Error078_an_unfounded_offense_reads_as_completed()
+    {
+        // D21: U counts as C for 074, 077, 078 and 081 until the state program says otherwise.
+        var (incident, offenses) = IncidentWith(("23F", "U"), ("290", "C"));
+
+        var finding = Only(PropertyFindings(incident, [Entry(Damaged, "07", 500)]), "078");
+        Assert.Equal(offenses[0].Id, finding.ItemId);
+        Assert.Contains("unfounded", finding.Message);
+    }
+
+    /// <summary>
+    /// Error 078's eight lists, as the FBI prints them (the skill's <c>data-elements-1-22.md</c>), for the item loss types
+    /// (2 to 7); None and Unknown come from the offense's answer. The federal codes are left out.
+    /// </summary>
+    private static readonly Dictionary<string, string> Error078ItemLossTypes = new()
+    {
+        ["280"] = "5", ["100"] = "57", ["220"] = "57", ["510"] = "57", ["35A"] = "6", ["35B"] = "6", ["200"] = "2",
+        ["250"] = "356", ["290"] = "4", ["120"] = "57", ["210"] = "57", ["23A"] = "57", ["23B"] = "57", ["23C"] = "57",
+        ["23D"] = "57", ["23E"] = "57", ["23F"] = "57", ["23G"] = "57", ["23H"] = "57", ["240"] = "57", ["26A"] = "57",
+        ["26B"] = "57", ["26C"] = "57", ["26D"] = "57", ["26E"] = "57", ["26F"] = "57", ["26G"] = "57", ["270"] = "57",
+        ["39A"] = "6", ["39B"] = "6", ["39C"] = "6", ["39D"] = "6",
+    };
+
+    /// <summary>Error 081's second table: the completed offenses each loss type 2 to 7 needs (the federal codes left out).</summary>
+    private static readonly Dictionary<string, string[]> Error081Offenses = new()
+    {
+        ["2"] = ["200"],
+        ["3"] = ["250"],
+        ["4"] = ["290"],
+        ["5"] = ["510", "220", "250", "270", "210", "26A", "26B", "26C", "26D", "26E", "26F", "26G", "100", "23A", "23B", "23C",
+                 "23D", "23E", "23F", "23G", "23H", "240", "120", "280"],
+        ["6"] = ["250", "35A", "35B", "39A", "39B", "39C", "39D"],
+        ["7"] = ["510", "220", "270", "210", "26A", "26B", "26C", "26D", "26E", "26F", "26G", "100", "23A", "23B", "23C", "23D",
+                 "23E", "23F", "23G", "23H", "240", "120"],
+    };
+
+    [Fact]
+    public void Error078_and_Error081_follow_the_fbi_tables_for_every_property_offense_and_loss_type()
+    {
+        var wrong = new List<string>();
+        foreach (var (code, lossTypes) in Error078ItemLossTypes)
+        {
+            foreach (var lossType in new[] { "2", "3", "4", "5", "6", "7" })
+            {
+                var (incident, _) = IncidentWith((code, "C"));
+                var numbers = PropertyFindings(incident, [Entry(lossType, "07", 100, on: new DateOnly(2026, 6, 20))]).Select(f => f.ErrorNumber).ToList();
+                if (numbers.Contains("078") == lossTypes.Contains(lossType, StringComparison.Ordinal))
+                    wrong.Add($"078 for {code} with loss type {lossType}");
+                if (numbers.Contains("081") == Error081Offenses[lossType].Contains(code))
+                    wrong.Add($"081 for {code} with loss type {lossType}");
+            }
+        }
+
+        Assert.Empty(wrong);
     }
 
     [Fact]
