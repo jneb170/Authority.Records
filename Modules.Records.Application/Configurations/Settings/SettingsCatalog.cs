@@ -182,8 +182,8 @@ public static class SettingsCatalog
                           "each once, separated by commas. NIBRS reports up to three drug entries; past three it reports the two most " +
                           "important, \"as determined by the reporting agency based on the quantity, value, and deadliness\", then X = Over 3 " +
                           "Drug Types. Which two are reported follows this order, after any drug type the records clerk chooses for the " +
-                          "incident (up to two).",
-            // Roadmap 1.10N D14: the tracker re-evaluates the agency's accepted reports on a change from PR 3; say so here then.
+                          "incident (up to two). A change re-checks the agency's reports the state accepted, in the background, and marks " +
+                          "for resubmission any whose drugs reported first change.",
             Kind = SettingKind.Structured,
             // The page's hint lists the codes with short names; the full DE 20 meanings are in the code lists.
             AllowedValues = Choices(("A", "crack cocaine"), ("B", "cocaine"), ("C", "hashish"), ("D", "heroin"), ("E", "marijuana"),

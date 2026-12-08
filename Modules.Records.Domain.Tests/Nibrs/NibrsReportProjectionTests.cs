@@ -471,8 +471,8 @@ public sealed class NibrsReportProjectionTests
     [Fact]
     public void While_the_property_is_not_loaded_no_property_segment_is_written()
     {
-        // D11: an attempted burglary would report the derived None and a stolen item a Stolen segment; with no loader
-        // (the context's Property null, until 1.10N PR 3) nothing is projected, so master projects as before meanwhile.
+        // D11: an attempted burglary would report the derived None and a stolen item a Stolen segment; with no property loaded
+        // (the context's Property null, as only tests leave it since 1.10N PR 3's loader) nothing is projected.
         var incident = NibrsTestIncident.Create();
         incident.AddOffense("220", NibrsTestIncident.Offense(attemptedCompleted: "A", methodOfEntry: "F"), NibrsTestIncident.Context);
         var context = NibrsCheckContext.ForTests(IncidentDate);

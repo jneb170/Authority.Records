@@ -102,6 +102,9 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         yield return (HttpMethod.Post, $"{nibrs}/offenders/unknown", null);
         yield return (HttpMethod.Put, $"{nibrs}/offenders/{Guid.NewGuid()}", new { details = new { age = "30" } });
         yield return (HttpMethod.Delete, $"{nibrs}/offenders/{Guid.NewGuid()}", null);
+        // Roadmap 1.10N PR 3: an offense's property answer and the incident's drug choice.
+        yield return (HttpMethod.Put, $"{nibrs}/offenses/{Guid.NewGuid()}/property-loss", new { propertyLoss = "1" });
+        yield return (HttpMethod.Put, $"{nibrs}/drug-priority", new { drugTypes = new[] { "E" } });
     }
 
     /// <summary>An arrest's or a citation's <c>/nibrs</c> routes, each with a body that passes its validator.</summary>
@@ -553,6 +556,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var arrest = await CreateArrestAsync(officer);
         var citation = await CreateCitationAsync(officer);
         var all = Routes(id).Append((HttpMethod.Get, "/api/v1/nibrs/queue", null)).Append((HttpMethod.Get, "/api/v1/nibrs/code-lists", null))
+            .Append((HttpMethod.Post, "/api/v1/nibrs/reports/recheck", null))
             .Concat(ArresteeRoutes("arrests", arrest, id)).Concat(ArresteeRoutes("citations", citation, id)).ToList();
 
         foreach (var (method, url, body) in all)
@@ -649,6 +653,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         foreach (var (method, url, body) in routes.Where(r => r.Url.Contains("/clearance") || r.Url.EndsWith("/acceptance") || r.Url.EndsWith("/deletion")))
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.SendAsync(method, url, body), HttpStatusCode.Forbidden)));
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.GetAsync("/api/v1/nibrs/queue"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync("/api/v1/nibrs/reports/recheck"), HttpStatusCode.Forbidden)));
 
         // incident.read: every default role holds it, so an agency's edited role is needed to take it away.
         var agency = Guid.NewGuid();
@@ -810,6 +815,9 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      ("/api/v1/citations/{id}/nibrs/deletion", ["post"]),
                      ("/api/v1/nibrs/queue", ["get"]),
                      ("/api/v1/nibrs/code-lists", ["get"]),
+                     ("/api/v1/incidents/{id}/nibrs/offenses/{offenseId}/property-loss", ["put"]),
+                     ("/api/v1/incidents/{id}/nibrs/drug-priority", ["put"]),
+                     ("/api/v1/nibrs/reports/recheck", ["post"]),
                  })
         {
             Assert.True(paths.TryGetProperty(path, out var item), path);
@@ -898,7 +906,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         }
 
         // A child the route names that is not on the incident is a 404, the empty id included (the saves read it as "add").
-        foreach (var (method, url, body) in SegmentRoutes(id).Where(r => r.Method != HttpMethod.Post)
+        foreach (var (method, url, body) in SegmentRoutes(id).Where(r => r.Method != HttpMethod.Post && !r.Url.EndsWith("/drug-priority"))
                      .Concat(new (HttpMethod, string, object?)[]
                      {
                          (HttpMethod.Put, $"{nibrs}/offenses/{Guid.Empty}", new { offenseCode = "120", details = Robbery }),
@@ -1256,4 +1264,169 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     {
         TypeOfArrest = "O", ArrestOffenseCode = "90C", ArmedWith = [new NibrsWeapon("01")], Age = age, Sex = "M", Race = "W",
     };
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Roadmap 1.10N PR 3: the property part of the view, the offense's property answer, the drug choice and the re-check
+    // ---------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ThePropertyAnswer_IsWrittenAndRead_AndAValueTheFbiCouldNeverAcceptIsRefused()
+    {
+        var account = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var client = await host.SignedInAsync(account);
+        var id = await ReportedIncidentAsync(client, account);
+        var nibrs = $"/api/v1/incidents/{id}/nibrs";
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        var burglary = await CreatedIdAsync(await client.PostAsync($"{nibrs}/offenses",
+            new { offenseCode = "220", details = Robbery with { Weapons = [], MethodOfEntry = "F" } }), $"{nibrs}/offenses");
+        var assault = await CreatedIdAsync(await client.PostAsync($"{nibrs}/offenses",
+            new { offenseCode = "13B", details = Robbery with { Weapons = [new NibrsWeapon("40")] } }), $"{nibrs}/offenses");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{nibrs}/offenses/{burglary}/property-loss", new { propertyLoss = "8" })).StatusCode);
+        var view = await NibrsAsync(client, id);
+        var answered = view.GetProperty("offenses").EnumerateArray().Single(o => o.GetProperty("id").GetGuid() == burglary);
+        Assert.Equal("8", answered.GetProperty("propertyLoss").GetString());
+        Assert.Empty(answered.GetProperty("drugTypesNotSeized").EnumerateArray());
+        Assert.False(view.GetProperty("property").GetProperty("withheld").GetBoolean());
+        Assert.Equal(["8"], view.GetProperty("property").GetProperty("segments").EnumerateArray().Select(s => s.GetProperty("lossType").GetString()));
+
+        // The shape is the validator's (400 naming the field), what the FBI could never accept the domain's (422).
+        foreach (var body in new object[]
+                 {
+                     new { propertyLoss = "7" },
+                     new { propertyLoss = "1", drugTypesNotSeized = new[] { "Z" } },
+                     new { propertyLoss = "1", drugTypesNotSeized = new[] { "A", "A" } },
+                     new { propertyLoss = "1", drugTypesNotSeized = new string?[] { null } },
+                     new { propertyLoss = "8", drugTypesNotSeized = new[] { "A" } },
+                 })
+        {
+            var problem = await Problem.ReadAsync(await client.PutAsync($"{nibrs}/offenses/{burglary}/property-loss", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").EnumerateObject().Any(), problem.GetRawText());
+        }
+        Assert.Equal(Incident.PropertyLossNotUsedRefusal, Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"{nibrs}/offenses/{assault}/property-loss", new { propertyLoss = "1" }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(Incident.DrugsNotSeizedNotAllowedRefusal, Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"{nibrs}/offenses/{burglary}/property-loss", new { propertyLoss = "1", drugTypesNotSeized = new[] { "A" } }),
+            HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"{nibrs}/offenses/{Guid.NewGuid()}/property-loss", new { propertyLoss = "1" }), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"{nibrs}/offenses/{Guid.Empty}/property-loss", new { propertyLoss = "1" }), HttpStatusCode.NotFound)));
+
+        // Clearing it.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{nibrs}/offenses/{burglary}/property-loss", new { propertyLoss = (string?)null })).StatusCode);
+        view = await NibrsAsync(client, id);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("offenses").EnumerateArray().Single(o => o.GetProperty("id").GetGuid() == burglary)
+            .GetProperty("propertyLoss").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheDrugChoice_IsWrittenAndRead_AndABadChoiceIs400()
+    {
+        var account = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var client = await host.SignedInAsync(account);
+        var id = await ReportedIncidentAsync(client, account);
+        var nibrs = $"/api/v1/incidents/{id}/nibrs";
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{nibrs}/drug-priority", new { drugTypes = new[] { "E", "a" } })).StatusCode);
+        var priority = (await NibrsAsync(client, id)).GetProperty("property").GetProperty("drugPriority");
+        Assert.Equal(["E", "A"], Strings(priority, "incidentChoice"));
+        Assert.Equal(NibrsDrugPriorities.Texas, Strings(priority, "agencyOrder"));
+        Assert.True(priority.GetProperty("agencyOrderIsStateDefault").GetBoolean());
+        Assert.Empty(priority.GetProperty("reportedFirst").EnumerateArray());
+
+        foreach (var drugTypes in new[] { new[] { "X" }, ["A", "B", "C"], ["A", "A"], ["Z"], [""] })
+        {
+            var problem = await Problem.ReadAsync(await client.PutAsync($"{nibrs}/drug-priority", new { drugTypes }), HttpStatusCode.BadRequest);
+            Assert.True(problem.GetProperty("errors").EnumerateObject().Any(e => e.Name.Equals("drugTypes", StringComparison.OrdinalIgnoreCase)),
+                problem.GetRawText());
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"{nibrs}/drug-priority", new { drugTypes = Array.Empty<string>() })).StatusCode);
+        Assert.Empty(Strings((await NibrsAsync(client, id)).GetProperty("property").GetProperty("drugPriority"), "incidentChoice"));
+    }
+
+    [Fact]
+    public async Task TheView_WithholdsTheProperty_FromAReaderWithoutPropertyRead_AndKeepsTheAnswers()
+    {
+        var agency = Guid.NewGuid();
+        var stolen = await host.AddPicklistItemAsync(agency, PicklistTypes.PropertyInvolvementRole, "7", "Stolen");
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst,
+            RolePermissions.For(RoleNames.Analyst).Where(p => p != Permissions.PropertyRead).ToArray());
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        var id = await ReportedIncidentAsync(supervisor, account);
+        var item = await CreatePropertyItemAsync(supervisor);
+        Assert.Equal(HttpStatusCode.Created, (await supervisor.PostAsync($"/api/v1/incidents/{id}/property",
+            new { propertyItemId = item, roleId = stolen, facts = new { value = 1200 } })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        var robbery = (await NibrsAsync(supervisor, id)).GetProperty("offenses").EnumerateArray().Single().GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{robbery}/property-loss",
+            new { propertyLoss = "8" })).StatusCode);
+        var full = (await NibrsAsync(supervisor, id)).GetProperty("property");
+        Assert.Equal(["7", "8"], full.GetProperty("segments").EnumerateArray().Select(seg => seg.GetProperty("lossType").GetString()));
+        var description = full.GetProperty("segments").EnumerateArray().Single(seg => seg.GetProperty("lossType").GetString() == "7")
+            .GetProperty("descriptions").EnumerateArray().Single();
+        Assert.Equal(("07", 1200L, 1), (description.GetProperty("code").GetString(), description.GetProperty("value").GetInt64(),
+            description.GetProperty("itemNumbers").EnumerateArray().Single().GetInt32()));
+
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        var response = await analyst.GetAsync($"/api/v1/incidents/{id}/nibrs");
+        var text = await response.Content.ReadAsStringAsync();
+        var property = (await JsonAsync(response)).GetProperty("property");
+        Assert.True(property.GetProperty("withheld").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, property.GetProperty("segments").ValueKind);
+        Assert.Equal(JsonValueKind.Null, property.GetProperty("drugPriority").ValueKind);
+        Assert.DoesNotContain("1200", text);
+        // The officer's answer is incident data, not withheld.
+        var answer = Assert.Single((await NibrsAsync(analyst, id)).GetProperty("offenses").EnumerateArray());
+        Assert.Equal("8", answer.GetProperty("propertyLoss").GetString());
+    }
+
+    [Fact]
+    public async Task TheRecheck_AnswersWhatItDid_AndASecondRunChangesNothing()
+    {
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid());
+        using var client = await host.SignedInAsync(account);
+        var id = await ReportedIncidentAsync(client, account);
+        Assert.Equal(HttpStatusCode.NoContent, (await AcceptAsync(client, id, await FingerprintAsync(client, id))).StatusCode);
+
+        var first = await JsonAsync(await client.PostAsync("/api/v1/nibrs/reports/recheck"));
+        Assert.Equal((1, 0), (first.GetProperty("checked").GetInt32(), first.GetProperty("changed").GetInt32()));
+        Assert.Equal("Accepted", (await ReportStatusAsync(client, id)).GetProperty("status").GetString());
+
+        var second = await JsonAsync(await client.PostAsync("/api/v1/nibrs/reports/recheck"));
+        Assert.Equal((1, 0), (second.GetProperty("checked").GetInt32(), second.GetProperty("changed").GetInt32()));
+    }
+
+    [Fact]
+    public async Task TheCodeLists_GiveThePropertyRules()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var lists = await JsonAsync(await client.GetAsync("/api/v1/nibrs/code-lists"));
+        JsonElement Offense(string code) => lists.GetProperty("offenses").EnumerateArray().Single(o => o.GetProperty("code").GetString() == code);
+        string[] Answers(string code, string de7) => Strings(Offense(code).GetProperty("propertyLossAnswers").EnumerateArray()
+            .Single(a => a.GetProperty("attemptedCompleted").GetString() == de7), "codes");
+
+        Assert.True(Offense("220").GetProperty("usesProperty").GetBoolean());
+        Assert.Equal(["1", "8"], Answers("220", "A"));
+        Assert.Equal(["1", "8"], Answers("220", "C"));
+        Assert.Empty(Answers("120", "C"));
+        Assert.Equal(["1", "8"], Answers("120", "A"));
+        Assert.Equal(["1"], Answers("35A", "C"));
+        Assert.False(Offense("13B").GetProperty("usesProperty").GetBoolean());
+        Assert.Empty(Offense("13B").GetProperty("propertyLossAnswers").EnumerateArray());
+
+        var property = lists.GetProperty("property");
+        Assert.Equal(NibrsCodes.PropertyLossType.Codes.Select(c => c.Code), property.GetProperty("lossType").GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()));
+        Assert.Equal(NibrsCodes.PropertyDescription.Codes.Count, property.GetProperty("description").GetProperty("codes").GetArrayLength());
+        Assert.Equal(NibrsCodes.DrugType.Codes.Count, property.GetProperty("drugType").GetProperty("codes").GetArrayLength());
+        Assert.Equal(NibrsCodes.DrugMeasurement.Codes.Count, property.GetProperty("drugMeasurement").GetProperty("codes").GetArrayLength());
+        Assert.Equal(("35A", 3, "X", 2), (property.GetProperty("drugsNotSeizedOffense").GetString(), property.GetProperty("maxDrugTypesNotSeized").GetInt32(),
+            property.GetProperty("drugOverThreeType").GetString(), property.GetProperty("maxDrugPriorityChoice").GetInt32()));
+        Assert.Equal(NibrsDrugPriorities.ReportableCodes, Strings(property, "drugPriorityCodes"));
+    }
 }

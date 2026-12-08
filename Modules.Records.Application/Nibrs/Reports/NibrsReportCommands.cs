@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -124,6 +125,9 @@ public sealed class RecordNibrsAcceptanceHandler(
         // fingerprint whether the arrestee data it hashes matches: only a reader who may open every record behind it.
         if (!source.OpensEveryRecord)
             throw NibrsReportCommandSupport.MayNotOpenEveryRecord();
+        // The same for the property values and drugs it hashes (roadmap 1.10N): only a reader of property.
+        if (!source.OpensProperty)
+            throw NibrsReportCommandSupport.MayNotReadProperty();
 
         var reportType = NibrsReportState.TypeOf(request.SourceKind);
         var settings = await AgencyNibrsSettings.GetAsync(db, source.AgencyId, cancellationToken);
@@ -215,10 +219,27 @@ internal static class NibrsReportCommandSupport
     public static UnauthorizedAccessException MayNotOpenEveryRecord() =>
         new("To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
 
+    /// <summary>The refusal of an acceptance of a report that reports property by a caller without <c>property.read</c>.</summary>
+    public static UnauthorizedAccessException MayNotReadProperty() =>
+        new("To record that the state accepted this report you need to be able to read the property it reports.");
+
+    /// <summary>
+    /// Whether <paramref name="access"/> may be given the fingerprint of an incident's report built against
+    /// <paramref name="context"/> (roadmap 1.10N, D15): the fingerprint hashes the Property Segments' values, dates and drugs,
+    /// so a report that draws on property entries in an official role is for a reader of property only. The offenses' own
+    /// answers (None, Unknown, the drug types not seized) are incident data and need nothing more.
+    /// </summary>
+    public static bool OpensProperty(NibrsCheckContext context, RecordAccess access) =>
+        access.CanReadProperty
+        || context.Property is not { } entries
+        || !entries.Any(e => PropertyInvolvementRoles.OfficialLossTypes.Contains(e.LossType));
+
     /// <summary>The source record's agency and record number, and its report as it stands.</summary>
     /// <param name="ReasonDetail">The caller may open whatever the detailed not-reported reason names.</param>
     /// <param name="OpensEveryRecord">The caller may open every arrest and citation the report draws on.</param>
-    public sealed record Source(Guid AgencyId, long RecordNumber, NibrsReportAssessment Current, bool ReasonDetail, bool OpensEveryRecord);
+    /// <param name="OpensProperty">The caller may read the property the report draws on (<see cref="OpensProperty(NibrsCheckContext, RecordAccess)"/>).</param>
+    public sealed record Source(Guid AgencyId, long RecordNumber, NibrsReportAssessment Current, bool ReasonDetail, bool OpensEveryRecord,
+        bool OpensProperty = true);
 
     /// <summary>
     /// Loads the source through the agency filters and <c>WhereVisibleTo</c>, so a record of another agency, or of a
@@ -236,7 +257,8 @@ internal static class NibrsReportCommandSupport
             var (context, _, _) = await Incidents.Nibrs.IncidentNibrsContext.BuildWithArrestsAsync(db, incident, cancellationToken);
             // An incident's reasons are its own (voided, a draft, no Group A offense), so the detail names nothing else.
             return new Source(incident.AgencyId, incident.RecordNumber, NibrsReportSources.Assess(incident, context), ReasonDetail: true,
-                OpensEveryRecord: context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader)));
+                OpensEveryRecord: context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader)),
+                OpensProperty: OpensProperty(context, access));
         }
 
         var (agencyId, recordNumber) = kind == NibrsReportSourceKind.Arrest

@@ -10031,6 +10031,82 @@
         ],
         "type": "object"
       },
+      "IncidentNibrsDrugEntryDto": {
+        "properties": {
+          "drugType": {
+            "type": "string"
+          },
+          "drugTypeLabel": {
+            "type": "string"
+          },
+          "measurement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "measurementLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "drugType",
+          "drugTypeLabel",
+          "quantity",
+          "measurement",
+          "measurementLabel"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsDrugPriorityDto": {
+        "properties": {
+          "agencyOrder": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agencyOrderIsStateDefault": {
+            "type": "boolean"
+          },
+          "incidentChoice": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reportedFirst": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
+            },
+            "type": "array"
+          },
+          "seizedEntries": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "incidentChoice",
+          "agencyOrder",
+          "agencyOrderIsStateDefault",
+          "seizedEntries",
+          "reportedFirst"
+        ],
+        "type": "object"
+      },
       "IncidentNibrsDto": {
         "properties": {
           "administrative": {
@@ -10076,6 +10152,16 @@
               "$ref": "#/components/schemas/IncidentOffenseDto"
             },
             "type": "array"
+          },
+          "property": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentNibrsPropertyDto"
+              }
+            ]
           },
           "reportStatus": {
             "oneOf": [
@@ -10126,6 +10212,126 @@
           "charges",
           "administrative",
           "arrestees"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsPropertyDescriptionDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "dateRecovered": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemNumbers": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "value",
+          "dateRecovered",
+          "itemNumbers"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsPropertyDto": {
+        "properties": {
+          "drugPriority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentNibrsDrugPriorityDto"
+              }
+            ]
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsPropertySegmentDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "withheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "withheld",
+          "segments",
+          "drugPriority"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsPropertySegmentDto": {
+        "properties": {
+          "derived": {
+            "type": "boolean"
+          },
+          "descriptions": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsPropertyDescriptionDto"
+            },
+            "type": "array"
+          },
+          "drugs": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
+            },
+            "type": "array"
+          },
+          "lossType": {
+            "type": "string"
+          },
+          "lossTypeLabel": {
+            "type": "string"
+          },
+          "recoveredVehicles": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "stolenVehicles": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "lossType",
+          "lossTypeLabel",
+          "descriptions",
+          "stolenVehicles",
+          "recoveredVehicles",
+          "drugs",
+          "derived"
         ],
         "type": "object"
       },
@@ -10306,6 +10512,12 @@
           "details": {
             "$ref": "#/components/schemas/IncidentOffenseDetails"
           },
+          "drugTypesNotSeized": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -10315,6 +10527,18 @@
           },
           "offenseName": {
             "type": "string"
+          },
+          "propertyLoss": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyLossDerived": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -16105,6 +16329,9 @@
           "officerAssignment": {
             "$ref": "#/components/schemas/NibrsCodeListDto"
           },
+          "property": {
+            "$ref": "#/components/schemas/NibrsPropertyCodeListsDto"
+          },
           "race": {
             "$ref": "#/components/schemas/NibrsCodeListDto"
           },
@@ -16345,6 +16572,12 @@
             },
             "type": "array"
           },
+          "propertyLossAnswers": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsPropertyLossAnswersDto"
+            },
+            "type": "array"
+          },
           "requiresCriminalActivity": {
             "type": "boolean"
           },
@@ -16355,6 +16588,9 @@
             "type": "boolean"
           },
           "usesMethodOfEntry": {
+            "type": "boolean"
+          },
+          "usesProperty": {
             "type": "boolean"
           },
           "usesWeapons": {
@@ -16404,6 +16640,72 @@
         },
         "required": [
           "added"
+        ],
+        "type": "object"
+      },
+      "NibrsPropertyCodeListsDto": {
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "drugMeasurement": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "drugOverThreeType": {
+            "type": "string"
+          },
+          "drugPriorityCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "drugType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "drugsNotSeizedOffense": {
+            "type": "string"
+          },
+          "lossType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "maxDrugPriorityChoice": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxDrugTypesNotSeized": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lossType",
+          "description",
+          "drugType",
+          "drugMeasurement",
+          "drugsNotSeizedOffense",
+          "maxDrugTypesNotSeized",
+          "drugOverThreeType",
+          "drugPriorityCodes",
+          "maxDrugPriorityChoice"
+        ],
+        "type": "object"
+      },
+      "NibrsPropertyLossAnswersDto": {
+        "properties": {
+          "attemptedCompleted": {
+            "type": "string"
+          },
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attemptedCompleted",
+          "codes"
         ],
         "type": "object"
       },
@@ -16567,6 +16869,28 @@
           "GroupAIncident",
           "GroupBArrest"
         ]
+      },
+      "NibrsReportsRecheckedDto": {
+        "properties": {
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "checked": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "changed"
+        ],
+        "type": "object"
       },
       "NibrsSegmentRulesDto": {
         "properties": {
@@ -26218,6 +26542,23 @@
         ],
         "type": "object"
       },
+      "SetDrugPriorityRequest": {
+        "properties": {
+          "drugTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "drugTypes"
+        ],
+        "type": "object"
+      },
       "SetExceptionalClearanceRequest": {
         "properties": {
           "code": {
@@ -26330,6 +26671,29 @@
           "modify",
           "save",
           "release"
+        ],
+        "type": "object"
+      },
+      "SetOffensePropertyLossRequest": {
+        "properties": {
+          "drugTypesNotSeized": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "propertyLoss": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "propertyLoss"
         ],
         "type": "object"
       },
@@ -39937,7 +40301,7 @@
     },
     "/api/v1/incidents/{id}/nibrs": {
       "get": {
-        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee, and is what POST /nibrs/acceptance sends back as expectedFingerprint.",
+        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. property (the Property Segments with their report items, and the drug order) needs property.read: without it property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null without property.read.",
         "parameters": [
           {
             "in": "path",
@@ -39969,7 +40333,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/acceptance": {
       "post": {
-        "description": "Needs nibrs.report and the right to open every arrest and citation the report draws on. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now (a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.",
+        "description": "Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now (a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.",
         "parameters": [
           {
             "in": "path",
@@ -40137,6 +40501,41 @@
           }
         },
         "summary": "Record that the state deleted the incident's report",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/drug-priority": {
+      "put": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). drugTypes is up to 2 different codes, A to P or U, in the order they are reported; empty or left out follows the agency's order (setting NibrsDrugPriority). It changes what is reported only past three drug entries, but it is what the report says: refused while the report awaits review, and on an approved report it needs your open amendment. The view's property.drugPriority shows the order and the two reported first.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDrugPriorityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Choose the drug types the incident reports first when more than three drug entries were seized (DE 20)",
         "tags": [
           "NIBRS"
         ]
@@ -40437,6 +40836,50 @@
           }
         },
         "summary": "Replace a NIBRS offense; a different offenseCode reclassifies it",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenses/{offenseId}/property-loss": {
+      "put": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). For an offense that uses property when no report item covers it; stolen, seized and the other losses come from the report's property. propertyLoss is 1, 8 or null (clears it, with the drug types). drugTypesNotSeized, for a 35A answered 1 only, is up to three DE 20 codes, each once, X only with two others; it replaces the stored ones. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses no property, drug types on anything but a 35A answered None); whether the offense's DE 7 allows the answer is the view's findings. Refused while the report awaits review, and on an approved report it needs your open amendment. An offense that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offenseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOffensePropertyLossRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Answer that the offense took no property (1 = None) or that it is not known (8 = Unknown), or clear the answer (DE 14)",
         "tags": [
           "NIBRS"
         ]
@@ -45914,6 +46357,27 @@
           }
         },
         "summary": "One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/nibrs/reports/recheck": {
+      "post": {
+        "description": "Needs nibrs.report. Re-checks the reports the work queue reaches for you (of your agency, whose record you may read and your nibrs.report scope covers), deleted ones left out: each is rebuilt as the agency's report and its status and change summary corrected, as an edit of its record would. Run it after a release that changes what is projected; running it again changes nothing. checked counts the reports re-evaluated, changed those whose stored status or summary was out of date, failed those that could not be rebuilt (logged, and left as they were). A report changed by someone else meanwhile is a 409 concurrency: run it again.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsReportsRecheckedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Re-evaluate the stored status of the agency's accepted NIBRS reports against their records now",
         "tags": [
           "NIBRS"
         ]

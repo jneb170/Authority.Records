@@ -47,7 +47,8 @@ public sealed record IncidentNibrsDto(
     IncidentNibrsAdministrativeDto Administrative,
     IReadOnlyList<IncidentArresteeDto> Arrestees,
     IncidentNibrsTexasDto? Texas = null,
-    NibrsReportStatusDto? ReportStatus = null)
+    NibrsReportStatusDto? ReportStatus = null,
+    IncidentNibrsPropertyDto? Property = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -112,7 +113,24 @@ public sealed record IncidentNibrsTexasDto(
 
 public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexOffenseLine Line);
 
-public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
+public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details)
+{
+    /// <summary>
+    /// The officer's property answer (roadmap 1.10N, D8): 1 = None or 8 = Unknown, or null when not answered. Holds no item
+    /// data, so it follows <c>incident.read</c> (D15). Set with <c>PUT .../nibrs/offenses/{offenseId}/property-loss</c>.
+    /// </summary>
+    public string? PropertyLoss { get; init; }
+
+    /// <summary>
+    /// The answer the incident reports for this offense without being asked (D9): 1 = None while every offense that uses
+    /// property is attempted, none is answered and no item is reported; otherwise null. Derived from the report's property, so
+    /// null as well for a reader without <c>property.read</c> (the view's <c>property</c> is then withheld).
+    /// </summary>
+    public string? PropertyLossDerived { get; init; }
+
+    /// <summary>A 35A answered None: the drug types that were not seized (D10), in code order; none otherwise.</summary>
+    public IReadOnlyList<string> DrugTypesNotSeized { get; init; } = [];
+}
 
 /// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null (also for a reader without <c>name.read</c>).</param>
 public sealed record IncidentVictimDto(
@@ -239,6 +257,17 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         }
 
         var (context, arrests, _) = await IncidentNibrsContext.BuildWithArrestsAsync(db, incident, cancellationToken);
+
+        // Roadmap 1.10N (D15): the offenses' property answers hold no item data and follow incident.read; the property part,
+        // and the None derived from it, need property.read, as the report's property does.
+        var canReadProperty = db.Access.CanReadProperty;
+        offenses = incident.Offenses.Zip(offenses, (offense, dto) => dto with
+        {
+            PropertyLoss = offense.PropertyLoss,
+            PropertyLossDerived = IncidentNibrsPropertyView.DerivedLoss(incident, offense, context, canReadProperty),
+            DrugTypesNotSeized = offense.DrugTypesNotSeizedCodes,
+        }).ToList();
+        var property = IncidentNibrsPropertyView.For(incident, context, canReadProperty);
         var findings = NibrsArresteeViews.Redact(NibrsIncidentCheck.Run(incident, context), context.ArresteeList, arrests.WaitingOn(incident.Id), reader).ToList();
 
         // RMS-008 (specification section 2A): a charge linked before the incident's date moved
@@ -304,16 +333,20 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                                       && s.SourceKind == NibrsReportSourceKind.Incident
                                       && s.SourceId == incident.Id && s.ReportType == NibrsReportType.GroupAIncident, cancellationToken);
         // nibrs.report at a scope that covers the incident (roadmap 1.3, PR 5): the fingerprint is for whoever records acceptance.
+        // It hashes the property's values and drugs too (roadmap 1.10N), so a report that draws on property entries gives it
+        // only to a reader of property (NibrsReportCommandSupport.OpensProperty, which acceptance also asks).
         var full = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
                        RecordTarget.NibrsSource(NibrsReportSourceKind.Incident, incident.Id), cancellationToken)
                    && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
         var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
             NibrsReportSources.Assess(incident, context), state,
-            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense).
-            new NibrsReportDisclosure(Fingerprint: full, ReasonDetail: true, Arrestees: full));
+            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense). Which segment changed says
+            // nothing of the property's values, so only the fingerprint asks for property.read.
+            new NibrsReportDisclosure(Fingerprint: full && NibrsReportCommandSupport.OpensProperty(context, db.Access), ReasonDetail: true,
+                Arrestees: full));
 
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus);
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch

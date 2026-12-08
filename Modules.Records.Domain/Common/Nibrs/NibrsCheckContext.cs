@@ -44,11 +44,17 @@ public sealed record NibrsCheckContext(
 
     /// <summary>
     /// The incident's property entries (roadmap 1.10N, D11): its property involvements in an official role, loaded
-    /// agency-pinned by <c>IncidentNibrsContext</c> (D12). Null until the loader sets it (1.10N PR 3): while it is null the
-    /// projection writes no Property Segment and the check runs no property rule, so every record projects as it did
-    /// before the property was read.
+    /// agency-pinned by <c>IncidentNibrsContext</c> (D12, <c>IncidentNibrsProperty</c>). Null only where no loader ran (tests
+    /// that leave the property out): then the projection writes no Property Segment and the check runs no property rule.
     /// </summary>
     public IReadOnlyList<NibrsPropertyEntry>? Property { get; init; }
+
+    /// <summary>
+    /// How many property entries in an official role are on the arrests and citations linked to the incident, which NIBRS
+    /// never reports (roadmap 1.10N, D1): RMS-019 points them out (1.10N PR 4). Loaded with <see cref="Property"/>, inside the
+    /// incident's agency; 0 while <see cref="Property"/> is null.
+    /// </summary>
+    public int LinkedRecordPropertyCount { get; init; }
 
     /// <summary>
     /// The agency's drug order (<see cref="ConfigurationKeys.NibrsDrugPriority"/>, roadmap 1.10N D7), which decides the two

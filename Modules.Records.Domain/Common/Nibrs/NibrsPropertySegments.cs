@@ -27,7 +27,7 @@ public static class NibrsPropertySegments
     internal const string MotorVehicleTheft = "240";
 
     /// <summary>35A Drug/Narcotic Violations, whose seized drugs are reported by DE 20 to 22 instead of a value (D3, D6).</summary>
-    internal const string DrugViolations = "35A";
+    public const string DrugViolations = "35A";
 
     /// <summary>
     /// DE 16 values the FBI fixes whatever was recorded (D3): $0 for 09 Credit/Debit Cards, 22 Nonnegotiable Instruments,
@@ -107,11 +107,64 @@ public static class NibrsPropertySegments
         }
 
         // D9: every property offense attempted, nothing reported and nothing answered: an attempt took nothing (077).
-        if (segments.Count == 0 && propertyOffenses.Count > 0 && propertyOffenses.All(o => NibrsIncidentCheck.IsAttempted(o.AttemptedCompleted)))
+        if (segments.Count == 0 && AllAttempted(propertyOffenses))
             segments[NibrsCodes.LossNone] = NotInvolved(NibrsCodes.LossNone);
 
         return segments.OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => s.Value).ToList();
     }
+
+    /// <summary>
+    /// The incident reports None without being asked (D9): every offense that uses property is attempted, no entry is in an
+    /// official role and no such offense is answered. What <see cref="Build"/> derives, for the views that say why a None
+    /// segment is reported (1.10N PR 3).
+    /// </summary>
+    public static bool DerivesNone(Incident incident, IReadOnlyList<NibrsPropertyEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(incident);
+        ArgumentNullException.ThrowIfNull(entries);
+        var propertyOffenses = incident.Offenses.Where(o => NibrsIncidentCheck.PropertyOffenses.Contains(o.OffenseCode)).ToList();
+        return !entries.Any(e => PropertyInvolvementRoles.OfficialLossTypes.Contains(e.LossType))
+               && !propertyOffenses.Any(o => o.PropertyLoss is NibrsCodes.LossNone or NibrsCodes.LossUnknown)
+               && AllAttempted(propertyOffenses);
+    }
+
+    /// <summary>
+    /// Every drug entry of the seized drugs while a completed 35A is on the incident (D6), before D7 decides which are
+    /// reported: what <see cref="Build"/> reports from in the Seized segment. Empty when no completed 35A is on the incident.
+    /// </summary>
+    public static IReadOnlyList<NibrsDrugEntry> SeizedDrugEntries(Incident incident, IReadOnlyList<NibrsPropertyEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(incident);
+        ArgumentNullException.ThrowIfNull(entries);
+        return HasCompleted(incident, DrugViolations)
+            ? NibrsPropertyDrugs.Entries(entries
+                .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs)
+                .SelectMany(e => e.DrugLineList))
+            : [];
+    }
+
+    /// <summary>
+    /// The entries a description of <paramref name="segment"/> reports (D2, D18): those of the segment's loss type under the
+    /// description's code, and for 77 Other also those whose code the segment folded into it. None for a None or Unknown
+    /// segment, whose descriptions are none. In report item order.
+    /// </summary>
+    public static IReadOnlyList<NibrsPropertyEntry> EntriesOf(
+        NibrsPropertySegment segment, NibrsPropertyDescription description, IReadOnlyList<NibrsPropertyEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        ArgumentNullException.ThrowIfNull(description);
+        ArgumentNullException.ThrowIfNull(entries);
+        var reportedCodes = segment.Descriptions.Select(d => d.Code).ToHashSet(StringComparer.Ordinal);
+        return entries
+            .Where(e => e.LossType == segment.LossType)
+            .Where(e => e.DescriptionCode == description.Code
+                        || (description.Code == OtherDescription && !reportedCodes.Contains(e.DescriptionCode)))
+            .OrderBy(e => e.ItemNumber)
+            .ToList();
+    }
+
+    private static bool AllAttempted(IReadOnlyList<IncidentOffense> propertyOffenses) =>
+        propertyOffenses.Count > 0 && propertyOffenses.All(o => NibrsIncidentCheck.IsAttempted(o.AttemptedCompleted));
 
     private static readonly IReadOnlySet<string> NoCodes = new HashSet<string>(StringComparer.Ordinal);
 

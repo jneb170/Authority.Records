@@ -21,7 +21,8 @@ namespace Modules.Records.UI.Api;
 /// theft, exceptional clearance), the Texas DPS addendum (the family violence override and the Segment 9 sexual
 /// assault lines), an arrest's and a citation's arrestee report (its details and whether each incident link reports
 /// it), recording by hand that the state accepted or deleted a report, the agency's work queue, and the code lists and
-/// field rules the segment editors follow (<c>GET /nibrs/code-lists</c>). Each endpoint
+/// field rules the segment editors follow (<c>GET /nibrs/code-lists</c>); and, from roadmap 1.10N PR 3, an offense's
+/// property answer, the incident's drug choice and the re-check of the agency's accepted reports. Each endpoint
 /// sends the MediatR request the pages send (<c>IncidentNibrsService</c> for the incident), so permissions,
 /// validation, the lock and lifecycle rules, the Texas gate and what each reader is shown are the server's. Another
 /// agency's record is a 404.
@@ -64,9 +65,20 @@ public static class NibrsApiEndpoints
             .WithSummary("The incident's NIBRS report: its segments, administrative answers, arrestees, Texas segments, report status and the check's findings")
             .WithDescription("Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone "
                 + "else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed "
-                + "now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee, and is what POST "
-                + "/nibrs/acceptance sends back as expectedFingerprint.");
+                + "now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report "
+                + "draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. "
+                + "property (the Property Segments with their report items, and the drug order) needs property.read: without it "
+                + "property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and "
+                + "drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null "
+                + "without property.read.");
         MapSegments(incident);
+        incident.MapPut("/drug-priority", SetDrugPriorityAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Choose the drug types the incident reports first when more than three drug entries were seized (DE 20)")
+            .WithDescription("Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards "
+                + $"(409). drugTypes is up to {NibrsDrugPriorities.MaxIncidentChoice} different codes, A to P or U, in the order they are "
+                + "reported; empty or left out follows the agency's order (setting NibrsDrugPriority). It changes what is reported only past "
+                + "three drug entries, but it is what the report says: refused while the report awaits review, and on an approved report it "
+                + "needs your open amendment. The view's property.drugPriority shows the order and the two reported first.");
         incident.MapPut("/cargo-theft", SetCargoTheftAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Answer DE 2A Cargo Theft for the incident (null clears the answer)")
             .WithDescription("Needs incident.write. Free on a draft nobody holds; afterwards it needs your lock (409 otherwise).");
@@ -100,8 +112,8 @@ public static class NibrsApiEndpoints
 
         incident.MapPost("/acceptance", RecordAcceptanceAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the state accepted the incident's report as shown")
-            .WithDescription("Needs nibrs.report and the right to open every arrest and citation the report draws on. expectedFingerprint is the "
-                + "reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn "
+            .WithDescription("Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read "
+                + "when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn "
                 + "is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now "
                 + "(a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.");
         incident.MapPost("/deletion", RecordDeletionAsync).Produces(StatusCodes.Status204NoContent)
@@ -119,6 +131,15 @@ public static class NibrsApiEndpoints
                 + "limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the "
                 + "Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings "
                 + "stay in GET /incidents/{id}/nibrs.");
+
+        api.MapPost("/nibrs/reports/recheck", RecheckAsync).WithTags("NIBRS").Produces<NibrsReportsRecheckedDto>()
+            .WithSummary("Re-evaluate the stored status of the agency's accepted NIBRS reports against their records now")
+            .WithDescription("Needs nibrs.report. Re-checks the reports the work queue reaches for you (of your agency, whose record you may "
+                + "read and your nibrs.report scope covers), deleted ones left out: each is rebuilt as the agency's report and its status "
+                + "and change summary corrected, as an edit of its record would. Run it after a release that changes what is projected; "
+                + "running it again changes nothing. checked counts the reports re-evaluated, changed those whose stored status or "
+                + "summary was out of date, failed those that could not be rebuilt (logged, and left as they were). A report changed by "
+                + "someone else meanwhile is a 409 concurrency: run it again.");
 
         api.MapGet("/nibrs/queue", QueueAsync).WithTags("NIBRS")
             .WithSummary("One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first")
@@ -150,6 +171,15 @@ public static class NibrsApiEndpoints
         incident.MapDelete("/offenses/{offenseId:guid}", RemoveOffenseAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove a NIBRS offense, disconnecting its victims")
             .WithDescription("Needs incident.write. " + Locks + " An offense that is not on the incident is a 404.");
+        incident.MapPut("/offenses/{offenseId:guid}/property-loss", SetPropertyLossAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Answer that the offense took no property (1 = None) or that it is not known (8 = Unknown), or clear the answer (DE 14)")
+            .WithDescription("Needs incident.write. " + Locks + " For an offense that uses property when no report item covers it; stolen, "
+                + "seized and the other losses come from the report's property. propertyLoss is 1, 8 or null (clears it, with the drug "
+                + "types). drugTypesNotSeized, for a 35A answered 1 only, is up to three DE 20 codes, each once, X only with two others; "
+                + "it replaces the stored ones. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses "
+                + "no property, drug types on anything but a 35A answered None); whether the offense's DE 7 allows the answer is the "
+                + "view's findings. Refused while the report awaits review, and on an approved report it needs your open amendment. An "
+                + "offense that is not on the incident is a 404.");
 
         incident.MapPost("/victims", AddVictimAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Add a victim (Victim Segment) to the incident")
@@ -266,6 +296,18 @@ public static class NibrsApiEndpoints
 
     private static Task<IResult> RemoveOffenseAsync(Guid id, Guid offenseId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChildWriteAsync(id, offenseId, c => sender.Send(new RemoveIncidentOffenseCommand(id, offenseId), c), sender, users, user, ct);
+
+    private static Task<IResult> SetPropertyLossAsync(
+        Guid id, Guid offenseId, SetOffensePropertyLossRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChildWriteAsync(id, offenseId, c => sender.Send(new SetOffensePropertyLossCommand(id, offenseId, request.PropertyLoss, request.DrugTypesNotSeized), c),
+            sender, users, user, ct);
+
+    private static Task<IResult> SetDrugPriorityAsync(
+        Guid id, SetDrugPriorityRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        WriteAsync(new SetIncidentDrugPriorityCommand(id, request.DrugTypes), id, sender, users, user, ct);
+
+    private static Task<NibrsReportsRecheckedDto> RecheckAsync(ISender sender, CancellationToken ct) =>
+        sender.Send(new RecheckNibrsReportsCommand(), ct);
 
     private static Task<IResult> AddVictimAsync(
         Guid id, IncidentVictimDetails details, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -467,6 +509,15 @@ public static class NibrsApiEndpoints
     private static IResult ChildNotFound(string message) =>
         ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found", message);
 }
+
+/// <summary>An offense's property answer (DE 14), as <c>SetOffensePropertyLossCommand</c> takes it.</summary>
+/// <param name="PropertyLoss">1 = None or 8 = Unknown; null clears the answer and the drug types.</param>
+/// <param name="DrugTypesNotSeized">For a 35A answered 1 only: up to three DE 20 codes of drugs that were not seized (flushed, swallowed, used undercover). Replaces the stored ones; left out or empty, none.</param>
+public sealed record SetOffensePropertyLossRequest(string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized = null);
+
+/// <summary>The drug types an incident reports first past three drug entries.</summary>
+/// <param name="DrugTypes">Up to two different DE 20 codes, A to P or U, in the order reported; left out or empty, the agency's order.</param>
+public sealed record SetDrugPriorityRequest(IReadOnlyList<string>? DrugTypes);
 
 /// <summary>NIBRS DE 2A Cargo Theft: true (Y), false (N), or null to clear the answer.</summary>
 public sealed record SetCargoTheftRequest(bool? CargoTheft);

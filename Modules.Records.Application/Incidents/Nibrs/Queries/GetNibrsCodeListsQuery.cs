@@ -75,7 +75,42 @@ public sealed record NibrsCodeListsDto(
     NibrsCodeListDto Injury,
     NibrsCodeListDto Relationship,
     NibrsSegmentRulesDto Rules,
-    NibrsTexasCodeListsDto? Texas);
+    NibrsTexasCodeListsDto? Texas)
+{
+    /// <summary>The Property Segment's code lists and the rules of the offense answers and the drug choice (roadmap 1.10N).</summary>
+    public NibrsPropertyCodeListsDto Property { get; init; } = null!;
+}
+
+/// <summary>
+/// The Property Segment's code lists (roadmap 1.10N): DE 14, 15, 20 and 22, and the rules the two property edits follow,
+/// an offense's answer (<c>PUT .../nibrs/offenses/{offenseId}/property-loss</c>) and the incident's drug choice
+/// (<c>PUT .../nibrs/drug-priority</c>). Which offenses take an answer, and which answers their DE 7 allows, are each
+/// offense's (<see cref="NibrsOffenseFieldsDto.UsesProperty"/>, <see cref="NibrsOffenseFieldsDto.PropertyLossAnswers"/>).
+/// </summary>
+/// <param name="LossType">DE 14. Items take 2 to 7 from their role; an offense's answer is 1 = None or 8 = Unknown.</param>
+/// <param name="Description">DE 15.</param>
+/// <param name="DrugType">DE 20.</param>
+/// <param name="DrugMeasurement">DE 22.</param>
+/// <param name="DrugsNotSeizedOffense">The offense whose None answer takes the drug types not seized: 35A.</param>
+/// <param name="MaxDrugTypesNotSeized">How many drug types not seized an answer takes.</param>
+/// <param name="DrugOverThreeType">DE 20 X = Over 3 Drug Types: among the drug types not seized, only with two others.</param>
+/// <param name="DrugPriorityCodes">The DE 20 codes the incident's drug choice and the agency's order rank (X is reported by itself).</param>
+/// <param name="MaxDrugPriorityChoice">How many drug types the incident's choice names.</param>
+public sealed record NibrsPropertyCodeListsDto(
+    NibrsCodeListDto LossType,
+    NibrsCodeListDto Description,
+    NibrsCodeListDto DrugType,
+    NibrsCodeListDto DrugMeasurement,
+    string DrugsNotSeizedOffense,
+    int MaxDrugTypesNotSeized,
+    string DrugOverThreeType,
+    IReadOnlyList<string> DrugPriorityCodes,
+    int MaxDrugPriorityChoice);
+
+/// <summary>The property answers (DE 14) error 081 allows an offense when its DE 7 is this value.</summary>
+/// <param name="AttemptedCompleted">DE 7: A, C or U. A blank DE 7 allows what A allows.</param>
+/// <param name="Codes">1 = None, 8 = Unknown, both or neither.</param>
+public sealed record NibrsPropertyLossAnswersDto(string AttemptedCompleted, IReadOnlyList<string> Codes);
 
 /// <summary>The allowed values of one NIBRS data element, in the FBI's order. The stored value is always the code.</summary>
 /// <param name="DataElement">The element's number, such as "DE 13".</param>
@@ -157,10 +192,20 @@ public sealed record NibrsOffenseFieldsDto(
     bool AllowsOfficerVictim,
     bool RequiresRelationships)
 {
+    /// <summary>
+    /// The offense needs property (errors 074, 076, 077: crimes against property, 100, 35A, 35B, 39A to 39D) and takes the
+    /// officer's property answer when no item covers it (roadmap 1.10N, D8).
+    /// </summary>
+    public bool UsesProperty { get; init; }
+
+    /// <summary>The answers error 081 allows by DE 7 (A, C, U); empty for an offense that does not use property.</summary>
+    public IReadOnlyList<NibrsPropertyLossAnswersDto> PropertyLossAnswers { get; init; } = [];
+
     internal static NibrsOffenseFieldsDto From(NibrsOffense offense)
     {
         var code = offense.Code;
         string[] codes = [code];
+        var usesProperty = NibrsOffenseFields.UsesProperty(code);
         return new NibrsOffenseFieldsDto(
             code,
             offense.Name,
@@ -177,7 +222,16 @@ public sealed record NibrsOffenseFieldsDto(
             NibrsOffenseFields.UsesInjury(codes),
             NibrsOffenseFields.Circumstances(codes).Select(c => c.Code).ToList(),
             NibrsOffenseFields.AllowsOfficerVictim(codes),
-            NibrsOffenseFields.RequiresRelationships(codes));
+            NibrsOffenseFields.RequiresRelationships(codes))
+        {
+            UsesProperty = usesProperty,
+            PropertyLossAnswers = usesProperty
+                ? NibrsCodes.AttemptedCompleted.Codes
+                    .Select(c => new NibrsPropertyLossAnswersDto(c.Code,
+                        NibrsOffenseFields.PropertyLossAnswers(code, c.Code).Select(a => a.Code).ToList()))
+                    .ToList()
+                : [],
+        };
     }
 }
 
@@ -299,5 +353,17 @@ public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantPr
             NibrsSettings.OriLength,
             Incident.ClearanceReasonMaxLength,
             NibrsCodes.ExceptionalClearanceConditions),
-        Texas: null);
+        Texas: null)
+    {
+        Property = new NibrsPropertyCodeListsDto(
+            NibrsCodeListDto.From(NibrsCodes.PropertyLossType),
+            NibrsCodeListDto.From(NibrsCodes.PropertyDescription),
+            NibrsCodeListDto.From(NibrsCodes.DrugType),
+            NibrsCodeListDto.From(NibrsCodes.DrugMeasurement),
+            NibrsPropertySegments.DrugViolations,
+            NibrsPropertyDrugs.MaxReported,
+            NibrsCodes.DrugOverThreeTypes,
+            NibrsDrugPriorities.ReportableCodes,
+            NibrsDrugPriorities.MaxIncidentChoice),
+    };
 }
