@@ -5,8 +5,8 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// <summary>
 /// The Property Segment's offense tables and rules (roadmap 1.10N). The derivation of the segments
 /// (<see cref="NibrsPropertySegments"/>) and the entry screens (<see cref="NibrsOffenseFields"/>) read the tables; the rules
-/// check the segments the projection reports (PR 4a: 072, 073, 074, 076, 077, 078, 081, 084, 301, 356 and 382; the other
-/// numbers of the specification's tables follow in 4b and 4c). A finding about a description names the loss type, the code
+/// check the segments the projection reports (PR 4a: 072, 073, 074, 076, 077, 078, 081, 084, 301, 356 and 382; PR 4b: 305,
+/// 306, 351, 358, 387, 390, 392 and the warnings 1302 to 1343; the RMS checks follow in 4c). A finding about a description names the loss type, the code
 /// and the report's item numbers and carries the first item's involvement id (D18); one about an offense carries the
 /// offense. Every property finding is in segment <see cref="PropertySegment"/>, which the view reduces for a reader without
 /// <c>property.read</c> (D15).

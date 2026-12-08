@@ -577,7 +577,7 @@ public sealed class NibrsPropertyCheckTests
 
         None(PropertyFindings(shoplifting, [Entry(Stolen, "07", 500)]));
 
-        // Logical for one listed offense (a burglary can take a car's keys and the car): accepted.
+        // Logical for one listed offense (a car taken from a garage in a burglary): accepted.
         var (withBurglary, _) = IncidentWith(("23C", "C"), ("220", "C"));
         None(PropertyFindings(withBurglary, [car]));
     }
@@ -716,10 +716,10 @@ public sealed class NibrsPropertyCheckTests
 
         Warns(PropertyFindings(possessing, []), "1314", equipment.Id);
 
-        var using_ = Create();
-        var used = using_.AddOffense("35B", Offense(activities: ["U"]), Context);
-        using_.SetOffensePropertyLoss(used.Id, "1", null, Context);
-        None(PropertyFindings(using_, []));
+        var consuming = Create();
+        var used = consuming.AddOffense("35B", Offense(activities: ["U"]), Context);
+        consuming.SetOffensePropertyLoss(used.Id, "1", null, Context);
+        None(PropertyFindings(consuming, []));
     }
 
     [Fact]
