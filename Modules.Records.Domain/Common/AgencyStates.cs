@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Domain.Common;
@@ -82,6 +83,13 @@ public sealed record StateProfile(string Code)
     /// them for other states, and the check and the report leave them out.
     /// </summary>
     public bool HasTexasNibrsAddendum => IsTexas;
+
+    /// <summary>
+    /// The NIBRS submission file the agency's state program takes (roadmap 1.15, D7): the FBI's Levels 0 to 7 with DPS's
+    /// Segments 8 and 9 where the state has the Texas addendum, the FBI's flat file alone elsewhere.
+    /// </summary>
+    public NibrsSubmissionFormat NibrsSubmissionFormat =>
+        HasTexasNibrsAddendum ? NibrsSubmissionFormat.TexasDpsFlatFile : NibrsSubmissionFormat.FbiFlatFile;
 
     /// <summary>
     /// Offense levels in the Texas vocabulary: the DPS level and degree codes (FX, F1, F2, F3, FS, MA,
