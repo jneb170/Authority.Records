@@ -6,8 +6,8 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// Derives an incident's Property Segments (Level 3, DE 14 to DE 19) from the property on the report and the offenses'
 /// answers (roadmap 1.10N, specification "From property entries to Property Segments", decisions D1 to D5, D8 and D9).
 /// Pure: it reads the incident's offenses, their answers and its drug choice, the entries and the agency's drug order the
-/// application layer loads (D11, D12), nothing else. The drug entries (DE 20 to 22, D6, D7, D10) are
-/// <see cref="NibrsPropertyDrugs"/>'.
+/// application layer loads (D11, D12), nothing else. The drug entries (DE 20 to 22, D6, D7, D10) come from
+/// <see cref="NibrsPropertyDrugs"/>.
 /// </summary>
 public static class NibrsPropertySegments
 {

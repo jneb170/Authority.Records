@@ -301,6 +301,25 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
         Assert.Equal("E,A", await StoredDrugPriorityAsync(incidentId));
     }
 
+    [Fact]
+    public async Task The_nibrs_context_carries_the_agencys_drug_order_and_otherwise_the_states_default()
+    {
+        // Roadmap 1.10N, D7: the projection ranks drug entries past three by this order, after the incident's choice.
+        var incidentId = await CreateIncidentAsync(open: false);
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+
+        Assert.Equal(NibrsDrugPriorities.Texas, (await Modules.Records.Application.Incidents.Nibrs.IncidentNibrsContext.BuildAsync(db, incident, default)).DrugPriority);
+
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.NibrsDrugPriority, "E,A,B,C,D,F,G,H,I,J,K,L,M,N,O,P,U"));
+        // Another agency's order is never read.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.NibrsDrugPriority, "U,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P"));
+        await db.SaveChangesAsync();
+
+        var context = await Modules.Records.Application.Incidents.Nibrs.IncidentNibrsContext.BuildAsync(db, incident, default);
+        Assert.Equal(["E", "A", "B"], context.DrugPriorityList.Take(3));
+    }
+
     private async Task<string?> StoredDrugPriorityAsync(Guid incidentId)
     {
         await using var db = CreateDb();

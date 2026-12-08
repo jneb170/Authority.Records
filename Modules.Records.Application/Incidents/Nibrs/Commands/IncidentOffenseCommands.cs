@@ -116,8 +116,9 @@ public sealed class RemoveIncidentOffenseHandler(
 /// Sets an offense's property answer (roadmap 1.10N, D8, D10 and D16): <paramref name="PropertyLoss"/> 1 = None (nothing
 /// was taken, damaged or seized), 8 = Unknown, or null to clear it; for a 35A answered None,
 /// <paramref name="DrugTypesNotSeized"/>, the drug types that were not seized (up to three DE 20 codes), replacing both:
-/// null or none clears them, so every caller states them (there is no default). Its own command rather than a field of the offense save, so an editor that does not know the answer cannot clear it by
-/// saving the offense. Under the incident's lock and lifecycle rules, and the review freeze, as every segment edit.
+/// null or none clears them, so every caller states them (there is no default). Its own command rather than a field of
+/// the offense save, so an editor that does not know the answer cannot clear it by saving the offense. Under the
+/// incident's lock and lifecycle rules, and the review freeze, as every segment edit.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]

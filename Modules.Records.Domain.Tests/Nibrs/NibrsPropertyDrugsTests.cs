@@ -233,6 +233,19 @@ public sealed class NibrsPropertyDrugsTests
     }
 
     [Fact]
+    public void D7_lab_pending_entries_rank_by_their_drug_type_like_any_other()
+    {
+        // Two drugs waiting for the lab beside two measured ones: XX entries take their drug type's place, so the agency's
+        // order still decides (national: D before A), and a type's measured entry would come before its XX one.
+        NibrsPropertyEntry[] entries = [Drugs(Line("A", 1m, "GM"), Line("D", null, "XX")), Drugs(Line("U", null, "XX"), Line("E", 2m, "OZ"))];
+
+        var drugs = Assert.Single(Build(DrugCase(), NibrsDrugPriorities.National, entries)).Drugs;
+
+        Assert.Equal("D 1.000 XX | A 1.000 GM | X - -", Show(drugs));
+        Assert.Equal("D A E U", string.Join(" ", NibrsPropertyDrugs.Ranked(NibrsPropertyDrugs.Entries(entries.SelectMany(e => e.DrugLineList)), NibrsDrugPriorities.National).Select(e => e.DrugType)));
+    }
+
+    [Fact]
     public void D7_a_chosen_drug_type_that_was_not_seized_changes_nothing()
     {
         var incident = DrugCase();
