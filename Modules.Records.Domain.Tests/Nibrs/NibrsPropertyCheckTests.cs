@@ -890,17 +890,21 @@ public sealed class NibrsPropertyCheckTests
     [Fact]
     public void Rms013_a_35a_answered_none_beside_seized_drugs()
     {
-        var incident = Create();
-        var drugs = incident.AddOffense("35A", Offense(activities: ["P"]), Context);
-        incident.SetOffensePropertyLoss(drugs.Id, "1", ["E"], Context);
+        // Beside an assault, so 392 (every offense a 35A) does not ask for the drug types not seized.
+        var (incident, offenses) = IncidentWith(("35A", "C"), ("13A", "C"));
+        var drugs = offenses[0];
+        incident.SetOffensePropertyLoss(drugs.Id, "1", null, Context);
         var bag = Entry(Seized, "10", drugs: Marijuana);
 
         // RMS-020 leaves it to RMS-013, which says what to clear.
         var finding = Flags(PropertyFindings(incident, [bag]), "RMS-013", NibrsFindingSeverity.Warning, drugs.Id);
         Assert.Contains($"(item {bag.ItemNumber})", finding.Message);
 
-        // No answer beside the drugs, or the answer with nothing seized: nothing to say.
+        // No answer beside the drugs, the answer with nothing seized, or an answer listing the drugs not seized (part seized,
+        // the rest destroyed or used, D10): nothing to say.
         None(PropertyFindings(incident, []));
+        incident.SetOffensePropertyLoss(drugs.Id, "1", ["A"], Context);
+        None(PropertyFindings(incident, [bag]));
         incident.SetOffensePropertyLoss(drugs.Id, null, null, Context);
         None(PropertyFindings(incident, [bag]));
 
@@ -912,8 +916,8 @@ public sealed class NibrsPropertyCheckTests
         Assert.Contains("clear the answer instead", Assert.Single(both, f => f.ErrorNumber == "392").Message);
 
         // An attempted 35A answered None: 077 says the attempt reports no seized property, and RMS-013 adds nothing.
-        var (attempt, offenses) = IncidentWith(("35A", "A"));
-        attempt.SetOffensePropertyLoss(offenses[0].Id, "1", ["E"], Context);
+        var (attempt, attempted) = IncidentWith(("35A", "A"));
+        attempt.SetOffensePropertyLoss(attempted[0].Id, "1", ["E"], Context);
         var findings = PropertyFindings(attempt, [bag]);
         Assert.Contains(findings, f => f.ErrorNumber == "077");
         Assert.DoesNotContain(findings, f => f.ErrorNumber == "RMS-013");
@@ -1102,9 +1106,12 @@ public sealed class NibrsPropertyCheckTests
         None(PropertyFindings(robbery, [Entry(Stolen, "20", 300)]));
         Only(PropertyFindings(robbery, [Entry(Stolen, "20", 300)], linkedRecordProperty: 1), "RMS-019");
 
-        // With no offense that involves property, the incident takes no Property Segment: the arrest's property is its own.
+        // With no offense that involves property, the incident takes no Property Segment, and an attempt reports None or
+        // Unknown (077): either way the arrest's property is its own.
         var (assault, _) = IncidentWith(("13A", "C"));
         None(PropertyFindings(assault, [], linkedRecordProperty: 2));
+        var (attempt, _) = IncidentWith(("220", "A"));
+        None(PropertyFindings(attempt, [], linkedRecordProperty: 2));
     }
 
     [Fact]

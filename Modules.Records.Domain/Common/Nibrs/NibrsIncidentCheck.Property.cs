@@ -754,19 +754,20 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        // RMS-013: a completed 35A answered None beside seized drugs (one 35A per incident, 262). Usually the answer is a
-        // mistake; it is right only when part of the drugs was seized and the rest destroyed or used, which the answer's drug
-        // types not seized say (D10). An attempted 35A answers None as 077 asks; a blank DE 7 is 201's.
+        // RMS-013: a completed 35A answered None beside seized drugs (one 35A per incident, 262), when the answer lists no drug
+        // types not seized. With them the answer is right: part of the drugs was seized and the rest destroyed or used (D10).
+        // An attempted 35A answers None as 077 asks; a blank DE 7 is 201's.
         if (seizedDrugItems.Count > 0)
         {
             foreach (var drugs in propertyOffenses.Where(o => o.OffenseCode == NibrsPropertySegments.DrugViolations
-                                                              && o.PropertyLoss == NibrsCodes.LossNone && CountsAsCompleted(o.AttemptedCompleted)))
+                                                              && o.PropertyLoss == NibrsCodes.LossNone && o.DrugTypesNotSeizedCodes.Count == 0
+                                                              && CountsAsCompleted(o.AttemptedCompleted)))
             {
                 Add(findings, "RMS-013", PropertySegment, drugs.Id, OffenseLabel(drugs),
                     $"{OffenseLabel(drugs)} is answered None (no drugs seized), but the report has drugs seized "
-                    + $"({Items(seizedDrugItems.Select(e => e.ItemNumber))}). Clear the answer if it was given by mistake. Keep it only "
-                    + "if part of the drugs was not seized (destroyed or used, for example) and the answer lists their drug types; if the "
-                    + "items were not seized in this offense, give them a local role such as Evidence, which NIBRS does not report.");
+                    + $"({Items(seizedDrugItems.Select(e => e.ItemNumber))}). Clear the answer if it was given by mistake; if part of the "
+                    + "drugs was not seized (destroyed or used, for example), add their drug types to the answer. If the items were not "
+                    + "seized in this offense, give them a local role such as Evidence, which NIBRS does not report.");
             }
         }
 
@@ -797,7 +798,7 @@ public static partial class NibrsIncidentCheck
                         .Select(p => $"{p.Item2} for {Items(p.Item1)}");
                     AddPropertyDescription(findings, entries, "RMS-014", segment, description,
                         $"The value is {string.Join(", ", parts)} and known for {Items(known.Select(e => e.ItemNumber))}. "
-                        + $"NIBRS takes one value per description, so the report counts only the known values "
+                        + $"NIBRS takes one value per description, so the report counts only their known values "
                         + $"({Dollars(known.Sum(e => e.Value!.Value))}). Record a value or an estimate on the {(missing.Count == 1 ? "item" : "items")} "
                         + "without one if it can be made.",
                         missing);
@@ -884,10 +885,10 @@ public static partial class NibrsIncidentCheck
         }
 
         // RMS-019: property in a NIBRS role on a linked arrest or citation, which NIBRS never reports (D1). Only beside an
-        // offense that involves property: otherwise the incident takes no Property Segment (076), and the property is the
-        // arrest's or citation's own.
+        // offense that involves property and is not attempted: otherwise the incident takes no Property Segment (076), or
+        // reports None or Unknown (077), and the property is the arrest's or citation's own.
         var linked = context.LinkedRecordPropertyCount;
-        if (linked > 0 && propertyOffenses.Count > 0)
+        if (linked > 0 && propertyOffenses.Any(o => !IsAttempted(o.AttemptedCompleted)))
         {
             // The count stays out of the message: it is taken past the arrests' and citations' restrictions (D12).
             Add(findings, "RMS-019", PropertySegment, null, "Linked arrests and citations",
