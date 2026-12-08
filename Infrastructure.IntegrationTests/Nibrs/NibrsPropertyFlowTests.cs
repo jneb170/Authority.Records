@@ -16,6 +16,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
@@ -189,10 +190,17 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(stolen, Assert.Single(context.Property!).InvolvementId);
         Assert.Equal(1, context.LinkedRecordPropertyCount);
 
-        // The same for a reader who may not open the arrest, and for the outbox processor (D12): counted from the links.
-        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        // The same for a reader the arrest is hidden from (restricted Sensitive, which they do not qualify for), and for the
+        // outbox processor (D12): counted from the links, past the arrests' Visibility filter.
+        ActWith(new HashSet<string> { Permissions.ArrestRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, arrestId, RestrictionCategories.Sensitive, "Informant."));
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.ArrestRead });
+        await using (var db = CreateDb())
+            Assert.False(await db.Arrests.AnyAsync(a => a.Id == arrestId));
         Assert.Equal(1, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
         ActWith(null);
+        ActAs(UserA, AgencyA);
         Assert.Equal(1, (await BackgroundContextAsync(incidentId)).LinkedRecordPropertyCount);
 
         // A deleted arrest's property is not counted.
@@ -294,18 +302,33 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         var cash = await LinkAsync(incidentId, await ItemAsync(Cash()), "7", value: 200);
         await AcceptAsync(incidentId);
 
-        // The incident's value moves in the store with no event: only a re-evaluation would find it.
-        await using (var db = CreateDb())
-            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE PropertyInvolvements SET Value = 999 WHERE Id = {0}", cash));
-
+        // An arrest with property, linked to the incident afterwards (with no event of its own), so a tracker that followed
+        // an arrest's property would reach the incident's report.
         var person = await CreateNameAsync("Diaz", "Rosa", new DateTime(1990, 1, 1));
         var arrestNumber = await Send(new CreateArrestCommand(person, new DateTime(2026, 6, 16, 10, 0, 0), [], "AR-26-PR3B"));
         Guid arrestId;
         await using (var db = CreateDb())
             arrestId = (await db.Arrests.AsNoTracking().SingleAsync(a => a.RecordNumber == arrestNumber)).Id;
-        var onArrest = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, await ItemAsync(Cash()), await Role("6"), null));
-        await Send(new UpdatePropertyInvolvementCommand(onArrest, new ReportPropertyFactsInput { Value = 15 }));
-        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, onArrest));
+        var item = await ItemAsync(Cash());
+        var seized = await Role("6");
+        var onArrest = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, item, seized, null));
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+
+        // The incident's value moves in the store with no event: only a re-evaluation of its report would find it.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE PropertyInvolvements SET Value = 999 WHERE Id = {0}", cash));
+
+        // Each property event about the arrest's entry, as the tracker receives it.
+        await Publish(new InvolvementLinkedDomainEvent(onArrest, MasterIndexTypes.Property, item, JurisdictionId, AgencyA,
+            InvolvementOwnerTypes.Arrest, arrestId, seized, null, 1, DateTime.UtcNow, UserA));
+        await Publish(new InvolvementUpdatedDomainEvent(onArrest, MasterIndexTypes.Property, seized, null, 1, UserA));
+        await Publish(new PropertyInvolvementDetailsUpdatedDomainEvent(onArrest, item, InvolvementOwnerTypes.Arrest, arrestId, ["Value"], UserA));
+        await Publish(new ReportPropertySnapshotRefreshedDomainEvent(onArrest, item, InvolvementOwnerTypes.Arrest, arrestId, UserA));
+        await Publish(new InvolvementUnlinkedDomainEvent(onArrest, MasterIndexTypes.Property, item, InvolvementOwnerTypes.Arrest, arrestId, UserA));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
 
         // The incident's own event does.
@@ -348,13 +371,20 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         await AcceptAsync(theirs);
         ActAs(UserA, AgencyA);
 
+        // Agency B's stored row is made stale, so a re-check that reached it would put it back to Accepted.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.NibrsReportStates.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(s => s.SourceId == theirs)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, NibrsReportStatus.ChangedSinceAcceptance)
+                    .SetProperty(s => s.ChangeSummary, "Stale on purpose.")));
+
         // E first: E and P are reported instead of P and A. The save leaves the agency's re-check to the outbox processor.
         var order = "E," + string.Join(',', NibrsDrugPriorities.Texas.Where(c => c != "E"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, order));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
         await DeliverOutboxAsync();
         AssertChangedInProperty(await StoredAsync(incidentId));
-        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(theirs)).Status);
+        var untouched = await StoredAsync(theirs);
+        Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, "Stale on purpose."), (untouched.Status, untouched.ChangeSummary));
 
         // Reset to the state's default (the setting's row removed): accepted again.
         await Send(new ResetAgencySettingCommand(ConfigurationKeys.NibrsDrugPriority));
@@ -508,11 +538,14 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         var offense = Assert.Single(view.Offenses);
         Assert.Equal(("1", (string?)null), (offense.PropertyLossDerived, offense.PropertyLoss));
 
-        ActWith(new HashSet<string> { Permissions.IncidentRead });
+        // Without property.read: the derived None is not said, and, as no item is reported, the fingerprint is still given
+        // to a holder of nibrs.report: it hashes nothing of the property (only the offense's answer, incident data).
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.NibrsReport, Permissions.ArrestRead, Permissions.CitationRead });
         var narrowed = await Send(new GetIncidentNibrsQuery(incidentId));
         ActWith(null);
         Assert.Null(Assert.Single(narrowed.Offenses).PropertyLossDerived);
-        // No item is reported, so the fingerprint is still given where nibrs.report is held: it hashes nothing of property.
         Assert.True(narrowed.Property!.Withheld);
+        Assert.Equal(view.ReportStatus!.CurrentFingerprint, narrowed.ReportStatus!.CurrentFingerprint);
+        Assert.NotNull(narrowed.ReportStatus.CurrentFingerprint);
     }
 }

@@ -112,8 +112,8 @@ public static class NibrsApiEndpoints
 
         incident.MapPost("/acceptance", RecordAcceptanceAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the state accepted the incident's report as shown")
-            .WithDescription("Needs nibrs.report and the right to open every arrest and citation the report draws on. expectedFingerprint is the "
-                + "reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn "
+            .WithDescription("Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read "
+                + "when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn "
                 + "is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now "
                 + "(a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.");
         incident.MapPost("/deletion", RecordDeletionAsync).Produces(StatusCodes.Status204NoContent)

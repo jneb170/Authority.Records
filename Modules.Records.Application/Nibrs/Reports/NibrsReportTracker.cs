@@ -215,7 +215,9 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     /// A setting the projection reads changed: every accepted report of that agency is re-evaluated, as the re-check
     /// command does (D14). That is the agency's whole set of reports, too much for the saving request, so a save's own
     /// delivery leaves it to the outbox processor, which runs it in the background, jurisdiction-wide and inside the
-    /// setting's agency (<see cref="DomainEventDelivery.LeaveToOutbox"/>).
+    /// setting's agency (<see cref="DomainEventDelivery.LeaveToOutbox"/>). The processor delivers the event to every handler
+    /// again: for a change of the time zone or the state the report facts then queue a second refill of the agency, a cost
+    /// of two settings an agency rarely changes.
     /// </summary>
     private async Task SettingAsync(Guid jurisdictionId, Guid agencyId, string key, string? value, string? previous, CancellationToken ct)
     {
@@ -234,7 +236,11 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
             return;
         }
 
-        await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, logger, ct);
+        // A report that could not be rebuilt is left as it was by the re-check; here, as on every other path of the tracker,
+        // the delivery then fails, so the outbox delivers the event again (idempotently) until it dead-letters.
+        var (_, failed) = await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, logger, ct);
+        if (failed > 0)
+            throw new InvalidOperationException($"The NIBRS re-check after a change of {key} could not rebuild {failed} report(s); the outbox will deliver it again.");
     }
 
     private async Task TrackAsync(Guid[]? incidents = null, Guid[]? arrests = null, Guid[]? citations = null, CancellationToken ct = default)

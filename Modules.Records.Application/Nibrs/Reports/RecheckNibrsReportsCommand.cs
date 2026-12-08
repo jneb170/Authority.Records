@@ -23,7 +23,9 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// It re-checks the reports the work queue would list for the caller: of their agency, whose source they may read and
 /// their <c>nibrs.report</c> scope covers. Each report is still built as the agency's, from every record it draws on
 /// whatever the caller may see, exactly as the tracker builds it, so the stored status never depends on who ran the
-/// re-check. It writes report rows only, never a record.
+/// re-check. It writes report rows only, never a record. So a run after a deploy reaches every report only for a user
+/// whose <c>nibrs.report</c> scope and restricted-record access cover all of them (an administrator or a records supervisor
+/// with the agency's restricted access); the tracker keeps the rest current as their records change.
 /// </remarks>
 [ScopeCheckedInHandler("Re-checks only the reports whose source record the user's nibrs.report scope covers, as the work queue lists them.")]
 [RequiresPermission(Permissions.NibrsReport)]

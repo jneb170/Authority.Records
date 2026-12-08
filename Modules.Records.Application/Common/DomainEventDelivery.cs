@@ -13,7 +13,8 @@ namespace Modules.Records.Application.Common;
 /// handler whose work reaches into another agency (the NIBRS report tracker, for an event that names another agency's
 /// record) cannot do that part in a request. It calls <see cref="LeaveToOutbox"/>, the event stays undelivered in the
 /// outbox, and the processor delivers it to every handler again, jurisdiction-wide. The projections write a row from
-/// its record as it stands, so the second delivery costs them a read and changes nothing.</para>
+/// its record as it stands, so the second delivery costs them a read and changes nothing; a handler that queues work
+/// (the report facts' refill of an agency after its time zone or state changes) queues it a second time.</para>
 /// <para>Outside a save's own delivery (the processor's, a test that calls a handler) the call does nothing: there is
 /// no later delivery to ask for, and that one is already jurisdiction-wide.</para>
 /// <para>The flag is a box shared down the call, as in <c>AccountChangeWatch</c>: a handler runs in a child of the

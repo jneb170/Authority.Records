@@ -47,7 +47,7 @@ public sealed partial class RequestAuditCoverageTests
         [typeof(Modules.Records.Application.Locations.Commands.GenerateTestLocations.GenerateTestLocationsCommand)] =
             "demo data generated in bulk, about no one record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
-            "a re-check of every accepted NIBRS report of the agency, about no one record; each status it changes is its report's own change row",
+            "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
     };
 
     [Theory]
