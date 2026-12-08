@@ -147,8 +147,9 @@ public static class NibrsRules
         new("RMS-006", W, "Arrestee", "Segment 6, 7", "Several records are reported as one apprehension of the same person.", Rms),
         new("RMS-007", E, "Arrestee", "DE 41", "Another arrest or citation of the agency gives the same arrest transaction number.", Rms),
 
-        // Property Segment (roadmap 1.10N PR 4a). Their findings name the report's items (D18) and are reduced for a reader
-        // without property.read (D15): the segment name below is what the reduction keys on.
+        // Property Segment (roadmap 1.10N PRs 4a and 4b). Their findings name the report's items (D18) and are reduced for a
+        // reader without property.read (D15): the segment name below is what the reduction keys on. The specification's
+        // "Construction" rows (302 to 391, and warning 383) hold by how the segments are derived and are not listed.
         new("072", E, "Property", "DE 6, 14, 15", "Property reported recovered must also be reported stolen in the incident."),
         new("073", E, "Property", "DE 18, 19", "The number of recovered vehicles cannot be more than the number stolen."),
         new("074", E, "Property", "DE 6, Segment 3", "An offense that involves property needs a Property Segment."),
@@ -160,6 +161,26 @@ public static class NibrsRules
         new("301", E, "Property", "DE 16, 20, 21, 22", "A mandatory property field is blank."),
         new("356", E, "Property", "DE 16, 17", "A recovered description with a recovery date needs a value."),
         new("382", E, "Property", "DE 6, 15, 16", "Drugs/Narcotics (10) need a value unless a 35A is on the incident."),
+        new("305", E, "Property", "DE 3, 17", "The recovery date cannot be earlier than the incident date or after today."),
+        new("306", E, "Property", "DE 20, 22", "A drug type is entered twice only in different measurement categories, and U only once."),
+        new("351", E, "Property", "DE 15, 16", "A value of $0 is allowed only for 09, 22, 48, 65, 66 and 77."),
+        new("358", E, "Property", "DE 6, 7, 14, 18", "A completed motor vehicle theft reports the number of vehicles stolen."),
+        new("387", E, "Property", "DE 6, 14, 15", "Seized drug equipment needs a 35B, and seized drugs a 35A, when one is the only property offense."),
+        new("390", E, "Property", "DE 6, 15", "The property description is illogical for the offenses on the incident."),
+        new("392", E, "Property", "DE 6, 14, 20", "A 35A with no drugs seized (None) reports the drug types involved."),
+        new("1302", W, "Property", "DE 14, 15, 16", "Property burned reported as 77 Other at $10,000 or more."),
+        new("1304", W, "Property", "DE 6, 15", "An aircraft stolen in a larceny."),
+        new("1305", W, "Property", "DE 6, 15", "Improbable property stolen from a coin-operated machine."),
+        new("1306", W, "Property", "DE 6, 15", "A structure stolen in a larceny."),
+        new("1308", W, "Property", "DE 18", "More than five vehicles stolen."),
+        new("1310", W, "Property", "DE 6, 15", "Credit/debit cards stolen beside 26B: the use of the card is reported, not its theft."),
+        new("1312", W, "Property", "DE 6, 15", "Radios/TVs/VCRs (26) stolen in a theft from a motor vehicle or of its parts."),
+        new("1314", W, "Property", "DE 12, 14", "A 35B of possessing/concealing with no property seized."),
+        new("1316", W, "Property", "DE 20, 22", "Crack, cocaine or marijuana measured in dosage units."),
+        new("1317", W, "Property", "DE 7, 14", "Every property offense is unfounded, and property is recovered."),
+        new("1318", W, "Property", "DE 6, 14, 16", "A drug equipment violation with property seized at $1."),
+        new("1342", W, "Property", "DE 15, 16", "A property value of $1,000,000 or more."),
+        new("1343", W, "Property", "DE 6, 14, 15", "A 280 and a 240 with a vehicle recovered and none stolen."),
 
         // Group B Arrest Report Segment (roadmap 1.2).
         new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),

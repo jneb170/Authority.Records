@@ -133,19 +133,11 @@ public static partial class NibrsIncidentCheck
         var anyDrugOffense = offenses.Any(o => o.OffenseCode == NibrsPropertySegments.DrugViolations);
         var itemSegments = segments.Where(s => PropertyInvolvementRoles.OfficialLossTypes.Contains(s.LossType)).ToList();
 
-        void AddDescription(string number, NibrsPropertySegment segment, NibrsPropertyDescription description, string message)
-        {
-            var items = NibrsPropertySegments.EntriesOf(segment, description, entries);
-            Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
-                $"{LossLabel(segment.LossType)}, {DescriptionLabel(description.Code)}{ItemsSuffix(items)}", message);
-        }
+        void AddDescription(string number, NibrsPropertySegment segment, NibrsPropertyDescription description, string message) =>
+            AddPropertyDescription(findings, entries, number, segment, description, message);
 
-        void AddSegment(string number, NibrsPropertySegment segment, string message)
-        {
-            var items = entries.Where(e => e.LossType == segment.LossType).OrderBy(e => e.ItemNumber).ToList();
-            Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
-                $"{LossLabel(segment.LossType)}{ItemsSuffix(items)}", message);
-        }
+        void AddSegment(string number, NibrsPropertySegment segment, string message) =>
+            AddPropertySegment(findings, entries, number, segment, message);
 
         // 074: an offense that involves property and no Property Segment at all (the incident's property, or an answer).
         if (segments.Count == 0)
@@ -325,7 +317,383 @@ public static partial class NibrsIncidentCheck
                     + "lines. Add the drug lines on the items.");
             }
         }
+
+        // The other errors and the warnings (PR 4b), on the same segments. With none, 074 above has returned: each of them
+        // needs a segment.
+        CheckPropertyDetails(incident, context, segments, entries, findings);
+        CheckPropertyWarnings(incident, segments, entries, findings);
     }
+
+    // ---------------------------------------------------------------------
+    // The other errors (1.10N PR 4b)
+    // ---------------------------------------------------------------------
+
+    /// <summary>DE 15 11 = Drug/Narcotic Equipment (error 387).</summary>
+    internal const string DrugEquipment = "11";
+
+    /// <summary>
+    /// The descriptions whose DE 16 may be $0 (error 351): the five the FBI fixes at $0 (391, applied by
+    /// <see cref="NibrsPropertySegments.FixedValues"/>) and 77 Other, where $0 is optional.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ZeroValueDescriptions = Set("09", "22", "48", "65", "66", NibrsPropertySegments.OtherDescription);
+
+    private static readonly string[] Structures = ["29", "30", "31", "32", "33", "34", "35"];
+
+    /// <summary>
+    /// Error 390's Table 3-28: the descriptions each listed crime against property cannot have stolen or recovered, as the
+    /// skill's <c>data-elements-1-22.md</c> transcribes it (every row is "not allowed"). An offense not listed takes any
+    /// description, and its presence bypasses the edit.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> IllogicalDescriptions = BuildIllogicalDescriptions();
+
+    private static Dictionary<string, IReadOnlySet<string>> BuildIllogicalDescriptions()
+    {
+        string[] vehicles = [.. NibrsCodes.MotorVehicleDescriptions.Order(StringComparer.Ordinal)];
+        var pocket = Set(["01", "03", "04", "05", "12", "15", "18", "24", "28", .. Structures, "37", "39", "66", "78"]);
+        var shoplifting = Set(["01", "03", "05", "12", "15", "18", "24", "28", .. Structures, "37", "39"]);
+        var vehiclesAndStructures = Set([.. vehicles, .. Structures]);
+        return new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["220"] = Set(Structures), ["240"] = Set(Structures),
+            ["23A"] = pocket, ["23B"] = pocket,
+            ["23C"] = shoplifting,
+            ["23D"] = vehiclesAndStructures, ["23E"] = vehiclesAndStructures, ["23F"] = vehiclesAndStructures, ["23G"] = vehiclesAndStructures,
+            ["23H"] = Set(vehicles),
+        };
+    }
+
+    /// <summary>
+    /// 305, 306, 351, 358, 387, 390 and 392 (specification 1.10N, "The rules (PR 4)"), on the segments the projection reports.
+    /// The "Construction" rows hold by how <see cref="NibrsPropertySegments.Build"/> derives the segments, and 367 is the
+    /// property save's (1.10).
+    /// </summary>
+    private static void CheckPropertyDetails(Incident incident, NibrsCheckContext context, IReadOnlyList<NibrsPropertySegment> segments,
+        IReadOnlyList<NibrsPropertyEntry> entries, List<NibrsFinding> findings)
+    {
+        var offenses = incident.Offenses;
+        var propertyOffenseCodes = offenses.Where(o => PropertyOffenses.Contains(o.OffenseCode)).Select(o => o.OffenseCode).Distinct().ToList();
+        var stolen = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossStolen);
+        var recovered = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossRecovered);
+        var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
+        var none = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossNone);
+
+        // 305: DE 17, the description's earliest recovery (D4), earlier than DE 3 or after today.
+        foreach (var description in recovered?.Descriptions ?? [])
+        {
+            if (description.DateRecovered is not { } on)
+                continue;
+            if (on > context.Today)
+            {
+                AddPropertyDescription(findings, entries, "305", recovered!, description,
+                    $"Recovered on {on:yyyy-MM-dd}, which is after today. Correct the recovery date on the items.");
+            }
+            else if (context.IncidentDate is { } occurred && on < occurred)
+            {
+                AddPropertyDescription(findings, entries, "305", recovered!, description,
+                    $"Recovered on {on:yyyy-MM-dd}, before "
+                    + (context.IsReportDate
+                        ? $"the date the report was taken ({occurred:yyyy-MM-dd}), which NIBRS reports as the incident date (DE 3) while when it occurred is unknown"
+                        : $"the incident date ({occurred:yyyy-MM-dd}, DE 3)")
+                    + ". Property is recovered on or after the incident: correct the recovery date on the items, or the incident date. "
+                    + "If the theft is on another of the agency's incidents, record the recovery on that incident.");
+            }
+        }
+
+        // 306: among the drug entries reported (D6), a drug type twice in one measurement category (DU and NP of one drug,
+        // which only two items can hold), or U in more than one entry. Every other duplicate holds by construction.
+        if (seized is not null)
+        {
+            var duplicates = seized.Drugs
+                .Where(d => d.DrugType != NibrsCodes.DrugOverThreeTypes)
+                .GroupBy(d => d.DrugType == NibrsCodes.DrugUnknown ? d.DrugType : $"{d.DrugType} {NibrsCodes.MeasurementCategory(d.Measurement)}",
+                    StringComparer.Ordinal)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.ToList());
+            foreach (var duplicate in duplicates)
+            {
+                var drugType = duplicate[0].DrugType;
+                var unknown = drugType == NibrsCodes.DrugUnknown;
+                var measurements = duplicate.Select(d => d.Measurement).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                var items = entries
+                    .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs
+                                && e.DrugLineList.Any(l => l.DrugType == drugType && (unknown || measurements.Contains(l.Measurement))))
+                    .OrderBy(e => e.ItemNumber)
+                    .ToList();
+                Add(findings, "306", PropertySegment, items.FirstOrDefault()?.InvolvementId,
+                    $"{LossLabel(NibrsCodes.LossSeized)}, {DescriptionLabel(NibrsCodes.PropertyDrugs)}{ItemsSuffix(items)}",
+                    unknown
+                        ? $"{DrugLabel(drugType)} is reported in {duplicate.Count} entries ({string.Join(", ", measurements.Order(StringComparer.Ordinal))}), "
+                          + "and NIBRS takes U only once. Record the unknown drugs in one measurement, or record the drug types once the "
+                          + "lab has identified them."
+                        : $"{DrugLabel(drugType)} is reported in both dosage units (DU) and plants (NP), and NIBRS takes a drug type only once "
+                          + "in each measurement category. Record it in one of the two on the items' drug lines.");
+            }
+        }
+
+        // 351: $0 for a description other than the five the FBI fixes at $0 and 77 Other.
+        foreach (var segment in segments.Where(s => PropertyInvolvementRoles.OfficialLossTypes.Contains(s.LossType)))
+        {
+            foreach (var description in segment.Descriptions.Where(d => d.Value == 0 && !ZeroValueDescriptions.Contains(d.Code)))
+            {
+                AddPropertyDescription(findings, entries, "351", segment, description,
+                    "Reported at $0, and NIBRS takes $0 only for credit/debit cards, nonnegotiable instruments, documents and identity "
+                    + "(09, 22, 48, 65, 66) and 77 Other. Record the value on the items, or mark it unknown (reported as $1).");
+            }
+        }
+
+        // 358: a completed 240 with a Stolen segment that counts no vehicle (DE 18 blank: D5 counts only vehicle codes).
+        if (stolen is { StolenVehicles: null }
+            && offenses.FirstOrDefault(o => o.OffenseCode == NibrsPropertySegments.MotorVehicleTheft && CountsAsCompleted(o.AttemptedCompleted))
+                is { } vehicleTheft)
+        {
+            Add(findings, "358", PropertySegment, vehicleTheft.Id, OffenseLabel(vehicleTheft),
+                $"{OffenseLabel(vehicleTheft)} is {CompletedLabel(vehicleTheft)}, so the report gives the number of vehicles stolen, and no "
+                + "stolen item is a vehicle (03, 05, 24, 28 or 37). Report the stolen vehicle in the Stolen role under its vehicle "
+                + "description; if only its contents or parts were taken, the offense is 23F or 23G, and if no vehicle was taken, mark "
+                + "the 240 attempted.");
+        }
+
+        // 387: seized drug equipment (11) when 35A is the only offense that involves property (so no 35B); seized drugs (10)
+        // when 35B is. The FBI's text names the offenses whatever their DE 7.
+        if (seized is not null && propertyOffenseCodes is [var only] && only is NibrsPropertySegments.DrugViolations or "35B")
+        {
+            var drugOffense = only == NibrsPropertySegments.DrugViolations;
+            var code = drugOffense ? DrugEquipment : NibrsCodes.PropertyDrugs;
+            if (seized.Descriptions.FirstOrDefault(d => d.Code == code) is { } description)
+            {
+                AddPropertyDescription(findings, entries, "387", seized, description,
+                    drugOffense
+                        ? "Drug equipment is reported seized, and the only offense that involves property is a 35A Drug/Narcotic "
+                          + "Violation. Seized drug equipment is reported with a 35B Drug Equipment Violation: add the 35B if the "
+                          + "equipment was part of the offense; otherwise give the items a local role such as Evidence, which NIBRS does not report."
+                        : "Drugs are reported seized, and the only offense that involves property is a 35B Drug Equipment Violation. "
+                          + "Seized drugs are reported with a 35A Drug/Narcotic Violation: add the 35A if the drugs were part of the "
+                          + "offense; otherwise give the items a local role such as Evidence, which NIBRS does not report.");
+            }
+        }
+
+        // 390: a stolen or recovered description illogical for every crime against property on the incident (Table 3-28),
+        // skipped when one of them is not in the table.
+        var againstProperty = offenses.Where(o => o.Offense.CrimeAgainst == "Property").Select(o => o.OffenseCode).Distinct().Order(StringComparer.Ordinal).ToList();
+        if (againstProperty.Count > 0 && againstProperty.All(IllogicalDescriptions.ContainsKey))
+        {
+            foreach (var segment in new[] { stolen, recovered }.OfType<NibrsPropertySegment>())
+            {
+                foreach (var description in segment.Descriptions.Where(d => againstProperty.All(c => IllogicalDescriptions[c].Contains(d.Code))))
+                {
+                    AddPropertyDescription(findings, entries, "390", segment, description,
+                        $"NIBRS does not accept {DescriptionLabel(description.Code)} {LossLabel(segment.LossType).ToLowerInvariant()} in "
+                        + $"{string.Join(" or ", againstProperty)} (the FBI's table of illogical property descriptions). Correct the "
+                        + "item's description, or the offense"
+                        + (NibrsCodes.MotorVehicleDescriptions.Contains(description.Code)
+                            ? ": a vehicle taken is reported with a 240 Motor Vehicle Theft."
+                            : "."));
+                }
+            }
+        }
+
+        // 392: a 35A reported with None and no drug types, when every offense is 35A. The FBI's exception is any other offense,
+        // so a 35A beside an assault is not reported. The derived None of an attempted 35A (D9) counts: the report says None.
+        if (none is { Drugs.Count: 0 } && offenses.Count > 0 && offenses.All(o => o.OffenseCode == NibrsPropertySegments.DrugViolations))
+        {
+            var drugs = offenses[0];
+            Add(findings, "392", PropertySegment, drugs.Id, OffenseLabel(drugs),
+                $"{OffenseLabel(drugs)} reports no drugs seized (None), and NIBRS then needs the types of the drugs involved that were not "
+                + "seized (destroyed, consumed, or used in an undercover purchase, for example). "
+                + (drugs.PropertyLoss == NibrsCodes.LossNone
+                    ? "Add them to the offense's answer."
+                    : "Answer None on the offense and add them."));
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // The warnings (1.10N PR 4b)
+    // ---------------------------------------------------------------------
+
+    /// <summary>Warning 1305's list: the descriptions improbable stolen from a coin-operated machine (23E).</summary>
+    internal static readonly IReadOnlySet<string> CoinMachineImprobable = Set(
+        ["01", "03", "05", "12", "13", "15", "18", "24", "28", .. Structures, "37", "39", "43", "47", "49", "64", "65", "66", "67", "68",
+         "69", "71", "72"]);
+
+    /// <summary>Warning 1306's structures: 29 to 33 (the warning names neither 34 Storage nor 35 Other).</summary>
+    internal static readonly IReadOnlySet<string> LarcenyStructures = Set("29", "30", "31", "32", "33");
+
+    /// <summary>Warning 1316's drug types: A Crack Cocaine, B Cocaine, E Marijuana, usually weighed.</summary>
+    internal static readonly IReadOnlySet<string> WeighedDrugTypes = Set("A", "B", "E");
+
+    /// <summary>
+    /// The FBI's property warnings (1302 to 1343; 383 holds by construction and 1307's code 99 is not in DE 15's list), on the
+    /// segments the projection reports. A warning never makes the report rejected; it asks the clerk to check the data.
+    /// </summary>
+    private static void CheckPropertyWarnings(Incident incident, IReadOnlyList<NibrsPropertySegment> segments,
+        IReadOnlyList<NibrsPropertyEntry> entries, List<NibrsFinding> findings)
+    {
+        var offenses = incident.Offenses;
+        var codes = offenses.Select(o => o.OffenseCode).ToHashSet(StringComparer.Ordinal);
+        var propertyOffenses = offenses.Where(o => PropertyOffenses.Contains(o.OffenseCode)).ToList();
+        var larcenies = Larcenies.Where(codes.Contains).ToList();
+        var stolen = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossStolen);
+        var recovered = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossRecovered);
+        var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
+        var stolenDescriptions = stolen?.Descriptions ?? [];
+
+        void Stolen(string number, Func<NibrsPropertyDescription, bool> matches, Func<NibrsPropertyDescription, string> message)
+        {
+            foreach (var description in stolenDescriptions.Where(matches))
+                AddPropertyDescription(findings, entries, number, stolen!, description, message(description));
+        }
+
+        // 1302: burned 77 Other at $10,000 or more.
+        if (segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossBurned) is { } burned)
+        {
+            foreach (var other in burned.Descriptions.Where(d => d.Code == NibrsPropertySegments.OtherDescription && d.Value >= 10_000))
+            {
+                AddPropertyDescription(findings, entries, "1302", burned, other,
+                    $"Reported burned as 77 Other at {Dollars(other.Value!.Value)}, and the FBI checks 77 at $10,000 or more. Record the "
+                    + "items that fit a specific description under it (ten descriptions are reported, the rest as 77).");
+            }
+        }
+
+        // 1304: a larceny with an aircraft stolen.
+        if (larcenies.Count > 0)
+        {
+            Stolen("1304", d => d.Code == "01", _ =>
+                $"An aircraft is reported stolen in a larceny ({string.Join(", ", larcenies)}), which is uncommon. Check the item's "
+                + "description and the offense.");
+        }
+
+        // 1305: a theft from a coin-operated machine with property it improbably holds.
+        if (codes.Contains("23E"))
+        {
+            Stolen("1305", d => CoinMachineImprobable.Contains(d.Code), d =>
+                $"{DescriptionLabel(d.Code)} is reported stolen in a theft from a coin-operated machine (23E), which the FBI finds "
+                + "improbable. Check the item's description and the offense.");
+        }
+
+        // 1306: a larceny with a structure stolen.
+        if (larcenies.Count > 0)
+        {
+            Stolen("1306", d => LarcenyStructures.Contains(d.Code), _ =>
+                $"A structure is reported stolen in a larceny ({string.Join(", ", larcenies)}), which is uncommon. Check the item's "
+                + "description: property taken from a building is reported under its own description.");
+        }
+
+        // 1308: more than five vehicles stolen.
+        if (stolen?.StolenVehicles is { } stolenVehicles && stolenVehicles > 5)
+        {
+            var vehicles = VehicleEntries(entries, NibrsCodes.LossStolen);
+            Add(findings, "1308", PropertySegment, vehicles.FirstOrDefault()?.InvolvementId, $"Stolen vehicles{ItemsSuffix(vehicles)}",
+                $"{stolenVehicles} vehicles are reported stolen, and the FBI asks to confirm more than five. Check that each vehicle is "
+                + "one item, recorded once.");
+        }
+
+        // 1310: 26B with credit/debit cards stolen.
+        if (codes.Contains("26B"))
+        {
+            Stolen("1310", d => d.Code == "09", _ =>
+                "Credit/debit cards are reported stolen beside a 26B Credit Card/Automated Teller Machine Fraud, which reports the use "
+                + "of the card, not its theft. Report the card stolen only if it was taken in an offense on this incident; report what "
+                + "the fraud obtained instead.");
+        }
+
+        // 1312: radios, TVs and VCRs stolen in a theft from a motor vehicle or of its parts.
+        if (codes.Contains("23F") || codes.Contains("23G"))
+        {
+            Stolen("1312", d => d.Code == "26", _ =>
+                "Radios/TVs/VCRs are reported stolen beside a theft from a motor vehicle or of its parts (23F, 23G). A radio or other "
+                + "equipment fixed in the vehicle is 38 Vehicle Parts/Accessories; keep 26 for equipment that was loose in it.");
+        }
+
+        // 1314: 35B possessing or concealing (DE 12 P), and the report says no property was involved.
+        if (segments.Any(s => s.LossType == NibrsCodes.LossNone))
+        {
+            foreach (var equipment in offenses.Where(o => o.OffenseCode == "35B" && o.CriminalActivityCodes.Contains("P")))
+            {
+                Add(findings, "1314", PropertySegment, equipment.Id, OffenseLabel(equipment),
+                    $"{OffenseLabel(equipment)} is reported as possessing/concealing (P) with no property seized (None). Possession "
+                    + "usually leaves the equipment seized or recovered: report it in the Seized role, or check the answer and the "
+                    + "criminal activity.");
+            }
+        }
+
+        // 1316: crack, cocaine or marijuana in dosage units, among the drug entries reported.
+        foreach (var drug in seized?.Drugs.Where(d => d.Measurement == "DU" && WeighedDrugTypes.Contains(d.DrugType)) ?? [])
+        {
+            var items = entries
+                .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs
+                            && e.DrugLineList.Any(l => l.DrugType == drug.DrugType && l.Measurement == "DU"))
+                .OrderBy(e => e.ItemNumber)
+                .ToList();
+            Add(findings, "1316", PropertySegment, items.FirstOrDefault()?.InvolvementId,
+                $"{LossLabel(NibrsCodes.LossSeized)}, {DescriptionLabel(NibrsCodes.PropertyDrugs)}{ItemsSuffix(items)}",
+                $"{DrugLabel(drug.DrugType)} is measured in dosage units (DU). It is usually weighed (GM, KG, OZ or LB)"
+                + (drug.DrugType == "E" ? ", and marijuana plants are counted (NP)" : string.Empty) + ". Check the measurement on the drug lines.");
+        }
+
+        // 1317: every property offense unfounded, and property recovered.
+        if (recovered is not null && propertyOffenses.Count > 0 && propertyOffenses.All(o => o.AttemptedCompleted == "U"))
+        {
+            AddPropertySegment(findings, entries, "1317", recovered,
+                "Every offense that involves property is unfounded, and property is reported recovered: if no offense occurred, "
+                + "nothing was taken to recover. Check the offenses, or give the items a local role such as Found, which NIBRS does not report.");
+        }
+
+        // 1318: 35B with property seized at $1 (unknown value).
+        if (codes.Contains("35B") && seized is not null)
+        {
+            foreach (var description in seized.Descriptions.Where(d => d.Value == NibrsPropertySegments.UnknownValue))
+            {
+                AddPropertyDescription(findings, entries, "1318", seized, description,
+                    "Reported seized at $1 (value unknown) beside a 35B Drug Equipment Violation. Record the value on the items if it "
+                    + "can be estimated.");
+            }
+        }
+
+        // 1342: a value of $1,000,000 or more.
+        foreach (var segment in segments.Where(s => PropertyInvolvementRoles.OfficialLossTypes.Contains(s.LossType)))
+        {
+            foreach (var description in segment.Descriptions.Where(d => d.Value >= 1_000_000))
+            {
+                AddPropertyDescription(findings, entries, "1342", segment, description,
+                    $"Reported at {Dollars(description.Value!.Value)}, and the FBI checks values of $1,000,000 or more. Confirm the "
+                    + "value is in whole dollars (cents entered as dollars multiply it by 100).");
+            }
+        }
+
+        // 1343: 280 and 240, a vehicle recovered, and no vehicle stolen (072 lets the recovery through with 280).
+        if (recovered is not null && codes.Contains("280") && codes.Contains(NibrsPropertySegments.MotorVehicleTheft)
+            && !stolenDescriptions.Any(d => NibrsCodes.MotorVehicleDescriptions.Contains(d.Code)))
+        {
+            foreach (var vehicle in recovered.Descriptions.Where(d => NibrsCodes.MotorVehicleDescriptions.Contains(d.Code)))
+            {
+                AddPropertyDescription(findings, entries, "1343", recovered, vehicle,
+                    "A vehicle is reported recovered beside a 280 Stolen Property Offense and a 240 Motor Vehicle Theft, and no vehicle "
+                    + "is reported stolen. If the vehicle was stolen in this incident, report it stolen as well; if it was stolen in "
+                    + "another of the agency's incidents, the 240 belongs there.");
+            }
+        }
+    }
+
+    /// <summary>A finding about one description (D18): the loss type, the code and the report's items, pointing at the first.</summary>
+    private static void AddPropertyDescription(List<NibrsFinding> findings, IReadOnlyList<NibrsPropertyEntry> entries, string number,
+        NibrsPropertySegment segment, NibrsPropertyDescription description, string message)
+    {
+        var items = NibrsPropertySegments.EntriesOf(segment, description, entries);
+        Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
+            $"{LossLabel(segment.LossType)}, {DescriptionLabel(description.Code)}{ItemsSuffix(items)}", message);
+    }
+
+    /// <summary>A finding about a whole segment: the loss type and every item in it, pointing at the first.</summary>
+    private static void AddPropertySegment(List<NibrsFinding> findings, IReadOnlyList<NibrsPropertyEntry> entries, string number,
+        NibrsPropertySegment segment, string message)
+    {
+        var items = entries.Where(e => e.LossType == segment.LossType).OrderBy(e => e.ItemNumber).ToList();
+        Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
+            $"{LossLabel(segment.LossType)}{ItemsSuffix(items)}", message);
+    }
+
+    private static string DrugLabel(string code) =>
+        NibrsCodes.DrugType.MeaningOf(code) is { } meaning ? $"{code} {meaning}" : code;
 
     private static IReadOnlyList<NibrsPropertyEntry> VehicleEntries(IReadOnlyList<NibrsPropertyEntry> entries, string lossType) =>
         entries.Where(e => e.LossType == lossType && NibrsCodes.MotorVehicleDescriptions.Contains(e.DescriptionCode))
