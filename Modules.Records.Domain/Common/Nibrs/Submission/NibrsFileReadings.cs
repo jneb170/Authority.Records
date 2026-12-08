@@ -25,8 +25,9 @@ public static class NibrsFileReadings
 
     /// <summary>
     /// D12: Texas Segments 8 and 9 take the incident's action, and a Level 1 delete removes them with the incident, so a
-    /// replacement writes them again after its I. DPS publishes no delete for them. False refuses a replacement of a
-    /// report that has Segment 8 or 9 lines. A change to a standalone Segment 9 (no Level 1 to delete) is refused either way.
+    /// replacement writes them again after its I. DPS publishes no delete for them. False refuses every Group A delete and
+    /// replacement in the Texas format, since what the state holds (<see cref="NibrsAcceptedReport"/>) does not say whether
+    /// it had Segment 8 or 9 lines. A change to a standalone Segment 9 (no Level 1 to delete) is refused either way.
     /// </summary>
     public const bool Level1DeleteRemovesTexasSegments = true;
 

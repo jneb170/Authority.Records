@@ -63,12 +63,24 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
                 .Set(TexasSegment9.IncidentDate, administrative.IncidentDate)
                 .Set(TexasSegment9.VictimSequenceNumber, segment.VictimSequenceNumber)
                 .Set(TexasSegment9.OffenderSequenceNumber, segment.OffenderSequenceNumber)
-                .SetEach(TexasSegment9.SexOffenses, segment.Codes)
-                .Set(TexasSegment9.ArrestTransactionNumber, segment.ArrestTransactionNumber)
-                .Set(TexasSegment9.ArresteeSequenceNumber, segment.ArresteeSequenceNumber);
+                .SetEach(TexasSegment9.SexOffenses, segment.Codes);
 
-            // The extended block (71 to 127) for a line with 03, 06 or 08 (T-935): the line's own demographics, the
-            // incident's hour (T-944) and the line's offense data.
+            // T-935: positions 71 to 127 only on a line with 03, 06 or 08, and blank on every other line. That includes the
+            // arrest numbers: 1.2 takes them from any 370 or 90C apprehension of the line's offender (T-936), which only
+            // those codes concern, so a line with none of them leaves them out.
+            if (!segment.Codes.Any(TexasNibrsCodes.ExtendedCodes.Contains))
+            {
+                if (segment.Extended is not null)
+                    refusals.Add(new("T-935", "A Texas Segment 9 line without 03, 06 or 08 carries no extended fields (positions 71 to 127)."));
+                lines.Add(line.Build());
+                continue;
+            }
+
+            if (segment.ArrestTransactionNumber is not null && CheckNumber(segment.ArrestTransactionNumber, ArresteeNumberRules, refusals))
+                line.Set(TexasSegment9.ArrestTransactionNumber, segment.ArrestTransactionNumber);
+            line.Set(TexasSegment9.ArresteeSequenceNumber, segment.ArresteeSequenceNumber);
+
+            // The extended block: the line's own demographics, the incident's hour (T-944) and the line's offense data.
             if (segment.Extended is { } extended)
             {
                 line.Set(TexasSegment9.VictimAge, extended.VictimAge)

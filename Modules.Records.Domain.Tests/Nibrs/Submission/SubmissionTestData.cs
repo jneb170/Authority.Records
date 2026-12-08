@@ -46,7 +46,10 @@ internal static class SubmissionTestData
     public static NibrsGroupBArrestReport GroupB(string number = "AR-26-000050", DateOnly? date = null, string? ori = Ori) =>
         new(ori, new NibrsArresteeSegment(1, number, date ?? JuneDate, "S", null, "90D", ["01"], "17", "F", "B", "N", "R", "H"));
 
-    /// <summary>A Texas incident: the assault with Segment 8 (family violence) and two Segment 9 lines.</summary>
+    /// <summary>
+    /// A Texas incident: the assault with Segment 8 (family violence) and two Segment 9 lines, each with the arrest numbers
+    /// 1.2 derives for its offender: one with 04 and 02 only (positions 71 to 127 blank, T-935) and one with 03 (extended).
+    /// </summary>
     public static NibrsIncidentReport TexasAssault(string number = "26-000100", DateOnly? date = null, string? familyViolence = "Y") =>
         Assault(number, date) with
         {
@@ -54,7 +57,7 @@ internal static class SubmissionTestData
             TexasSexualAssault =
             [
                 new TexasSexualAssaultSegment(1, 1, ["04", "02"], "AR-26-000001", 1, null),
-                new TexasSexualAssaultSegment(1, 0, ["03"], null, null, new TexasSexualAssaultExtendedSegment(
+                new TexasSexualAssaultSegment(1, 0, ["03"], "AR-26-000001", 1, new TexasSexualAssaultExtendedSegment(
                     "12", "F", "W", "N", "25", "M", "W", "N", "AQ", ["11A", "12"], ["B", "N"], "20", ["A"], ["88"])),
             ],
         };

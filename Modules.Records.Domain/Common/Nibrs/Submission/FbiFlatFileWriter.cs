@@ -19,9 +19,9 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
     private static readonly DateOnly FirstNibrsDate = new(1991, 1, 1);
 
-    private static readonly NumberRules IncidentNumberRules = new("DE 2 Incident Number", Missing: "101", TooLong: "RMS-001", Blank: "115", Characters: "117");
-    private static readonly NumberRules ArresteeNumberRules = new("DE 41 Arrest Transaction Number", Missing: "601", TooLong: "RMS-002", Blank: "615", Characters: "617");
-    private static readonly NumberRules GroupBNumberRules = new("DE 41 Arrest Transaction Number", Missing: "701", TooLong: "RMS-002", Blank: "715", Characters: "717");
+    private protected static readonly NumberRules IncidentNumberRules = new("DE 2 Incident Number", Missing: "101", TooLong: "RMS-001", Blank: "115", Characters: "117");
+    private protected static readonly NumberRules ArresteeNumberRules = new("DE 41 Arrest Transaction Number", Missing: "601", TooLong: "RMS-002", Blank: "615", Characters: "617");
+    private protected static readonly NumberRules GroupBNumberRules = new("DE 41 Arrest Transaction Number", Missing: "701", TooLong: "RMS-002", Blank: "715", Characters: "717");
 
     public virtual NibrsSubmissionFormat Format => NibrsSubmissionFormat.FbiFlatFile;
 
@@ -202,6 +202,8 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             refusals.Add(new("170", "DE 3 Incident Date is after the month this submission reports."));
         else if (date < FirstNibrsDate)
             refusals.Add(new("172", "DE 3 Incident Date is before 1 January 1991."));
+        if (administrative.IncidentHour is { } hour && !(hour.Length == 2 && hour.All(char.IsAsciiDigit) && string.CompareOrdinal(hour, "23") <= 0))
+            refusals.Add(new("152", "DE 3 Incident Hour is not 00 to 23."));
 
         if (!numberIsValid)
             return;
@@ -433,7 +435,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     }
 
     /// <summary>DE 2 or DE 41: present, at most 12 characters, A to Z, 0 to 9 and hyphens with no blank inside (D10).</summary>
-    private static bool CheckNumber(string? number, NumberRules rules, List<NibrsWriteRefusal> refusals)
+    private protected static bool CheckNumber(string? number, NumberRules rules, List<NibrsWriteRefusal> refusals)
     {
         NibrsWriteRefusal? refusal = number switch
         {
@@ -461,5 +463,5 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             line.Set(automatic[i], parsed[i].Automatic ? "A" : null);
     }
 
-    private sealed record NumberRules(string Name, string Missing, string TooLong, string Blank, string Characters);
+    private protected sealed record NumberRules(string Name, string Missing, string TooLong, string Blank, string Characters);
 }

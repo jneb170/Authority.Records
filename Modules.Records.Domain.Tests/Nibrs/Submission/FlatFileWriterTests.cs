@@ -486,14 +486,13 @@ public sealed class FlatFileWriterTests
         Assert.Equal(127, lines[7].Length);
         AssertFields(["001", "01"], [first[TexasSegment9.VictimSequenceNumber], first[TexasSegment9.OffenderSequenceNumber]]);
         Assert.Equal(["04", "02"], first.Each(TexasSegment9.SexOffenses));
-        Assert.Equal("AR-26-000001", first[TexasSegment9.ArrestTransactionNumber]);
-        Assert.Equal("01", first[TexasSegment9.ArresteeSequenceNumber]);
-        Assert.Equal(new string(' ', 127 - 84), lines[7][84..]);
+        Assert.Equal(new string(' ', 127 - 70), lines[7][70..]);   // T-935: no 03, 06 or 08, so 71 to 127 blank, arrest numbers too
 
         var extended = TexasSegment9.Layout.Read(lines[8]);
         var e = report.TexasSexualAssault[1].Extended!;
         Assert.Equal("00", extended[TexasSegment9.OffenderSequenceNumber]);
-        Assert.Null(extended[TexasSegment9.ArrestTransactionNumber]);
+        Assert.Equal("AR-26-000001", extended[TexasSegment9.ArrestTransactionNumber]);
+        Assert.Equal("01", extended[TexasSegment9.ArresteeSequenceNumber]);
         AssertFields([e.VictimAge, e.VictimSex, e.VictimRace, e.VictimEthnicity, e.OffenderAge, e.OffenderSex, e.OffenderRace, e.OffenderEthnicity, e.Relationship],
         [
             extended[TexasSegment9.VictimAge], extended[TexasSegment9.VictimSex], extended[TexasSegment9.VictimRace],
@@ -534,6 +533,40 @@ public sealed class FlatFileWriterTests
     {
         Assert.Contains(Texas.Refusals(NibrsFileEntry.First(StandaloneSegment9(arrestNumber: "AR-26-000009"))), r => r.Rule == "T-943");
         Assert.NotEmpty(Texas.Refusals(NibrsFileEntry.First(StandaloneSegment9() with { TexasFamilyViolence = new("N") })));
+    }
+
+    [Fact]
+    public void A_Segment_9_line_without_03_06_or_08_carrying_extended_fields_is_refused_T_935()
+    {
+        var extended = TexasAssault().TexasSexualAssault[1].Extended;
+        var report = TexasAssault() with { TexasSexualAssault = [new TexasSexualAssaultSegment(1, 1, ["04"], null, null, extended)] };
+
+        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(report)), r => r.Rule == "T-935");
+    }
+
+    [Fact]
+    public void A_Segment_9_arrest_transaction_number_follows_DE_41_s_rules()
+    {
+        var line = TexasAssault().TexasSexualAssault[1];
+        var report = TexasAssault() with { TexasSexualAssault = [line with { ArrestTransactionNumber = "AR/26/1" }] };
+
+        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(report)), r => r.Rule == "617");
+    }
+
+    [Fact]
+    public void An_incident_hour_outside_00_to_23_is_refused_152()
+    {
+        var report = Assault() with { Administrative = Assault().Administrative with { IncidentHour = "24" } };
+
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(report)), r => r.Rule == "152");
+        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(StandaloneSegment9() with
+        {
+            Administrative = StandaloneSegment9().Administrative with { IncidentHour = "7" },
+        })), r => r.Rule == "152");
+        Assert.Equal("23", Read(Fbi.Lines(NibrsFileEntry.First(Assault() with
+        {
+            Administrative = Assault().Administrative with { IncidentHour = "23" },
+        }))[0])[Administrative.IncidentHour]);
     }
 
     [Fact]
