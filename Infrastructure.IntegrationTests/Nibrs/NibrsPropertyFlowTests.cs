@@ -601,7 +601,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
 
         // D15 and D18: a property finding names the items for a reader of property; anyone else keeps its number, severity
         // and segment, with the rule's summary for its message, and the same counts.
-        var cash = await LinkAsync(incidentId, await ItemAsync(Cash()), "5", value: 40);
+        var cash = await LinkAsync(incidentId, await ItemAsync(Cash()), "5", value: 40, on: new DateTime(2026, 6, 16));
         var full = await Send(new GetIncidentNibrsQuery(incidentId));
         var named = Assert.Single(full.Findings, f => f.ErrorNumber == "072");
         Assert.Equal(cash, named.ItemId);

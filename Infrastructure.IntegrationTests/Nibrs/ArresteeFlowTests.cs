@@ -48,6 +48,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var incidentId = await CreateIncidentAsync(open: false);
         await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 15, 22, 30, 0));
         await Send(new SaveIncidentOffenseCommand(incidentId, null, "120", Robbery));
+        await LinkStolenCashAsync(incidentId);
         await Send(new SaveIncidentOffenderCommand(incidentId, null, new IncidentOffenderDetails { Age = "36", Sex = "M", Race = "W" }));
         await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
         {

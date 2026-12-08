@@ -7,11 +7,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -320,6 +325,20 @@ public abstract class MasterIndexHarness : IDisposable
             .Where(p => p.AgencyId == _actor.AgencyId && p.PicklistType == picklistType && p.Value == value)
             .Select(p => p.Id)
             .SingleAsync();
+    }
+
+    /// <summary>
+    /// Links cash stolen to the incident, so a completed property offense the test builds reports the property NIBRS asks of
+    /// it (error 074, roadmap 1.10N PR 4a). Returns the involvement.
+    /// </summary>
+    protected async Task<Guid> LinkStolenCashAsync(Guid incidentId, long value = 120)
+    {
+        var cash = await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = NibrsCodes.PropertyMoney, IsIdentifiable = false, SerialNumberState = PropertySerialStates.None,
+        }));
+        return await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, cash.Id,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = value }));
     }
 
     public void Dispose()
