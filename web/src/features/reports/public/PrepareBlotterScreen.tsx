@@ -57,6 +57,9 @@ function BlotterForm({ search, today }: { search: BlotterSearch; today: string }
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Neither pending nor disabled while it works: it navigates away when done, and React Aria's pending announcement would
+    // be left naming a button that no longer exists, while a disabled button would drop the keyboard focus.
+    if (busy) return;
     setProblem(undefined);
     if (!date) return setError('Enter the day.');
     if (date > today) return setError('Choose today or an earlier day.');
@@ -87,7 +90,7 @@ function BlotterForm({ search, today }: { search: BlotterSearch; today: string }
           />
         </div>
         <div className={styles.filterActions}>
-          <Button type="submit" variant="primary" isPending={busy}>
+          <Button type="submit" variant="primary">
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Preparing…' : 'Prepare'}
           </Button>

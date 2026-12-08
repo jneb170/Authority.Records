@@ -196,6 +196,17 @@ export const navigation: NavSection[] = [
   },
 ];
 
+/**
+ * Whether the screen at `to` is the current page at `pathname` (relative to /app): the path is it or under it, and no
+ * other entry of the menu (`screens`) is nearer, so on /reports/public only Public outputs is current, not Reports.
+ */
+export function isCurrentScreen(to: string, pathname: string, screens: readonly string[]): boolean {
+  const under = (path: string, entry: string) => path === entry || path.startsWith(`${entry}/`);
+  if (to === '/') return pathname === '/';
+  if (!under(pathname, to)) return false;
+  return !screens.some((other) => other !== to && under(other, to) && under(pathname, other));
+}
+
 /** The sections and entries this user may see; empty sections are dropped. */
 export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
   return navigation

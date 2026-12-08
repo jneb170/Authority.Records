@@ -202,6 +202,9 @@ function HeldRows({ blotter }: { blotter: PreparedBlotter }) {
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Neither pending nor disabled while it works: it navigates away when done, and React Aria's pending announcement would
+    // be left naming a button that no longer exists, while a disabled button would drop the keyboard focus.
+    if (busy) return;
     setProblem(undefined);
     setBusy(true);
     try {
@@ -257,7 +260,7 @@ function HeldRows({ blotter }: { blotter: PreparedBlotter }) {
           );
         })}
         <div className={styles.filterActions}>
-          <Button type="submit" variant="primary" isPending={busy}>
+          <Button type="submit" variant="primary">
             <FilePlus2 aria-hidden="true" />
             {busy ? 'Preparing…' : 'Prepare again with these decisions'}
           </Button>
@@ -355,6 +358,7 @@ function IssuePanel({
   const [problem, setProblem] = useState<unknown>();
   const issue = async () => {
     setAsking(false);
+    if (busy) return;
     setProblem(undefined);
     setBusy(true);
     try {
@@ -407,7 +411,7 @@ function IssuePanel({
             Read it through first. Issuing builds it again, refuses if anything changed since it was prepared, and
             stores the PDF exactly as it leaves.
           </p>
-          <Button variant="primary" onPress={() => setAsking(true)} isPending={busy}>
+          <Button variant="primary" onPress={() => !busy && setAsking(true)}>
             <Send aria-hidden="true" />
             {busy ? 'Issuing…' : 'Issue'}
           </Button>

@@ -1,4 +1,4 @@
-import { visibleNavigation } from './navigation';
+import { isCurrentScreen, visibleNavigation } from './navigation';
 
 describe('visibleNavigation', () => {
   const labels = (perms: string[], demo = false) =>
@@ -40,5 +40,24 @@ describe('visibleNavigation', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
     expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
     expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
+  });
+});
+
+describe('isCurrentScreen', () => {
+  const screens = ['/', '/names', '/reports', '/analytics', '/reports/public'];
+
+  it('marks the nearest entry only: Public outputs on its screens, Reports on the rest of /reports', () => {
+    expect(isCurrentScreen('/reports/public', '/reports/public/prepared/1', screens)).toBe(true);
+    expect(isCurrentScreen('/reports', '/reports/public/prepared/1', screens)).toBe(false);
+    expect(isCurrentScreen('/reports', '/reports/standard/clearance', screens)).toBe(true);
+    expect(isCurrentScreen('/reports/public', '/reports/standard/clearance', screens)).toBe(false);
+    expect(isCurrentScreen('/reports', '/reports/publicity', screens)).toBe(true);
+  });
+
+  it('marks Home only on its own page, and an area on its own and deeper pages', () => {
+    expect(isCurrentScreen('/', '/', screens)).toBe(true);
+    expect(isCurrentScreen('/', '/names', screens)).toBe(false);
+    expect(isCurrentScreen('/names', '/names/1', screens)).toBe(true);
+    expect(isCurrentScreen('/names', '/namesake', screens)).toBe(false);
   });
 });

@@ -58,7 +58,7 @@ test('prepare a table of public statistics for a year that has ended', async ({ 
   await signInAsVisitor(page);
   await page.goto('/app/reports/public/statistics?table=offenses-by-month&period=Year&start=2020-01-01');
   await expect(page.getByRole('heading', { level: 1, name: 'Prepare public statistics' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Period/ })).toContainText('2020');
+  await expect(page.getByRole('button', { name: /Period/ })).toContainText('2020');
   await page.getByRole('button', { name: 'Prepare' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Offenses by category and month, 2020' })).toBeVisible();
   const table = page.getByRole('table', { name: 'Offenses by category and month' });

@@ -78,7 +78,7 @@ export function PublicOutputsScreen() {
       header: 'Entries',
       align: 'end',
       cell: (p) =>
-        p.kind === mediaBlotter ? `${p.entries.toLocaleString()} rows` : `${p.entries.toLocaleString()} figures`,
+        `${p.entries.toLocaleString()} ${p.kind === mediaBlotter ? 'printed' : p.entries === 1 ? 'figure' : 'figures'}`,
     },
     { id: 'issue', header: 'Issue', phone: 'badge', cell: (p) => issueState(p) },
   ];
