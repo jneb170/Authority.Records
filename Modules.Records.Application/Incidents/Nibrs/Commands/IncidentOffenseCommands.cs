@@ -113,6 +113,45 @@ public sealed class RemoveIncidentOffenseHandler(
 }
 
 /// <summary>
+/// Sets an offense's property answer (roadmap 1.10N, D8 and D16): <paramref name="PropertyLoss"/> 1 = None (nothing was
+/// taken, damaged or seized), 8 = Unknown, or null to clear it. Its own command rather than a field of the offense save,
+/// so an editor that does not know the answer cannot clear it by saving the offense. Under the incident's lock and
+/// lifecycle rules, and the review freeze, as every segment edit.
+/// </summary>
+[RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
+public sealed record SetOffensePropertyLossCommand(Guid IncidentId, Guid OffenseId, string? PropertyLoss) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
+
+public sealed class SetOffensePropertyLossValidator : AbstractValidator<SetOffensePropertyLossCommand>
+{
+    public SetOffensePropertyLossValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.OffenseId).NotEmpty();
+        RuleFor(x => x.PropertyLoss)
+            .Must(loss => string.IsNullOrWhiteSpace(loss) || loss.Trim() is NibrsCodes.LossNone or NibrsCodes.LossUnknown)
+            .WithMessage("Answer 1 = None or 8 = Unknown, or clear the answer.");
+    }
+}
+
+public sealed class SetOffensePropertyLossHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext context) : IRequestHandler<SetOffensePropertyLossCommand>
+{
+    public async Task Handle(SetOffensePropertyLossCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        incident.SetOffensePropertyLoss(request.OffenseId, request.PropertyLoss, context);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
 /// Adds an offense for each charge linked to the incident whose Texas UCR mapping names exactly
 /// one Group A code that is not reported yet, with every other field blank for the officer to
 /// complete. Charges with several candidate codes, a conditional mapping or no Group A code are

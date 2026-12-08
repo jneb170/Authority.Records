@@ -65,6 +65,15 @@ public sealed class IncidentOffense
     public string CriminalActivities { get; private set; } = string.Empty;
     public string Weapons { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The offense's property answer (roadmap 1.10N, D8): DE 14 1 = None (nothing was taken, damaged or seized) or 8 =
+    /// Unknown, for an offense that uses property when no item on the report covers it; null when not answered. Set by
+    /// <see cref="Incident.SetOffensePropertyLoss"/>, never by the offense save, and cleared when the offense is
+    /// reclassified to a code that does not use property. Each answer adds a None or an Unknown Property Segment
+    /// (<see cref="NibrsPropertySegments"/>).
+    /// </summary>
+    public string? PropertyLoss { get; private set; }
+
     public DateTime AddedOnUtc { get; private set; }
     public Guid AddedByUserId { get; private set; }
 
@@ -104,7 +113,18 @@ public sealed class IncidentOffense
         Apply(details);
     }
 
-    internal void Reclassify(string offenseCode) => OffenseCode = offenseCode;
+    /// <summary>
+    /// Gives the offense a new code. A property answer the new code does not take is cleared (roadmap 1.10N, D8): no
+    /// screen offers the answer on such an offense, so it could not be cleared afterwards.
+    /// </summary>
+    internal void Reclassify(string offenseCode)
+    {
+        OffenseCode = offenseCode;
+        if (!NibrsOffenseFields.UsesProperty(offenseCode))
+            PropertyLoss = null;
+    }
+
+    internal void SetPropertyLoss(string? propertyLoss) => PropertyLoss = propertyLoss;
 
     /// <summary>Checks every value first, so a rejected save leaves the offense unchanged.</summary>
     internal void Apply(IncidentOffenseDetails details)

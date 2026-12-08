@@ -158,6 +158,8 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             o.Property(x => x.MethodOfEntry).HasMaxLength(1);
             o.Property(x => x.CriminalActivities).HasMaxLength(10).IsRequired();
             o.Property(x => x.Weapons).HasMaxLength(20).IsRequired();
+            // DE 14 1 = None or 8 = Unknown, the offense's property answer (roadmap 1.10N, D8); null when not answered.
+            o.Property(x => x.PropertyLoss).HasMaxLength(1);
         });
         builder.Navigation(x => x.Offenses).HasField("_offenses").UsePropertyAccessMode(PropertyAccessMode.Field);
 

@@ -59,19 +59,35 @@ public static class NibrsReportFingerprint
 
     /// <summary>
     /// The segment groups that differ between what the state accepted and what the record reports now, in sequence
-    /// order. Every group differs when the two were built by different projection versions or are different kinds of
-    /// report, since their canonical forms are not comparable.
+    /// order: those of either report, so a group the accepted report had and the current one lacks is named too
+    /// (specification 1.10N, D13). Every group of both differs when the two were built by different projection versions
+    /// or are different kinds of report, since their canonical forms are not comparable.
     /// </summary>
     public static IReadOnlyList<string> ChangedSegments(INibrsReport accepted, INibrsReport current)
     {
         ArgumentNullException.ThrowIfNull(accepted);
         ArgumentNullException.ThrowIfNull(current);
-        var now = Segments(current);
-        if (accepted.Version != current.Version || accepted.ReportType != current.ReportType)
-            return now.Select(s => s.Segment).ToList();
-
         var before = Segments(accepted).ToDictionary(s => s.Segment, s => s.Canonical, StringComparer.Ordinal);
-        return now.Where(s => !before.TryGetValue(s.Segment, out var was) || was != s.Canonical).Select(s => s.Segment).ToList();
+        var now = Segments(current).ToDictionary(s => s.Segment, s => s.Canonical, StringComparer.Ordinal);
+        var comparable = accepted.Version == current.Version && accepted.ReportType == current.ReportType;
+
+        return before.Keys.Union(now.Keys, StringComparer.Ordinal)
+            .Where(segment => !comparable
+                              || !before.TryGetValue(segment, out var was)
+                              || !now.TryGetValue(segment, out var isNow)
+                              || was != isNow)
+            .OrderBy(SequenceOrder)
+            .ToList();
+    }
+
+    /// <summary>The segment groups in sequence order, which <see cref="ChangedSegments"/> lists them in.</summary>
+    private static readonly string[] SegmentOrder =
+        [Administrative, Offense, Property, Victim, Offender, Arrestee, TexasFamilyViolence, TexasSexualAssault, GroupBArrest];
+
+    private static int SequenceOrder(string segment)
+    {
+        var index = Array.IndexOf(SegmentOrder, segment);
+        return index < 0 ? SegmentOrder.Length : index;
     }
 
     /// <summary>How a segment group is named to records staff.</summary>
@@ -119,8 +135,29 @@ public static class NibrsReportFingerprint
                         .Field("DE13", o.Weapons);
                 }
             })),
-            // Empty until 1.10N; written so a property segment's arrival changes the canonical form.
-            (Property, Canonical(w => w.Field("count", report.Property.Count))),
+            // Roadmap 1.10N, D13: with no segment the group is exactly "count=0", the form every report had before the
+            // Property Segment was built, so a report that needs none keeps its fingerprint.
+            (Property, Canonical(w =>
+            {
+                w.Field("count", report.Property.Count);
+                foreach (var p in report.Property)
+                {
+                    w.Item()
+                        .Field("DE14", p.LossType)
+                        .Field("descriptions", p.Descriptions.Count);
+                    foreach (var d in p.Descriptions)
+                        w.Field("DE15", d.Code).Field("DE16", d.Value).Field("DE17", d.DateRecovered);
+                    w.Field("DE18", p.StolenVehicles)
+                        .Field("DE19", p.RecoveredVehicles)
+                        .Field("drugs", p.Drugs.Count);
+                    foreach (var drug in p.Drugs)
+                    {
+                        w.Field("DE20", drug.DrugType)
+                            .Field("DE21", drug.Quantity?.ToString("0.000", CultureInfo.InvariantCulture))
+                            .Field("DE22", drug.Measurement);
+                    }
+                }
+            })),
             (Victim, Canonical(w =>
             {
                 foreach (var v in report.Victims)
@@ -240,6 +277,9 @@ public static class NibrsReportFingerprint
         }
 
         public CanonicalWriter Field(string name, int? value) =>
+            Field(name, value?.ToString(CultureInfo.InvariantCulture));
+
+        public CanonicalWriter Field(string name, long? value) =>
             Field(name, value?.ToString(CultureInfo.InvariantCulture));
 
         public CanonicalWriter Field(string name, DateOnly? value) =>

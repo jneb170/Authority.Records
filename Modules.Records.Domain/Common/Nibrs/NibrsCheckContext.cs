@@ -42,6 +42,14 @@ public sealed record NibrsCheckContext(
     /// </summary>
     public bool IsReportDate { get; init; }
 
+    /// <summary>
+    /// The incident's property entries (roadmap 1.10N, D11): its property involvements in an official role, loaded
+    /// agency-pinned by <c>IncidentNibrsContext</c> (D12). Null until the loader sets it (1.10N PR 3): while it is null the
+    /// projection writes no Property Segment and the check runs no property rule, so every record projects as it did
+    /// before the property was read.
+    /// </summary>
+    public IReadOnlyList<NibrsPropertyEntry>? Property { get; init; }
+
     /// <summary>The earliest DE 3 the FBI accepts (error 172): it began accepting NIBRS data on 1 January 1991.</summary>
     public static readonly DateOnly EarliestIncidentDate = new(1991, 1, 1);
 
@@ -51,10 +59,11 @@ public sealed record NibrsCheckContext(
     /// </summary>
     public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000",
         bool reportsCargoTheft = true, IReadOnlyList<NibrsArrestee>? arrestees = null, IReadOnlyList<string>? notYetReported = null,
-        int? incidentHour = null, bool isReportDate = false) =>
+        int? incidentHour = null, bool isReportDate = false, IReadOnlyList<NibrsPropertyEntry>? property = null) =>
         new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26), arrestees, notYetReported)
         {
             IncidentHour = incidentHour,
             IsReportDate = isReportDate,
+            Property = property,
         };
 }

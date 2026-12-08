@@ -38,6 +38,21 @@ public sealed class NibrsReportProjectionTests
     private static string Fingerprint((Incident Incident, NibrsCheckContext Context) x) =>
         NibrsReportFingerprint.Of(NibrsIncidentReport.Build(x.Incident, x.Context));
 
+    /// <summary>
+    /// The pinned assault's fingerprint, recorded once: a change here means every accepted report would be marked changed.
+    /// If the projection is meant to change for reports like it, raise NibrsReportProjection.ProjectionVersion and record
+    /// the new value. Roadmap 1.10N's Property Segment did not change it (specification 1.10N, D13).
+    /// </summary>
+    private const string PinnedAssault = "v1:3e18a9a1a6238599441d867e0774cda9526c5b7408c6f501aa2aac27925d80b1";
+
+    /// <summary>
+    /// The pinned assault as version 1 kept it when the state accepted it, before roadmap 1.10N built the Property
+    /// Segment (<c>Property: []</c>), captured from the code of that time.
+    /// </summary>
+    private const string AcceptedBeforePropertySegment = """
+        {"Version":1,"ReportType":"GroupAIncident","Report":{"Ori":"TX0000000","Administrative":{"IncidentNumber":"26-000100","IncidentDate":"2026-06-15","ReportDateIndicator":null,"IncidentHour":"22","CargoTheft":null,"ExceptionalClearance":"N","ExceptionalClearanceDate":null},"Offenses":[{"OffenseCode":"13A","AttemptedCompleted":"C","OffenderSuspectedOfUsing":["N"],"BiasMotivations":["88"],"LocationType":"20","PremisesEntered":null,"MethodOfEntry":null,"CriminalActivities":[],"Weapons":["12"]}],"Property":[],"Victims":[{"SequenceNumber":1,"OffenseCodes":["13A"],"VictimType":"I","OfficerActivity":null,"OfficerAssignment":null,"OfficerOtherOri":null,"Age":"40","Sex":"F","Race":"W","Ethnicity":null,"ResidentStatus":null,"Circumstances":["01"],"JustifiableHomicideCircumstance":null,"Injuries":["B"],"Relationships":[{"OffenderSequenceNumber":1,"Code":"AQ"}]}],"Offenders":[{"SequenceNumber":1,"Age":"36","Sex":"M","Race":"W","Ethnicity":null}],"Arrestees":[{"SequenceNumber":1,"TransactionNumber":"AR-26-000001","ArrestDate":"2026-06-16","TypeOfArrest":"O","MultipleArresteeIndicator":"N","ArrestOffenseCode":"13A","ArmedWith":["01"],"Age":"36","Sex":"M","Race":"W","Ethnicity":null,"ResidentStatus":null,"JuvenileDisposition":null}],"TexasFamilyViolence":{"FamilyViolence":"N"},"TexasSexualAssault":[],"Version":1}}
+        """;
+
     // ---------------------------------------------------------------------
     // Stability
     // ---------------------------------------------------------------------
@@ -49,9 +64,7 @@ public sealed class NibrsReportProjectionTests
         var second = Fingerprint(Assault());
 
         Assert.Equal(first, second);
-        // Recorded once: a change here means every accepted report would be marked changed. If the projection is meant to
-        // change, raise NibrsReportProjection.ProjectionVersion and record the new value.
-        Assert.Equal("v1:3e18a9a1a6238599441d867e0774cda9526c5b7408c6f501aa2aac27925d80b1", first);
+        Assert.Equal(PinnedAssault, first);
     }
 
     [Theory]
@@ -434,6 +447,160 @@ public sealed class NibrsReportProjectionTests
         Assert.Equal(NibrsReportFingerprint.Of(groupB), NibrsReportFingerprint.Of(Assert.IsType<NibrsGroupBArrestReport>(groupBBack)));
         Assert.Equal(NibrsReportProjection.ProjectionVersion, NibrsReportJson.VersionOf(NibrsReportJson.Serialize(report)));
         Assert.Null(NibrsReportJson.TryRead("not json"));
+    }
+
+    // ---------------------------------------------------------------------
+    // The Property Segment (roadmap 1.10N, D11 and D13)
+    // ---------------------------------------------------------------------
+
+    private static NibrsPropertyEntry StolenEntry(string code, long value) =>
+        new(Guid.NewGuid(), 1, "7", code, code, value, false, IncidentDate);
+
+    [Fact]
+    public void A_report_with_no_property_keeps_its_pinned_fingerprint_whether_or_not_the_property_is_loaded()
+    {
+        // D13: the Property group is still exactly "count=0" with no segment, so no accepted report without property is
+        // marked changed by 1.10N, and the projection version stays 1.
+        var (incident, context) = Assault();
+
+        Assert.Equal(1, NibrsReportProjection.ProjectionVersion);
+        Assert.Equal(PinnedAssault, Fingerprint((incident, context)));
+        Assert.Equal(PinnedAssault, Fingerprint((incident, context with { Property = [] })));
+    }
+
+    [Fact]
+    public void While_the_property_is_not_loaded_no_property_segment_is_written()
+    {
+        // D11: an attempted burglary would report the derived None and a stolen item a Stolen segment; with no loader
+        // (the context's Property null, until 1.10N PR 3) nothing is projected, so master projects as before meanwhile.
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense("220", NibrsTestIncident.Offense(attemptedCompleted: "A", methodOfEntry: "F"), NibrsTestIncident.Context);
+        var context = NibrsCheckContext.ForTests(IncidentDate);
+
+        Assert.Empty(NibrsIncidentReport.Build(incident, context).Property);
+        Assert.Equal(["1"], NibrsIncidentReport.Build(incident, context with { Property = [] }).Property.Select(p => p.LossType));
+        Assert.Equal(["7"], NibrsIncidentReport.Build(incident, context with { Property = [StolenEntry("04", 120)] }).Property.Select(p => p.LossType));
+    }
+
+    [Fact]
+    public void An_accepted_version_1_projection_reads_back_and_compares_segment_by_segment()
+    {
+        var accepted = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryRead(AcceptedBeforePropertySegment));
+        var (incident, context) = Assault();
+
+        Assert.Empty(accepted.Property);
+        Assert.Equal(PinnedAssault, NibrsReportFingerprint.Of(accepted));
+        Assert.Empty(NibrsReportFingerprint.ChangedSegments(accepted, NibrsIncidentReport.Build(incident, context with { Property = [] })));
+
+        // A report that gains property is marked changed in its Property segment only.
+        var withProperty = NibrsIncidentReport.Build(incident, context with { Property = [StolenEntry("13", 400)] });
+        Assert.Equal([NibrsReportFingerprint.Property], NibrsReportFingerprint.ChangedSegments(accepted, withProperty));
+    }
+
+    /// <summary>The pinned assault's report with a Recovered, a Seized (drugs) and a Stolen segment written into it.</summary>
+    private static NibrsIncidentReport WithProperty()
+    {
+        var (incident, context) = Assault();
+        return NibrsIncidentReport.Build(incident, context) with
+        {
+            Property =
+            [
+                new NibrsPropertySegment("5", [new NibrsPropertyDescription("03", 8_000, new DateOnly(2026, 6, 20))], null, 1, []),
+                new NibrsPropertySegment("6", [new NibrsPropertyDescription("10", null, null)], null, null, [new NibrsDrugEntry("E", 0.953m, "OZ")]),
+                new NibrsPropertySegment("7", [new NibrsPropertyDescription("03", 9_000, null), new NibrsPropertyDescription("17", 500, null)], 1, null, []),
+            ],
+        };
+    }
+
+    [Fact]
+    public void The_property_groups_canonical_form_is_pinned()
+    {
+        // Recorded once, as the assault's is: once accepted reports carry property (1.10N PR 3), a change to how the group
+        // is written would mark every one of them changed. Drug entries (PR 2b) are written already, so 2b adds no form.
+        Assert.Equal(PinnedWithProperty, NibrsReportFingerprint.Of(WithProperty()));
+    }
+
+    private const string PinnedWithProperty = "v1:c548205bfb672397da694cf5af9abf013e2d82ae1a4c65991120b35de6895fa2";
+
+    private static NibrsIncidentReport ChangeSegment(NibrsIncidentReport report, int index, Func<NibrsPropertySegment, NibrsPropertySegment> change) =>
+        report with { Property = report.Property.Select((s, i) => i == index ? change(s) : s).ToList() };
+
+    private static NibrsPropertySegment ChangeDescription(NibrsPropertySegment segment, int index, Func<NibrsPropertyDescription, NibrsPropertyDescription> change) =>
+        segment with { Descriptions = segment.Descriptions.Select((d, i) => i == index ? change(d) : d).ToList() };
+
+    private static readonly Dictionary<string, Func<NibrsIncidentReport, NibrsIncidentReport>> PropertyChangeList = new()
+    {
+        ["DE 14 loss type"] = r => ChangeSegment(r, 2, s => s with { LossType = "4" }),
+        ["DE 15 description"] = r => ChangeSegment(r, 2, s => ChangeDescription(s, 1, d => d with { Code = "13" })),
+        ["DE 16 value"] = r => ChangeSegment(r, 2, s => ChangeDescription(s, 1, d => d with { Value = 501 })),
+        ["DE 16 blank"] = r => ChangeSegment(r, 2, s => ChangeDescription(s, 1, d => d with { Value = null })),
+        ["DE 17 date recovered"] = r => ChangeSegment(r, 0, s => ChangeDescription(s, 0, d => d with { DateRecovered = new DateOnly(2026, 6, 21) })),
+        ["DE 18 stolen vehicles"] = r => ChangeSegment(r, 2, s => s with { StolenVehicles = 2 }),
+        ["DE 19 recovered vehicles"] = r => ChangeSegment(r, 0, s => s with { RecoveredVehicles = null }),
+        ["DE 20 drug type"] = r => ChangeSegment(r, 1, s => s with { Drugs = [new NibrsDrugEntry("A", 0.953m, "OZ")] }),
+        ["DE 21 quantity"] = r => ChangeSegment(r, 1, s => s with { Drugs = [new NibrsDrugEntry("E", 0.954m, "OZ")] }),
+        ["DE 22 measurement"] = r => ChangeSegment(r, 1, s => s with { Drugs = [new NibrsDrugEntry("E", 0.953m, "GM")] }),
+        ["a description more"] = r => ChangeSegment(r, 2, s => s with { Descriptions = [.. s.Descriptions, new NibrsPropertyDescription("20", 40, null)] }),
+        ["a drug entry more"] = r => ChangeSegment(r, 1, s => s with { Drugs = [.. s.Drugs, new NibrsDrugEntry("U", 1m, "XX")] }),
+        ["a segment fewer"] = r => r with { Property = r.Property.Take(2).ToList() },
+    };
+
+    public static TheoryData<string> PropertyChanges => new(PropertyChangeList.Keys);
+
+    [Theory]
+    [MemberData(nameof(PropertyChanges))]
+    public void The_property_group_changes_with_each_property_data_element_and_names_only_property(string change)
+    {
+        var before = WithProperty();
+
+        var after = PropertyChangeList[change](before);
+
+        Assert.NotEqual(NibrsReportFingerprint.Of(before), NibrsReportFingerprint.Of(after));
+        Assert.Equal([NibrsReportFingerprint.Property], NibrsReportFingerprint.ChangedSegments(before, after));
+    }
+
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("ar-SA")]
+    [InlineData("fa-IR")]
+    public void The_property_group_does_not_depend_on_the_culture(string culture)
+    {
+        // DE 21's decimals are written invariantly with three places, whatever the machine's decimal separator.
+        var invariant = RunIn(CultureInfo.InvariantCulture, () => NibrsReportFingerprint.Of(WithProperty()));
+
+        Assert.Equal(invariant, RunIn(new CultureInfo(culture), () => NibrsReportFingerprint.Of(WithProperty())));
+    }
+
+    [Fact]
+    public void A_report_with_property_read_back_from_its_json_has_the_same_fingerprint()
+    {
+        var report = WithProperty();
+
+        var back = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryRead(NibrsReportJson.Serialize(report)));
+
+        Assert.Equal(NibrsReportFingerprint.Of(report), NibrsReportFingerprint.Of(back));
+        Assert.Empty(NibrsReportFingerprint.ChangedSegments(report, back));
+    }
+
+    [Fact]
+    public void Reports_of_different_kinds_or_versions_name_every_group_of_both()
+    {
+        // D13: ChangedSegments takes the groups of both reports, so a group the accepted report had and the current one
+        // lacks is named as well; here every group differs, since the canonical forms are not comparable.
+        var (incident, context) = Assault();
+        var report = NibrsIncidentReport.Build(incident, context);
+        var (apprehension, classification) = NibrsTestArrest.Classify([NibrsTestArrest.Arrest(NibrsTestArrest.Details(offense: "90C"))]).Single();
+        var groupB = NibrsGroupBArrestReport.Build(apprehension, classification, new NibrsArrestCheckContext(null, new DateOnly(2026, 11, 26)));
+        string[] incidentGroups =
+        [
+            NibrsReportFingerprint.Administrative, NibrsReportFingerprint.Offense, NibrsReportFingerprint.Property,
+            NibrsReportFingerprint.Victim, NibrsReportFingerprint.Offender, NibrsReportFingerprint.Arrestee,
+            NibrsReportFingerprint.TexasFamilyViolence, NibrsReportFingerprint.TexasSexualAssault,
+        ];
+
+        Assert.Equal([.. incidentGroups, NibrsReportFingerprint.GroupBArrest], NibrsReportFingerprint.ChangedSegments(report, groupB));
+        Assert.Equal([.. incidentGroups, NibrsReportFingerprint.GroupBArrest], NibrsReportFingerprint.ChangedSegments(groupB, report));
+        Assert.Equal(incidentGroups, NibrsReportFingerprint.ChangedSegments(report with { Version = 0 }, report));
     }
 
     private static T RunIn<T>(CultureInfo culture, Func<T> action)
