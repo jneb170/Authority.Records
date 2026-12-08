@@ -622,10 +622,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>
     /// Builds the jurisdiction's report facts as the facts worker's passes do (roadmap 1.21, D34): the host runs no
-    /// background service, so until this runs every report answers <c>report-facts-building</c>.
+    /// background service, so until this runs every report answers <c>report-facts-building</c>. The host's jurisdiction
+    /// unless another is named (the demo's, for a seeded host).
     /// </summary>
-    public async Task BuildReportFactsAsync()
+    public async Task BuildReportFactsAsync(Guid? jurisdictionId = null)
     {
+        var jurisdiction = jurisdictionId ?? JurisdictionId;
         for (var pass = 0; pass < 3; pass++)
         {
             await using var connection = new SqliteConnection(AppConnection);
@@ -633,9 +635,9 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
                 new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
                     .UseSqlite(connection).Options,
-                new FixedTenant(JurisdictionId, Guid.Empty),
+                new FixedTenant(jurisdiction, Guid.Empty),
                 new NoDispatch());
-            await Modules.Records.Application.Reports.Facts.ReportFactsWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, refresh: true, CancellationToken.None);
+            await Modules.Records.Application.Reports.Facts.ReportFactsWork.RunAsync(db, jurisdiction, DateTime.UtcNow, refresh: true, CancellationToken.None);
         }
     }
 

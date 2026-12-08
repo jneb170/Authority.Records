@@ -195,6 +195,14 @@ const DEFAULT_PAGES = [
     { route: '/app/reports/builder', clicks: ['button:has-text("Save")'], waitFor: '[role="dialog"]', as: 'builder save dialog' },
     { route: '/app/reports/code-groups' },
     { route: '/app/reports/code-groups', clicks: ['button:has-text("New code group")'], waitFor: '[role="dialog"]', as: 'new code group' },
+    // Public outputs (1.21 PR 10): what waits for issue and what was issued, preparing a media blotter and a table, and
+    // what each prepares (the demo's Supervisors prepare: Modules.Records.UI/Demo/DemoPublicOutputs.cs). A table of a year
+    // long before the demo's records, whose blotters have all closed.
+    { route: '/app/reports/public' },
+    { route: '/app/reports/blotter' },
+    { route: '/app/reports/blotter', clicks: ['button:has-text("Prepare")'], waitFor: 'h2:has-text("Issue")', as: 'prepared blotter' },
+    { route: '/app/reports/public/statistics' },
+    { route: '/app/reports/public/statistics?table=offenses-by-month&period=Year&start=2020-01-01', clicks: ['button:has-text("Prepare")'], waitFor: 'table', as: 'prepared table' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 

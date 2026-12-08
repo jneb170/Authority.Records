@@ -186,6 +186,7 @@ flowchart LR
     n1_10N["1.10N NIBRS property segment (second p…"]
     n1_15["1.15 Texas NIBRS submission file"]
     n1_21["1.21 Standard reports and statistics"]
+    n1_28["1.28 Custom report builder"]
     ni123["Issue 123 Incident lifecycle integrity"]
     n1_1["1.1 Supervisor report review and app…"]
     n2_6["2.6 Completeness checklist before su…"]
@@ -227,6 +228,8 @@ flowchart LR
   nP183 --> n1_19
   n1_2 --> n1_21
   n1_12 --> n1_21
+  n1_21 --> n1_28
+  n1_7 --> n1_28
   ni132 --> n1_23
   n1_4 --> n2_3
   n1_1 --> n2_6
@@ -349,7 +352,7 @@ sequence that does not wait on the others except where the graph says so.
 
 | Track | Items in order (effort, units) |
 |---|---|
-| 1 | 1.10N NIBRS property segment (second part of 1.10) (L, 20.5–22.5) → 1.21 Standard reports and statistics (M, 22.5–24.5) → 1.23 Field-usable layout (M, 24.5–26.5) → 1.8 Attachments on any record (M, 26.5–28.5) → 1.11 Property and evidence custody (XL, 28.5–32.5) |
+| 1 | 1.10N NIBRS property segment (second part of 1.10) (L, 20.5–22.5) → 1.21 Standard reports and statistics (L, re-sized from M with its specification; 22.5–24.5) → 1.23 Field-usable layout (M, 24.5–26.5) → 1.8 Attachments on any record (M, 26.5–28.5) → 1.11 Property and evidence custody (XL, 28.5–32.5) |
 | 2 | 1.20 Sealing, nondisclosure, expunction (L, 23.5–27.5) → 1.17 Field interviews and contacts (M, 27.5–29.5) → 1.18 Protection orders (M, 29.5–31.5) → 1.16 Warrants (L, 31.5–35.5) |
 | 3 | 1.13 Organization index (M, 21–23) → 1.9 Vehicle index (L, 23–27) → 1.14 Search across all indices (M, 27–29) → 1.15 Texas NIBRS submission file (L, 29–33) |
 
@@ -402,7 +405,6 @@ within their tier. They are also the best candidates when a track has a short ga
 | 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | L | Phase 2, units 20.5–22.5 |
 | 1.12 | Location index upgrade | 1 | 4 | M | Phase 1, units 19–21 |
 | 1.14 | Search across all indices | 1 | 4 | M | Phase 2, units 27–29 |
-| 1.21 | Standard reports and statistics | 1 | 4 | M | Phase 2, units 22.5–24.5 |
 | 1.23 | Field-usable layout | 1 | 4 | M | Phase 2, units 24.5–26.5 |
 | 2.1 | Driver licence barcode prefill | 2 | 4 | S | Phase 3, units 32.5–33.5 |
 | 2.2 | "My work" queue | 2 | 4 | S | Phase 3, units 33.5–34.5 |
@@ -500,7 +502,7 @@ dependency on this one.
 | 1.6D | PostgreSQL for production and demo | 1 | 5 | M | Persistence | D2 |  |  | 1.6I |
 | 1.6I | AWS platform as code, deployed to dev | 1 | 5 | L | Infrastructure | D3, 1.6D |  |  | 1.6 |
 | 1.6 | Production readiness and CJIS evidence | 1 | 5 | L | Platform | 1.6I | #133 |  | 3.9 |
-| 1.7 | Report prints and data export | 1 | 4 | M | Data |  | 1.3, 1.4 |  | 1.19, 3.1, 3.8 |
+| 1.7 | Report prints and data export | 1 | 4 | M | Data |  | 1.3, 1.4 |  | 1.19, 1.28, 3.1, 3.8 |
 | 1.8 | Attachments on any record | 1 | 4 | M | Data |  | 1.6 | 1.20 |  |
 | 1.9 | Vehicle index | 1 | 5 | L | Indices | P180 |  |  | 1.14 |
 | 1.10 | Property index | 1 | 5 | L | Indices | P180 |  |  | 1.10N, 1.11, 1.14, 5.8 |
@@ -515,12 +517,13 @@ dependency on this one.
 | 1.18 | Protection orders | 1 | 3 | M | New modules |  |  |  |  |
 | 1.19 | Records release and redaction | 1 | 5 | L | Records unit | 1.7, P183 | 1.3 |  | 3.4 |
 | 1.20 | Sealing, nondisclosure, expunction | 1 | 5 | L | Records unit |  | 1.3 |  | 3.3 |
-| 1.21 | Standard reports and statistics | 1 | 4 | M | NIBRS | 1.2, 1.12 | #134, 1.3 |  | 4.1, 4.9 |
+| 1.21 | Standard reports and statistics | 1 | 4 | L | NIBRS | 1.2, 1.12 | #134, 1.3 |  | 1.28, 4.1, 4.9 |
 | 1.22 | Booking record | 1 | 3 | L | New modules |  |  | 1.8 | 6.3 |
 | 1.23 | Field-usable layout | 1 | 4 | M | Platform | #132 |  |  | 3.10 |
 | 1.24 | Administrative modules | 1 | 2 | L | New modules |  |  | 1.3 |  |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | 4 | L | API |  | 1.3, 1.4, 1.6 |  | 1G.2, 3.10, 6.1 |
 | 1.26 | Agency configuration and setup | 1 | 5 | L | Configuration |  |  | 1.3R | 3.9, 4.11 |
+| 1.28 | Custom report builder | 1 | 5 | L | NIBRS | 1.21, 1.7 | 1.3 |  |  |
 | 1G.1 | NCIC, TCIC, TLETS queries (external) | 1G | 5 | XL | Interfaces | P180 | 1.6 | 1.16, 1.14 |  |
 | 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25 | 1.6 | 4.6 |  |
 | 1G.3 | Texas NIBRS certification (external) | 1G | 5 | XL | Interfaces | 1.15 |  |  |  |

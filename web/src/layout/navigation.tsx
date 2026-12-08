@@ -25,6 +25,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Newspaper,
   Package,
   ScrollText,
   Settings,
@@ -103,11 +104,13 @@ export const navigation: NavSection[] = [
     ],
   },
   {
-    // A new module: React screens only (roadmap 1.21). Public outputs (reports.public) join with their screens (PR 10).
+    // A new module: React screens only (roadmap 1.21): the reports and analytics (reports.run), and the media blotter and
+    // public statistics (reports.public), which leave the agency.
     title: 'Reports',
     entries: [
       { label: 'Reports', icon: icon(BarChart3), anyOf: [Permissions.reportsRun], to: '/reports' },
       { label: 'Analytics', icon: icon(ChartNoAxesColumn), anyOf: [Permissions.reportsRun], to: '/analytics' },
+      { label: 'Public outputs', icon: icon(Newspaper), anyOf: [Permissions.reportsPublic], to: '/reports/public' },
     ],
   },
   {
@@ -175,7 +178,9 @@ export const navigation: NavSection[] = [
   {
     // The signed-in user's own settings (roadmap 5.3): every role holds config.read, so everyone sees it.
     title: 'My settings',
-    entries: [{ label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' }],
+    entries: [
+      { label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' },
+    ],
   },
   {
     title: 'System',

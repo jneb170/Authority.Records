@@ -32,7 +32,13 @@ describe('visibleNavigation', () => {
   it('shows Reports and Analytics in their own section to a holder of reports.run', () => {
     expect(labels(['reports.run'])).toEqual(['Reports', 'Analytics']);
     expect(visibleNavigation(['reports.run'], false).map((s) => s.title)).toEqual(['Reports']);
-    // Building, officer figures and public outputs alone open no screen yet.
-    expect(labels(['reports.build', 'reports.officer', 'reports.public'])).toEqual([]);
+    // Building and officer figures alone open no screen.
+    expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
+  });
+
+  it('shows Public outputs in the Reports section to a holder of reports.public', () => {
+    expect(labels(['reports.public'])).toEqual(['Public outputs']);
+    expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
   });
 });
