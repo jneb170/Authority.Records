@@ -61,7 +61,7 @@ public interface IApplicationDbContext
     /// <summary>NIBRS submissions (roadmap 1.15), their items owned; files, responses and result lines apart, so a list never reads the bytes.</summary>
     DbSet<NibrsSubmission> NibrsSubmissions => throw new NotSupportedException("This context has no NIBRS submissions.");
 
-    DbSet<NibrsSubmissionFile> NibrsSubmissionFiles => throw new NotSupportedException("This context has no NIBRS submissions.");
+    DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => throw new NotSupportedException("This context has no NIBRS submissions.");
 
     DbSet<NibrsSubmissionResponse> NibrsSubmissionResponses => throw new NotSupportedException("This context has no NIBRS submissions.");
 

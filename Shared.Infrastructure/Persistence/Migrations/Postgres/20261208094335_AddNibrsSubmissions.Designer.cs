@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208085911_AddNibrsSubmissions")]
+    [Migration("20261208094335_AddNibrsSubmissions")]
     partial class AddNibrsSubmissions
     {
         /// <inheritdoc />
@@ -7508,51 +7508,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("NibrsSubmissions", (string)null);
                 });
 
-            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionFile", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<byte[]>("Content")
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("FileName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Length")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("LineCount")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("Sha256")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<Guid>("SubmissionId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SubmissionId")
-                        .IsUnique();
-
-                    b.ToTable("NibrsSubmissionFiles", (string)null);
-                });
-
             modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionResponse", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7601,6 +7556,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("RemovedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Sha256")
                         .IsRequired()
@@ -7686,6 +7644,51 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("SubmissionId", "ItemId");
 
                     b.ToTable("NibrsSubmissionResults", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NibrsSubmissionStoredFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Length")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmissionId")
+                        .IsUnique();
+
+                    b.ToTable("NibrsSubmissionFiles", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.OrgUnit", b =>

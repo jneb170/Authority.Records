@@ -91,23 +91,6 @@ public enum NibrsSubmissionResponseKind
     Other,
 }
 
-/// <summary>
-/// The file formats a submission is written in (roadmap 1.15, D7), as stored. The writer's own enum
-/// (<c>NibrsSubmissionFormat</c>, PR 2) carries the same names; the column holds the name, so either reads it.
-/// </summary>
-public static class NibrsSubmissionFormats
-{
-    /// <summary>The FBI's flat file: Levels 0 to 7, never a Texas segment.</summary>
-    public const string FbiFlatFile = "FbiFlatFile";
-
-    /// <summary>The FBI's Levels 0 to 7 with Texas DPS Segment Levels 8 and 9.</summary>
-    public const string TexasDpsFlatFile = "TexasDpsFlatFile";
-
-    public const int MaxLength = 30;
-
-    public static readonly IReadOnlyList<string> All = [FbiFlatFile, TexasDpsFlatFile];
-}
-
 /// <summary>An arrest or citation behind one of a report's arrestees, which the file's download names in its audit (D23).</summary>
 public sealed record NibrsContributingRecord(NibrsReportSourceKind Kind, Guid Id)
 {

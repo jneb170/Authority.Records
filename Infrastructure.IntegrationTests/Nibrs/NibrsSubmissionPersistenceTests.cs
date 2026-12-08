@@ -10,6 +10,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Persistence;
@@ -115,7 +116,7 @@ public sealed class NibrsSubmissionPersistenceTests
         await using (var ctx = context(agency))
         {
             var read = await ctx.NibrsSubmissions.SingleAsync(s => s.Id == id);
-            Assert.Equal((NibrsSubmissionStatus.Prepared, 2026, 11, "TX0000000", NibrsSubmissionFormats.TexasDpsFlatFile, true),
+            Assert.Equal((NibrsSubmissionStatus.Prepared, 2026, 11, "TX0000000", NibrsSubmissionFormat.TexasDpsFlatFile, true),
                 (read.Status, read.ReportingYear, read.ReportingMonth, read.Ori, read.Format, read.ReportsCargoTheft));
             Assert.Equal(3, read.Items.Count);
             var delete = read.Items.Single(i => i.Action == NibrsSubmissionAction.Delete);
@@ -188,22 +189,22 @@ public sealed class NibrsSubmissionPersistenceTests
             await ctx.SaveChangesAsync();
         }
         await SaveAsync(context, agency, Preparing(agency, sequence: 2));
-        // The sequence is the agency's own, once each.
-        await Assert.ThrowsAnyAsync<DbUpdateException>(async () =>
+        // The sequence is the agency's own, once each: a discarded one keeps its number.
+        await using (var ctx = context(agency))
         {
-            await using var ctx = context(agency);
             var discarded = await ctx.NibrsSubmissions.SingleAsync(s => s.Sequence == 2);
             discarded.MarkFailed("The build stopped.", Now);
             discarded.Discard(Clerk, false, Now);
             await ctx.SaveChangesAsync();
-            await SaveAsync(context, agency, Preparing(agency, sequence: 2));
-        });
+        }
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => SaveAsync(context, agency, Preparing(agency, sequence: 2)));
+        await SaveAsync(context, agency, Preparing(agency, sequence: 3));
     }
 
     // ---- Helpers ----
 
     private static NibrsSubmission Preparing(Guid agency, int sequence, bool cargoTheft = true, bool zeroReport = false) =>
-        new NibrsSubmissionFactory().Prepare(Jurisdiction, agency, 2026, 11, sequence, NibrsSubmissionFormats.TexasDpsFlatFile,
+        new NibrsSubmissionFactory().Prepare(Jurisdiction, agency, 2026, 11, sequence, NibrsSubmissionFormat.TexasDpsFlatFile,
             "TX0000000", cargoTheft, zeroReport, Today, Clerk);
 
     /// <summary>A prepared submission: a delete (line 1), a held report and, when asked, the zero report (line 2).</summary>
@@ -252,9 +253,9 @@ public sealed class NibrsSubmissionPersistenceTests
         return submission.Id;
     }
 
-    private static readonly Dictionary<Guid, NibrsSubmissionFile> Files = [];
+    private static readonly Dictionary<Guid, NibrsSubmissionStoredFile> Files = [];
 
-    private static NibrsSubmissionFile FileOf(NibrsSubmission submission)
+    private static NibrsSubmissionStoredFile FileOf(NibrsSubmission submission)
     {
         lock (Files)
             return Files[submission.Id];

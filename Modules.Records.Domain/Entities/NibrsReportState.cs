@@ -148,11 +148,14 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
     /// </summary>
     /// <param name="sentKeys">The keys the refused report carried: the state holds a report under them.</param>
     /// <param name="recordedOn">The date the state's answer was received (agency-local), not after <paramref name="agencyToday"/>.</param>
-    public void RecordStateCopy(NibrsReportKeys sentKeys, DateOnly recordedOn, DateOnly agencyToday, Guid submissionId, Guid userId, DateTime nowUtc)
+    /// <returns>Whether anything changed: the same copy recorded again changes nothing (D16).</returns>
+    public bool RecordStateCopy(NibrsReportKeys sentKeys, DateOnly recordedOn, DateOnly agencyToday, Guid submissionId, Guid userId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(sentKeys);
         if (submissionId == Guid.Empty)
             throw new ArgumentException("A state copy is learned from a submission.", nameof(submissionId));
+        if (HoldsUnrecordedStateCopy && Keys == sentKeys)
+            return false;
         if (AcceptedAtUtc != default && Status != NibrsReportStatus.Deleted)
         {
             throw new DomainException("nibrs.report.copy-on-file",
@@ -185,10 +188,12 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
 
         AddDomainEvent(new NibrsReportStateCopyRecordedDomainEvent(
             Id, SourceKind, SourceId, SourceRecordNumber, ReportType, recordedOn, previous, submissionId, userId));
+        return true;
     }
 
     /// <summary>The state holds a copy recorded by <see cref="RecordStateCopy"/>: its keys, and no projection.</summary>
-    public bool HoldsUnrecordedStateCopy => AcceptedAtUtc != default && AcceptedProjection.Length == 0;
+    public bool HoldsUnrecordedStateCopy =>
+        AcceptedAtUtc != default && AcceptedProjection.Length == 0 && Status != NibrsReportStatus.Deleted;
 
     private void Accept(INibrsReport report, string fingerprint, DateOnly acceptedOn, string? reference, DateOnly agencyToday,
         Guid? submissionId, Guid userId, DateTime nowUtc)

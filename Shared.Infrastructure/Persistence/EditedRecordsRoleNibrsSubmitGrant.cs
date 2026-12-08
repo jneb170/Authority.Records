@@ -11,7 +11,9 @@ namespace Shared.Infrastructure.Persistence;
 /// monthly NIBRS submission and nobody could give it, as with <c>reports.public</c> and <c>audit.manage</c> before
 /// (<see cref="EditedRoleGrant"/>, <see cref="EditedAdminAuditManageGrant"/>).
 /// <para>
-/// A role that does not hold <c>nibrs.report</c> gets nothing: the agency took NIBRS reporting off it. A role whose change
+/// A role that does not hold <c>nibrs.report</c> gets nothing: the agency took NIBRS reporting off it; nor does one that holds
+/// it only at a scope narrower than agency, since <c>nibrs.submit</c> is agency-wide and its file holds every record of the
+/// month (a warning names each such role, for the agency to decide on its Roles page). A role whose change
 /// rows name <c>nibrs.submit</c> among <c>Removed</c> is left without it. A role that follows its default, or is kept on its
 /// legacy basis, holds it already through the default. Each role is changed as the Roles page changes one, so its change row
 /// is written and MAC'd by the application (the runbook's migration rule 7), through <see cref="EditedRoleDefaultsGrant"/>'s
@@ -35,7 +37,7 @@ public static class EditedRecordsRoleNibrsSubmitGrant
         => OneTimeDataStep.RunAsync(services, logger, StepKey, "Giving edited records roles the NIBRS submission (roadmap 1.15)",
             async (db, tenant, ct) =>
             {
-                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct);
+                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, onlyWithAgencyWide: true);
                 foreach (var (role, added) in granted)
                     logger.LogWarning(
                         "Gave {Permissions} to the edited {Role} role of agency {AgencyId} (roadmap 1.15).",

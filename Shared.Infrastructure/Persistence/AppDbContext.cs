@@ -133,7 +133,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
     public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<NibrsSubmission> NibrsSubmissions => Set<NibrsSubmission>();
-    public DbSet<NibrsSubmissionFile> NibrsSubmissionFiles => Set<NibrsSubmissionFile>();
+    public DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => Set<NibrsSubmissionStoredFile>();
     public DbSet<NibrsSubmissionResponse> NibrsSubmissionResponses => Set<NibrsSubmissionResponse>();
     public DbSet<NibrsSubmissionResult> NibrsSubmissionResults => Set<NibrsSubmissionResult>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
@@ -1311,9 +1311,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
         // A NIBRS submission's file, its responses and their result lines (roadmap 1.15, D24): not AggregateRoots, so the
         // same filters by hand. The submission's items are owned, and read only through it.
-        modelBuilder.Entity<NibrsSubmissionFile>()
+        modelBuilder.Entity<NibrsSubmissionStoredFile>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<NibrsSubmissionFile>()
+        modelBuilder.Entity<NibrsSubmissionStoredFile>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
         modelBuilder.Entity<NibrsSubmissionResponse>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);

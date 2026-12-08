@@ -70,9 +70,14 @@ public static class EditedRoleDefaultsGrant
     /// Gives each edited role what it lacks of <paramref name="grants"/> (a role, a permission, and a permission the role must
     /// hold for it), as described above; shared with later steps of the same kind (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>).
     /// </summary>
+    /// <param name="onlyWithAgencyWide">
+    /// The permission a role must hold counts only when held agency-wide: a role the agency narrowed to part of it is left
+    /// out, with a warning (<see cref="EditedRecordsRoleNibrsSubmitGrant"/>: an agency-wide permission is not given to a role
+    /// the agency limited).
+    /// </param>
     internal static async Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
         AppDbContext db, ITenantProvider tenant, ILogger logger, IReadOnlyList<(string Role, string Permission, string? OnlyWith)> grants,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool onlyWithAgencyWide = false)
     {
         var roleNames = grants.Select(g => g.Role).Distinct().ToList();
         // Past every filter: no user is signed in, and the step covers every jurisdiction.
@@ -96,6 +101,14 @@ public static class EditedRoleDefaultsGrant
                 {
                     if (held.Contains(permission) || (onlyWith is not null && !held.Contains(onlyWith)))
                         continue;
+                    // A grant stored without a scope is agency-wide (PermissionScopes.Grant).
+                    if (onlyWithAgencyWide && onlyWith is not null && !stored.Contains(onlyWith))
+                    {
+                        logger.LogWarning(
+                            "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: it holds {OnlyWith} only at a narrower scope.",
+                            permission, role.RoleName, role.AgencyId, onlyWith);
+                        continue;
+                    }
                     if (removed.TryGetValue(role.Id, out var takenOff) && takenOff.Contains(permission))
                     {
                         logger.LogWarning(

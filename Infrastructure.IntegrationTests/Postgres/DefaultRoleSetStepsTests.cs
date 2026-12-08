@@ -262,6 +262,9 @@ public sealed class DefaultRoleSetStepsTests
         // A records role the agency took NIBRS reporting off gets nothing; nor does any other role.
         var noNibrs = await EditAsync(h, jurisdiction, Guid.NewGuid(), RoleNames.Records, ["incident.read", "records.read"], Before);
         var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "admin.users", "nibrs.report"], Before);
+        // One holding nibrs.report only for its unit is not given agency-wide nibrs.submit: a warning names it.
+        var narrowedAgency = Guid.NewGuid();
+        var narrowed = await EditAsync(h, jurisdiction, narrowedAgency, RoleNames.Records, ["incident.read", "nibrs.report@unit", "records.read"], Before);
         // Taken off on the Roles page: left without it.
         var strippedAgency = Guid.NewGuid();
         var stripped = await EditAsync(h, jurisdiction, strippedAgency, RoleNames.Records, ["incident.read", "nibrs.report", "nibrs.submit"], Before);
@@ -271,11 +274,12 @@ public sealed class DefaultRoleSetStepsTests
         var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
         var log = await RunAsync(h, EditedRecordsRoleNibrsSubmitGrant.RunAsync);
         Assert.Single(log.Warnings, w => w.Contains(strippedAgency.ToString()) && w.Contains("took it off"));
+        Assert.Single(log.Warnings, w => w.Contains(narrowedAgency.ToString()) && w.Contains("narrower scope"));
 
         var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
         Assert.Equal("incident.read nibrs.report nibrs.submit records.read", after[records]);
         Assert.Equal("incident.read nibrs.report nibrs.submit records.read", after[recordsSupervisor]);
-        foreach (var unchanged in new[] { noNibrs, admin, stripped })
+        foreach (var unchanged in new[] { noNibrs, admin, stripped, narrowed })
             Assert.Equal(before.Single(r => r.Id == unchanged).Permissions, after[unchanged]);
 
         // One change row by the system for each role changed, MAC'd and sealed without a break.

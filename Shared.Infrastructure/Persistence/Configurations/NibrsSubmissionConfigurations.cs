@@ -18,7 +18,8 @@ public sealed class NibrsSubmissionConfiguration : IEntityTypeConfiguration<Nibr
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
 
-        builder.Property(x => x.Format).HasMaxLength(NibrsSubmissionFormats.MaxLength).IsRequired();
+        // The writer's format (D7, roadmap 1.15 PR 2) by name, as every enum here is stored.
+        builder.Property(x => x.Format).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Ori).HasMaxLength(9).IsRequired();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(x => x.FailureReason).HasMaxLength(NibrsSubmission.FailureReasonMaxLength);
@@ -75,9 +76,9 @@ public sealed class NibrsSubmissionConfiguration : IEntityTypeConfiguration<Nibr
 }
 
 /// <summary>A submission's file, stored as written (D24); one per submission.</summary>
-public sealed class NibrsSubmissionFileConfiguration : IEntityTypeConfiguration<NibrsSubmissionFile>
+public sealed class NibrsSubmissionFileConfiguration : IEntityTypeConfiguration<NibrsSubmissionStoredFile>
 {
-    public void Configure(EntityTypeBuilder<NibrsSubmissionFile> builder)
+    public void Configure(EntityTypeBuilder<NibrsSubmissionStoredFile> builder)
     {
         builder.ToTable("NibrsSubmissionFiles");
         builder.HasKey(x => x.Id);

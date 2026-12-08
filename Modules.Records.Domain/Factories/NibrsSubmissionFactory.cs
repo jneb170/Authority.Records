@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Factories;
@@ -18,7 +19,7 @@ public sealed class NibrsSubmissionFactory
         int reportingYear,
         int reportingMonth,
         int sequence,
-        string format,
+        NibrsSubmissionFormat format,
         string? ori,
         bool reportsCargoTheft,
         bool zeroReportRequested,
@@ -29,8 +30,8 @@ public sealed class NibrsSubmissionFactory
         if (agencyId == Guid.Empty) throw new ArgumentException("A submission belongs to an agency.", nameof(agencyId));
         if (userId == Guid.Empty) throw new ArgumentException("A submission is prepared by a user.", nameof(userId));
         ArgumentOutOfRangeException.ThrowIfLessThan(sequence, 1);
-        if (!NibrsSubmissionFormats.All.Contains(format))
-            throw new ArgumentException($"No NIBRS submission format is called \"{format}\".", nameof(format));
+        if (!Enum.IsDefined(format))
+            throw new ArgumentOutOfRangeException(nameof(format), format, "No writer is built for this format.");
         if (!NibrsSettings.IsValidOri(ori))
         {
             throw new DomainException("nibrs.submission.ori-required",

@@ -1,6 +1,7 @@
 using System.Text;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -19,7 +20,7 @@ public sealed class NibrsSubmissionTests
     private static readonly Guid Agency = Guid.NewGuid();
 
     private static NibrsSubmission Preparing(bool cargoTheft = true, bool zeroReport = false) =>
-        new NibrsSubmissionFactory().Prepare(Guid.NewGuid(), Agency, 2026, 11, 3, NibrsSubmissionFormats.TexasDpsFlatFile, " tx0000000 ",
+        new NibrsSubmissionFactory().Prepare(Guid.NewGuid(), Agency, 2026, 11, 3, NibrsSubmissionFormat.TexasDpsFlatFile, " tx0000000 ",
             cargoTheft, zeroReport, Today, Clerk);
 
     private static NibrsIncidentReport Report(string number = "26-000100")
@@ -92,7 +93,7 @@ public sealed class NibrsSubmissionTests
 
         Assert.Equal((NibrsSubmissionStatus.Preparing, 2026, 11, 3, "TX0000000"),
             (submission.Status, submission.ReportingYear, submission.ReportingMonth, submission.Sequence, submission.Ori));
-        Assert.Equal((NibrsSubmissionFormats.TexasDpsFlatFile, true, true, Clerk),
+        Assert.Equal((NibrsSubmissionFormat.TexasDpsFlatFile, true, true, Clerk),
             (submission.Format, submission.ReportsCargoTheft, submission.ZeroReportRequested, submission.PreparedByUserId));
         Assert.Empty(submission.Items);
         Assert.False(submission.HasFile);
@@ -110,7 +111,7 @@ public sealed class NibrsSubmissionTests
     public void Preparing_is_refused_without_an_ori_or_for_a_month_out_of_range(string? ori, int year, int month, string code)
     {
         var refusal = Assert.Throws<DomainException>(() => new NibrsSubmissionFactory().Prepare(
-            Guid.NewGuid(), Agency, year, month, 1, NibrsSubmissionFormats.FbiFlatFile, ori, false, false, Today, Clerk));
+            Guid.NewGuid(), Agency, year, month, 1, NibrsSubmissionFormat.FbiFlatFile, ori, false, false, Today, Clerk));
         Assert.Equal(code, refusal.Code);
     }
 
@@ -118,9 +119,9 @@ public sealed class NibrsSubmissionTests
     public void The_current_month_can_be_prepared_but_not_an_unknown_format_or_sequence()
     {
         var factory = new NibrsSubmissionFactory();
-        Assert.Equal(12, factory.Prepare(Guid.NewGuid(), Agency, 2026, 12, 1, NibrsSubmissionFormats.FbiFlatFile, "TX0000000", false, false, Today, Clerk).ReportingMonth);
-        Assert.Throws<ArgumentException>(() => factory.Prepare(Guid.NewGuid(), Agency, 2026, 11, 1, "NibrsXml", "TX0000000", false, false, Today, Clerk));
-        Assert.Throws<ArgumentOutOfRangeException>(() => factory.Prepare(Guid.NewGuid(), Agency, 2026, 11, 0, NibrsSubmissionFormats.FbiFlatFile, "TX0000000", false, false, Today, Clerk));
+        Assert.Equal(12, factory.Prepare(Guid.NewGuid(), Agency, 2026, 12, 1, NibrsSubmissionFormat.FbiFlatFile, "TX0000000", false, false, Today, Clerk).ReportingMonth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => factory.Prepare(Guid.NewGuid(), Agency, 2026, 11, 1, (NibrsSubmissionFormat)99, "TX0000000", false, false, Today, Clerk));
+        Assert.Throws<ArgumentOutOfRangeException>(() => factory.Prepare(Guid.NewGuid(), Agency, 2026, 11, 0, NibrsSubmissionFormat.FbiFlatFile, "TX0000000", false, false, Today, Clerk));
     }
 
     // ---- Items ----
@@ -544,8 +545,8 @@ public sealed class NibrsSubmissionTests
         submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, later, Now.AddDays(3));
         Assert.Equal((NibrsSubmissionOutcome.Rejected, true, (NibrsSubmissionOutcome?)NibrsSubmissionOutcome.Accepted),
             (report.Outcome, report.RejectedAfterAcceptance, report.PriorOutcome));
-        // The earlier response is not removed while a later one changed what it set.
-        Assert.Equal("nibrs.submission.response-superseded", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
+        // Responses go latest first: the earlier one is not removed while the later one, which changed what it set, stays.
+        Assert.Equal("nibrs.submission.response-not-latest", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
 
         submission.RemoveResponse(later, Clerk, Now.AddDays(4));
 
@@ -556,6 +557,38 @@ public sealed class NibrsSubmissionTests
         Assert.Equal((NibrsSubmissionStatus.Closed, 2, 0), (submission.Status, submission.AcceptedCount, submission.RejectedCount));
         // The acceptance stays recorded on the report, so its own response is not removed.
         Assert.Equal("nibrs.submission.response-reached-reports", Assert.Throws<DomainException>(() => submission.RemoveResponse(eds, Clerk, Now)).Code);
+    }
+
+    [Fact]
+    public void A_response_loaded_twice_keeps_its_outcome_when_the_copy_is_removed()
+    {
+        // The same error file loaded twice: the second repeats the first's rejection, which the item keeps from the first.
+        // Removing latest first takes the copy away and leaves the rejection the first response still makes.
+        var (submission, report, _) = Sent();
+        var first = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, first, Now);
+        var copy = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+        Assert.False(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, copy, Now));
+        Assert.Equal((1, 2), (first.Sequence, copy.Sequence));
+
+        Assert.Equal("nibrs.submission.response-not-latest", Assert.Throws<DomainException>(() => submission.RemoveResponse(first, Clerk, Now)).Code);
+        submission.RemoveResponse(copy, Clerk, Now);
+
+        Assert.Equal((NibrsSubmissionOutcome.Rejected, (Guid?)first.Id, 1), (report.Outcome, report.OutcomeResponseId, submission.ResponseCount));
+        // A response loaded after a removal takes the next place.
+        Assert.Equal(2, submission.RecordResponse(File(1), NibrsSubmissionResponseKind.WarningDataSet, false, 0, 0, Clerk, Now).Sequence);
+    }
+
+    [Fact]
+    public void Another_error_on_a_rejection_the_clerk_resolved_changes_nothing()
+    {
+        var (submission, report, _) = Sent();
+        submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, null, Now);
+        submission.ResolveRejection(report.Id, Now);
+        var later = submission.RecordResponse(File(1), NibrsSubmissionResponseKind.ErrorDataSet, true, 1, 0, Clerk, Now);
+
+        Assert.False(submission.RecordOutcome(report.Id, NibrsSubmissionOutcome.Rejected, later, Now));
+        Assert.Equal(NibrsSubmissionOutcome.Resolved, report.Outcome);
     }
 
     [Fact]

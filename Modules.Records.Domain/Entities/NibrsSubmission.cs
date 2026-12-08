@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 
@@ -10,7 +11,7 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>
 /// One reporting month's NIBRS batch for an agency (roadmap 1.15, D1; <c>Documents/specs/1.15-nibrs-submission.md</c>, "The
 /// submission and its items"): the month it reports, the format and ORI it was written with, one item per report it
-/// considered, its file (<see cref="NibrsSubmissionFile"/>) and the state's responses (<see cref="NibrsSubmissionResponse"/>,
+/// considered, its file (<see cref="NibrsSubmissionStoredFile"/>) and the state's responses (<see cref="NibrsSubmissionResponse"/>,
 /// <see cref="NibrsSubmissionResult"/>). Immutable once sent: a correction is a new submission, never an edit of a sent one.
 /// Several submissions may cover one month. Created through <see cref="Factories.NibrsSubmissionFactory"/>.
 /// <para>
@@ -39,8 +40,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The agency's running number of its submissions, shown with the month ("November 2026, submission 2").</summary>
     public int Sequence { get; private set; }
 
-    /// <summary>One of <see cref="NibrsSubmissionFormats"/>, from the state profile when prepared (D7).</summary>
-    public string Format { get; private set; } = string.Empty;
+    /// <summary>The file format, from the state profile when prepared (D7; <c>StateProfile.NibrsSubmissionFormat</c>).</summary>
+    public NibrsSubmissionFormat Format { get; private set; }
 
     /// <summary>DE 1 when prepared: every line of the file carries it (one ORI per file, 059).</summary>
     public string Ori { get; private set; } = string.Empty;
@@ -120,7 +121,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     private NibrsSubmission() { } // EF Core materialization: must not raise events.
 
     internal NibrsSubmission(
-        Guid jurisdictionId, Guid agencyId, int reportingYear, int reportingMonth, int sequence, string format, string ori,
+        Guid jurisdictionId, Guid agencyId, int reportingYear, int reportingMonth, int sequence, NibrsSubmissionFormat format, string ori,
         bool reportsCargoTheft, bool zeroReportRequested, Guid userId)
     {
         Id = Guid.NewGuid();
@@ -179,7 +180,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// the file's stored row, or null when every item is held (nothing to send). The written items' lines must lie in the
     /// file and not overlap, and a held item has none.
     /// </summary>
-    public NibrsSubmissionFile? MarkPrepared(NibrsSubmissionFileContent? file, DateTime nowUtc)
+    public NibrsSubmissionStoredFile? MarkPrepared(NibrsSubmissionFileContent? file, DateTime nowUtc)
     {
         EnsureStatus(NibrsSubmissionStatus.Preparing, "Only a submission being prepared can be marked prepared.");
         var written = _items.Where(i => !i.Held).ToList();
@@ -188,11 +189,11 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         if (written.Count == 0 && file is not null)
             throw new ArgumentException("Every report is held, so no file is written.", nameof(file));
 
-        NibrsSubmissionFile? stored = null;
+        NibrsSubmissionStoredFile? stored = null;
         if (file is not null)
         {
             EnsureLinesFit(written, file.LineCount);
-            stored = new NibrsSubmissionFile(this, file, nowUtc);
+            stored = new NibrsSubmissionStoredFile(this, file, nowUtc);
             FileSha256 = stored.Sha256;
             FileLineCount = file.LineCount;
         }
@@ -348,8 +349,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         ArgumentOutOfRangeException.ThrowIfNegative(matched);
         ArgumentOutOfRangeException.ThrowIfNegative(unmatched);
 
-        var response = new NibrsSubmissionResponse(this, content, kind, hasEndingRecord, matched, unmatched, userId, nowUtc);
         ResponseCount++;
+        var response = new NibrsSubmissionResponse(this, ResponseCount, content, kind, hasEndingRecord, matched, unmatched, userId, nowUtc);
         AddDomainEvent(new NibrsSubmissionResponseLoadedDomainEvent(
             Id, ReportingYear, ReportingMonth, Sequence, response.Id, kind, hasEndingRecord, matched, unmatched, userId));
         return response;
@@ -358,18 +359,19 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>
     /// Removes a response loaded against the wrong expectation, while none of its outcomes has reached a report state: the
     /// outcomes it set go back to pending, and a rejection it made of a report already accepted (D15) gives the acceptance
-    /// back (the caller removes its result lines). Refused while a later response changed an outcome this one set: that
-    /// one is removed first. A closed submission whose items go back to pending opens again.
+    /// back (the caller removes its result lines). Responses are removed latest first: a later response may have repeated
+    /// or replaced an outcome this one set, which removing this one first would lose. A closed submission whose items go
+    /// back to pending opens again.
     /// </summary>
     public void RemoveResponse(NibrsSubmissionResponse response, Guid userId, DateTime nowUtc)
     {
         EnsureOwnResponse(response);
         EnsureAnswerable();
 
-        if (_items.Any(i => i.PriorOutcomeResponseId == response.Id))
+        if (response.Sequence != ResponseCount)
         {
-            throw new DomainException("nibrs.submission.response-superseded",
-                "A later response changed outcomes this one set: remove that response first.");
+            throw new DomainException("nibrs.submission.response-not-latest",
+                "Responses are removed latest first: remove the responses loaded after this one before it.");
         }
         var set = _items.Where(i => i.OutcomeResponseId == response.Id).ToList();
         if (set.Any(i => !i.RestoresPriorOutcome && i.ReportStateUpdatedAtUtc is not null))
@@ -424,7 +426,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         var item = WrittenItem(itemId);
 
         var previous = item.Outcome;
-        if (previous == outcome)
+        // A rejection the clerk resolved is still a rejection: another error on it changes nothing.
+        if (previous == outcome || (previous == NibrsSubmissionOutcome.Resolved && outcome == NibrsSubmissionOutcome.Rejected))
             return false;
         var afterAcceptance = previous is NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings;
         var allowed = previous == NibrsSubmissionOutcome.Pending || (afterAcceptance && outcome == NibrsSubmissionOutcome.Rejected);
@@ -897,7 +900,7 @@ public sealed record NibrsSubmissionFileContent(string FileName, byte[] Content,
 /// A submission's file, stored exactly as it was written and never changed (D24): a download returns these bytes. Not an
 /// aggregate, so the jurisdiction and agency query filters are added by hand.
 /// </summary>
-public sealed class NibrsSubmissionFile : IMultiTenant, IAgencyOwned
+public sealed class NibrsSubmissionStoredFile : IMultiTenant, IAgencyOwned
 {
     public Guid Id { get; private set; }
     public Guid JurisdictionId { get; private set; }
@@ -910,9 +913,9 @@ public sealed class NibrsSubmissionFile : IMultiTenant, IAgencyOwned
     public int LineCount { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
-    private NibrsSubmissionFile() { } // EF Core materialization
+    private NibrsSubmissionStoredFile() { } // EF Core materialization
 
-    internal NibrsSubmissionFile(NibrsSubmission submission, NibrsSubmissionFileContent file, DateTime nowUtc)
+    internal NibrsSubmissionStoredFile(NibrsSubmission submission, NibrsSubmissionFileContent file, DateTime nowUtc)
     {
         var name = CheckedName(file.FileName);
         if (file.Content is not { Length: > 0 })
@@ -956,6 +959,9 @@ public sealed class NibrsSubmissionResponse : IMultiTenant, IAgencyOwned
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
     public Guid SubmissionId { get; private set; }
+
+    /// <summary>Its place among the submission's responses loaded and not removed, 1 first: they are removed latest first.</summary>
+    public int Sequence { get; private set; }
     public string FileName { get; private set; } = string.Empty;
     public byte[] Content { get; private set; } = [];
     public string Sha256 { get; private set; } = string.Empty;
@@ -975,10 +981,10 @@ public sealed class NibrsSubmissionResponse : IMultiTenant, IAgencyOwned
     private NibrsSubmissionResponse() { } // EF Core materialization
 
     internal NibrsSubmissionResponse(
-        NibrsSubmission submission, NibrsSubmissionFileContent file, NibrsSubmissionResponseKind kind, bool hasEndingRecord,
+        NibrsSubmission submission, int sequence, NibrsSubmissionFileContent file, NibrsSubmissionResponseKind kind, bool hasEndingRecord,
         int matched, int unmatched, Guid userId, DateTime nowUtc)
     {
-        var name = NibrsSubmissionFile.CheckedName(file.FileName);
+        var name = NibrsSubmissionStoredFile.CheckedName(file.FileName);
         if (file.Content is not { Length: > 0 })
             throw new DomainException("nibrs.submission.response-empty", "The response file is empty.");
         if (hasEndingRecord && kind != NibrsSubmissionResponseKind.ErrorDataSet)
@@ -987,6 +993,7 @@ public sealed class NibrsSubmissionResponse : IMultiTenant, IAgencyOwned
         JurisdictionId = submission.JurisdictionId;
         AgencyId = submission.AgencyId;
         SubmissionId = submission.Id;
+        Sequence = sequence;
         FileName = name;
         Content = file.Content.ToArray();
         Sha256 = NibrsSubmission.HashOf(Content);

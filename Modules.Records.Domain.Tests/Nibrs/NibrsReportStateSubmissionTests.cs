@@ -117,6 +117,11 @@ public sealed class NibrsReportStateSubmissionTests
         Assert.Equal((keys, string.Empty, string.Empty, (DateTime?)Now), (state.Keys, state.AcceptedProjection, state.AcceptedFingerprint, state.ChangedAtUtc));
         Assert.True(state.HoldsUnrecordedStateCopy);
         var copy = Assert.IsType<NibrsReportStateCopyRecordedDomainEvent>(Assert.Single(state.DomainEvents));
+        // The same copy recorded again changes nothing (D16); other keys are refused.
+        Assert.False(state.RecordStateCopy(keys, Today, Today, Submission, Clerk, Now));
+        Assert.Single(state.DomainEvents);
+        Assert.Equal("nibrs.report.copy-on-file", Assert.Throws<DomainException>(() =>
+            state.RecordStateCopy(keys with { Number = "26-000999" }, Today, Today, Submission, Clerk, Now)).Code);
         Assert.Equal((Submission, (NibrsReportStatus?)null, Today), (copy.SubmissionId, copy.PreviousStatus, copy.RecordedOn));
 
         // The tracker keeps it to replace, whatever the record says now, and to delete once it is no longer reported.
@@ -125,6 +130,9 @@ public sealed class NibrsReportStateSubmissionTests
             (state.Status, state.ChangeSummary));
         state.ApplyCurrent(NibrsReportAssessment.NotReportedFor(new NibrsNotReported(NibrsNotReportedReason.Voided, "Voided.")), Now);
         Assert.Equal(NibrsReportStatus.DeletionNeeded, state.Status);
+        // Once the state deletes it, it holds no copy.
+        state.RecordDeletion(Today, Today, Clerk, Now);
+        Assert.False(state.HoldsUnrecordedStateCopy);
     }
 
     [Fact]
