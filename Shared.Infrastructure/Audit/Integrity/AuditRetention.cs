@@ -174,15 +174,17 @@ public sealed class AuditRetention(
         var (jurisdictionId, agencyId) = AuditChains.Owner(chainId);
         // The system's access log (Super, unknown users, background work) has no agency to choose: the default, never suspended.
         var settings = agencyId is { } agency ? await SettingsAsync(agency, cancellationToken) : null;
+        var suspended = settings?.PurgeSuspended == true;
         var days = await RetentionDaysAsync(
             chainId, jurisdictionId, agencyId, settings?.AccessRetentionDays ?? ConfigurationKeys.DefaultAuditAccessRetentionDays,
-            epoch, now, cancellationToken);
-        if (settings?.PurgeSuspended == true)
+            suspended, epoch, now, cancellationToken);
+        if (suspended)
             return (0, true);
 
         var cutoff = now - TimeSpan.FromDays(days);
         var key = await keys.CurrentAsync(cancellationToken);
         long removed = 0;
+        long leftBehind = 0;
         long through = 0;
         var finished = false;
         try
@@ -191,6 +193,7 @@ public sealed class AuditRetention(
             {
                 var step = await PurgePageAsync(chainId, epoch, cutoff, days, now, key, cancellationToken);
                 removed += step.Removed;
+                leftBehind += step.LeftBehind;
                 through = Math.Max(through, step.Through);
                 if (!step.More)
                     break;
@@ -209,8 +212,9 @@ public sealed class AuditRetention(
                 await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionApplied, Writer, "Information",
                     jurisdictionId, agencyId,
                     $"Removed {removed:N0} access {(removed == 1 ? "entry" : "entries")} older than {Day(cutoff)} under a {days:N0}-day retention" +
+                    (leftBehind > 0 ? $" ({leftBehind:N0} of them left behind its checkpoint by a run that stopped)" : "") +
                     (finished ? "." : "; the run stopped before it finished, and the next takes up the rest."),
-                    new { chainId, epoch, removed, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through, finished },
+                    new { chainId, epoch, removed, leftBehind, cutoffUtc = cutoff, retentionDays = days, purgedThrough = through, finished },
                     CancellationToken.None);
             }
         }
@@ -231,12 +235,16 @@ public sealed class AuditRetention(
     }
 
     /// <summary>
-    /// Decides the retention the chain is kept under now (<see cref="Decide"/>), saves its state when it changed, and writes a
-    /// <see cref="IntegrityActions.RetentionChanged"/> row for the change. A state that fails its MAC is reported and
-    /// replaced, as if there were none.
+    /// Decides the retention the chain is kept under now (<see cref="Decide"/>), writes a
+    /// <see cref="IntegrityActions.RetentionChanged"/> row for a change, then saves the state, so a change is never kept
+    /// without its row (a row written twice, when the save fails, is the lesser harm). A state that fails its MAC is reported
+    /// and replaced, as if there were none. A suspension (<c>AuditPurgeSuspended</c>) is kept as the longest period: it
+    /// applies at once, and lifting it is a cut, which waits 30 days and is recorded, so a hold lifted outside the
+    /// application (the setting's row changed in the records database) removes nothing for a month (review round 2).
     /// </summary>
     private async Task<int> RetentionDaysAsync(
-        string chainId, Guid? jurisdictionId, Guid? agencyId, int storedDays, int epoch, DateTime now, CancellationToken cancellationToken)
+        string chainId, Guid? jurisdictionId, Guid? agencyId, int storedDays, bool suspended, int epoch, DateTime now,
+        CancellationToken cancellationToken)
     {
         AuditRetentionDecision decision;
         await using (var scope = scopes.CreateAsyncScope())
@@ -269,7 +277,9 @@ public sealed class AuditRetention(
                 }
             }
 
-            decision = Decide(trusted, storedDays, now);
+            decision = Decide(trusted, suspended ? ConfigurationKeys.MaxAuditAccessRetentionDays : storedDays, now);
+            if (decision.Change != AuditRetentionChange.None)
+                await RecordChangeAsync(chainId, jurisdictionId, agencyId, decision, suspended);
             var unchanged = trusted is not null
                 && trusted.AppliedDays == decision.AppliedDays
                 && trusted.PendingDays == decision.PendingDays
@@ -285,42 +295,48 @@ public sealed class AuditRetention(
                 await auth.SaveChangesAsync(cancellationToken);
             }
         }
-
-        if (decision.Change != AuditRetentionChange.None)
-        {
-            var keptEverything = decision.PreviousDays >= ConfigurationKeys.MaxAuditAccessRetentionDays;
-            var before = keptEverything ? "until now none was removed" : $"they were kept {decision.PreviousDays:N0}";
-            var message = decision.Change switch
-            {
-                AuditRetentionChange.Lengthened =>
-                    $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}).",
-                AuditRetentionChange.Began =>
-                    $"Access entries are to be kept {decision.PendingDays:N0} days: the oldest are removed from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on. Until then none is removed.",
-                AuditRetentionChange.CutSaved =>
-                    $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then {(keptEverything ? "none is removed" : $"they are kept {decision.AppliedDays:N0} days")}.",
-                AuditRetentionChange.CutApplied =>
-                    $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}): the period has waited 30 days.",
-                _ => $"The shorter retention waiting to apply is no longer saved: access entries are still kept {decision.AppliedDays:N0} days.",
-            };
-            logger.LogWarning("Audit retention of chain {ChainId}: {Message}", chainId, message);
-            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionChanged, Writer,
-                decision.Change == AuditRetentionChange.Began ? "Information" : "Warning",
-                jurisdictionId, agencyId, message,
-                new
-                {
-                    chainId,
-                    change = decision.Change.ToString(),
-                    retentionDays = decision.AppliedDays,
-                    previousDays = decision.PreviousDays,
-                    pendingDays = decision.PendingDays,
-                    appliesFromUtc = decision.PendingSinceUtc is { } waiting ? waiting + CutDelay : (DateTime?)null,
-                },
-                cancellationToken);
-        }
         return decision.AppliedDays;
     }
 
-    private sealed record Page(long Removed, long Through, bool More);
+    /// <summary>The <see cref="IntegrityActions.RetentionChanged"/> row of a change, written whatever the run's token says.</summary>
+    private async Task RecordChangeAsync(string chainId, Guid? jurisdictionId, Guid? agencyId, AuditRetentionDecision decision, bool suspended)
+    {
+        var keptEverything = decision.PreviousDays >= ConfigurationKeys.MaxAuditAccessRetentionDays;
+        var before = keptEverything ? "until now none was removed" : $"they were kept {decision.PreviousDays:N0}";
+        var message = decision.Change switch
+        {
+            AuditRetentionChange.Lengthened or AuditRetentionChange.CutWithdrawn when suspended =>
+                $"Removal of access entries is suspended (a hold): none is removed while it lasts" +
+                (decision.Change == AuditRetentionChange.Lengthened ? $" ({before})." : ", and the shorter period that was waiting is withdrawn.") +
+                " Once it is lifted, the saved period waits 30 days.",
+            AuditRetentionChange.Lengthened =>
+                $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}).",
+            AuditRetentionChange.Began =>
+                $"Access entries are to be kept {decision.PendingDays:N0} days: the oldest are removed from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on. Until then none is removed.",
+            AuditRetentionChange.CutSaved =>
+                $"A retention of {decision.PendingDays:N0} days was saved for access entries. It applies from {Day(decision.PendingSinceUtc!.Value + CutDelay)}, 30 days on; until then {(keptEverything ? "none is removed" : $"they are kept {decision.AppliedDays:N0} days")}.",
+            AuditRetentionChange.CutApplied =>
+                $"Access entries are kept {decision.AppliedDays:N0} days from now on ({before}): the period has waited 30 days.",
+            _ => $"The shorter retention waiting to apply is no longer saved: access entries are still kept {decision.AppliedDays:N0} days.",
+        };
+        logger.LogWarning("Audit retention of chain {ChainId}: {Message}", chainId, message);
+        await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.RetentionChanged, Writer,
+            decision.Change == AuditRetentionChange.Began ? "Information" : "Warning",
+            jurisdictionId, agencyId, message,
+            new
+            {
+                chainId,
+                change = decision.Change.ToString(),
+                retentionDays = decision.AppliedDays,
+                previousDays = decision.PreviousDays,
+                pendingDays = decision.PendingDays,
+                appliesFromUtc = decision.PendingSinceUtc is { } waiting ? waiting + CutDelay : (DateTime?)null,
+                suspended,
+            },
+            CancellationToken.None);
+    }
+
+    private sealed record Page(long Removed, long LeftBehind, long Through, bool More);
 
     /// <summary>
     /// Checks and removes one page of the chain's oldest entries: from the first entry a checkpoint covers that is still
@@ -339,7 +355,7 @@ public sealed class AuditRetention(
         var head = await auth.AuditChainHeads.AsNoTracking()
             .FirstOrDefaultAsync(h => h.ChainId == chainId && h.Epoch == epoch, cancellationToken);
         if (head is null || !await VerifiesAsync(head.KeyId, head.Canonical(head.KeyId), head.Mac, cancellationToken))
-            return new Page(0, 0, false);
+            return new Page(0, 0, 0, false);
 
         var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch, cancellationToken);
         var checkpoint = await AuditCheckpoints.TrustedAsync(auth, keys, chainId, epoch, lineageStart, untrusted: null, cancellationToken);
@@ -348,7 +364,7 @@ public sealed class AuditRetention(
             .Where(r => r.ChainId == chainId && r.ChainSequence != null);
         var first = await rows.Where(r => r.ChainSequence >= 1).MinAsync(r => r.ChainSequence, cancellationToken);
         if (first is null)
-            return new Page(0, purgedThrough, false);
+            return new Page(0, 0, purgedThrough, false);
 
         // Rows a checkpoint covers that are still there follow one already removed: the first is not linked back, and the
         // one at the checkpoint must be the entry it names.
@@ -374,6 +390,7 @@ public sealed class AuditRetention(
         var through = purgedThrough;
         string? throughHash = checkpoint?.HashAtSequence;
         long newRows = 0;
+        long leftovers = 0;
         var stopped = false;
         foreach (var (id, sequence, row) in page)
         {
@@ -386,13 +403,15 @@ public sealed class AuditRetention(
                 || row.OccurredOnUtc >= cutoff
                 || (previousKnown && !SameOrBothNull(row.PreviousHash, previous))
                 || (checkpoint is not null && sequence == purgedThrough && !AuditCanonical.Same(row.Hash, checkpoint.HashAtSequence))
-                || !await ChecksOutAsync(chainId, row, subjects.GetValueOrDefault(row.Id, []), head.FirstSequence, cancellationToken))
+                || !await ChecksOutAsync(chainId, row, subjects.GetValueOrDefault(row.Id, []), cancellationToken))
             {
                 stopped = true;
                 break;
             }
 
             checkedIds.Add(id);
+            if (sequence <= purgedThrough)
+                leftovers++;
             if (sequence > purgedThrough)
             {
                 newRows++;
@@ -404,7 +423,7 @@ public sealed class AuditRetention(
             previousKnown = true;
         }
         if (checkedIds.Count == 0)
-            return new Page(0, purgedThrough, false);
+            return new Page(0, 0, purgedThrough, false);
 
         if (through > purgedThrough)
         {
@@ -416,7 +435,7 @@ public sealed class AuditRetention(
             catch (DbUpdateException exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
             {
                 // Another process recorded this checkpoint at the same moment and removes these rows.
-                return new Page(0, purgedThrough, false);
+                return new Page(0, 0, purgedThrough, false);
             }
         }
 
@@ -430,18 +449,17 @@ public sealed class AuditRetention(
                 .ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        return new Page(newRows, through, !stopped && page.Count == PageSize);
+        // Every entry removed is counted, those a stopped run left behind its checkpoint too: no removal goes unnamed (review
+        // round 2).
+        return new Page(newRows + leftovers, leftovers, through, !stopped && page.Count == PageSize);
     }
 
     /// <summary>
     /// Whether a sealed row checks out as the verifier checks it: in the chain its own columns name, its content matching its
-    /// digest, its MAC and its chain hash recomputing. A key that cannot be read passes only for a row sealed before this
-    /// epoch's first entry (<paramref name="firstSequenceOfEpoch"/>), as the verifier reports such rows once and goes on; a
-    /// key the installation never had never passes.
+    /// digest, its MAC and its chain hash recomputing, each with a key that can be read now.
     /// </summary>
     private async Task<bool> ChecksOutAsync(
-        string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, long firstSequenceOfEpoch,
-        CancellationToken cancellationToken)
+        string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, CancellationToken cancellationToken)
     {
         var sequence = row.ChainSequence!.Value;
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
@@ -449,26 +467,18 @@ public sealed class AuditRetention(
         if (row.ContentDigest is null || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
             return false;
 
-        var earlierEpoch = sequence < firstSequenceOfEpoch;
+        // Both keys must be readable: an entry whose key was lost could have had its time changed unseen (only its MAC
+        // covers it), and removing it would hide that, so it is kept, as a break's evidence is (review round 2).
         var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
-        if (macState == AuditKeyState.Available)
-        {
-            if (!macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
-                return false;
-        }
-        else if (!(macState == AuditKeyState.Unavailable && earlierEpoch))
-        {
+        if (macState != AuditKeyState.Available
+            || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
             return false;
-        }
 
         var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
-        if (hashState == AuditKeyState.Available)
-        {
-            return hashKey!.Verifies(
+        return hashState == AuditKeyState.Available
+            && hashKey!.Verifies(
                 AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value),
                 row.Hash);
-        }
-        return hashState == AuditKeyState.Unavailable && earlierEpoch;
     }
 
     private async Task<bool> VerifiesAsync(Guid keyId, byte[] canonical, string mac, CancellationToken cancellationToken)

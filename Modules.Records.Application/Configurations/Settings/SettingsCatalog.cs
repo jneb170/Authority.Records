@@ -1579,8 +1579,8 @@ public static class SettingsCatalog
             Area = SettingAreas.Audit,
             Title = "Keep every access entry",
             Description = "While yes, none of the agency's access entries is removed, however old: for litigation or an internal " +
-                          "investigation. Once it is no again, entries older than the retention period are removed at the next " +
-                          "daily run.",
+                          "investigation. Once it is no again, entries older than the retention period are removed 30 days later, " +
+                          "as after a shorter period is saved. Each hold and its end is recorded in the audit log.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AuditSettingValues.False, "No: remove access entries older than the retention period"),
                                     (AuditSettingValues.True, "Yes: remove none")),

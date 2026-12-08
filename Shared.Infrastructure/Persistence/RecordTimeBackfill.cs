@@ -25,7 +25,8 @@ namespace Shared.Infrastructure.Persistence;
 /// writer wrote, and two instances can run it at once. A row whose own zone this host does not know is skipped and
 /// logged, not read in another zone. It runs in batches, one transaction each (if a batch fails it is written again row by row, so one bad
 /// row is logged and skipped), and never throws. It writes with <c>ExecuteUpdate</c>, so it raises no domain events,
-/// writes no audit rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit.
+/// writes no change rows and leaves <c>ModifiedAt</c> alone: filling a derived column is not an edit. A run that changed
+/// anything writes one <c>MaintenanceUpdate</c> Integrity row naming the job and its counts (roadmap 1.4 PR 5d).
 /// </para>
 /// <para>
 /// <see cref="RecordTimeBackfillService"/> runs it in the background once the host has started, so a large database

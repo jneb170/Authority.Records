@@ -258,8 +258,10 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         Assert.Contains(await _h.BreaksAsync(), b => b.Sequence == 4 && b.Kind == AuditBreakKinds.AlteredContent);
         await ArmAsync();
 
+        // The one entry it removes was left behind its checkpoint by the stopped run, and is still counted and named.
         var result = await RetainAsync();
-        Assert.Equal(0, result.Removed);
+        Assert.Equal(1, result.Removed);
+        Assert.Contains("left behind its checkpoint", Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.RetentionApplied)).Message);
         var left = await RowIdsAsync();
         Assert.DoesNotContain(old[2], left);
         Assert.Contains(old[3], left);
@@ -342,6 +344,25 @@ public sealed class AuditRetentionTests : IAsyncLifetime
         var progress = await auth.AuditChainVerifications.AsNoTracking().SingleAsync(v => v.ChainId == ChainA);
         Assert.Equal(7L, progress.VerifiedSequence);
         Assert.True(progress.FullVerifiedUtc < progress.VerifiedUtc);
+    }
+
+    [Fact]
+    public async Task Entries_whose_key_was_lost_are_kept_since_their_time_cannot_be_checked()
+    {
+        var old = await WriteOldAsync(AgencyA, 3);
+        await _h.SealAllAsync();
+
+        // A new key and epoch: someone with the records database alone could now change those entries' time unseen, so
+        // retention keeps them rather than remove them on their link alone (review round 2).
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        await WriteNewAsync(AgencyA, 1);
+        await _h.SealAllAsync();
+        await ArmAsync();
+
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(old, id => Assert.Contains(id, left));
     }
 
     [Fact]
@@ -475,14 +496,20 @@ public sealed class AuditRetentionTests : IAsyncLifetime
     {
         await WriteOldAsync(AgencyA, 3);
         await _h.SealAllAsync();
-        await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "true");
         await ArmAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "true");
 
         var held = await RetainAsync();
         Assert.Equal((0L, 1), (held.Removed, held.Suspended));
         Assert.Empty(await CheckpointsAsync());
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("suspended (a hold)"));
 
+        // Lifting the hold is a cut from keeping everything: it waits 30 days and is recorded, however it was lifted
+        // (review round 2: a row changed in the records database would otherwise purge the next day).
         await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "false");
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged), r => r.Message.Contains("until then none is removed"));
+        _h.Clock.Now += TimeSpan.FromDays(31);
         Assert.Equal(3, (await RetainAsync()).Removed);
     }
 

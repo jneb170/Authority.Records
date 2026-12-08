@@ -459,13 +459,13 @@ any cut does. It stops at the first entry that does not check out or that the se
 insert, as after a rollback to an image from before 1.4 PR 5a), so a break's evidence stays until the break is dealt with, and that agency's log then grows past its period; the
 verifier reports the break. A cut of the period waits 30 days from the first run that sees it (an Integrity
 `RetentionChanged` row says when it applies), a longer period applies at once, and `AuditPurgeSuspended` keeps
-everything (a hold for litigation or an investigation). Each run logs `Audit retention: N entries removed from M access
+everything (a hold for litigation or an investigation); lifting the hold waits 30 days, as a cut does. Each run logs `Audit retention: N entries removed from M access
 chains`; each chain's removal is a `RetentionApplied` row. Rows deleted from the start of a chain by hand, with no
 checkpoint of the application's, are reported as missing rows; a checkpoint changed in `auth.db` fails its MAC and is
 reported (`AlteredHead`). Restoring `auth.db` from before a purge makes the verifier report the purged rows as missing;
 restore the databases together. After the Data Protection keys are lost, each chain retention had shortened is reported
-as missing rows before its checkpoint, which can no longer be checked, and retention stops on that chain until the break is
-dealt with (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
+as missing rows before its checkpoint, which can no longer be checked, and retention keeps every entry the lost key
+sealed until the break is dealt with (1.4 PR 5e). `RecordTimeBackfill` and `LegacyMugshotUrlRepair`, which change records with set-based
 updates, each write one `MaintenanceUpdate` Integrity row naming the job and how many rows it changed.
 
 ## Background processing
