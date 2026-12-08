@@ -101,6 +101,29 @@ public sealed class DemoVisitorAccountsTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateVisitor_FromATemplateWithNoRole_GetsTheDemoAccountsTwoRoles()
+    {
+        // 1.3 PR 6: the patrol supervisor no longer screens or supervises cases, so the demo's visitor also holds the
+        // investigations supervisor's role.
+        var template = await _host.CreateUserAsync("demo@example.test", null, _jurisdictionId, _agencyId);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            foreach (var role in new[] { DemoUserDefaults.Role, DemoUserDefaults.CaseRole })
+                await roles.CreateAsync(new IdentityRole(role));
+        }
+
+        using var s = _host.Provider.CreateScope();
+        var visitor = await Accounts(s).CreateVisitorAsync(template);
+        var visitorRoles = await s.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().GetRolesAsync(visitor!);
+
+        Assert.Equal(
+            new[] { DemoUserDefaults.CaseRole, DemoUserDefaults.Role }.Order(StringComparer.Ordinal),
+            visitorRoles.Order(StringComparer.Ordinal));
+        Assert.Equal("InvestigationsSupervisor", DemoUserDefaults.CaseRole);
+    }
+
+    [Fact]
     public async Task CreateVisitor_ReturnsNull_WhenHourlyCapIsReached_AndResumesAfterAnHour()
     {
         var template = await CreateTemplateAsync();

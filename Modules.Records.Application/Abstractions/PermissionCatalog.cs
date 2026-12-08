@@ -184,7 +184,7 @@ public static class PermissionCatalog
         [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges, state reporting, releases and court orders.",
         [RoleNames.RecordsSupervisor] = "Records supervisor: a records clerk's work, plus deleting and restoring reports, and the sensitive and internal records a court order reaches.",
         [RoleNames.EvidenceTechnician] = "Evidence technician: view records; evidence custody comes with the evidence module.",
-        [RoleNames.InternalAffairs] = "Internal affairs investigator: sees and writes Internal records, and marks or lifts Sensitive and Internal.",
+        [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Internal ones included, edits the reports they wrote, marks records Sensitive or Internal and lifts Internal.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
         [RoleNames.Auditor] = "Auditor: reads the audit log, with no access to records.",
     };
