@@ -207,9 +207,9 @@ public static partial class NibrsIncidentCheck
             if (NibrsOffenseFields.PropertyLossAnswers(offense.OffenseCode, offense.AttemptedCompleted).Any(c => c.Code == offense.PropertyLoss))
                 continue;
             Add(findings, "081", PropertySegment, offense.Id, OffenseLabel(offense),
-                $"{OffenseLabel(offense)} is answered {LossLabel(offense.PropertyLoss!)}, which a {CompletedLabel(offense)} "
-                + $"{offense.OffenseCode} does not allow. Clear the answer and report the property in its role, or correct whether "
-                + "the offense was attempted or completed.");
+                $"{OffenseLabel(offense)} is answered {LossLabel(offense.PropertyLoss!)}, which {offense.OffenseCode} does not "
+                + $"allow when it is {CompletedLabel(offense)}. Clear the answer and report the property in its role, or correct "
+                + "whether the offense was attempted or completed.");
         }
 
         if (!allAttempted)
