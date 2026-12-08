@@ -243,10 +243,11 @@ public sealed class AuditRetention(
 
     /// <summary>
     /// Decides the retention the chain is kept under now (<see cref="Decide"/>), writes a
-    /// <see cref="IntegrityActions.RetentionChanged"/> row for a change, then saves the state, so no change is saved before
-    /// its row was tried (a row written twice, when the save fails, is the lesser harm; a row the audit store refuses is
-    /// logged as an error, and the next run finds the state no longer matching the trail). A state that fails its MAC, or
-    /// does not match the trail's last record of it, is reported and replaced, as if there were none. A suspension (<c>AuditPurgeSuspended</c>) is kept as the longest period: it
+    /// <see cref="IntegrityActions.RetentionChanged"/> row for a change, then saves the state, neither with the run's token,
+    /// so no change is saved before its row was tried. A row the audit store refuses (logged as an error), or a state whose
+    /// save fails after its row, leaves the two out of step: the next run reports that as it would a state put back, and
+    /// starts again keeping everything, which errs toward keeping entries. A state that fails its MAC, or does not match the
+    /// trail's last record of it (<see cref="AnchorProblemAsync"/>), is reported and replaced, as if there were none. A suspension (<c>AuditPurgeSuspended</c>) is kept as the longest period: it
     /// applies at once, and lifting it is a cut, which waits 30 days and is recorded, so a hold lifted outside the
     /// application (the setting's row changed in the records database) removes nothing for a month (review round 2).
     /// </summary>
@@ -271,6 +272,9 @@ public sealed class AuditRetention(
             if (state is not null)
             {
                 var (keyState, stateKey) = await keys.FindAsync(state.KeyId, cancellationToken);
+                // A key another process made since this one last read the ring is not taken for a forgery (review round 4).
+                if (keyState == AuditKeyState.Unknown)
+                    (keyState, stateKey) = await keys.FindAsync(state.KeyId, refreshNow: true, cancellationToken);
                 if (keyState != AuditKeyState.Available || !stateKey!.Verifies(state.Canonical(state.KeyId), state.Mac))
                 {
                     trusted = null;
@@ -287,14 +291,15 @@ public sealed class AuditRetention(
 
             // A state whose MAC checks out may still be an older one put back from a copy of the accounts database (its MAC binds
             // no version), which would let a cut apply at once: it must match the trail's last record of it, the latest
-            // RetentionChanged row, in the records database (review round 3).
-            if (trusted is not null
-                && await LastRecordedAsync(jurisdictionId, agencyId, chainId, cancellationToken) is { } recorded
-                && (recorded.AppliedDays != trusted.AppliedDays || recorded.PendingDays != trusted.PendingDays))
+            // RetentionChanged row, in the records database, in full (period, cut waiting and since when), and that row must
+            // itself check out (review rounds 3 and 4).
+            if (trusted is not null && await AnchorProblemAsync(auth, epoch, jurisdictionId, agencyId, chainId, trusted, cancellationToken) is { } problem)
             {
                 trusted = null;
+                // Logged every time, though a break of this kind is recorded once an epoch until 5e acknowledges it.
+                logger.LogCritical("Audit retention of chain {ChainId}: {Problem}", chainId, problem);
                 await breaks.ReportAsync(chainId, epoch, 0, AuditBreakKinds.AlteredHead,
-                    $"Its retention state in the accounts database (kept {state!.AppliedDays:N0} days, waiting {state.PendingDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}) does not match the audit trail's last record of it (kept {recorded.AppliedDays:N0} days, waiting {recorded.PendingDays?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}): an older state was put back, or the last change's row could not be written. Retention starts again keeping everything, and the saved period waits 30 days.",
+                    problem + " Retention starts again keeping everything, and the saved period waits 30 days.",
                     cancellationToken);
             }
 
@@ -312,50 +317,122 @@ public sealed class AuditRetention(
                     state = AuditRetentionState.Create(chainId);
                     auth.AuditRetentionStates.Add(state);
                 }
-                state.Set(decision.AppliedDays, decision.PendingDays, decision.PendingSinceUtc, now, await keys.CurrentAsync(cancellationToken));
-                await auth.SaveChangesAsync(cancellationToken);
+                // Not the run's token: its row is written, and a state left behind it would read as put back (review round 4).
+                state.Set(decision.AppliedDays, decision.PendingDays, decision.PendingSinceUtc, now, await keys.CurrentAsync(CancellationToken.None));
+                await auth.SaveChangesAsync(CancellationToken.None);
             }
         }
         return decision.AppliedDays;
     }
 
-    private sealed record Recorded(int AppliedDays, int? PendingDays);
-
     /// <summary>
-    /// What the chain's latest <see cref="IntegrityActions.RetentionChanged"/> row says the state became: the trail's own
-    /// record, MAC'd and sealed in the records database, which a copy of the accounts database put back cannot change. Null
-    /// when there is none (a chain from before retention, a records database created afresh) or it cannot be read.
+    /// Why the trusted state cannot stand against the trail's last record of it, or null when it matches or there is no
+    /// record to hold it to. The record is the chain's latest <see cref="IntegrityActions.RetentionChanged"/> row: it must say
+    /// the same period, cut waiting and since when; it must check out as the application wrote it (its content digest and
+    /// MAC, with a key that can be read, and not flagged by the sealer); and once sealed, its change log must run without a
+    /// gap from it to the log's end, so a newer record cannot have been removed to bring an older one to the top. With no
+    /// record at all, a chain retention has removed from (it has checkpoints over this records database) had one, so that
+    /// does not stand either; one that never had any (before retention, or a records database created afresh) is held to
+    /// nothing. A record that cannot be read is a problem, not a pass (review round 4).
     /// </summary>
-    private async Task<Recorded?> LastRecordedAsync(Guid? jurisdictionId, Guid? agencyId, string chainId, CancellationToken cancellationToken)
+    private async Task<string?> AnchorProblemAsync(
+        AuthDbContext auth, int epoch, Guid? jurisdictionId, Guid? agencyId, string chainId, AuditRetentionState state,
+        CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var payloads = await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
-            .Where(r => r.Category == AuditCategories.Integrity && r.ActionType == IntegrityActions.RetentionChanged
-                        && r.JurisdictionId == jurisdictionId && r.AgencyId == (jurisdictionId == null ? null : agencyId))
-            .OrderByDescending(r => r.OccurredOnUtc)
-            .Select(r => r.Payload)
-            .Take(8)
-            .ToListAsync(cancellationToken);
-        foreach (var payload in payloads)
+        var audit = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking();
+        List<Guid> ids;
+        try
         {
+            ids = await audit
+                .Where(r => r.Category == AuditCategories.Integrity && r.ActionType == IntegrityActions.RetentionChanged
+                            && r.JurisdictionId == jurisdictionId && r.AgencyId == (jurisdictionId == null ? null : agencyId))
+                .OrderByDescending(r => r.OccurredOnUtc)
+                .Select(r => r.Id)
+                .Take(8)
+                .ToListAsync(cancellationToken);
+        }
+        catch (Exception exception) when (AuditIntegrityReads.IsUnreadableValue(exception))
+        {
+            return "The audit trail's last record of its retention state cannot be read.";
+        }
+
+        AuditLogReadModel? record = null;
+        System.Text.Json.JsonElement payload = default;
+        foreach (var id in ids)
+        {
+            var (rows, unreadable) = await AuditIntegrityReads.ReadRowsAsync(db, [id], cancellationToken);
+            if (unreadable.Count > 0 || rows.Count == 0)
+                return "The audit trail's last record of its retention state cannot be read.";
             try
             {
-                using var json = System.Text.Json.JsonDocument.Parse(payload);
-                var root = json.RootElement;
-                if (root.GetProperty("chainId").GetString() != chainId)
+                payload = System.Text.Json.JsonDocument.Parse(rows[0].Payload).RootElement.Clone();
+                if (payload.GetProperty("chainId").GetString() != chainId)
                     continue;
-                var pending = root.GetProperty("pendingDays");
-                return new Recorded(root.GetProperty("retentionDays").GetInt32(),
-                    pending.ValueKind == System.Text.Json.JsonValueKind.Null ? null : pending.GetInt32());
             }
-            catch (Exception exception) when (exception is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                // An altered payload is the verifier's to report; this check then has nothing to compare.
-                return null;
+                return "The audit trail's last record of its retention state cannot be read.";
             }
+            record = rows[0];
+            break;
         }
-        return null;
+
+        if (record is null)
+        {
+            var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch, cancellationToken);
+            return await AuditCheckpoints.AnyAsync(auth, chainId, epoch, lineageStart, cancellationToken)
+                ? "The audit trail holds no record of its retention state, though retention has removed entries from it."
+                : null;
+        }
+
+        // As the application wrote it: its digest and MAC check out with a key that can be read, and the sealer flagged nothing.
+        var subjects = await AuditIntegrityReads.SubjectsAsync(db, [record.Id], cancellationToken);
+        var (keyState, key) = await keys.FindAsync(record.RowMacKeyId, cancellationToken);
+        if (keyState == AuditKeyState.Unknown)
+            (keyState, key) = await keys.FindAsync(record.RowMacKeyId, refreshNow: true, cancellationToken);
+        if (record.SealFlag is not null
+            || keyState != AuditKeyState.Available
+            || !AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(record, subjects.GetValueOrDefault(record.Id, []))), record.ContentDigest)
+            || !key!.Verifies(AuditCanonical.Row(record, record.ContentDigest!, record.RowMacKeyId!.Value), record.RowMac))
+            return $"The audit trail's last record of its retention state (entry {record.Id:D}) does not check out as the application wrote it.";
+
+        // Once sealed, nothing after it in its change log is missing: a newer record taken out to bring this one to the top
+        // would leave a gap (short of removing every change since, which the head in this database and the verifier see).
+        if (record.ChainSequence is { } at && record.ChainId is { } log)
+        {
+            var head = await auth.AuditChainHeads.AsNoTracking().FirstOrDefaultAsync(h => h.ChainId == log && h.Epoch == epoch, cancellationToken);
+            var last = await audit.Where(r => r.ChainId == log && r.ChainSequence != null).MaxAsync(r => r.ChainSequence, cancellationToken) ?? at;
+            var end = Math.Max(last, head?.Sequence ?? 0);
+            var present = await audit.LongCountAsync(r => r.ChainId == log && r.ChainSequence >= at && r.ChainSequence <= end, cancellationToken);
+            if (present != end - at + 1)
+                return $"Entries of the change log after the audit trail's last record of its retention state (entry {at}) are missing.";
+        }
+
+        try
+        {
+            var pending = payload.GetProperty("pendingDays");
+            var since = payload.GetProperty("pendingSinceUtc");
+            int? recordedPending = pending.ValueKind == System.Text.Json.JsonValueKind.Null ? null : pending.GetInt32();
+            DateTime? recordedSince = since.ValueKind == System.Text.Json.JsonValueKind.Null ? null : since.GetDateTime().ToUniversalTime();
+            var recordedDays = payload.GetProperty("retentionDays").GetInt32();
+            if (recordedDays == state.AppliedDays && recordedPending == state.PendingDays
+                && recordedSince?.Ticks == state.PendingSinceUtc?.Ticks)
+                return null;
+
+            return $"Its retention state in the accounts database (kept {state.AppliedDays:N0} days, waiting {Waiting(state.PendingDays, state.PendingSinceUtc)}) " +
+                   $"does not match the audit trail's last record of it (kept {recordedDays:N0} days, waiting {Waiting(recordedPending, recordedSince)}): " +
+                   "an older state was put back, or the last change's row or the state's save failed.";
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return "The audit trail's last record of its retention state cannot be read.";
+        }
+
+        static string Waiting(int? days, DateTime? since) => days is { } d
+            ? $"{d.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} days since {since?.ToString("u", System.Globalization.CultureInfo.InvariantCulture)}"
+            : "none";
     }
 
     /// <summary>The <see cref="IntegrityActions.RetentionChanged"/> row of a change, written whatever the run's token says.</summary>
@@ -394,6 +471,8 @@ public sealed class AuditRetention(
                 retentionDays = decision.AppliedDays,
                 previousDays = decision.PreviousDays,
                 pendingDays = decision.PendingDays,
+                // Exactly as the state stores it, so the next run can hold the state to it (review round 4).
+                pendingSinceUtc = decision.PendingSinceUtc is { } pendingSince ? AuditEpoch.TruncateToMilliseconds(pendingSince) : (DateTime?)null,
                 appliesFromUtc = decision.PendingSinceUtc is { } waiting ? waiting + CutDelay : (DateTime?)null,
                 suspended,
             },

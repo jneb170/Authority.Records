@@ -587,6 +587,103 @@ public sealed class AuditRetentionTests : IAsyncLifetime
 
         Assert.Equal(1L, (await _h.RowAsync(first)).ChainSequence);
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+
+        // The state kept in the accounts database meets a trail with no record of it and no checkpoint: nothing to hold it
+        // to, and nothing reported (review round 4).
+        await RetainAsync();
+        Assert.Empty(await _h.BreaksAsync());
+    }
+
+    /// <summary>Copies a chain's retention state as it stands, and puts a copy back over it, as someone holding the accounts database could.</summary>
+    private async Task<AuditRetentionState> CopyStateAsync()
+    {
+        await using var auth = _h.RawAccounts();
+        return await auth.AuditRetentionStates.AsNoTracking().SingleAsync(x => x.ChainId == ChainA);
+    }
+
+    private async Task PutBackAsync(AuditRetentionState copy)
+    {
+        await using var auth = _h.RawAccounts();
+        await auth.AuditRetentionStates.Where(x => x.ChainId == ChainA).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.AppliedDays, copy.AppliedDays)
+            .SetProperty(x => x.PendingDays, copy.PendingDays)
+            .SetProperty(x => x.PendingSinceUtc, copy.PendingSinceUtc)
+            .SetProperty(x => x.UpdatedUtc, copy.UpdatedUtc)
+            .SetProperty(x => x.KeyId, copy.KeyId)
+            .SetProperty(x => x.Mac, copy.Mac));
+    }
+
+    private async Task AssertKeptAndReportedAsync(List<Guid> kept, string detail)
+    {
+        Assert.Equal(0, (await RetainAsync()).Removed);
+        var left = await RowIdsAsync();
+        Assert.All(kept, id => Assert.Contains(id, left));
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == ChainA && b.Sequence == 0 && b.Kind == AuditBreakKinds.AlteredHead
+            && b.Detail!.Contains(detail));
+    }
+
+    [Fact]
+    public async Task A_state_put_back_with_the_same_cut_but_an_earlier_wait_is_found()
+    {
+        // The first run starts the default's wait; that state is copied. A hold, then its lift a month later, starts the same
+        // cut's wait again: the copy says the same period and cut, but waiting since the first run (review round 4).
+        var kept = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-1500));
+        await _h.SealAllAsync();
+        await RetainAsync();
+        var copy = await CopyStateAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "true");
+        await RetainAsync();
+        _h.Clock.Now += TimeSpan.FromDays(31);
+        await SetAsync(AgencyA, ConfigurationKeys.AuditPurgeSuspended, "false");
+        await RetainAsync();
+        Assert.Equal(((int?)1095, copy.AppliedDays), ((await CopyStateAsync()).PendingDays, (await CopyStateAsync()).AppliedDays));
+
+        await PutBackAsync(copy);
+
+        await AssertKeptAndReportedAsync(kept, "does not match the audit trail's last record");
+    }
+
+    [Fact]
+    public async Task A_last_record_of_the_state_that_cannot_be_read_or_does_not_check_out_stops_the_cut()
+    {
+        var kept = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-1500));
+        await _h.SealAllAsync();
+        await RetainAsync();
+        _h.Clock.Now += TimeSpan.FromDays(31);
+
+        // The default's wait is over, but the trail's record of it was changed: the state is held to nothing it can trust.
+        await using (var db = _h.RawRecords())
+        {
+            await db.AuditLogReadModels.Where(r => r.ActionType == IntegrityActions.RetentionChanged)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Payload, "{}"));
+        }
+
+        await AssertKeptAndReportedAsync(kept, "cannot be read");
+    }
+
+    [Fact]
+    public async Task Newer_records_of_the_state_removed_to_bring_an_older_one_to_the_top_are_found()
+    {
+        // As the put-back test, but the newer records are deleted too, so the copy matches the latest record left.
+        var kept = await WriteOldAsync(AgencyA, 2, DateTime.UtcNow.AddDays(-1500));
+        await _h.SealAllAsync();
+        await RetainAsync();
+        var copy = await CopyStateAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "3650");
+        await RetainAsync();
+        _h.Clock.Now += TimeSpan.FromDays(31);
+        await RetainAsync();
+        await _h.SealAllAsync();
+        var first = (await _h.IntegrityRowsAsync(IntegrityActions.RetentionChanged)).OrderBy(r => r.ChainSequence).First();
+        await using (var db = _h.RawRecords())
+        {
+            await db.AuditLogReadModels.Where(r => r.ActionType == IntegrityActions.RetentionChanged && r.Id != first.Id)
+                .ExecuteDeleteAsync();
+        }
+        await PutBackAsync(copy);
+        await SetAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "1095");
+
+        await AssertKeptAndReportedAsync(kept, "are missing");
     }
 
     /// <summary>
