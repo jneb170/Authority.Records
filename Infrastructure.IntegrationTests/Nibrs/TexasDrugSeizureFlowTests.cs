@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -17,7 +18,7 @@ namespace Infrastructure.IntegrationTests.Nibrs;
 /// <summary>
 /// Texas Segment 8's drug seizure end to end (roadmap 1.10N PR 5a, D17 and D19): the save behind the Texas gate, the
 /// view, the incident's version and the audit trail, and the drug overflow of a seizure of four drugs, through the
-/// MediatR pipeline on SQLite.
+/// MediatR pipeline on SQLite; and a Texas drug seizure edit (PR 5b, T-843) in the view, in full and reduced (D15).
 /// </summary>
 public sealed class TexasDrugSeizureFlowTests : MasterIndexHarness
 {
@@ -124,9 +125,37 @@ public sealed class TexasDrugSeizureFlowTests : MasterIndexHarness
 
         var drugs = (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!;
 
-        // Texas's default order ranks P, A, F, E: A and P beside X in Segment 3, F and E in Segment 8.
+        // Texas's default order ranks P, A, F, E: A and P beside X in Segment 3, F and E in Segment 8, in code order.
         Assert.Equal(["A", "P"], drugs.ReportedFirst.Select(d => d.DrugType));
-        Assert.Equal([("F", 2m, "FO"), ("E", 2.125m, "LB")], drugs.TexasOverflow.Select(d => (d.DrugType, d.Quantity!.Value, d.Measurement!)));
+        Assert.Equal([("E", 2.125m, "LB"), ("F", 2m, "FO")], drugs.TexasOverflow.Select(d => (d.DrugType, d.Quantity!.Value, d.Measurement!)));
+    }
+
+    [Fact]
+    public async Task Marijuana_in_plants_without_fields_and_gardens_is_t843_named_for_a_reader_of_property_and_reduced_for_others()
+    {
+        var incidentId = await DrugCaseAsync();
+        await SeizeAsync(incidentId, "E", 40m, "NP");
+
+        var full = await Send(new GetIncidentNibrsQuery(incidentId));
+        var named = Assert.Single(full.Findings, f => f.ErrorNumber == "T-843");
+        Assert.Equal((NibrsIncidentCheck.PropertySegment, NibrsFindingSeverity.Error), (named.Segment, named.Severity));
+        Assert.NotNull(named.ItemId);
+        Assert.StartsWith("Seized, 10 Drugs/Narcotics: item ", named.ItemLabel);
+        Assert.Contains("E Marijuana is reported in plants (NP)", named.Message);
+
+        // D15: without property.read the finding keeps its number, severity and segment, with the rule's summary for its
+        // message, and the counts stay the same.
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.NibrsReport, Permissions.ArrestRead, Permissions.CitationRead });
+        var reduced = await Send(new GetIncidentNibrsQuery(incidentId));
+        ActWith(null);
+        var withheld = Assert.Single(reduced.Findings, f => f.ErrorNumber == "T-843");
+        Assert.Equal((null, NibrsIncidentCheck.PropertySegment, NibrsRules.Get("T-843").Summary, NibrsFindingSeverity.Error),
+            (withheld.ItemId, withheld.ItemLabel, withheld.Message, withheld.Severity));
+        Assert.Equal((full.ErrorCount, full.WarningCount), (reduced.ErrorCount, reduced.WarningCount));
+
+        // The type and number of the fields and gardens answer it, and T-842 has the marijuana it asks for.
+        await Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { MarijuanaFieldType = 3, MarijuanaFieldCount = 1 }));
+        Assert.DoesNotContain((await Send(new GetIncidentNibrsQuery(incidentId))).Findings, f => f.ErrorNumber is "T-842" or "T-843");
     }
 
     [Fact]

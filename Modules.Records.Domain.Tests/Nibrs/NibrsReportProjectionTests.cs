@@ -632,7 +632,7 @@ public sealed class NibrsReportProjectionTests
     public void Past_three_drug_entries_the_choice_and_the_agencys_order_change_only_the_property_and_drug_overflow_groups()
     {
         // D14: the effective drug order is part of the projection, so a change of either marks an accepted report changed.
-        // In Texas it also decides what Segment 8's drug overflow carries (D19, 1.10N PR 5a).
+        // In Texas it also decides which entries Segment 8's drug overflow carries (D19, 1.10N PR 5a).
         var (incident, context) = DrugCase(FourDrugs);
         var texas = NibrsIncidentReport.Build(incident, context);
         string[] changed = [NibrsReportFingerprint.Property, NibrsReportFingerprint.TexasDrugSeizure];
@@ -644,11 +644,12 @@ public sealed class NibrsReportProjectionTests
         var chosen = NibrsIncidentReport.Build(incident, context);
         Assert.Equal(changed, NibrsReportFingerprint.ChangedSegments(texas, chosen));
         Assert.Equal(["A", "E", "X"], chosen.Property.Single().Drugs.Select(d => d.DrugType));
-        // Once chosen, the agency's order no longer decides the two reported first; in Texas it still orders the entries
-        // Segment 8 carries after them (D7 and D19: P before F in Texas's order, F before P in the national one).
+        // Once chosen, the agency's order no longer decides the two reported first, and Segment 8 writes the entries it
+        // carries after them in code order (D19, the owner's ruling of 9 December 2026), so ranking P before F (Texas's
+        // order) or F before P (the national one) reports the same and changes no group.
         var chosenNational = NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National });
-        Assert.Equal([NibrsReportFingerprint.TexasDrugSeizure], NibrsReportFingerprint.ChangedSegments(chosen, chosenNational));
-        Assert.Equal(["P", "F"], chosen.TexasDrugSeizure!.Drugs.Select(d => d.DrugType));
+        Assert.Empty(NibrsReportFingerprint.ChangedSegments(chosen, chosenNational));
+        Assert.Equal(["F", "P"], chosen.TexasDrugSeizure!.Drugs.Select(d => d.DrugType));
         Assert.Equal(["F", "P"], chosenNational.TexasDrugSeizure!.Drugs.Select(d => d.DrugType));
     }
 

@@ -418,6 +418,35 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_change_of_the_agencys_drug_order_around_the_incidents_choice_keeps_its_texas_report_accepted()
+    {
+        // The owner's ruling of 9 December 2026 (on #619): Segment 8 writes its overflow in code order, as Segment 3 writes the
+        // two reported first, so with A and E chosen, moving F before P (the national order) re-checks the report and finds
+        // the same Segment 8: F and P, in that order, before and after.
+        var incidentId = await OpenDrugCaseAsync();
+        await SeizeFourDrugsAsync(incidentId);
+        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["A", "E"]));
+        await AcceptAsync(incidentId);
+        var accepted = await StoredAsync(incidentId);
+        Assert.Equal(["F", "P"], (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!.TexasOverflow.Select(d => d.DrugType));
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, string.Join(',', NibrsDrugPriorities.National)));
+        await DeliverOutboxAsync();
+
+        await using (var db = CreateDb())
+        {
+            // The re-check ran: its delivery is recorded.
+            Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent))).ToListAsync(),
+                m => Assert.NotNull(m.ProcessedOnUtc));
+        }
+        var stored = await StoredAsync(incidentId);
+        Assert.Equal((NibrsReportStatus.Accepted, accepted.CurrentFingerprint), (stored.Status, stored.CurrentFingerprint));
+        var view = (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!;
+        Assert.False(view.AgencyOrderIsStateDefault);
+        Assert.Equal(["F", "P"], view.TexasOverflow.Select(d => d.DrugType));
+    }
+
+    [Fact]
     public async Task A_change_of_state_re_evaluates_the_reports_of_an_agency_that_sets_no_drug_order()
     {
         var incidentId = await OpenDrugCaseAsync();

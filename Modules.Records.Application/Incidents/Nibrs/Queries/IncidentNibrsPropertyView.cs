@@ -88,8 +88,8 @@ public sealed record IncidentNibrsDrugEntryDto(
 /// </param>
 /// <param name="TexasOverflow">
 /// For an agency whose state has the Texas addendum, the entries Texas Segment 8 carries past the two reported first (1.10N,
-/// D19): the rest of <paramref name="SeizedEntries"/> in their order, up to fourteen; none with three or fewer, and none
-/// outside Texas.
+/// D19): the rest of <paramref name="SeizedEntries"/>, up to fourteen, written in code order as the two reported first are;
+/// none with three or fewer, and none outside Texas.
 /// </param>
 public sealed record IncidentNibrsDrugPriorityDto(
     IReadOnlyList<string> IncidentChoice,

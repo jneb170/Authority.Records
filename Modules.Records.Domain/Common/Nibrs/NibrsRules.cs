@@ -41,7 +41,8 @@ public sealed record NibrsRule(
 /// sources leave unnumbered. Several FBI numbers are generic ("must contain data", 101, 201 and
 /// 401); the finding's message names the element. Rules that need structures not built yet are not
 /// listed; the Property Segment's are added rule by rule (roadmap 1.10N PR 4, specification
-/// <c>Documents/specs/1.10N-nibrs-property-segment.md</c>, "The rules"). Source: the nibrs-ucr-reporting skill,
+/// <c>Documents/specs/1.10N-nibrs-property-segment.md</c>, "The rules"), with the Texas DPS edits on the drug seizure in
+/// the same segment (PR 5b, "Texas Segment 8: drug seizure"). Source: the nibrs-ucr-reporting skill,
 /// <c>references/data-elements-*.md</c>, <c>references/error-codes-*.md</c> and
 /// <c>references/data-quality-warnings.md</c>; the roadmap 1.2 specification
 /// (<c>Documents/specs/1.2-nibrs-completion.md</c>) lists what is left out and why.
@@ -193,6 +194,14 @@ public static class NibrsRules
         new("RMS-018", W, "Property", "DE 22", "Some of a drug is waiting for the lab (XX) and the rest is measured; only the measured quantity is reported.", Rms),
         new("RMS-019", W, "Property", "Segment 3", "A linked arrest or citation has property in a NIBRS role; only the incident's property is reported.", Rms),
         new("RMS-020", W, "Property", "DE 14", "An offense is answered None or Unknown, but the incident reports a loss type that offense allows.", Rms),
+
+        // The Texas DPS edits on the drug seizure (roadmap 1.10N PR 5b), only where the state profile has the Texas NIBRS
+        // addendum. In the Property segment: T-825's and T-843's findings name the report's drugs and items, so they are reduced
+        // the same way (D15). T-847 is read as T-825 (open question 5); the other T-8xx rows are the save's or hold by
+        // construction, and the file rules are 1.15's.
+        new("T-825", E, "Property", "Seg 8, DE 20, 22", "A drug type is entered once per measurement category, and U once, counting Segment 8's drug entries.", Dps),
+        new("T-842", E, "Property", "T4, T5, DE 20", "Marijuana fields and gardens are entered, but no seized marijuana (E) is reported.", Dps),
+        new("T-843", E, "Property", "T4, T5, DE 20, 22", "Marijuana measured in plants (E, NP) needs the type and number of fields and gardens.", Dps),
 
         // Group B Arrest Report Segment (roadmap 1.2).
         new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),
