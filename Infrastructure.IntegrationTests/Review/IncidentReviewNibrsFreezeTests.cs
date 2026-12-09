@@ -118,8 +118,9 @@ public sealed partial class IncidentReviewFlowTests
     [Fact]
     public async Task A_pending_reports_texas_drug_seizure_is_frozen_down_to_a_precursors_quantity()
     {
-        // Roadmap 1.10N, D16: the drug seizure is what the report says. A change of a precursor's quantity alone leaves the
-        // incident's row as it was, so the precursor row's own case in the freeze is what refuses it.
+        // Roadmap 1.10N, D16: the drug seizure is what the report says, down to a change of a precursor's quantity alone,
+        // which changes no incident column (the save's event still moves the incident's version, so the incident's own case
+        // sees it; the precursor rows' case covers a row changed without one).
         var seizure = new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(500, "GM")] };
         var (incidentId, _) = await SubmittedRobberyWithArrestAsync(id => Send(new SetTexasDrugSeizureCommand(id, seizure)));
 

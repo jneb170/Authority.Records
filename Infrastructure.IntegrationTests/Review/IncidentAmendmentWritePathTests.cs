@@ -148,7 +148,7 @@ public sealed partial class IncidentReviewFlowTests
             new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddTexasSexOffenseCommand(incidentId, new TexasSexOffenseLine(1, 1, ["02"], null)))));
-        // A precursor's quantity alone changes only its own row (1.10N PR 5a).
+        // A precursor's quantity alone changes no incident column (1.10N PR 5a).
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(750, "GM")] }))));
     }

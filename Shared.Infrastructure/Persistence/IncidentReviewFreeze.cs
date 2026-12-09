@@ -173,7 +173,8 @@ internal static class IncidentReviewFreeze
                     break;
 
                 // Texas drug seizure precursor chemicals (roadmap 1.10N, DPS segment 8): what the report says, with no
-                // exemption (D16).
+                // exemption (D16). The domain's save raises an event that moves the incident's version as well; this case
+                // holds for a row changed without one.
                 case IncidentTexasPrecursor texasPrecursor:
                     content.Add(texasPrecursor.IncidentId);
                     amended.Add(texasPrecursor.IncidentId);

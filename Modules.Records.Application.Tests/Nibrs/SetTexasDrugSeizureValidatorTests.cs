@@ -1,4 +1,5 @@
 using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Tests.Nibrs;
@@ -44,7 +45,7 @@ public sealed class SetTexasDrugSeizureValidatorTests
         // The save refuses the same, so a request that reaches it some other way changes nothing either; only a null list,
         // which the save reads as none, is the validator's alone.
         if (seizure.Precursors is not null)
-            Assert.ThrowsAny<Exception>(() => seizure.Normalized());
+            Assert.Equal(TexasDrugSeizure.RefusalCode, Assert.Throws<DomainException>(() => seizure.Normalized()).Code);
     }
 
     [Fact]
