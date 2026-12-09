@@ -64,6 +64,8 @@ public sealed partial class IncidentReviewFlowTests
                 new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
             Refused(await Assert.ThrowsAsync<DomainException>(() =>
+                Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { MethamphetamineLabs = 1 }))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() =>
                 Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, new TexasSexOffenseLine(1, 1, ["04"], null)))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveTexasSexOffenseCommand(incidentId, lineId))));
             // A charge is linked without the report's lock: the freeze is what refuses it.
@@ -78,6 +80,7 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Null(unchanged.TexasFamilyViolenceOverride);
         Assert.Null(unchanged.Offenses.Single().PropertyLoss);
         Assert.Null(unchanged.NibrsDrugPriority);
+        Assert.Null(unchanged.TexasMethamphetamineLabs);
         Assert.Equal("02", Assert.Single(Assert.Single(unchanged.TexasSexOffenses).CodeList));
         Assert.Empty(unchanged.Amendments);
         Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
@@ -102,12 +105,14 @@ public sealed partial class IncidentReviewFlowTests
 
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
-        // Roadmap 1.10N, D16: no exemption for the property answer, which is what the report says.
+        // Roadmap 1.10N, D16: no exemption for the property answer or the Texas drug seizure, which are what the report says.
         await Send(new SetOffensePropertyLossCommand(incidentId, await RobberyOffenseIdAsync(incidentId), "1", null));
+        await Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(3, "GL")] }));
 
         await using var db = CreateDb();
         var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.True(stored.TexasFamilyViolenceOverride);
+        Assert.Equal(new TexasPrecursorChemical(3, "GL"), Assert.Single(stored.TexasPrecursors).Chemical);
         Assert.Equal("1", stored.Offenses.Single().PropertyLoss);
         Assert.Equal("E,A", stored.NibrsDrugPriority);
         var amendment = Assert.Single(stored.Amendments);
@@ -126,7 +131,8 @@ public sealed partial class IncidentReviewFlowTests
     {
         // However the lock came to be held without one (a lock taken before enforcement, a path not yet known), the
         // freeze checks the amendment itself, on the aggregate.
-        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync(id =>
+            Send(new SetTexasDrugSeizureCommand(id, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(500, "GM")] })));
         await using (var db = CreateDb())
             await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
                 .ExecuteUpdateAsync(u => u.SetProperty(i => i.LockedByUserId, Officer).SetProperty(i => i.LockedAtUtc, DateTime.UtcNow));
@@ -142,6 +148,9 @@ public sealed partial class IncidentReviewFlowTests
             new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddTexasSexOffenseCommand(incidentId, new TexasSexOffenseLine(1, 1, ["02"], null)))));
+        // A precursor's quantity alone changes only its own row (1.10N PR 5a).
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(750, "GM")] }))));
     }
 
     [Fact]
