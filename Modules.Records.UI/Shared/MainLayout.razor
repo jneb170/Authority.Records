@@ -175,8 +175,9 @@
     private IDisposable? _sessionAgencyCheck;
     private int _agencySelectorVersion;
     private string? _agencySwitchProblem;
-    // Set once the page is loading from the server: that navigation passes the check below too, and must not be stopped.
-    // Cleared by the next link the user follows, or a navigation completed in the circuit: then the load did not happen.
+    // Set just before the layout loads the page from the server with NavigateTo(forceLoad): that navigation asks the
+    // location-changing handlers too, at once and this layout's first, and its one pass through the check below lets it go
+    // and clears this. Whatever comes after is checked, so a load a page stopped leaves no navigation unchecked.
     private bool _loadingFromServer;
     // Same page plus the fragment: a bare "#main-content" resolves against <base href="/"> and would go home.
     private string SkipLinkHref => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main-content";
@@ -258,12 +259,12 @@
         {
             case AgencySelectionResult.Reload:
                 // Agencies differ in time zone, state and settings, and every circuit service may hold the old one's: the
-                // page loads again from the server, in the agency the session works in now. A page with unsaved changes
-                // can stop that load, so the circuit's clock and state settings follow the agency it now works in first.
+                // page loads again from the server, in the agency the session works in now. A reload asks no location-changing
+                // handler, but the browser's leave prompt of a page with unsaved changes can stop it, so the circuit's clock
+                // and state settings follow the agency it now works in first.
                 AgencyClock.Reset();
                 AgencyState.Reset();
                 await AgencyClock.EnsureLoadedAsync();
-                _loadingFromServer = true;
                 Nav.Refresh(forceReload: true);
                 return;
             case AgencySelectionResult.NotRecorded:
@@ -281,11 +282,14 @@
     // until a later navigation, so what it saves is where its header says.
     private async ValueTask FollowSessionAgencyAsync(LocationChangingContext context)
     {
-        // The load from the server is a navigation in code, which passes this check too and is let through. A link the user
-        // follows never is that load: the load did not happen (a page with unsaved changes stopped it), so this one is checked.
-        if (context.IsNavigationIntercepted)
+        // This layout's own load from the server, passing through: let go, once. (A link the user follows is never that load.)
+        if (_loadingFromServer && !context.IsNavigationIntercepted)
+        {
             _loadingFromServer = false;
-        if (_loadingFromServer || AgencyContext.IsSelectionLocked)
+            return;
+        }
+        _loadingFromServer = false;
+        if (AgencyContext.IsSelectionLocked)
             return;
 
         bool matches;
@@ -311,9 +315,6 @@
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        // A navigation that completed in the circuit means the load from the server did not happen (a page with unsaved
-        // changes stopped it): the check before each navigation applies again.
-        _loadingFromServer = false;
         _sidebarOpen = false;
         UpdateSuppressBody();
         if (_suppressBody)

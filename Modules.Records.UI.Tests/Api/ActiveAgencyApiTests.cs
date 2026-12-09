@@ -189,6 +189,8 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(refusedImage)).StatusCode);
         }
 
+        // The classic header's old cookie, naming the agency the session left, chooses nothing on these either.
+        client.Http.DefaultRequestHeaders.Add("Cookie", $"authority-records-active-agency={f.Home}");
         await AnswersAsync(otherCitation, otherMugshot, homeCitation, homeMugshot);
         await SwitchAsync(client, f.Home);
         await AnswersAsync(homeCitation, homeMugshot, otherCitation, otherMugshot);

@@ -112,17 +112,42 @@ public sealed class MainLayoutAgencyTests : IDisposable
     }
 
     [Fact]
-    public void The_reload_after_a_choice_is_not_held_up_by_the_check_before_navigations()
+    public void The_reload_after_a_choice_goes_once_and_leaves_the_next_navigation_checked()
     {
-        // The circuit is behind the session (as it is for a moment after the choice): the reload still goes, once.
+        var browser = new StoppedLoads();
+        _context.Services.AddSingleton<NavigationManager>(browser);
         _agency.Matches = false;
         var layout = RenderLayout();
 
         layout.Find("#active-agency-selector").Change(Orchard.ToString());
 
-        layout.WaitForAssertion(() => Assert.Single(FullLoads()));
+        // A reload, which asks no location-changing handler; the browser's leave prompt stopped it here.
+        layout.WaitForAssertion(() => Assert.Equal(["http://localhost/"], browser.FullLoads));
         Assert.Equal(0, _agency.MatchChecks);
-        Assert.DoesNotContain(Navigation.History, h => h.State == NavigationState.Prevented);
+
+        // So the page's next navigation is checked, and loads from the server while the circuit is behind the session.
+        layout.InvokeAsync(() => browser.NavigateTo("/incidents")).GetAwaiter().GetResult();
+        Assert.Equal(["http://localhost/", "http://localhost/incidents"], browser.FullLoads);
+        Assert.Equal(1, _agency.MatchChecks);
+    }
+
+    [Fact]
+    public async Task After_a_load_from_the_server_that_did_not_happen_the_pages_own_navigation_is_checked_again()
+    {
+        var browser = new StoppedLoads();
+        _context.Services.AddSingleton<NavigationManager>(browser);
+        _agency.Matches = false;
+        var layout = RenderLayout();
+
+        await layout.InvokeAsync(() => browser.NavigateTo("/incidents"));
+        Assert.Equal(["http://localhost/incidents"], browser.FullLoads);
+
+        // A page's unsaved-changes prompt stopped the load; the user confirms, and the page navigates in code (or the user
+        // goes back): that navigation is checked too, and loads from the server.
+        await layout.InvokeAsync(() => browser.NavigateTo("/incidents"));
+
+        Assert.Equal(["http://localhost/incidents", "http://localhost/incidents"], browser.FullLoads);
+        Assert.Equal(2, _agency.MatchChecks);
     }
 
     [Fact]
@@ -145,13 +170,17 @@ public sealed class MainLayoutAgencyTests : IDisposable
 
     /// <summary>
     /// A browser as Blazor Server drives it: a navigation in code asks every location-changing handler first, a full load
-    /// too; here every full load is then stopped (a page's unsaved-changes prompt, cancelled), so the circuit stays put.
+    /// too, and a reload asks none; here every full load is then stopped (a page's unsaved-changes prompt, cancelled), so the
+    /// circuit stays put.
     /// </summary>
     private sealed class StoppedLoads : NavigationManager
     {
         public StoppedLoads() => Initialize("http://localhost/", "http://localhost/");
 
         public List<string> FullLoads { get; } = [];
+
+        // As Blazor Server's: straight to the browser, asking no location-changing handler.
+        public override void Refresh(bool forceReload = false) => FullLoads.Add(Uri);
 
         public async Task<bool> FollowLinkAsync(string uri)
         {
