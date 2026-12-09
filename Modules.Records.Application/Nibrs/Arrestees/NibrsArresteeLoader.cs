@@ -88,6 +88,42 @@ public static class NibrsArresteeLoader
             ? LoadAsync(db, jurisdictionId, [id], [], settings, cancellationToken)
             : LoadAsync(db, jurisdictionId, [], [id], settings, cancellationToken);
 
+    /// <summary>
+    /// Every reportable arrest and citation of the agency whose DE 42 (its own local date) falls from <paramref name="from"/>
+    /// to <paramref name="to"/>, with the rest of their apprehensions, grouped and classified (roadmap 1.15, D3 (b) and D19:
+    /// a month's preparation finds its new Group B reports here, and the due counts count them). Classification only: the
+    /// number checks a report's own check reads (<see cref="WithNumberChecksAsync"/>, two queries per apprehension) are left
+    /// out, so build and check a Group B report through <see cref="ForRecordAsync"/>, as the tracker does. The window is read
+    /// a day wider on the wall clock, then each record's own local date decides.
+    /// </summary>
+    public static async Task<NibrsArrestSet> ForWindowAsync(
+        IApplicationDbContext db, Guid jurisdictionId, DateOnly from, DateOnly to, AgencyNibrsSettings settings, CancellationToken cancellationToken)
+    {
+        if (to < from)
+            return NibrsArrestSet.Empty;
+
+        var agencyId = settings.AgencyId;
+        var fromWall = from.ToDateTime(TimeOnly.MinValue).AddDays(-1);
+        var toWall = to.ToDateTime(TimeOnly.MinValue).AddDays(2);
+        var arrests = await db.Arrests.AsNoTracking()
+            .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId
+                        && (a.Status == RecordStatus.Open || a.Status == RecordStatus.Closed || a.Status == RecordStatus.Archived)
+                        && a.ArrestedAt >= fromWall && a.ArrestedAt < toWall)
+            .ToListAsync(cancellationToken);
+        var citations = await db.Citations.AsNoTracking()
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.IsIssued
+                        && c.IssueDate >= fromWall && c.IssueDate < toWall)
+            .ToListAsync(cancellationToken);
+
+        bool InWindow(DateOnly date) => date >= from && date <= to;
+        arrests = arrests.Where(a => InWindow(Times(a, settings).Date)).ToList();
+        citations = citations.Where(c => InWindow(Times(c, settings).Date)).ToList();
+        if (arrests.Count == 0 && citations.Count == 0)
+            return NibrsArrestSet.Empty;
+
+        return await ClassifyAsync(db, jurisdictionId, arrests, citations, settings, numberChecks: false, cancellationToken);
+    }
+
     private static async Task<NibrsArrestSet> LoadAsync(
         IApplicationDbContext db,
         Guid jurisdictionId,
@@ -106,6 +142,25 @@ public static class NibrsArresteeLoader
         var citations = await db.Citations.AsNoTracking()
             .Where(c => seedCitationIds.Contains(c.Id) && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
+
+        return await ClassifyAsync(db, jurisdictionId, arrests, citations, settings, numberChecks: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// <paramref name="arrests"/> and <paramref name="citations"/>, read inside the agency, with the rest of their
+    /// apprehensions, grouped and classified; with <paramref name="numberChecks"/>, each apprehension's transaction number
+    /// checked against the agency's other numbers as its report's check needs.
+    /// </summary>
+    private static async Task<NibrsArrestSet> ClassifyAsync(
+        IApplicationDbContext db,
+        Guid jurisdictionId,
+        List<Arrest> arrests,
+        List<Citation> citations,
+        AgencyNibrsSettings settings,
+        bool numberChecks,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = settings.AgencyId;
 
         // The other records of each reportable seed's apprehension: the same person, the same
         // agency-local day. Read a day either side in UTC, then compare local dates.
@@ -188,7 +243,9 @@ public static class NibrsArresteeLoader
         foreach (var apprehension in NibrsApprehensions.Group(records))
         {
             var report = NibrsApprehensions.Classify(apprehension, incidents);
-            var flagged = await WithNumberChecksAsync(db, jurisdictionId, agencyId, apprehension, report, cancellationToken);
+            var flagged = numberChecks
+                ? await WithNumberChecksAsync(db, jurisdictionId, agencyId, apprehension, report, cancellationToken)
+                : apprehension;
             classified.Add(new NibrsClassifiedApprehension(flagged, report));
         }
 

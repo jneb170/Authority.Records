@@ -534,6 +534,7 @@ Modules.Records.Application.Nibrs.Reports.RecordNibrsAcceptanceCommand	Admin,Rec
 Modules.Records.Application.Nibrs.Reports.RecordNibrsDeletionCommand	Admin,Records,RecordsSupervisor,Supervisor	records
 Modules.Records.Application.Nibrs.Reports.GetNibrsWorkQueueQuery	Admin,Records,RecordsSupervisor,Supervisor	records
 Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand	Admin,Records,RecordsSupervisor,Supervisor	records
+Modules.Records.Application.Nibrs.Submissions.GetNibrsDueCountsQuery	Admin,Records,RecordsSupervisor,Supervisor	records
 Modules.Records.Application.CourtOrderRegister.AddCourtOrderMatterCommand	Records,RecordsSupervisor	court-orders
 Modules.Records.Application.CourtOrderRegister.AddCourtOrderScopeLineCommand	Records,RecordsSupervisor	court-orders
 Modules.Records.Application.CourtOrderRegister.CancelCourtOrderCloseCommand	Records,RecordsSupervisor	court-orders
