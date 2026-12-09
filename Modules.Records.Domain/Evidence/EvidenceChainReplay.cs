@@ -105,6 +105,8 @@ public static class EvidenceChainReplay
     {
         ArgumentNullException.ThrowIfNull(chain);
         var events = chain.OrderBy(e => e.Sequence).ToList();
+        if (events.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            return new EvidenceReplayResult(null, twice.Max(e => e.Sequence), "evidence.chain.duplicate", "An event is in the chain twice.");
         var byId = events.ToDictionary(e => e.Id);
 
         EvidenceCustodyState? state = null;
@@ -235,6 +237,7 @@ public static class EvidenceChainReplay
         var package = e.NewPackage ?? throw new DomainException("evidence.values", "The submission records the item's values.");
         var classification = e.NewClassification
             ?? throw new DomainException("evidence.reason", "The submission records why the item is held.");
+        RequireValuesFit(package, classification.RetentionClass);
         var submitter = e.RecordedBy;
         if (e.From?.User?.UserId != submitter.UserId)
             throw new DomainException("evidence.chain.from", "A submission is from the officer who submits it.");
@@ -245,7 +248,9 @@ public static class EvidenceChainReplay
             Package = package,
             Classification = classification,
             SubmittedBy = submitter,
-            SubmittedAtUtc = e.OccurredAtUtc,
+            // When the server recorded it, not the occurred time an officer may enter: retention clocks count from it (owner,
+            // 9 December 2026, ruling 5).
+            SubmittedAtUtc = e.RecordedAtUtc,
             LastSequence = 1,
             LastOccurredAtUtc = e.OccurredAtUtc,
         };
@@ -261,6 +266,7 @@ public static class EvidenceChainReplay
         RequireFrom(state, e);
         RequireOld(state.Package, e.OldPackage);
         var package = e.NewPackage ?? throw new DomainException("evidence.values", "Record the item's values.");
+        RequireValuesFit(package, state.Classification.RetentionClass);
         return DropOff(state with { Package = package }, e, state.SubmittedBy);
     }
 
@@ -332,6 +338,7 @@ public static class EvidenceChainReplay
         RequireOld(state.Package, e.OldPackage);
         var location = e.To?.Location ?? throw new DomainException("evidence.accept.to", "Accept it into a storage location.");
         var package = e.NewPackage ?? throw new DomainException("evidence.values", "Confirm or correct the item's values.");
+        RequireValuesFit(package, state.Classification.RetentionClass);
         return InStorage(state, location) with { Package = package };
     }
 
@@ -355,6 +362,8 @@ public static class EvidenceChainReplay
             PendingHandOffEventId = null,
             PendingWitnessUserId = null,
             PendingWitnessEventId = null,
+            // What the witness saw was sent back: a witness class's item is submitted again, and witnessed again (D5).
+            IntakeWitnessConfirmedAtUtc = null,
         };
     }
 
@@ -504,12 +513,16 @@ public static class EvidenceChainReplay
         RequireNoMissingReport(state);
         if (state.PendingWitnessEventId is not null)
             throw new DomainException("evidence.recount.pending", "An earlier recount or reseal is waiting for its witness.");
+        // The values are counted under one class: a recount waits for a pending reclassification's answer, and the other way round.
+        if (state.PendingReclassificationEventId is not null)
+            throw new DomainException("evidence.recount.reclassification", "A reclassification is waiting for its answer: recount once it is answered.");
         if (e.WitnessUserId is not { } witness)
             throw new DomainException("evidence.recount.witness", "Name the witness who confirms it.");
         if (witness == e.RecordedByUserId)
             throw new DomainException("evidence.witness.self", "The witness is a second person, not the custodian.");
         RequireOld(state.Package, e.OldPackage);
         var after = e.NewPackage ?? throw new DomainException("evidence.values", "Record the new values.");
+        RequireValuesFit(after, state.Classification.RetentionClass);
         if (after == state.Package)
             throw new DomainException("evidence.recount.same", "Nothing changed.");
         if (e.Kind == EvidenceCustodyKind.Recounted && !after.SameSealAs(state.Package))
@@ -523,13 +536,16 @@ public static class EvidenceChainReplay
     private static EvidenceCustodyState ApplyRecount(EvidenceCustodyState state, EvidenceCustodyEvent recount)
     {
         RequireOld(state.Package, recount.OldPackage);
+        RequireValuesFit(recount.NewPackage!, state.Classification.RetentionClass);
         return state with { Package = recount.NewPackage! };
     }
 
     private static EvidenceCustodyState RequestReclassification(EvidenceCustodyState state, EvidenceCustodyEvent e)
     {
-        if (state.Status is EvidenceStatus.Submitted or EvidenceStatus.Disposed)
-            throw new DomainException("evidence.reclassify.status", "A reclassification is asked for once the item is accepted and until it is disposed of.");
+        if (state.Status is EvidenceStatus.Submitted or EvidenceStatus.Missing or EvidenceStatus.Disposed)
+            throw new DomainException("evidence.reclassify.status",
+                "A reclassification is asked for once the item is accepted, and not while it is missing or once it is disposed of.");
+        RequireNoPendingRecount(state);
         if (state.PendingReclassificationEventId is not null)
             throw new DomainException("evidence.reclassify.pending", "An earlier reclassification is waiting for its answer.");
         RequireReason(e, "Say why it should be reclassified.");
@@ -548,6 +564,10 @@ public static class EvidenceChainReplay
         var request = find(pending) ?? throw new DomainException("evidence.reclassify.nothing", "The request is not in the chain.");
         if (e.RecordedByUserId == request.RecordedByUserId)
             throw new DomainException("evidence.reclassify.own", "Someone other than the person who asked answers a reclassification.");
+        // A missing item takes only Found or a correction: a reclassification waiting when it went missing is answered once found.
+        if (state.Status is EvidenceStatus.Missing or EvidenceStatus.Disposed)
+            throw new DomainException("evidence.reclassify.status", "The item is missing: answer the reclassification once it is found.");
+        RequireNoPendingRecount(state);
 
         var next = state with { PendingReclassificationEventId = null };
         if (e.Kind == EvidenceCustodyKind.ReclassifyRefused)
@@ -645,6 +665,11 @@ public static class EvidenceChainReplay
                 or EvidenceCustodyKind.ReclassifyConfirmed or EvidenceCustodyKind.ReclassifyRefused:
                 throw new DomainException("evidence.correct.confirmed",
                     "What a second person confirmed is not set aside by a correction; record a new act of the same kind.");
+            // The receiver's receipt and the giver's withdrawal are each that person's own act on a hand-off (D7): a custodian
+            // does not undo them. A wrong hand-off is reversed by another hand-off.
+            case EvidenceCustodyKind.Received or EvidenceCustodyKind.Withdrawn:
+                throw new DomainException("evidence.correct.confirmed",
+                    "A receipt or a withdrawal is that person's own act and is not set aside by a correction; record another hand-off.");
             case EvidenceCustodyKind.Recounted or EvidenceCustodyKind.Resealed or EvidenceCustodyKind.ReportedMissing
                 or EvidenceCustodyKind.ReclassifyRequested when answered:
                 throw new DomainException("evidence.correct.confirmed",
@@ -689,6 +714,14 @@ public static class EvidenceChainReplay
         if (state.PendingMissingEventId is not null)
             throw new DomainException("evidence.missing.pending",
                 "It is reported missing, waiting for confirmation: record it found, or have the report corrected.");
+    }
+
+    /// <summary>After acceptance a pending witness is a recount's or a reseal's: the class does not change under it.</summary>
+    private static void RequireNoPendingRecount(EvidenceCustodyState state)
+    {
+        if (state.PendingWitnessEventId is not null)
+            throw new DomainException("evidence.reclassify.recount",
+                "A recount or reseal is waiting for its witness: reclassify once it is confirmed or corrected.");
     }
 
     private static void RequireReason(EvidenceCustodyEvent e, string message)

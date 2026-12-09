@@ -150,6 +150,17 @@ public abstract class EvidenceAppendOnlyScenarios
             copy.Property(nameof(ReportPropertySnapshot.Description)).CurrentValue = "Edited later";
         });
 
+        // Not even beside an event that moves the item's state: what it is stays fixed.
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var shelf = await LocationAsync("SHELF-FIX");
+            db.EvidenceCustodyEvents.Add(item.Move(Place(shelf), new EvidenceAct(Custodian, Start.AddMinutes(40))));
+            db.Entry(item).Property(nameof(EvidenceItem.TagNumber)).CurrentValue = "EV-2026-999998";
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            Assert.Contains("fixed when it is taken in", refusal.Message);
+        }
+
         var (read, _) = await ReadAsync(itemId);
         Assert.Equal(("EV-2026-000001", false, "Cash in an envelope"), (read.TagNumber, read.IsDeleted, read.IntakeCopy.Description));
 
@@ -185,9 +196,12 @@ public abstract class EvidenceAppendOnlyScenarios
             first.EvidenceCustodyEvents.Add(a.Move(Place(shelfB), new EvidenceAct(Custodian, Start.AddMinutes(20))));
             await first.SaveChangesAsync();
 
-            // The second act was built on the same state: its item row's version is stale (D9).
+            // The second act was built on the same state: its item row's version is stale and its event takes a sequence number
+            // already taken (D9). EF writes the event first, so the unique index answers, and the context turns it into the same
+            // conflict as a stale version (AppDbContext.IsCustodySequenceRace).
             second.EvidenceCustodyEvents.Add(b.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(20))));
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+            var conflict = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+            Assert.IsType<DbUpdateException>(conflict.InnerException);
         }
         var (read, chain) = await ReadAsync(itemId);
         Assert.Equal([1, 2, 3], chain.Select(e => e.Sequence));
@@ -342,7 +356,7 @@ public abstract class EvidenceAppendOnlyScenarios
         var locker = await LocationAsync("DROP-X", temporary: true);
 
         // A second active item of the same property item (D1), then another item with the same tag (D3).
-        await AssertRefusedAsync(read.PropertyItemId, "EV-2026-000012");
+        await AssertRefusedAsync(read.PropertyItemId, "EV-2026-000012", "IX_EvidenceItems_AgencyId_PropertyItemId_Active");
         Guid otherProperty;
         await using (var db = CreateContext())
         {
@@ -355,9 +369,9 @@ public abstract class EvidenceAppendOnlyScenarios
             await db.SaveChangesAsync();
             otherProperty = property.Id;
         }
-        await AssertRefusedAsync(otherProperty, "EV-2026-000011");
+        await AssertRefusedAsync(otherProperty, "EV-2026-000011", "IX_EvidenceItems_AgencyId_TagNumber");
 
-        async Task AssertRefusedAsync(Guid propertyItemId, string tag)
+        async Task AssertRefusedAsync(Guid propertyItemId, string tag, string index)
         {
             await using var db = CreateContext();
             var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Arrest,
@@ -365,11 +379,25 @@ public abstract class EvidenceAppendOnlyScenarios
                 EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
             db.EvidenceItems.Add(second.Item);
             db.EvidenceCustodyEvents.Add(second.Submitted);
-            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            var refusal = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.True(ViolatesIndex(refusal, index), $"Expected {index} to refuse it: {refusal.InnerException?.Message}");
         }
     }
 
     protected abstract AppDbContext CreateContext(ITenantProvider tenant);
+
+    /// <summary>Which unique index refused a save: PostgreSQL names it; SQLite names its columns.</summary>
+    private static bool ViolatesIndex(DbUpdateException refusal, string index) => refusal.InnerException switch
+    {
+        Npgsql.PostgresException pg => pg.ConstraintName == index,
+        SqliteException lite => index switch
+        {
+            "IX_EvidenceItems_AgencyId_TagNumber" => lite.Message.Contains("EvidenceItems.AgencyId, EvidenceItems.TagNumber"),
+            "IX_EvidenceItems_AgencyId_PropertyItemId_Active" => lite.Message.Contains("EvidenceItems.AgencyId, EvidenceItems.PropertyItemId"),
+            _ => false,
+        },
+        _ => false,
+    };
 
     /// <summary>A signed-in user of <paramref name="agency"/>: the agency filter applies only to a save or read with one.</summary>
     private sealed class SignedIn(Guid jurisdiction, Guid agency) : ITenantProvider

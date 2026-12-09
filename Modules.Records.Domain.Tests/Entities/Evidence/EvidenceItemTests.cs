@@ -336,6 +336,26 @@ public sealed class EvidenceItemTests
     }
 
     [Fact]
+    public void A_rejected_witnessed_submission_is_witnessed_again_before_it_is_accepted()
+    {
+        var h = new Harness(witness: Witness);
+        h.Do(i => i.ConfirmWitness(h.Chain[0], h.By(Witness)));
+        h.Do(i => i.Reject(h.By(Custodian, "Recount the cash")));
+        Assert.Null(h.Item.IntakeWitnessConfirmedAtUtc);
+        h.Refused("evidence.accept.witness", i => i.Accept(ShelfA, i.Package, true, h.By(Custodian)));
+    }
+
+    [Fact]
+    public void The_submitted_time_is_when_the_server_recorded_it_not_an_entered_time()
+    {
+        var recorded = Start.AddHours(2);
+        var (item, submitted) = EvidenceItem.TakeIn(Intake(), EvidenceDropOff.IntoLocation(DropLocker), null,
+            new EvidenceAct(Officer, recorded, OccurredAtUtc: Start, Reason: "Entered after the scene"));
+        Assert.Equal((Start, recorded, true), (submitted.OccurredAtUtc, submitted.RecordedAtUtc, submitted.IsLateEntry));
+        Assert.Equal(recorded, item.SubmittedAtUtc);
+    }
+
+    [Fact]
     public void A_rejected_item_with_no_witness_may_be_accepted_from_the_submitter_in_person()
     {
         var h = new Harness();
@@ -460,7 +480,7 @@ public sealed class EvidenceItemTests
         [Place.InTransit] = [Act.Receive, Act.Withdraw, Act.Extend, Act.RequestReclassification, Act.ReportMissing],
         [Place.WithUser] = [Act.HandOverToUser, Act.HandOverToParty, Act.CheckIn, Act.Extend, Act.Recount, Act.Reseal, Act.RequestReclassification, Act.ReportMissing],
         [Place.WithParty] = [Act.ReturnFromParty, Act.CheckIn, Act.Extend, Act.RequestReclassification, Act.ReportMissing],
-        [Place.Missing] = [Act.RequestReclassification, Act.Found],
+        [Place.Missing] = [Act.Found],
     };
 
     public static TheoryData<Place, Act> EveryActFromEveryStatus()
@@ -580,6 +600,38 @@ public sealed class EvidenceItemTests
     }
 
     [Fact]
+    public void Values_are_counted_under_one_class_a_recount_and_a_reclassification_wait_for_each_other()
+    {
+        var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs)).Accepted();
+        var recount = drugs.Do(i => i.Recount(i.Package with { GrossWeight = 6m, WeightUnit = "g" }, Witness, drugs.By(Custodian)));
+        drugs.Refused("evidence.reclassify.recount", i => i.RequestReclassification(i.Classification with { RetentionClass = EvidenceRetentionClasses.General },
+            NoStateRules, drugs.By(Custodian2, "Not drugs")));
+        drugs.Do(i => i.ConfirmWitness(recount, drugs.By(Witness)));
+
+        var other = new Harness(Intake(EvidenceRetentionClasses.Drugs)).Accepted();
+        var request = other.Do(i => i.RequestReclassification(i.Classification with { CategoryCode = "Paraphernalia" }, NoStateRules,
+            other.By(Custodian, "Recategorize")));
+        other.Refused("evidence.recount.reclassification", i => i.Recount(i.Package with { GrossWeight = 6m, WeightUnit = "g" }, Witness, other.By(Custodian)));
+        other.Do(i => i.ConfirmReclassification(request, other.By(Approver)));
+        other.Do(i => i.Recount(i.Package with { GrossWeight = 6m, WeightUnit = "g" }, Witness, other.By(Custodian)));
+    }
+
+    [Fact]
+    public void A_missing_item_is_not_reclassified_and_a_request_made_before_waits_until_it_is_found()
+    {
+        var h = new Harness().Accepted();
+        var request = h.Do(i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules, h.By(Custodian, "Recategorize")));
+        var report = h.Do(i => i.ReportMissing(h.By(Custodian, "Gone")));
+        h.Do(i => i.ConfirmMissing(report, h.By(Approver)));
+
+        h.Refused("evidence.reclassify.status", i => i.ConfirmReclassification(request, h.By(Approver)));
+        h.Refused("evidence.reclassify.status", i => i.RefuseReclassification(request, h.By(Approver, "No")));
+        h.Do(i => i.Found(ShelfA, h.By(Custodian)));
+        h.Do(i => i.ConfirmReclassification(request, h.By(Approver)));
+        Assert.Equal("Other", h.Item.CategoryCode);
+    }
+
+    [Fact]
     public void Reclassification_is_asked_for_only_after_acceptance()
     {
         var h = new Harness();
@@ -686,6 +738,20 @@ public sealed class EvidenceItemTests
 
         foreach (var e in new[] { recount, confirmation, request, reclassified, report, missing })
             h.Refused("evidence.correct.confirmed", i => i.Correct(h.Chain, e.Id, null, null, h.By(Custodian2, "Undo")));
+    }
+
+    [Fact]
+    public void A_receipt_or_a_withdrawal_is_that_persons_own_act_and_is_not_corrected_away()
+    {
+        var h = new Harness().WithDetective();
+        var received = h.Last;
+        h.Do(i => i.ExtendCheckout(Due.AddDays(3), h.By(Custodian)));
+        h.Refused("evidence.correct.confirmed", i => i.Correct(h.Chain, received.Id, null, null, h.By(Custodian2, "Never received")));
+
+        var g = new Harness().InTransitToDetective();
+        var handOff = g.Last;
+        var withdrawn = g.Do(i => i.Withdraw(handOff, g.By(Custodian)));
+        g.Refused("evidence.correct.confirmed", i => i.Correct(g.Chain, withdrawn.Id, null, null, g.By(Custodian2, "Undo the withdrawal")));
     }
 
     [Fact]
@@ -906,6 +972,9 @@ public sealed class EvidenceItemTests
         var other = new Harness();
         var mixed = EvidenceChainReplay.Replay([h.Chain[0], other.Chain[0] ]);
         Assert.False(mixed.Succeeded);
+
+        var twice = EvidenceChainReplay.Replay([h.Chain[0], h.Chain[1], h.Chain[1]]);
+        Assert.Equal("evidence.chain.duplicate", twice.Code);
     }
 }
 

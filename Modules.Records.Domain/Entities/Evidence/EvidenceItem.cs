@@ -117,6 +117,7 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     /// <summary>The submitter's name and badge or staff number as the submission recorded them.</summary>
     public string SubmittedByName { get; private set; } = string.Empty;
     public string? SubmittedByNumber { get; private set; }
+    /// <summary>When the server recorded the submission (never an entered occurred time): retention clocks count from it (owner, 9 December 2026).</summary>
     public DateTime SubmittedAtUtc { get; private set; }
     public Guid? IntakeWitnessUserId { get; private set; }
     public DateTime? IntakeWitnessConfirmedAtUtc { get; private set; }
@@ -650,6 +651,8 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
                 throw new DomainException("evidence.location.inactive", "That location is no longer in use.");
             if (!place.IsTemporary)
                 throw new DomainException("evidence.submit.storage", "Officers submit into a temporary location, such as a drop locker.");
+            if (string.IsNullOrWhiteSpace(place.Path) || place.Path.Length > EvidenceCustodyEvent.PathMaxLength)
+                throw new DomainException("evidence.location.path", "Name the location with its path.");
             return EvidenceEndpoint.At(place);
         }
         if (dropOff.Custodian is { } custodian)
