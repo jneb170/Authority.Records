@@ -278,8 +278,9 @@
 
     // Classic B0, D19: the session's agency is shared with the React app and every other tab. Before each navigation in the
     // circuit, if the session works in another agency than this page (or in none now) and no page is editing, the page
-    // loads from the server instead, in the session's agency. A page that holds the selection lock keeps the agency it shows
-    // until a later navigation, so what it saves is where its header says.
+    // loads from the server instead, in the session's agency. A page that holds the selection lock keeps the agency it shows,
+    // so what it saves is where its header says: the navigation that leaves it (a save, a cancel) is not checked, as the
+    // lock goes only with the page, and the one after it is.
     private async ValueTask FollowSessionAgencyAsync(LocationChangingContext context)
     {
         // This layout's own load from the server, passing through: let go, once. (A link the user follows is never that load.)

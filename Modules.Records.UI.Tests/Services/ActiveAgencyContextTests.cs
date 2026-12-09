@@ -128,6 +128,7 @@ public sealed class ActiveAgencyContextTests(ApiTestHost host) : IClassFixture<A
             Assert.Equal(sessionId, r.SessionId);
             Assert.Equal(AuditSources.Web, r.Source);
             Assert.Equal(ActiveAgencySwitcher.SwitchStep, r.EventType);
+            Assert.Equal(CircuitAddress, r.ClientAddress);
         });
 
         // The agency already active writes nothing; nor does a choice while a page holds the selection lock.
@@ -199,6 +200,33 @@ public sealed class ActiveAgencyContextTests(ApiTestHost host) : IClassFixture<A
         await endedContext.EnsureLoadedAsync();
         Assert.Equal(Guid.Empty, endedContext.ActiveAgencyId);
         Assert.Empty(endedContext.AvailableAgencies);
+    }
+
+    [Fact]
+    public async Task A_circuit_whose_account_may_work_in_no_agency_now_works_in_none()
+    {
+        var f = await TwoAgencyAccountAsync();
+        using var client = await host.SignedInAsync(f.Account);
+        var sessionId = await SessionIdAsync(f.Account);
+        await using var circuit = await CircuitAsync(f.Account, sessionId);
+        var context = circuit.ServiceProvider.GetRequiredService<IActiveAgencyContext>();
+        await context.EnsureLoadedAsync();
+        Assert.Equal(f.Home, context.ActiveAgencyId);
+
+        // Both its agencies are deactivated (no security stamp changes, so the session stays open).
+        await host.SetAgencyActiveAsync(f.Home, false);
+        await host.SetAgencyActiveAsync(f.Other, false);
+        await host.ForgetCachedSessionAsync(sessionId);
+
+        // The open circuit finds out at its next navigation, and the page loaded again works nowhere and offers nothing.
+        Assert.False(await context.MatchesSessionAsync());
+        await using var again = await CircuitAsync(f.Account, sessionId);
+        var reloaded = again.ServiceProvider.GetRequiredService<IActiveAgencyContext>();
+        await reloaded.EnsureLoadedAsync();
+        Assert.Equal(Guid.Empty, reloaded.ActiveAgencyId);
+        Assert.False(reloaded.HasSelectedAgency);
+        Assert.Empty(reloaded.AvailableAgencies);
+        Assert.Equal(Guid.Empty, again.ServiceProvider.GetRequiredService<ITenantProvider>().GetAgencyId());
     }
 
     [Fact]
