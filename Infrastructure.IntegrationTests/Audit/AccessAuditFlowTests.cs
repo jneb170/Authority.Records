@@ -200,7 +200,8 @@ public sealed class AccessAuditFlowTests : IDisposable
         await using var command = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Command);
         await using var manager = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Admin);
 
-        await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789")));
+        await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789",
+            FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15))));
         var commandSees = await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
         var reads = await AccessRowsAsync(AuditCategories.AuditRead);
         var managerSees = await SendWith(manager, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
@@ -212,6 +213,66 @@ public sealed class AccessAuditFlowTests : IDisposable
         Assert.Contains(nameof(AuditKind.AuditRead), managerSees.AvailableActionTypes);
         // Free text typed into the log's search is never kept.
         Assert.All(reads, r => Assert.DoesNotContain("6789", r.Payload));
+    }
+
+    [Fact]
+    public async Task An_identifier_lookup_finds_a_row_made_under_any_readable_key_and_looks_nothing_up_when_none_can_be_read()
+    {
+        // Roadmap 1.4 PR 6b2: a configured identifier key set over a generated one leaves two readable keys, the current
+        // first; a row holding either token is found, in its payload or its message, and a row holding another is not.
+        const string current = "idt-bbbbbbbb-cccccccccccccccccccccccc";
+        const string earlier = "idt-dddddddd-ffffffffffffffffffffffff";
+        const string other = "idt-gggggggg-hhhhhhhhhhhhhhhhhhhhhhhh";
+        AuditLogReadModel Row(string payload, string message) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = nameof(AuditKind.Search),
+            ActionType = nameof(AuditKind.Search),
+            EventType = "AccessAuditFlowTests",
+            Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Source = AuditSources.Web,
+            Message = message,
+            Payload = payload,
+        }, userDisplayName: null);
+        var underEarlier = Row($"{{\"Ssn\":\"{earlier}\"}}", "Searched names.");
+        var underCurrent = Row("{}", $"Reopened. Reason: caller gave [SSN:{current}].");
+        var another = Row($"{{\"Ssn\":\"{other}\"}}", "Searched names.");
+        await using (var db = Db())
+        {
+            db.AuditLogReadModels.AddRange(underEarlier, underCurrent, another);
+            await db.SaveChangesAsync();
+        }
+
+        var lookup = new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+            IdentifierKind: nameof(AuditIdentifier.SocialSecurityNumber), Identifier: "123-45-6789", PageSize: 200));
+        await using (var command = Build(services =>
+                     {
+                         services.AddScoped<IUserLookupService, NoUserNames>();
+                         services.AddSingleton<IAuditIdentifierTokenLookup>(new FixedTokens([current, earlier]));
+                     }, RoleNames.Command))
+        {
+            var found = (await SendWith(command, lookup)).Items.Select(i => i.Id).ToHashSet();
+            Assert.Contains(underEarlier.Id, found);
+            Assert.Contains(underCurrent.Id, found);
+            Assert.DoesNotContain(another.Id, found);
+        }
+
+        // No readable key, no token: nothing is looked up, rather than every row or none being answered as found.
+        await using var keyless = Build(services =>
+        {
+            services.AddScoped<IUserLookupService, NoUserNames>();
+            services.AddSingleton<IAuditIdentifierTokenLookup>(new FixedTokens([]));
+        }, RoleNames.Command);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendWith(keyless, lookup));
+    }
+
+    private sealed class FixedTokens(IReadOnlyList<string> tokens) : IAuditIdentifierTokenLookup
+    {
+        public Task<IReadOnlyList<string>> TokensForAsync(AuditIdentifier identifier, string value, CancellationToken cancellationToken) =>
+            Task.FromResult(tokens);
     }
 
     [Fact]

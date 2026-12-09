@@ -1,4 +1,5 @@
 @inject IAgencyClock Clock
+@using Modules.Records.Application.Abstractions.Audit
 @using Modules.Records.Application.Admin.Queries.GetAuditLogs
 @using Modules.Records.Domain.Abstractions
 @using Modules.Records.UI.Services
@@ -111,9 +112,43 @@
                     <input id="@($"{_uid}-to")" class="form-control form-control-sm" type="datetime-local" @bind="_toLocal" />
                 </div>
                 <div class="col-sm-6 col-lg-@(IsSuperView ? "3" : "6")">
-                    <label for="@($"{_uid}-search")" class="form-label mb-1">Search</label>
-                    <input id="@($"{_uid}-search")" class="form-control form-control-sm" @bind="_searchText" placeholder="Message, event type, payload..." />
+                    <label for="@($"{_uid}-search")" class="form-label mb-1">Message contains</label>
+                    <input id="@($"{_uid}-search")" class="form-control form-control-sm" @bind="_searchText"
+                           maxlength="@AuditLogSearchRequestValidator.MaxSearchTextLength"
+                           aria-describedby="@($"{_uid}-search-help")" />
+                    <div id="@($"{_uid}-search-help")" class="form-text">
+                        Needs From and To, at most @AuditLogSearchRequestValidator.MaxTextSearchDays days apart.
+                    </div>
                 </div>
+                @if (!IsSuperView)
+                {
+                    @* The identifier lookup (roadmap 1.4 PR 6b2): sent in the request over the circuit, never in the address; the
+                       search's own audit row keeps its token, never the value. Limited per user and hour by the agency. *@
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="@($"{_uid}-identifier-kind")" class="form-label mb-1">Look up an identifier</label>
+                        <select id="@($"{_uid}-identifier-kind")" class="form-select form-select-sm" @bind="_identifierKind"
+                                @bind:after="OnIdentifierKindChanged">
+                            <option value="">None</option>
+                            @foreach (var (kind, label) in IdentifierKinds)
+                            {
+                                <option value="@kind">@label</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label for="@($"{_uid}-identifier")" class="form-label mb-1">Identifier</label>
+                        <input id="@($"{_uid}-identifier")" class="form-control form-control-sm"
+                               type="@(_identifierKind == nameof(AuditIdentifier.DateOfBirth) ? "date" : "text")"
+                               autocomplete="off" spellcheck="false" maxlength="@AuditIdentifierLookups.MaxLength"
+                               disabled="@string.IsNullOrEmpty(_identifierKind)"
+                               @bind="_identifier" aria-describedby="@($"{_uid}-identifier-help")" />
+                        <div id="@($"{_uid}-identifier-help")" class="form-text">
+                            Finds the entries that hold it: who searched for it, and records that held it (Show turns to
+                            Everything). A few different ones an hour, as the agency allows (it may switch the lookup off);
+                            each lookup is recorded.
+                        </div>
+                    </div>
+                }
             </div>
 
             <div class="list-filter-actions">
@@ -323,6 +358,8 @@ else if (_result is not null)
     private DateTime? _fromLocal;
     private DateTime? _toLocal;
     private string _searchText = string.Empty;
+    private string _identifierKind = string.Empty;
+    private string _identifier = string.Empty;
     private string _scope = AuditLogScopes.All;
     private string _selectedJurisdictionIdText = string.Empty;
     private string _sortField = AuditLogSortFields.OccurredOnUtc;
@@ -380,6 +417,36 @@ else if (_result is not null)
         _actionType = string.Empty;
     }
 
+    // A value typed for one kind (a date for a date of birth) means nothing for another. Who searched for an identifier are
+    // access entries, and the page shows changes by default: a lookup shows every kind unless another is chosen.
+    private void OnIdentifierKindChanged()
+    {
+        _identifier = string.Empty;
+        if (!string.IsNullOrEmpty(_identifierKind) && _category == AuditLogCategoryFilters.Changes)
+        {
+            _category = string.Empty;
+            OnCategoryChanged();
+        }
+    }
+
+    private static readonly IReadOnlyList<(string Kind, string Label)> IdentifierKinds = AuditIdentifierLookups.Kinds
+        .Select(kind => (kind.ToString(), kind switch
+        {
+            AuditIdentifier.SocialSecurityNumber => "SSN",
+            AuditIdentifier.DriversLicenseNumber => "Driver's license number",
+            AuditIdentifier.StateIdNumber => "State ID number",
+            AuditIdentifier.FbiNumber => "FBI number",
+            AuditIdentifier.MiscellaneousNumber => "Miscellaneous number (MNU)",
+            AuditIdentifier.DateOfBirth => "Date of birth",
+            AuditIdentifier.Phone => "Phone number",
+            AuditIdentifier.Email => "Email address",
+            AuditIdentifier.PlateNumber => "License plate",
+            AuditIdentifier.SerialNumber => "Serial number or VIN",
+            AuditIdentifier.CourtDocumentNumber => "Warrant or court document number",
+            _ => kind.ToString(),
+        }))
+        .ToList();
+
     private async Task ClearFiltersAsync()
     {
         _category = AuditLogCategoryFilters.Changes;
@@ -391,6 +458,8 @@ else if (_result is not null)
         _fromLocal = null;
         _toLocal = null;
         _searchText = string.Empty;
+        _identifierKind = string.Empty;
+        _identifier = string.Empty;
         _selectedJurisdictionIdText = string.Empty;
         _scope = IsSuperView ? AuditLogScopes.All : AuditLogScopes.Jurisdiction;
         _sortField = AuditLogSortFields.OccurredOnUtc;
@@ -455,7 +524,10 @@ else if (_result is not null)
                 Scope: IsSuperView ? _scope : AuditLogScopes.Jurisdiction,
                 JurisdictionId: IsSuperView && _scope == AuditLogScopes.Jurisdiction
                     ? ParseGuid(_selectedJurisdictionIdText)
-                    : null);
+                    : null,
+                // A kind chosen with no value yet is not a lookup: the other filters, sorting and paging still run.
+                IdentifierKind: IsSuperView || string.IsNullOrWhiteSpace(_identifier) ? null : NullIfEmpty(_identifierKind),
+                Identifier: IsSuperView || string.IsNullOrEmpty(_identifierKind) ? null : NullIfEmpty(_identifier));
 
             _result = IsSuperView
                 ? await AdminService.GetSuperAuditLogsAsync(request)

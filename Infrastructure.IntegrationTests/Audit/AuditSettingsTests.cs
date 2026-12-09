@@ -202,7 +202,14 @@ public sealed class AuditSettingsTests : IDisposable
         // audit-read row only audit managers see.
         foreach (var key in AuditSettings.Keys)
         {
-            var set = await Assert.ThrowsAsync<ValidationException>(() => Send(_admin, new SetAgencyConfigurationCommand(key, key == ConfigurationKeys.AuditAccessRetentionDays ? "400" : "true")));
+            // A value the setting takes, so the refusal is the only error.
+            var value = key switch
+            {
+                ConfigurationKeys.AuditAccessRetentionDays => "400",
+                ConfigurationKeys.AuditIdentifierLookupsPerHour => "5",
+                _ => "true",
+            };
+            var set = await Assert.ThrowsAsync<ValidationException>(() => Send(_admin, new SetAgencyConfigurationCommand(key, value)));
             Assert.Contains("audit setting", Assert.Single(set.Errors).ErrorMessage);
             await Assert.ThrowsAsync<ValidationException>(() => Send(_admin, new ResetAgencySettingCommand(key)));
             await Assert.ThrowsAsync<ValidationException>(() => Send(_admin, new DeleteAgencyConfigurationCommand(key)));

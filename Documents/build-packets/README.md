@@ -94,7 +94,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.4 PR 6c, 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
-  cleanup A, web-citations PR 5. 1.4 PR 6b2 with the owner's yes.
+  cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
@@ -147,7 +147,7 @@ Counts are packets whose "Files" list names the file.
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal) |
 | `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #619, in flight |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 28 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a |
-| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.4 PR 6b2; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
+| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 26 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
 | `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 5 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7; 1.3R PR 3a |
@@ -160,7 +160,7 @@ Counts are packets whose "Files" list names the file.
 
 Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
-**audit** (1.4 PR 6c and 6b2; 1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
+**audit** (1.4 PR 6c; 1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
 **leftovers** (1.25, 1.9 PR 7, web-citations, #134). Two PRs with a records migration can still run side
 by side: the second to merge regenerates its migration (runbook, "Migrations", "Regenerating a migration").
@@ -188,17 +188,15 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
 - **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
-- **1.4 PR 6b2:** the PR itself is a proposal.
 - **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
   differ (the specification's open question 5).
 
 ### 1.4 Complete audit
 
-Spec `Documents/specs/1.4-complete-audit.md`. PR 6b merged as #618 on 9 December; both packets build on it. PR 6b2 is a proposal that waits for the owner.
+Spec `Documents/specs/1.4-complete-audit.md`. PR 6b merged as #618 on 9 December. PR 6b2 was approved by the owner on 9 December and built in #622, which deleted its packet.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.4-pr6b2](1.4-pr6b2.md) | the identifier lookup and the free-text rule | M | Opus `xhigh` |  | the owner's yes |
 | [1.4-pr6c](1.4-pr6c.md) | the Blazor viewer | M | Opus `xhigh` |  | nothing unmerged |
 
 ### 1.10N NIBRS property segment

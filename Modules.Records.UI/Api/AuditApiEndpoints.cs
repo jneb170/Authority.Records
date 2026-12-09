@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert;
 using Modules.Records.Application.Admin.Commands.SetAuditSettings;
@@ -34,10 +35,13 @@ namespace Modules.Records.UI.Api;
 /// them apart. A reason out of bounds, an alert already acknowledged or one whose break's record does not check out is a 400.
 /// A read (the status, the settings) whose audit row cannot be written is a 503 <c>audit-unavailable</c> and shows nothing;
 /// so is an acknowledgement whose own entry cannot be written, and nothing is acknowledged. A verification and a settings
-/// change are commands, as the pipeline classifies them: their row failing is logged, and they answer as they would.</para>
+/// change are commands, as the pipeline classifies them: their row failing is logged, and they answer as they would. An
+/// identifier lookup past the agency's hourly limit for each user, or with the lookup switched off, is a 429
+/// <c>audit-lookup-limit</c> (roadmap 1.4 PR 6b2), recorded like any other refusal.</para>
 /// <para><b>Contracts.</b> The bodies live here, as the other areas added since 1.18 keep theirs. The reason travels only in a
 /// body, and it is kept (in the trail and the accounts database) with an SSN- or phone-shaped number typed into it replaced
-/// by its token; anything else typed into it is kept as typed.</para>
+/// by its token; anything else typed into it is kept as typed. A search's identifier travels only in its body too, and is
+/// kept only as its token; its message text is not kept at all.</para>
 /// </remarks>
 public static class AuditApiEndpoints
 {
@@ -99,7 +103,19 @@ public static class AuditApiEndpoints
                 + "caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType "
                 + "(given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, "
                 + "ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from "
-                + "an arrest of the same number). page is from 1 (past the "
+                + "an arrest of the same number). messageContains is text the entry's message contains, in any letter case "
+                + "(never its payload), and needs from and to at most " + AuditLogSearchRequestValidator.MaxTextSearchDays
+                + " days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of "
+                + string.Join(", ", AuditIdentifierLookups.Kinds) + "; a date of birth as yyyy-MM-dd) finds the entries "
+                + "holding that identifier's token: the searches that asked for it, the records' details that held it, the "
+                + "reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching "
+                + "entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels "
+                + "only in this body; the entry this search writes holds its "
+                + "token, never the value. Each user may look up " + ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour
+                + " different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the "
+                + "same identifier again within its hour (the next page, another filter) is not counted again. Past the limit "
+                + "the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still "
+                + "recorded. page is from 1 (past the "
                 + "last, the last), pageSize from 1 to " + ListPaging.MaxPageSize + " (default " + ListPaging.DefaultPageSize
                 + "), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending "
                 + "true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how "
@@ -128,7 +144,10 @@ public static class AuditApiEndpoints
                 + "a shorter one at least 30 days after it is "
                 + "saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). "
                 + "recordReferenceReads also records successful "
-                + "reference reads. Each change is recorded in the audit log, shown only to audit managers.");
+                + "reference reads. identifierLookupsPerHour is how many different identifiers each user may look up in an hour "
+                + $"(POST /audit/entries/search with identifier), from {ConfigurationKeys.MinAuditIdentifierLookupsPerHour} (the "
+                + $"lookup is off) to {ConfigurationKeys.MaxAuditIdentifierLookupsPerHour} (errors.IdentifierLookupsPerHour), "
+                + "applied from the next lookup. Each change is recorded in the audit log, shown only to audit managers.");
 
         return audit;
     }
@@ -140,13 +159,15 @@ public static class AuditApiEndpoints
     }
 
     private static Task<AuditSettings> SetSettingsAsync(SetAuditSettingsBody body, ISender sender, CancellationToken ct) =>
-        sender.Send(new SetAuditSettingsCommand(body.AccessRetentionDays, body.PurgeSuspended, body.RecordReferenceReads), ct);
+        sender.Send(new SetAuditSettingsCommand(body.AccessRetentionDays, body.PurgeSuspended, body.RecordReferenceReads,
+            body.IdentifierLookupsPerHour), ct);
 }
 
 /// <summary>
-/// The body of <c>POST /audit/entries/search</c> (roadmap 1.4 PR 6b): the Logs page's filters, each optional. It names no
-/// jurisdiction or scope: the search reads the caller's own agency, as the page does. The page's free-text box is not here:
-/// its rule for the API (the message only, within a range of dates) comes with the viewer (PR 6c).
+/// The body of <c>POST /audit/entries/search</c> (roadmap 1.4 PR 6b and 6b2): the Logs page's filters, each optional. It names
+/// no jurisdiction or scope: the search reads the caller's own agency, as the page does. <c>MessageContains</c> is the page's
+/// search box (the message only, within at most 31 days), and <c>Identifier</c> with <c>IdentifierKind</c> its identifier
+/// lookup, which only a body carries.
 /// </summary>
 public sealed record SearchAuditEntriesBody(
     string? Category = null,
@@ -166,7 +187,10 @@ public sealed record SearchAuditEntriesBody(
     int? Page = null,
     int? PageSize = null,
     string? Sort = null,
-    bool? Descending = null)
+    bool? Descending = null,
+    string? MessageContains = null,
+    string? IdentifierKind = null,
+    string? Identifier = null)
 {
     public GetJurisdictionAuditLogsQuery ToQuery() => new(new AuditLogSearchRequest(
         Severity: Severity,
@@ -187,7 +211,10 @@ public sealed record SearchAuditEntriesBody(
         SubjectRecordType: SubjectRecordType,
         SessionId: SessionId,
         CorrelationId: CorrelationId,
-        ClientAddress: ClientAddress));
+        ClientAddress: ClientAddress,
+        SearchText: MessageContains,
+        IdentifierKind: IdentifierKind,
+        Identifier: Identifier));
 }
 
 /// <summary>The body of <c>POST /audit/alerts/{id}/acknowledgements</c>: why the alert is acknowledged (10 to 500 characters).</summary>
@@ -197,4 +224,9 @@ public sealed record AcknowledgeAuditAlertBody(string? Reason);
 /// <param name="AccessRetentionDays">How many days the agency's access entries are kept.</param>
 /// <param name="PurgeSuspended">While true, none of the agency's access entries is removed.</param>
 /// <param name="RecordReferenceReads">Whether successful reference reads are recorded as well.</param>
-public sealed record SetAuditSettingsBody(int? AccessRetentionDays = null, bool? PurgeSuspended = null, bool? RecordReferenceReads = null);
+/// <param name="IdentifierLookupsPerHour">How many different identifiers each user may look up in an hour; 0 turns the lookup off.</param>
+public sealed record SetAuditSettingsBody(
+    int? AccessRetentionDays = null,
+    bool? PurgeSuspended = null,
+    bool? RecordReferenceReads = null,
+    int? IdentifierLookupsPerHour = null);

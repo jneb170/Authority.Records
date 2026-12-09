@@ -1776,6 +1776,30 @@ public static class SettingsCatalog
             Permission = Modules.Records.Application.Abstractions.Permissions.AuditManage,
             Scope = SettingScope.Audit,
         },
+        new()
+        {
+            Key = ConfigurationKeys.AuditIdentifierLookupsPerHour,
+            Area = SettingAreas.Audit,
+            Title = "Identifier lookups per hour",
+            Description = "How many different identifiers (an SSN, a licence, a phone number, a date of birth...) each user may look " +
+                          "up in the audit log in an hour, to find who searched for or recorded it. Each lookup tests the value " +
+                          "against the whole log, so the limit keeps anyone from trying guesses at a number with few possible " +
+                          "values. Looking up the same identifier again within the hour (the next page, another filter) does not " +
+                          "count again. Every lookup is recorded in the audit log, with the identifier's token, never the " +
+                          $"identifier. From {ConfigurationKeys.MinAuditIdentifierLookupsPerHour} (the lookup is off) to " +
+                          $"{ConfigurationKeys.MaxAuditIdentifierLookupsPerHour}; {ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour} " +
+                          "by default. A change applies from the next lookup.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAuditIdentifierLookupsPerHour,
+            Maximum = ConfigurationKeys.MaxAuditIdentifierLookupsPerHour,
+            DefaultFor = _ => ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAuditIdentifierLookupsPerHour, ConfigurationKeys.MaxAuditIdentifierLookupsPerHour,
+                $"AuditIdentifierLookupsPerHour must be a whole number from {ConfigurationKeys.MinAuditIdentifierLookupsPerHour} " +
+                $"to {ConfigurationKeys.MaxAuditIdentifierLookupsPerHour}."),
+            Permission = Modules.Records.Application.Abstractions.Permissions.AuditManage,
+            Scope = SettingScope.Audit,
+        },
 
         // ---- System: written by the application, never by an administrator ----
         new()

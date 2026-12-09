@@ -267,6 +267,20 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
                      (new { recordNumber = 0 }, "Request.RecordNumber"),
                      (new { sessionId = new string('a', 65) }, "Request.SessionId"),
                      (new { from = DateTimeOffset.UtcNow, to = DateTimeOffset.UtcNow.AddDays(-1) }, "Request.ToUtc"),
+                     // Roadmap 1.4 PR 6b2: the message only, within at most 31 days, both ends given.
+                     (new { messageContains = "reason" }, "Request.SearchText"),
+                     (new { messageContains = "reason", from = DateTimeOffset.UtcNow.AddDays(-1) }, "Request.SearchText"),
+                     (new { messageContains = "reason", from = DateTimeOffset.UtcNow.AddDays(-32), to = DateTimeOffset.UtcNow }, "Request.SearchText"),
+                     (new { messageContains = new string('a', 513), from = DateTimeOffset.UtcNow.AddDays(-1), to = DateTimeOffset.UtcNow }, "Request.SearchText"),
+                     // The identifier lookup: a kind it takes, by name, given with the value; never a user name.
+                     (new { identifierKind = "UserName", identifier = "someone" }, "Request.IdentifierKind"),
+                     (new { identifierKind = "None", identifier = "someone" }, "Request.IdentifierKind"),
+                     (new { identifierKind = "1", identifier = "123456789" }, "Request.IdentifierKind"),
+                     (new { identifier = "123456789" }, "Request.IdentifierKind"),
+                     (new { identifierKind = "SocialSecurityNumber" }, "Request.Identifier"),
+                     (new { identifierKind = "SocialSecurityNumber", identifier = "--" }, "Request.Identifier"),
+                     (new { identifierKind = "SocialSecurityNumber", identifier = new string('1', 101) }, "Request.Identifier"),
+                     (new { identifierKind = "DateOfBirth", identifier = "01/02/1980" }, "Request.Identifier"),
                  })
         {
             var problem = await Problem.ReadAsync(await client.PostAsync(Search, body), HttpStatusCode.BadRequest);
@@ -292,5 +306,171 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         using var commandClient = await host.SignedInAsync(command);
         var response = await commandClient.SendAsync(HttpMethod.Post, Search, new { }, withToken: false);
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+    }
+
+    // ---- Roadmap 1.4 PR 6b2: the identifier lookup and the message search ----
+
+    private static string NewSsn() => Random.Shared.NextInt64(100_000_000, 999_999_999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task<string> SsnTokenAsync(string ssn) =>
+        Assert.Single(await host.Services.GetRequiredService<IAuditIdentifierTokenLookup>()
+            .TokensForAsync(AuditIdentifier.SocialSecurityNumber, ssn, CancellationToken.None));
+
+    /// <summary>The criteria of the audit reads <paramref name="userId"/> made that looked an identifier up, newest first.</summary>
+    private async Task<List<(Modules.Records.Application.ReadModels.AuditLogReadModel Row, JsonElement Request)>> LookupsByAsync(Guid userId) =>
+        (await host.AuditRowsForAsync(userId))
+            .Where(r => r.Category == AuditCategories.AuditRead && r.RequestName == "GetJurisdictionAuditLogsQuery")
+            .Select(r => (Row: r, Payload: JsonDocument.Parse(r.Payload).RootElement))
+            // A refusal keeps the criteria beside its error codes.
+            .Select(r => (r.Row, Request: (r.Payload.TryGetProperty("Criteria", out var criteria) ? criteria : r.Payload).GetProperty("Request")))
+            .Where(r => r.Request.TryGetProperty("IdentifierKind", out _))
+            .OrderByDescending(r => r.Row.OccurredOnUtc)
+            .ToList();
+
+    [Fact]
+    public async Task AnIdentifierLookup_FindsTheEntriesHoldingItsToken_AndItsOwnEntryKeepsTheTokenUnderItsKind_NeverTheValue()
+    {
+        var agency = Guid.NewGuid();
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+        using var adminClient = await host.SignedInAsync(admin);
+        var ssn = NewSsn();
+        var token = await SsnTokenAsync(ssn);
+        var other = await SsnTokenAsync(NewSsn());
+
+        // A search whose criteria held it, a change whose typed reason held it, one holding another number, and another
+        // agency's search holding it.
+        var searched = Guid.NewGuid();
+        var reasoned = Guid.NewGuid();
+        await WriteAsync(Entry(AuditKind.Search.ToString(), ApiTestHost.JurisdictionId, agency, searched) with { Payload = $"{{\"Ssn\":\"{token}\"}}" });
+        await WriteAsync(Entry(AuditCategories.Change, ApiTestHost.JurisdictionId, agency, reasoned, message: $"Reopened. Reason: caller gave [SSN:{token}]."));
+        await WriteAsync(Entry(AuditKind.Search.ToString(), ApiTestHost.JurisdictionId, agency, Guid.NewGuid()) with { Payload = $"{{\"Ssn\":\"{other}\"}}" });
+        await WriteAsync(Entry(AuditKind.Search.ToString(), ApiTestHost.JurisdictionId, Guid.NewGuid(), Guid.NewGuid()) with { Payload = $"{{\"Ssn\":\"{token}\"}}" });
+
+        // Typed either way, the same number has the same token.
+        foreach (var typed in new[] { $"{ssn[..3]}-{ssn[3..5]}-{ssn[5..]}", ssn })
+        {
+            var found = Items(await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = typed }));
+            Assert.Equal([reasoned.ToString(), searched.ToString()],
+                found.Select(i => Text(i, "correlationId")!).OrderBy(c => c == searched.ToString()));
+        }
+        // Another kind is another token: the SSN is not found as a phone number.
+        Assert.Empty(Items(await SearchAsync(client, new { identifierKind = "phone", identifier = ssn })));
+
+        // Each lookup is an audit read holding the token under the kind chosen, never the number.
+        var lookups = await LookupsByAsync(command.UserId);
+        Assert.Equal(3, lookups.Count);
+        var ssnLookup = lookups[^1];
+        Assert.Equal("SocialSecurityNumber", ssnLookup.Request.GetProperty("IdentifierKind").GetString());
+        Assert.Equal(token, ssnLookup.Request.GetProperty("Identifier").GetString());
+        Assert.All(lookups, l => Assert.DoesNotContain(ssn, l.Row.Payload + l.Row.Message));
+        Assert.All(lookups, l => Assert.DoesNotContain($"{ssn[..3]}-{ssn[3..5]}-{ssn[5..]}", l.Row.Payload + l.Row.Message));
+        Assert.NotEqual(token, lookups[0].Request.GetProperty("Identifier").GetString());
+
+        // So the lookups themselves are found by the number, by those who manage the log (D20).
+        var forAdmin = Items(await SearchAsync(adminClient, new { identifierKind = "SocialSecurityNumber", identifier = ssn, userId = command.UserId }));
+        Assert.Equal(2, forAdmin.Count(i => Text(i, "category") == AuditCategories.AuditRead));
+        Assert.DoesNotContain(Items(await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = ssn, userId = command.UserId })),
+            i => Text(i, "category") == AuditCategories.AuditRead);
+    }
+
+    [Fact]
+    public async Task TheLookupLimit_RefusesAnotherIdentifierPastIt_With429_CountsTheSameOneOnce_AndRecordsTheRefusal()
+    {
+        var agency = Guid.NewGuid();
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+        using var adminClient = await host.SignedInAsync(admin);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsync("/api/v1/audit/settings", new { identifierLookupsPerHour = 2 })).StatusCode);
+
+        var first = NewSsn();
+        var second = NewSsn();
+        var third = NewSsn();
+        await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = first });
+        await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = second });
+        // The next page, another filter: the same identifier is not counted again.
+        await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = first, page = 2, category = "Access" });
+
+        var refusedResponse = await client.PostAsync(Search, new { identifierKind = "SocialSecurityNumber", identifier = third });
+        var retryAfter = Assert.NotNull(refusedResponse.Headers.RetryAfter?.Delta);
+        var refused = await Problem.ReadAsync(refusedResponse, HttpStatusCode.TooManyRequests);
+        Assert.Equal("audit-lookup-limit", Problem.Code(refused));
+        Assert.Equal(2, refused.GetProperty("limit").GetInt32());
+        Assert.InRange(refused.GetProperty("retryAfterSeconds").GetInt32(), 1, 3600);
+        Assert.Equal(refused.GetProperty("retryAfterSeconds").GetInt32(), (int)retryAfter.TotalSeconds);
+        Assert.DoesNotContain(third, refused.ToString());
+        // Another user of the agency has a count of their own, and a search without an identifier is never counted.
+        var auditor = await host.CreateUserAsync(RoleNames.Auditor, agencyId: agency);
+        using var auditorClient = await host.SignedInAsync(auditor);
+        await SearchAsync(auditorClient, new { identifierKind = "SocialSecurityNumber", identifier = third });
+        await SearchAsync(client, new { category = "Access" });
+
+        // The refusal is recorded, with the token it was asked for.
+        var lookups = await LookupsByAsync(command.UserId);
+        Assert.Equal(4, lookups.Count);
+        Assert.Equal(AuditOutcomes.Rejected, lookups[0].Row.Outcome);
+        Assert.Equal(await SsnTokenAsync(third), lookups[0].Request.GetProperty("Identifier").GetString());
+        Assert.All(lookups.Skip(1), l => Assert.Equal(AuditOutcomes.Succeeded, l.Row.Outcome));
+
+        // Switched off, none is looked up, not even one looked up already this hour.
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsync("/api/v1/audit/settings", new { identifierLookupsPerHour = 0 })).StatusCode);
+        var off = await Problem.ReadAsync(
+            await client.PostAsync(Search, new { identifierKind = "SocialSecurityNumber", identifier = first }), HttpStatusCode.TooManyRequests);
+        Assert.Equal(0, off.GetProperty("limit").GetInt32());
+        Assert.Equal(JsonValueKind.Null, off.GetProperty("retryAfterSeconds").ValueKind);
+        // Out of range, the setting is refused.
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await adminClient.PutAsync("/api/v1/audit/settings", new { identifierLookupsPerHour = 101 }), HttpStatusCode.BadRequest)));
+    }
+
+    [Fact]
+    public async Task AnIdentifierLookup_NeverFindsAnEntryWhoseTextIsWithheldFromTheReader()
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: agency);
+        using var officerClient = await host.SignedInAsync(officer);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyId: agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agencyId: agency));
+        using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agencyId: agency));
+        var sensitive = await ApiRecords.CreateIncidentAsync(officerClient, "Audit lookup: sensitive");
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/records/incidents/{sensitive}/restrictions",
+            new { category = "Sensitive", reason = "Victim is a public figure." })).StatusCode);
+
+        // A view of the restricted incident whose criteria held the number: found, the Auditor would learn what its withheld
+        // text says.
+        var ssn = NewSsn();
+        var viewed = Guid.NewGuid();
+        await WriteAsync(Entry(AuditKind.View.ToString(), ApiTestHost.JurisdictionId, agency, viewed) with
+        {
+            Subjects = [new AuditSubject("Incident", sensitive, null)],
+            Payload = $"{{\"Ssn\":\"{await SsnTokenAsync(ssn)}\"}}",
+        });
+
+        var lookup = new { identifierKind = "SocialSecurityNumber", identifier = ssn };
+        Assert.Empty(Items(await SearchAsync(auditor, lookup)));
+        var found = Assert.Single(Items(await SearchAsync(command, lookup)));
+        Assert.Equal(viewed.ToString(), Text(found, "correlationId"));
+        Assert.False(found.GetProperty("recordRestricted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheMessageSearch_MatchesTheMessageOnly_InAnyLetterCase_WithinTheRange()
+    {
+        var agency = Guid.NewGuid();
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+        var marker = $"Marker{Guid.NewGuid():N}";
+        var inMessage = Guid.NewGuid();
+        await WriteAsync(Entry(AuditCategories.Change, ApiTestHost.JurisdictionId, agency, inMessage, message: $"Reopened. Reason: {marker}."));
+        await WriteAsync(Entry(AuditKind.Search.ToString(), ApiTestHost.JurisdictionId, agency, Guid.NewGuid()) with { Payload = $"{{\"Q\":\"{marker}\"}}" });
+
+        var now = DateTimeOffset.UtcNow;
+        var found = Assert.Single(Items(await SearchAsync(client,
+            new { messageContains = marker.ToUpperInvariant(), from = now.AddDays(-30), to = now.AddMinutes(1) })));
+        Assert.Equal(inMessage.ToString(), Text(found, "correlationId"));
+        // Outside the range, not found.
+        Assert.Empty(Items(await SearchAsync(client, new { messageContains = marker, from = now.AddDays(-30), to = now.AddDays(-29) })));
     }
 }
