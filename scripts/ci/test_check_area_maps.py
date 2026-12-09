@@ -79,16 +79,29 @@ class CheckAreaMapsTests(unittest.TestCase):
         self.assertIn("`Beta` does not appear in lines 1-4", self.check(ok.replace("**4-6**", "1-4"))[0])
         self.assertIn("outside", self.check(ok.replace("**4-6**", "5-50"))[0])
 
+    def test_a_bare_continuation_range_and_prose_members_are_checked(self):
+        ok = "In `Service.cs:2-7` (`Alpha`) and later :4-6 (`Beta`)."
+        self.assertEqual(self.check(ok), [])
+        self.assertEqual(self.check("In `Service.cs:2-3`, then `:4-6` (`Beta`)."), [])
+        self.assertIn("outside", self.check("In `Service.cs:2-3`, then `:4-60`.")[0])
+        self.assertIn("`Beta` does not appear", self.check("In `Service.cs:2-4` (`Beta`).")[0])
+
+    def test_call_style_members_are_checked(self):
+        self.assertIn("`Gone` does not appear", self.check("| `Service.cs` | 1-7 | `Gone()` | x |")[0])
+        self.assertEqual(self.check("| `Service.cs` | 1-7 | `Alpha()` | x |"), [])
+
     def test_unrelated_code_spans_are_ignored(self):
         self.assertEqual(self.check("Use `permission@scope` and `dotnet test` or `x.y` here."), [])
 
 
 class RouteTests(unittest.TestCase):
     def test_route_matching_joins_groups_and_templates(self):
-        literals = {"/audit", "/status", "/alerts/{}/acknowledgements"}
+        literals = (frozenset({"/audit", "/status", "/alerts/{}/acknowledgements"}),)
         self.assertTrue(cam.route_exists("/audit/status", literals))
         self.assertTrue(cam.route_exists("/audit/alerts/{id}/acknowledgements", literals))
         self.assertFalse(cam.route_exists("/audit/missing", literals))
+        self.assertFalse(cam.route_exists("/audit/audit/status", literals))
+        self.assertFalse(cam.route_exists("/status/status", literals))
 
 
 if __name__ == "__main__":

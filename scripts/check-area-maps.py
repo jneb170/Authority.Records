@@ -73,15 +73,14 @@ class Tree:
         return (self.root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
 
     @functools.lru_cache(maxsize=None)
-    def routes(self) -> set[str]:
-        """Path literals of the HTTP API's source, as '/x/{}' with parameter names and constraints removed."""
-        found: set[str] = set()
-        for f in self.files:
+    def routes(self) -> tuple[frozenset[str], ...]:
+        """Per source file of the HTTP API, its path literals as '/x/{}' (parameter names and constraints removed)."""
+        out = []
+        for f in sorted(self.files):
             if f.startswith("Modules.Records.UI/Api/") and f.endswith(".cs"):
                 text = "\n".join(self.lines(f))
-                for lit in re.findall(r'"(/[^"\s]*|)"', text):
-                    found.add(norm_route(lit))
-        return found
+                out.append(frozenset(norm_route(lit) for lit in re.findall(r'"(/[^"\s]*|)"', text)))
+        return tuple(out)
 
 
 def norm_route(route: str) -> str:
@@ -89,17 +88,23 @@ def norm_route(route: str) -> str:
     return route.rstrip("/") or ""
 
 
-def route_exists(route: str, literals: set[str]) -> bool:
-    """True when the route is one literal or a concatenation of the API's literals (group + template)."""
+def route_exists(route: str, per_file: tuple[frozenset[str], ...]) -> bool:
+    """True when one API source file declares the route: a literal, or a group literal plus a template (at most three pieces)."""
     route = norm_route(route)
+    if route == "":
+        return False
 
-    @functools.lru_cache(maxsize=None)
-    def can_build(rest: str) -> bool:
+    def can_build(rest: str, literals: frozenset[str], used: frozenset[str]) -> bool:
         if rest == "":
             return True
-        return any(lit and rest.startswith(lit) and can_build(rest[len(lit):]) for lit in literals)
+        if len(used) == 3:
+            return False
+        return any(
+            lit and lit not in used and rest.startswith(lit) and can_build(rest[len(lit):], literals, used | {lit})
+            for lit in literals
+        )
 
-    return route != "" and can_build(route)
+    return any(can_build(route, literals, frozenset()) for literals in per_file)
 
 
 def to_int(s: str) -> int:
@@ -112,6 +117,7 @@ def member_in(lines: list[str], name: str, lo: int, hi: int) -> bool:
 
 
 def clean_member(raw: str) -> str | None:
+    raw = re.sub(r"\(.*\)$", "", raw)  # `Foo()` and `Foo(int)` name Foo
     if not MEMBER_NAME.match(raw):
         return None
     return re.sub(r"<.*>$", "", raw).split(".")[-1]
@@ -231,6 +237,26 @@ def check_text(doc: str, text: str, tree: Tree) -> list[str]:
                         check_members(n, [mb for mb in members_of(extra) if mb[1] is not None], [here_file], None, None, here_file)
                 continue
             continue
+
+        # --- prose: `path:A-B` or a later bare `:A-B` followed by (`Member`, ...): the members lie in the range
+        cur: list[str] = []
+        for i, m in enumerate(spans):
+            fm = FILE_SPAN.match(m.group(1))
+            bare = re.fullmatch(r":(\d+)-(\d+)", m.group(1))
+            if fm and fm.group(2):
+                cur, lo, hi = tree.resolve(fm.group(1)), int(fm.group(2)), int(fm.group(3) or fm.group(2))
+            elif fm:
+                cur = tree.resolve(fm.group(1))
+                continue
+            elif bare and cur:
+                lo, hi = int(bare.group(1)), int(bare.group(2))
+                check_range(n, f"{cur[0]} (continued)", cur, lo, hi)
+            else:
+                continue
+            paren = re.match(r"\s*\(([^)]*)", line[m.end():])
+            if paren and cur:
+                inner = paren.group(1)
+                check_members(n, members_of(inner), [f for f in cur if 1 <= lo <= hi <= len(tree.lines(f))] or cur, lo, hi, cur[0])
 
         # --- prose: `path` ... lines A-B (the file named last before the phrase)
         for lm in LINES_PHRASE.finditer(line):
