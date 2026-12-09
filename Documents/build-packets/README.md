@@ -72,9 +72,11 @@ Rules the format carries (a checker enforced them when the packets were written)
 
 ## Index
 
-103 packets, checked at `1e9daa9` (9 December 2026). In flight then, and so not packeted: **1.4 PR 6b**
-(draft #618) and **1.10N PR 5a** (draft #619); the packets that build on them say which ranges to check
-again once they merge. Items are listed in a suggested build order: the wrap-up's queue
+103 packets, written at `1e9daa9` and checked again at `b3c335b` (9 December 2026), after 1.4 PR 6b
+merged as #618: where a packet names #618 as in flight, it is on `master`, and the ranges in the files it
+changed are the merged ones. Still in flight, and so not packeted: **1.10N PR 5a** (draft #619); the
+packets that build on it say which ranges to check again once it merges, and where a packet cites
+`1e9daa9` in its text it means the state before #619. Items are listed in a suggested build order: the wrap-up's queue
 (`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
 packeting. Within an item the rows are in build order.
 
@@ -85,16 +87,15 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 ### What can start today
 
-No unbuilt dependency at `1e9daa9`:
+No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and cleanup A,
-  web-citations PR 5.
+- **Closing out an item:** 1.4 PR 6c, 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
+  cleanup A, web-citations PR 5. 1.4 PR 6b2 with the owner's yes.
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
-  1.11 PR 3a, 1.20 PR 4 (4a).
+  1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **When #618 merges:** 1.4 PR 6c (and PR 6b2 with the owner's yes), and 1.20 PR 7a. **When #619 merges:** 1.10N PR 5b
-  and PR 6, then 1.15 PR 7 after 5b, and 1.13 PR 6.
+- **When #619 merges:** 1.10N PR 5b and PR 6, then 1.15 PR 7 after 5b, and 1.13 PR 6.
 
 ### Order between items
 
@@ -137,7 +138,7 @@ Counts are packets whose "Files" list names the file.
 |---|---|---|
 | Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight |
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal) |
-| `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #618 and #619, in flight |
+| `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #619, in flight |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 28 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a |
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.4 PR 6b2; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
@@ -186,12 +187,12 @@ builder takes the recommendation and notes it in the PR. These should be answere
 
 ### 1.4 Complete audit
 
-Spec `Documents/specs/1.4-complete-audit.md`. PR 6b is in flight (#618); both packets build on it and say which ranges to check again when it merges. PR 6b2 is a proposal that waits for the owner.
+Spec `Documents/specs/1.4-complete-audit.md`. PR 6b merged as #618 on 9 December; both packets build on it. PR 6b2 is a proposal that waits for the owner.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.4-pr6b2](1.4-pr6b2.md) | the identifier lookup and the free-text rule | M | Opus `xhigh` |  | 1.4 PR 6b (#618); the owner's yes |
-| [1.4-pr6c](1.4-pr6c.md) | the Blazor viewer | M | Opus `xhigh` |  | 1.4 PR 6b (#618) |
+| [1.4-pr6b2](1.4-pr6b2.md) | the identifier lookup and the free-text rule | M | Opus `xhigh` |  | the owner's yes |
+| [1.4-pr6c](1.4-pr6c.md) | the Blazor viewer | M | Opus `xhigh` |  | nothing unmerged |
 
 ### 1.10N NIBRS property segment
 
@@ -298,7 +299,7 @@ Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is buil
 | [1.20-pr4](1.20-pr4.md) | Remove | L | Opus `xhigh` | 4a, 4b, 4c | nothing unmerged |
 | [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
-| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing; build 7a on 1.4 PR 6b (#618) |
+| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
 | [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
 | [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows) |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |

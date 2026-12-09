@@ -1,7 +1,7 @@
 # web-citations PR 8: narratives, print and export
 
 **Spec:** [Citations in the React app](../specs/web-citations.md), Progress line "PR 8. Narratives, print and export", then "Item finished"
-**Base:** `1e9daa9` (9 December 2026)
+**Base:** `b3c335b` (9 December 2026)
 **Risk, model, effort:** the state's printed citation is a legal document, and a narrative is part of the charging record → Opus 5.5 `xhigh`, as `Documents/core-wrapup-2026-12.md` ("The Opus queue", item 7) says (the spec's header says `high`; the queue is the later, stricter line)
 **Review:** up to three rounds (`xhigh` list): round 1 Sonnet 5.5 `high`, at least one round Opus 5.5 `xhigh`; `security-review` in self-review; the spec's independent review of every slice
 **Size:** S to M (the export is already built)

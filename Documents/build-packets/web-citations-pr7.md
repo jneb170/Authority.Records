@@ -1,7 +1,7 @@
 # web-citations PR 7: issue and delete
 
 **Spec:** [Citations in the React app](../specs/web-citations.md), Progress line "PR 7. Issue and delete"
-**Base:** `1e9daa9` (9 December 2026)
+**Base:** `b3c335b` (9 December 2026)
 **Risk, model, effort:** issuing makes the citation the charging document the defendant holds (a legal document) → Opus 5.5 `xhigh`, as `Documents/core-wrapup-2026-12.md` ("The Opus queue", item 7) says. The spec's header says `high` for the item; the queue's line is the later and stricter one, and matches the `next-steps` rule.
 **Review:** up to three rounds (`xhigh` list): round 1 Sonnet 5.5 `high`, at least one round Opus 5.5 `xhigh`; `security-review` in self-review; the spec's independent review of every slice
 **Size:** M

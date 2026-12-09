@@ -1,7 +1,7 @@
 # web-citations PR 5: charges and incidents, under the lock
 
 **Spec:** [Citations in the React app](../specs/web-citations.md), Progress line "PR 5. Charges and incidents, under the lock, staged and sent in the one save"
-**Base:** `1e9daa9` (9 December 2026)
+**Base:** `b3c335b` (9 December 2026)
 **Risk, model, effort:** React screens over existing routes, no rule of their own, size M → Opus 5.5 `high`, as the spec's header and `Documents/core-wrapup-2026-12.md` ("The Opus queue", item 7) say
 **Review:** up to two rounds (tier 1, size M), no reviewer below Sonnet 5.5 `high`; the spec asks the rule book's independent review on every slice (a citation is a charging instrument)
 **Size:** M
