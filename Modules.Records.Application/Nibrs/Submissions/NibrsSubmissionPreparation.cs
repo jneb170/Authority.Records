@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Incidents.Review;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -12,16 +13,15 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Nibrs.Submissions;
 
-/// <summary>A report the clerk names, by the record it is kept under.</summary>
-public sealed record NibrsSourceRef(NibrsReportSourceKind Kind, Guid Id);
-
 /// <summary>
 /// What the clerk added to a preparation (roadmap 1.15, D3 (f)): reports the last preparation listed rather than took
 /// (<paramref name="Include"/>: rejected and unchanged, or deleted at the state and reportable again), and every rejected
 /// item of an earlier submission (<paramref name="IncludeRejectedFrom"/>: a file refused for a reason outside the records).
-/// A report named here that is not listed is not taken because of it: only what is due is.
+/// A report named here that is not listed is not taken because of it: only what is due is. The submission keeps them
+/// (<see cref="NibrsSubmission.IncludedReports"/>, <see cref="NibrsSubmission.IncludeRejectedFrom"/>), and the preparation
+/// reads them from it, so a run after a crash builds the same items.
 /// </summary>
-public sealed record NibrsPreparationInputs(IReadOnlyCollection<NibrsSourceRef> Include, Guid? IncludeRejectedFrom)
+public sealed record NibrsPreparationInputs(IReadOnlyCollection<NibrsReportSource> Include, Guid? IncludeRejectedFrom)
 {
     public static NibrsPreparationInputs None { get; } = new([], null);
 }
@@ -80,19 +80,19 @@ public static class NibrsSubmissionPreparation
     internal const int PageSize = 50;
 
     public static async Task<NibrsPreparationResult> RunAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid submissionId, NibrsPreparationInputs inputs, ILogger logger,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid submissionId, ILogger logger, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(inputs);
         using var system = SystemAccess.Begin();
 
         var requested = await db.NibrsSubmissions.AsNoTracking()
             .Where(s => s.Id == submissionId && s.JurisdictionId == jurisdictionId)
             .Select(s => new Requested(s.AgencyId, s.Status, s.ReportingYear, s.ReportingMonth, s.Sequence, s.Format, s.Ori,
-                s.ReportsCargoTheft, s.ZeroReportRequested))
+                s.ReportsCargoTheft, s.ZeroReportRequested, s.IncludedReports, s.IncludeRejectedFrom))
             .SingleOrDefaultAsync(cancellationToken);
         if (requested is null || requested.Status != NibrsSubmissionStatus.Preparing)
             return NibrsPreparationResult.NotPreparing;
+        // The clerk's additions, as kept with the request (D3 (f)).
+        var inputs = new NibrsPreparationInputs(NibrsReportSource.Split(requested.IncludedReports), requested.IncludeRejectedFrom);
 
         var agencyId = requested.AgencyId;
         var settings = await NibrsSubmissionSettings.ReadAsync(db, agencyId, cancellationToken);
@@ -135,7 +135,8 @@ public static class NibrsSubmissionPreparation
 
         // 2. What is due (D3), leaving out what awaits an outcome at the state (D16).
         var review = await IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
-        var run = new Run(db, jurisdictionId, requested, settings, window, today, review.ApprovalRequired, logger);
+        var arrestReview = await ArrestReviewSupport.GetPolicyAsync(db, agencyId, cancellationToken);
+        var run = new Run(db, jurisdictionId, requested, settings, window, today, review.ApprovalRequired, arrestReview.ApprovalRequired, logger);
         await run.FindDueAsync(inputs, cancellationToken);
 
         // 3. Each report built, checked and held or not.
@@ -196,7 +197,7 @@ public static class NibrsSubmissionPreparation
 
     private sealed record Requested(
         Guid AgencyId, NibrsSubmissionStatus Status, int ReportingYear, int ReportingMonth, int Sequence, NibrsSubmissionFormat Format,
-        string Ori, bool ReportsCargoTheft, bool ZeroReportRequested);
+        string Ori, bool ReportsCargoTheft, bool ZeroReportRequested, string? IncludedReports, Guid? IncludeRejectedFrom);
 
     /// <summary>One report the preparation considers, from what made it due to what the file did with it.</summary>
     private sealed class Candidate(NibrsReportSourceKind kind, Guid id, long? recordNumber, NibrsReportState? state)
@@ -236,7 +237,7 @@ public static class NibrsSubmissionPreparation
 
     private sealed class Run(
         IApplicationDbContext db, Guid jurisdictionId, Requested requested, NibrsSubmissionSettings settings, NibrsDueWindow window,
-        DateOnly today, bool approvalRequired, ILogger logger)
+        DateOnly today, bool approvalRequired, bool arrestApprovalRequired, ILogger logger)
     {
         private readonly Guid _agencyId = requested.AgencyId;
         private readonly List<Candidate> _candidates = [];
@@ -388,20 +389,50 @@ public static class NibrsSubmissionPreparation
             var set = await NibrsArresteeLoader.ForRecordAsync(db, jurisdictionId, kind, candidate.Id, settings.Nibrs, cancellationToken);
             var classified = set.Containing(kind, candidate.Id);
             var current = NibrsReportSources.AssessGroupB(classified, kind, candidate.Id, settings.Nibrs);
+            // D5 (owner ruling 4 on #634): every arrest behind the report, or the record itself when it is no longer classified.
+            var arrestIds = classified is null
+                ? (kind == NibrsArrestSourceKind.Arrest ? [candidate.Id] : [])
+                : classified.Apprehension.Records.Where(r => r.Kind == NibrsArrestSourceKind.Arrest).Select(r => r.Id).ToList();
+            var awaitsApproval = await ArrestAwaitsApprovalAsync(arrestIds, cancellationToken);
+            // The apprehension's other records, on every path: what holds the report (an arrest awaiting review) may be one of
+            // them, so a reader is told of it only where they may open them all (NibrsHeldDetail).
+            var contributing = classified is null
+                ? []
+                : classified.Apprehension.Records
+                    .Where(r => !(r.Kind == kind && r.Id == candidate.Id))
+                    .Select(r => new NibrsContributingRecord(NibrsReportSources.FromArrestKind(r.Kind), r.Id))
+                    .Distinct()
+                    .ToList();
             if (classified is null || current.Report is null)
-                return new BuiltReport(current, [], [], AwaitsApproval: false);
+                return new BuiltReport(current, [], contributing, AwaitsApproval: awaitsApproval);
 
             if (classified.Apprehension.Records.FirstOrDefault(r => r.Kind == kind && r.Id == candidate.Id) is { } own)
                 candidate.RecordNumber = own.RecordNumber;
             var errors = NibrsArrestCheck.Run(classified.Apprehension, classified.Report, new NibrsArrestCheckContext(settings.Ori, today))
                 .Where(f => f.Severity == NibrsFindingSeverity.Error)
                 .ToList();
-            var contributing = classified.Apprehension.Records
-                .Where(r => !(r.Kind == kind && r.Id == candidate.Id))
-                .Select(r => new NibrsContributingRecord(NibrsReportSources.FromArrestKind(r.Kind), r.Id))
-                .Distinct()
-                .ToList();
-            return new BuiltReport(current, errors, contributing, AwaitsApproval: false);
+            return new BuiltReport(current, errors, contributing, AwaitsApproval: awaitsApproval);
+        }
+
+        /// <summary>
+        /// D5 for a Group B report (owner ruling 4 on #634), by the same policy rule as an incident's
+        /// (<see cref="AwaitsApproval(Incident)"/>, <see cref="Arrest.CloseNeedsApproval"/>): an arrest behind it whose review
+        /// is pending, whatever the policy; or open and Returned or Amended while the agency requires approval of arrest reports
+        /// (<c>ReportApprovalRequired</c> naming Arrest). An arrest is never reopened, and a citation has no review. Its
+        /// delete is held too, as an incident's is: what the review decides may make it a report again.
+        /// </summary>
+        private async Task<bool> ArrestAwaitsApprovalAsync(IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+        {
+            if (arrestIds.Count == 0)
+                return false;
+            var arrests = await db.Arrests.AsNoTracking()
+                .Where(a => arrestIds.Contains(a.Id) && a.JurisdictionId == jurisdictionId && a.AgencyId == _agencyId)
+                .Select(a => new { a.Status, a.ReviewStatus })
+                .ToListAsync(cancellationToken);
+            // Arrest.CloseNeedsApproval's rule: a closed arrest left Returned while the agency did not review is never trapped.
+            return arrests.Any(a => a.ReviewStatus == ReviewStatuses.Pending
+                                    || (arrestApprovalRequired && a.Status == RecordStatus.Open
+                                        && a.ReviewStatus is ReviewStatuses.Returned or ReviewStatuses.Amended));
         }
 
         /// <summary>
@@ -474,7 +505,7 @@ public static class NibrsSubmissionPreparation
             }
 
             if (built.AwaitsApproval)
-                candidate.Reasons.Add(NibrsHoldReasons.AwaitsApproval);
+                candidate.Reasons.Add(candidate.Kind == NibrsReportSourceKind.Incident ? NibrsHoldReasons.AwaitsApproval : NibrsHoldReasons.ArrestAwaitsApproval);
 
             if (!candidate.Held)
             {
@@ -704,11 +735,17 @@ public static class NibrsSubmissionPreparation
 /// </summary>
 public static class NibrsHoldReasons
 {
+    /// <summary>How <see cref="CheckErrors"/> begins, whatever the count.</summary>
+    public const string CheckErrorsPrefix = "The NIBRS check finds ";
+
     public static string CheckErrors(int count) =>
-        $"The NIBRS check finds {count} {(count == 1 ? "error" : "errors")} on this report: it is sent once corrected, while the agency holds reports with errors (NibrsHoldReportsWithErrors).";
+        $"{CheckErrorsPrefix}{count} {(count == 1 ? "error" : "errors")} on this report: it is sent once corrected, while the agency holds reports with errors (NibrsHoldReportsWithErrors).";
 
     public const string AwaitsApproval =
         "The incident is waiting for a supervisor's approval: its report is sent once it is approved.";
+
+    public const string ArrestAwaitsApproval =
+        "An arrest behind this report is waiting for a supervisor's approval: the report is sent once it is approved.";
 
     public const string BeforeStartMonth =
         "First reported before this agency's start month: a change to it is not sent from here. Key it in the state's portal.";

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -215,6 +216,49 @@ public static class NibrsDueReports
                 return ZeroReportRefusals.RecoveryInMonth;
         }
 
+        return null;
+    }
+
+    /// <summary>
+    /// D20 over what is due, by query, before preparing (roadmap 1.15 PR 4b, the command's up-front refusal): a never-accepted
+    /// incident reportable now and dated in M in the agency's days (028), or a never-accepted Group B apprehension dated in M
+    /// and in D3 (b)'s window (029), whether or not it already waits at the state (D16: then the state holds it too). A
+    /// report the state deleted is another agency's (a referral) or listed, not taken, so it does not count; one the state
+    /// holds is <see cref="ZeroReportConflictAtStateAsync"/>'s. Read as the agency's, whatever the caller may see: call it in
+    /// system mode. No report is built, so what only a build can tell (a recovery dated in M on a report due, DE 3 read in
+    /// the incident's own zone) is left to the preparation, which refuses the zero report then and logs why.
+    /// </summary>
+    public static async Task<string?> ZeroReportConflictDueAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, NibrsSubmissionSettings settings, NibrsDueWindow window,
+        CancellationToken cancellationToken)
+    {
+        var incident = await ReportableIncidents(db, jurisdictionId, agencyId, settings.State)
+            .NotHeldByState(db, agencyId, deletedAtStateToo: false)
+            .DatedBetween(window.MonthStart, window.MonthEnd, settings.Nibrs.TimeZone)
+            .AnyAsync(cancellationToken);
+        if (incident)
+            return ZeroReportRefusals.IncidentInMonth;
+
+        if (window.MonthEnd < window.GroupBFrom)
+            return null;
+        // An apprehension is one person's records of one day, so classifying M alone classifies M's as the window would.
+        var from = window.MonthStart > window.GroupBFrom ? window.MonthStart : window.GroupBFrom;
+        var set = await NibrsArresteeLoader.ForWindowAsync(db, jurisdictionId, from, window.MonthEnd, settings.Nibrs, cancellationToken);
+        var primaries = set.Apprehensions
+            .Where(a => NibrsGroupBArrestReport.WhyNotReported(a.Apprehension, a.Report, a.Apprehension.Primary.Kind, a.Apprehension.Primary.Id) is null
+                        && window.InMonth(a.Apprehension.Primary.ArrestDate) && window.TakesNewGroupB(a.Apprehension.Primary.ArrestDate))
+            .Select(a => a.Apprehension.Primary.Id)
+            .ToList();
+        foreach (var page in primaries.Chunk(500))
+        {
+            var withRow = await db.NibrsReportStates.AsNoTracking()
+                .Where(s => s.AgencyId == agencyId && s.SourceKind != NibrsReportSourceKind.Incident && page.Contains(s.SourceId))
+                .Select(s => s.SourceId)
+                .Distinct()
+                .CountAsync(cancellationToken);
+            if (withRow < page.Length)
+                return ZeroReportRefusals.ArrestInMonth;
+        }
         return null;
     }
 

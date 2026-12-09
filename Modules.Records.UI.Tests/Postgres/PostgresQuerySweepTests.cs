@@ -574,6 +574,48 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(AdminEmail, new GetNibrsDueCountsQuery(month.Year, month.Month));
         runs += 2;
 
+        // A month's submissions and their items (roadmap 1.15 PR 4b): the newest-first list, one submission's page with the
+        // items it shows and holds, and its items under each filter, the reader's restrictions and read scope over the owned
+        // rows' nullable source and the listed reasons' text match. The submission is written prepared, held items only, so
+        // the host's worker has nothing to build; it is discarded after.
+        var admin = await UserAsync(AdminEmail);
+        var submissionId = await InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var sequence = await db.NibrsSubmissions.IgnoreQueryFilters().CountAsync(s => s.AgencyId == admin.AgencyId) + 1;
+            var submission = new Modules.Records.Domain.Factories.NibrsSubmissionFactory().Prepare(
+                admin.JurisdictionId, admin.AgencyId, month.Year, month.Month, sequence, Modules.Records.Domain.Common.Nibrs.Submission.NibrsSubmissionFormat.TexasDpsFlatFile,
+                "TX0000000", reportsCargoTheft: false, zeroReportRequested: false, DateOnly.FromDateTime(DateTime.UtcNow), admin.Id);
+            submission.AddItem(new NibrsSubmissionEntry
+            {
+                Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Incident, SourceId = Guid.NewGuid(), SourceRecordNumber = 1,
+                HoldReasons = [NibrsHoldReasons.RejectedUnchanged], ContributingRecords = [new NibrsContributingRecord(NibrsReportSourceKind.Arrest, Guid.NewGuid())],
+            });
+            submission.MarkPrepared(null, DateTime.UtcNow);
+            db.NibrsSubmissions.Add(submission);
+            await db.SaveChangesAsync();
+            return submission.Id;
+        });
+        await SendAsync(AdminEmail, new GetNibrsSubmissionsQuery());
+        await SendAsync(AdminEmail, new GetNibrsSubmissionQuery(submissionId));
+        runs += 2;
+        foreach (var filter in new NibrsSubmissionItemFilter?[] { null, NibrsSubmissionItemFilter.Written, NibrsSubmissionItemFilter.Held, NibrsSubmissionItemFilter.Listed })
+        {
+            await SendAsync(AdminEmail, new GetNibrsSubmissionItemsQuery(submissionId, filter));
+            runs++;
+        }
+        await SendAsync(AdminEmail, new GetNibrsSubmissionItemsQuery(submissionId, Outcome: NibrsSubmissionOutcome.Rejected));
+        // Another role that holds nibrs.report, signed in as a user who restricted nothing.
+        await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
+        await SendAsync(OfficerEmail, new GetNibrsSubmissionItemsQuery(submissionId));
+        runs += 2;
+        await InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            (await db.NibrsSubmissions.IgnoreQueryFilters().SingleAsync(s => s.Id == submissionId)).Discard(admin.Id, confirmedNotUploaded: false, DateTime.UtcNow);
+            return await db.SaveChangesAsync();
+        });
+
         foreach (var status in ConstantsOf(typeof(NameDuplicateStatuses)))
         {
             await SendAsync(DemoEmail, new GetNameDuplicateCandidatesQuery(status));

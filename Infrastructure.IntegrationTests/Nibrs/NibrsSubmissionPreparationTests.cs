@@ -257,7 +257,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         await DiscardAsync(listed.Id);
 
         // The clerk adds one: it is sent as it is.
-        var added = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, first)], null));
+        var added = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsReportSource(NibrsReportSourceKind.Incident, first)], null));
         Assert.False(ItemOf(added, first).Held, ItemOf(added, first).HoldReasons);
         Assert.True(ItemOf(added, second).Held);
         await DiscardAsync(added.Id);
@@ -292,7 +292,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         await DiscardAsync(listed.Id);
 
         var added = await PrepareAsync(zeroReport: true,
-            inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, referred)], null));
+            inputs: new NibrsPreparationInputs([new NibrsReportSource(NibrsReportSourceKind.Incident, referred)], null));
         var report = ItemOf(added, referred);
         Assert.Equal(NibrsSubmissionAction.Report, report.Action);
         Assert.False(report.Held, report.HoldReasons);
@@ -702,7 +702,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         await RecordOutcomeAsync(first.Id, robbery, NibrsSubmissionOutcome.Rejected);
 
         // Added and sent as it is, then withdrawn: the state never received it.
-        var again = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, robbery)], null));
+        var again = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsReportSource(NibrsReportSourceKind.Incident, robbery)], null));
         Assert.False(ItemOf(again, robbery).Held, ItemOf(again, robbery).HoldReasons);
         await RecordSentAsync(again.Id);
         await using (var db = CreateDb())

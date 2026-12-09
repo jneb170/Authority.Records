@@ -93,11 +93,15 @@ public static class AuditSubjects
     /// <summary>A saved group of codes a custom report filters on (roadmap 1.28), by its id: the record type its change rows carry.</summary>
     public const string ReportCodeGroup = "ReportCodeGroup";
 
+    /// <summary>A month's NIBRS submission (roadmap 1.15), by its id: the record type its change rows carry.</summary>
+    public const string NibrsSubmission = "NibrsSubmission";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
+        NibrsSubmission,
     };
 
     /// <summary>
