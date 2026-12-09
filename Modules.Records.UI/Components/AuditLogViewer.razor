@@ -213,7 +213,7 @@ else if (_error is not null)
 else if (_result is not null)
 {
     <div class="list-results-summary">
-        <div class="list-results-count">
+        <div class="list-results-count" tabindex="-1" @ref="_resultsCount">
             <strong>@_result.TotalCount</strong> log entr@( _result.TotalCount == 1 ? "y" : "ies")
         </div>
         <div class="list-results-flags">
@@ -368,7 +368,7 @@ else if (_result is not null)
                             @entry.Outcome
                             @if (entry.AccessOutcome is not null)
                             {
-                                <div>Its request's access entry: @entry.AccessOutcome@(IsPrepared(entry) ? (entry.AccessOutcome == "Succeeded" ? " (the copy was handed over)" : " (the copy was not handed over)") : string.Empty)</div>
+                                <div>Its request's access entry: @entry.AccessOutcome@(IsOutput(entry) ? (entry.AccessOutcome == AuditOutcomes.Succeeded ? " (the copy was handed over)" : " (the copy was not handed over)") : string.Empty)</div>
                             }
                         </dd>
 
@@ -676,6 +676,8 @@ else if (_result is not null)
         _filterExpanded = true;
         _pageNumber = 1;
         await LoadAsync();
+        // The dialog and the link are gone: the keyboard goes on from the results the link asked for.
+        _focusResults = true;
     }
 
     private async Task PreviousPageAsync()
@@ -801,6 +803,8 @@ else if (_result is not null)
     private ElementReference _detailClose;
     private Guid? _focusAfterRender;
     private bool _focusDetail;
+    private bool _focusResults;
+    private ElementReference _resultsCount;
 
     private void OpenDetail(AuditLogEntryDto entry)
     {
@@ -824,7 +828,12 @@ else if (_result is not null)
     {
         try
         {
-            if (_focusDetail && _selectedLogEntry is not null)
+            if (_focusResults)
+            {
+                _focusResults = false;
+                await _resultsCount.FocusAsync();
+            }
+            else if (_focusDetail && _selectedLogEntry is not null)
             {
                 _focusDetail = false;
                 await _detailClose.FocusAsync();
@@ -876,9 +885,11 @@ else if (_result is not null)
         _ => "text-bg-warning",
     };
 
-    // A change row whose request prepared a copy (a print, an export, a release copy): its access entry says whether the
-    // copy was handed over.
-    private static bool IsPrepared(AuditLogEntryDto entry) => entry.ActionType == "Prepared";
+    // A change row recording a copy a request prepared (a print, an export, a release: AuditLogEntryFactory writes them as
+    // Printed, Exported and Released, "prepared" in the message): its request's access entry says whether the copy was
+    // handed over. A row whose action is Prepared (a release copy, a public output or a NIBRS file made ready) hands
+    // nothing over by itself.
+    private static bool IsOutput(AuditLogEntryDto entry) => entry.ActionType is "Printed" or "Exported" or "Released";
 
     private static string ShortId(Guid id) => id.ToString()[..8];
 

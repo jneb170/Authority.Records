@@ -20,7 +20,7 @@
 
 <section class="card mb-3 audit-integrity-panel" aria-labelledby="@($"{_uid}-title")">
     <div class="card-header d-flex flex-wrap align-items-center gap-2">
-        <h3 id="@($"{_uid}-title")" class="h6 mb-0"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>Audit trail integrity</h3>
+        <h3 id="@($"{_uid}-title")" class="h6 mb-0" tabindex="-1" @ref="_title"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>Audit trail integrity</h3>
         @if (_status is not null)
         {
             <span class="badge @(_status.Healthy ? "text-bg-success" : "text-bg-danger") audit-integrity-health">
@@ -116,7 +116,7 @@
                                 else
                                 {
                                     <button type="button" class="btn btn-sm btn-outline-primary mt-2" @onclick="() => StartAcknowledge(alert)" disabled="@_busy"
-                                            aria-label="@($"Acknowledge the alert: {alert.Description}")">
+                                            aria-label="@($"Acknowledge the alert: {alert.Description}")" @ref="_acknowledgeButtons[alert.Id]">
                                         Acknowledge…
                                     </button>
                                 }
@@ -125,9 +125,15 @@
                     }
                 </ul>
             }
+        }
 
-            <details class="audit-integrity-details">
-                <summary>Logs@(ManagesAudit && !IsSuperView ? " and audit settings" : string.Empty)</summary>
+        @if (_status is not null || ShowsSettings)
+        {
+            @* The settings are read only once this is opened: each read is an audit-read row (D18). *@
+            <details class="audit-integrity-details" @ontoggle="OnDetailsToggledAsync">
+                <summary>@DetailsLabel</summary>
+                @if (_status is not null)
+                {
                 @* Scrolls sideways on a phone: focusable, so the keyboard can scroll it (axe, scrollable-region-focusable). *@
                 <div class="table-responsive position-relative mt-2" tabindex="0" role="region" aria-labelledby="@($"{_uid}-logs-caption")">
                     <table class="table table-sm align-middle mb-2">
@@ -197,7 +203,9 @@
                     </ul>
                 }
 
-                @if (ManagesAudit && !IsSuperView)
+                }
+
+                @if (ShowsSettings)
                 {
                     <h4 class="h6 mt-3">Audit settings</h4>
                     @if (_settingsError is not null)
@@ -206,7 +214,7 @@
                     }
                     @if (_settings is null)
                     {
-                        @if (_settingsError is null)
+                        @if (_settingsError is null && _settingsRequested)
                         {
                             <p class="text-muted small">Reading the audit settings…</p>
                         }
@@ -278,7 +286,12 @@
     private string? _settingsError;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
     private ElementReference _reasonBox;
-    private bool _focusReason;
+    private ElementReference _title;
+    private readonly Dictionary<Guid, ElementReference> _acknowledgeButtons = [];
+    private enum FocusTarget { Reason, Button, Title }
+    private FocusTarget? _focusNext;
+    private Guid? _focusAlert;
+    private bool _settingsRequested;
 
     /// <summary>Whether the reader manages this log: sees the detail, acknowledges, and (the agency's) changes the settings.</summary>
     private bool ManagesAudit => CurrentUser.HasPermission(IsSuperView ? Permissions.SuperAuditManage : Permissions.AuditManage);
@@ -286,34 +299,46 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // Never while prerendering (OnAfterRender does not run then): that pass would write audit-read rows of its own.
-        if (_focusReason)
+        // Keyboard focus follows what the reader did: into the reason box it opened, back to the button after Cancel, to the
+        // panel's title once an acknowledged alert has gone.
+        var focus = _focusNext;
+        _focusNext = null;
+        try
         {
-            _focusReason = false;
-            try
-            {
+            if (focus is FocusTarget.Reason)
                 await _reasonBox.FocusAsync();
-            }
-            catch (Exception)
-            {
-                // The circuit is gone or the box was removed meanwhile: nothing to focus.
-            }
+            else if (focus is FocusTarget.Title)
+                await _title.FocusAsync();
+            else if (focus is FocusTarget.Button && _focusAlert is { } id && _acknowledgeButtons.TryGetValue(id, out var button))
+                await button.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // The circuit is gone or the element was removed meanwhile: nothing to focus.
         }
         if (!firstRender) return;
         await LoadStatusAsync(AuditStatusState.PanelInterval);
-        // The status first, then the settings: a slow settings read never holds the status back.
         StateHasChanged();
-        if (ManagesAudit && !IsSuperView)
-        {
-            await LoadSettingsAsync();
-            StateHasChanged();
-        }
+    }
+
+    private bool ShowsSettings => ManagesAudit && !IsSuperView;
+
+    private string DetailsLabel => _status is null ? "Audit settings" : ShowsSettings ? "Logs and audit settings" : "Logs";
+
+    private async Task OnDetailsToggledAsync()
+    {
+        if (!ShowsSettings || _settingsRequested) return;
+        _settingsRequested = true;
+        await LoadSettingsAsync();
     }
 
     private async Task LoadStatusAsync(TimeSpan maxAge)
     {
         try
         {
-            _status = await StatusState.ReadAsync(IsSuperView, maxAge);
+            var read = await StatusState.ReadAsync(IsSuperView, maxAge);
+            // A newer status published while this read was under way (a verification's) is the one to show.
+            _status = StatusState.Current(IsSuperView) ?? read;
             _statusError = null;
         }
         catch (Exception ex)
@@ -368,7 +393,7 @@
     private void StartAcknowledge(AuditAlertView alert)
     {
         // The button that opened the box is gone: the keyboard goes on in the box (after this render).
-        _focusReason = true;
+        _focusNext = FocusTarget.Reason;
         _acknowledging = alert.Id;
         _reason = string.Empty;
         _acknowledgeError = null;
@@ -377,6 +402,8 @@
 
     private void CancelAcknowledge()
     {
+        _focusNext = FocusTarget.Button;
+        _focusAlert = _acknowledging;
         _acknowledging = null;
         _reason = string.Empty;
         _acknowledgeError = null;
@@ -394,6 +421,7 @@
                 await AdminService.AcknowledgeAuditAlertAsync(alert.Id, _reason);
             _acknowledging = null;
             _reason = string.Empty;
+            _focusNext = FocusTarget.Title;
             _message = $"Acknowledged: {alert.Description}. The acknowledgement and its reason are recorded in the audit log.";
             // A new read, never one held: the banner takes it too.
             await LoadStatusAsync(TimeSpan.Zero);

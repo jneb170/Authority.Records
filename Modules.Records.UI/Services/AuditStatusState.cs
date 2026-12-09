@@ -25,19 +25,22 @@ public sealed class AuditStatusState(IAdminService admin, IActiveAgencyContext a
     /// </summary>
     public static readonly TimeSpan PanelInterval = TimeSpan.FromSeconds(10);
 
+    private AuditStatusView? _latest;
     private (bool Super, Guid AgencyId) _latestFor;
     private DateTimeOffset _latestAt;
+    // Reads and publications in the order they began: an answer is held only when nothing begun after it is held already.
+    private long _sequence;
+    private long _latestSequence;
     private Task<AuditStatusView>? _reading;
     private (bool Super, Guid AgencyId) _readingFor;
     private DateTimeOffset _readingSince;
+    private long _readingSequence;
 
     /// <summary>Raised when a status is read or published; a listener reads <see cref="Current"/>.</summary>
     public event Action? Changed;
 
-    /// <summary>The status last read for <paramref name="super"/>'s view and the agency active now; null when none is held.</summary>
+    /// <summary>The status last held for <paramref name="super"/>'s view and the agency active now; null when none is held.</summary>
     public AuditStatusView? Current(bool super) => _latest is { } latest && _latestFor == Key(super) ? latest : null;
-
-    private AuditStatusView? _latest;
 
     /// <summary>
     /// The status for the view: one read at most <paramref name="maxAge"/> ago, or a read under way that started then, or a
@@ -51,24 +54,29 @@ public sealed class AuditStatusState(IAdminService admin, IActiveAgencyContext a
             return held;
 
         Task<AuditStatusView> reading;
+        long sequence;
         if (maxAge > TimeSpan.Zero && _reading is { } underWay && _readingFor == key && now - _readingSince <= maxAge)
         {
             reading = underWay;
+            sequence = _readingSequence;
         }
         else
         {
+            sequence = ++_sequence;
             reading = super ? admin.GetSuperAuditStatusAsync() : admin.GetAuditStatusAsync();
             _reading = reading;
             _readingFor = key;
             _readingSince = now;
+            _readingSequence = sequence;
         }
 
         try
         {
             var status = await reading;
-            // A later read may have been published meanwhile, for this view or another: an older answer never replaces it.
-            if (_latest is null || _latestAt <= now)
-                Hold(status, key, now);
+            // A read or publication begun after this one may be held already, for this view or another: an older answer
+            // never replaces it (and a read joined by two callers is held once).
+            if (sequence > _latestSequence)
+                Hold(status, key, now, sequence);
             return status;
         }
         finally
@@ -79,13 +87,14 @@ public sealed class AuditStatusState(IAdminService admin, IActiveAgencyContext a
     }
 
     /// <summary>Holds a status another request answered with (a verification's), as if read now.</summary>
-    public void Publish(AuditStatusView status, bool super) => Hold(status, Key(super), time.GetUtcNow());
+    public void Publish(AuditStatusView status, bool super) => Hold(status, Key(super), time.GetUtcNow(), ++_sequence);
 
-    private void Hold(AuditStatusView status, (bool, Guid) key, DateTimeOffset at)
+    private void Hold(AuditStatusView status, (bool, Guid) key, DateTimeOffset at, long sequence)
     {
         _latest = status;
         _latestFor = key;
         _latestAt = at;
+        _latestSequence = sequence;
         Changed?.Invoke();
     }
 

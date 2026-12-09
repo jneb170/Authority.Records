@@ -230,20 +230,38 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
-    public void A_prepared_change_shows_its_requests_outcome_and_id_which_filters_on_it()
+    public void A_prepared_print_shows_its_requests_outcome_and_id_which_filters_on_it()
     {
-        _entries = [Entry(actionType: "Prepared", accessOutcome: AuditOutcomes.Failed)];
+        // As AuditLogEntryFactory writes a print a request prepared: the action Printed, "prepared" in the message.
+        _entries = [Entry(actionType: "Printed", accessOutcome: AuditOutcomes.Failed)];
         var viewer = Render();
 
         var cell = viewer.Find(".audit-log-access-outcome");
         Assert.Contains("Failed", cell.TextContent);
         Assert.Contains(Request.ToString()[..8], cell.TextContent);
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+        Assert.Contains("(the copy was not handed over)", viewer.Find(".audit-log-detail-outcome").TextContent);
+        viewer.Find(".audit-log-modal-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
 
         viewer.Find(".audit-log-correlation").Click();
 
         var request = LastSearch();
         Assert.Equal(Request, request.CorrelationId);
         Assert.Null(request.Category);
+    }
+
+    [Fact]
+    public void A_public_output_made_ready_does_not_say_a_copy_was_handed_over()
+    {
+        // A blotter or statistics table prepared for issue (D40): its request succeeded, but nothing was handed over by it.
+        _entries = [Entry(actionType: "Prepared", accessOutcome: AuditOutcomes.Succeeded, recordType: "PublicOutput")];
+        var viewer = Render();
+
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+
+        var outcome = viewer.Find(".audit-log-detail-outcome").TextContent;
+        Assert.Contains("Its request's access entry: Succeeded", outcome);
+        Assert.DoesNotContain("handed over", outcome);
     }
 
     [Fact]
@@ -451,7 +469,9 @@ public sealed class AuditLogViewerTests : IDisposable
             _ => throw new NotSupportedException(request.GetType().Name),
         };
         var viewer = Render();
-        viewer.WaitForAssertion(() => Assert.Contains("Audit settings", viewer.Markup));
+        viewer.WaitForAssertion(() => Assert.Contains("Logs and audit settings", viewer.Find(".audit-integrity-details summary").TextContent));
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-settings")));
 
         viewer.Find($"input[id$='-setting-{ConfigurationKeys.AuditIdentifierLookupsPerHour}']").Change("5");
         viewer.FindAll("button").First(b => b.TextContent == "Save audit settings").Click();
@@ -459,6 +479,66 @@ public sealed class AuditLogViewerTests : IDisposable
         var sent = Assert.Single(_sender.SentOf<SetAuditSettingsCommand>());
         Assert.Equal(new SetAuditSettingsCommand(IdentifierLookupsPerHour: 5), sent);
         Assert.Equal(2, _sender.SentOf<GetAuditSettingsQuery>().Count());
+    }
+
+    [Fact]
+    public void The_settings_are_read_only_when_their_section_is_opened_and_only_once()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        _commands = request => request is GetAuditSettingsQuery ? Settings() : throw new NotSupportedException(request.GetType().Name);
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-details")));
+        Assert.Empty(_sender.SentOf<GetAuditSettingsQuery>());
+
+        var details = viewer.Find(".audit-integrity-details");
+        details.TriggerEvent("ontoggle", new EventArgs());
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+
+        Assert.Single(_sender.SentOf<GetAuditSettingsQuery>());
+    }
+
+    [Fact]
+    public void A_manager_reaches_the_settings_when_the_status_cannot_be_read()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        _sender.Answer = request => request switch
+        {
+            GetJurisdictionAuditLogsQuery => new AuditLogQueryResult([], 0, 1, 50, [], [], []),
+            GetAuditStatusQuery => throw new AuditUnavailableException(new InvalidOperationException("audit store down")),
+            GetAuditSettingsQuery => Settings(),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.Contains("could not be read", viewer.Markup));
+
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-settings")));
+        Assert.Equal("Audit settings", viewer.Find(".audit-integrity-details summary").TextContent.Trim());
+    }
+
+    [Fact]
+    public void A_verification_that_ends_before_the_first_status_read_is_not_overwritten_by_it()
+    {
+        var state = _context.Services.GetRequiredService<AuditStatusState>();
+        // The verification's answer is published while the page's first read (older) is still under way.
+        _sender.Answer = request => request switch
+        {
+            GetJurisdictionAuditLogsQuery => new AuditLogQueryResult([], 0, 1, 50, [], [], []),
+            GetAuditStatusQuery => PublishFirst(state, AuditStatuses.Status(AuditStatuses.Alert("A break was found")), AuditStatuses.Status()),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
+
+        var viewer = Render();
+
+        viewer.WaitForAssertion(() => Assert.Contains("A break was found", viewer.Find(".audit-integrity-alert").TextContent));
+    }
+
+    // Publishes a newer status, as a verification ending first would, then answers with the older one.
+    private static AuditStatusView PublishFirst(AuditStatusState state, AuditStatusView newer, AuditStatusView older)
+    {
+        state.Publish(newer, super: false);
+        return older;
     }
 
     [Fact]
@@ -472,7 +552,9 @@ public sealed class AuditLogViewerTests : IDisposable
             _ => throw new NotSupportedException(request.GetType().Name),
         };
         var viewer = Render();
-        viewer.WaitForAssertion(() => Assert.Contains("Audit settings", viewer.Markup));
+        viewer.WaitForAssertion(() => Assert.Contains("Logs and audit settings", viewer.Find(".audit-integrity-details summary").TextContent));
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-settings")));
 
         viewer.Find($"input[id$='-setting-{ConfigurationKeys.AuditAccessRetentionDays}']").Change("400");
         viewer.FindAll("button").First(b => b.TextContent == "Save audit settings").Click();
