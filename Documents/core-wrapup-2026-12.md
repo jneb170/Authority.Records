@@ -322,6 +322,10 @@ The owner answered "All as recommended" on 8 December (14:30 CST), recorded in `
 
 The owner answered "All as recommended" on 9 December (about 03:00 UTC, 21:00 CST on 8 December), recorded in `Documents/specs/1.4-complete-audit.md`, "Owner decisions", on #617's questions (1.4 PR 6a, merged): the alerts list is the status's `alerts`, with no separate `GET /audit/alerts`, and PR 6c's banner reads `/audit/status`; a verification and a settings change are commands, whose audit row failing is logged while the call still answers, and only the two reads and the acknowledgement answer 503 (a later one-line `AuditRequestRules` change could refuse `POST /verifications` as a read is); and round 3's fixes on #617 merged without another review.
 
+## Owner decisions (9 December, about 05:00 UTC)
+
+The owner answered "All as recommended" on 9 December (about 05:01 UTC), recorded in `Documents/specs/1.25-http-api-remaining.md` ("Owner decisions"): 1.25 PR 13 strikes the home page's counts and map (the React home dropped them on 29 November); 1.25 cleanup A (delete `UpdateArrestDetailsCommand`) runs on Sonnet 5.5 `medium`.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.

@@ -1,5 +1,5 @@
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -188,19 +188,19 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(((Guid?)null, (long?)null), (arrest.PrimaryIncidentId, arrest.PrimaryIncidentRecordNumber));
 
         await Send(new AcquireArrestLockCommand(s.ArrestId));
-        await Send(new UpdateArrestDetailsCommand(s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum));
+        await Send(new SaveArrestPageCommand(s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum));
         await using (var db = CreateDb())
             Assert.Equal(s.Incident.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);
 
         // Another incident sent by this reader is ignored: the arrest keeps the one it has.
-        await Send(new UpdateArrestDetailsCommand(
+        await Send(new SaveArrestPageCommand(
             s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum, PrimaryIncidentId: other.Id));
         await using (var db = CreateDb())
             Assert.Equal(s.Incident.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);
 
         // A reader who can read incidents moves it.
         _actor.Withheld = [];
-        await Send(new UpdateArrestDetailsCommand(
+        await Send(new SaveArrestPageCommand(
             s.ArrestId, s.DefendantId, arrest.ArrestedAt, null, arrest.ArrestNum, PrimaryIncidentId: other.Id));
         await using (var db = CreateDb())
             Assert.Equal(other.Id, (await db.Arrests.SingleAsync(a => a.Id == s.ArrestId)).PrimaryIncidentId);

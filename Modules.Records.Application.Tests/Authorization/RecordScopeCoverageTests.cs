@@ -99,7 +99,6 @@ public sealed class RecordScopeCoverageTests
         [("StartCaseFilingCommand", "ArrestId")] = "a filing's arrest must be linked to the case's incident; the filing changes the case, not the arrest",
         [("UpdateCaseFilingCommand", "ArrestId")] = "as for starting a filing",
         [("SaveArrestPageCommand", "PrimaryIncidentId")] = "sent on every save; the handler reads one chosen in that save, which suffices for a linked incident",
-        [("UpdateArrestDetailsCommand", "PrimaryIncidentId")] = "sent on every save; the handler reads one chosen in that save, which suffices for a linked incident",
     };
 
     [Theory]
