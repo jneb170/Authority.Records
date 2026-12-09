@@ -101,6 +101,32 @@ public sealed class NibrsSubmissionTests
         Assert.Equal((submission.Id, 2026, 11, 3, true), (requested.SubmissionId, requested.ReportingYear, requested.ReportingMonth, requested.Sequence, requested.ZeroReportRequested));
     }
 
+    [Fact]
+    public void The_clerks_additions_are_kept_with_the_request_each_once_and_named_by_kind_and_id()
+    {
+        var incident = new NibrsReportSource(NibrsReportSourceKind.Incident, Guid.NewGuid());
+        var citation = new NibrsReportSource(NibrsReportSourceKind.Citation, Guid.NewGuid());
+        var earlier = Guid.NewGuid();
+        NibrsSubmission With(IReadOnlyCollection<NibrsReportSource>? include, Guid? from = null) => new NibrsSubmissionFactory().Prepare(
+            Guid.NewGuid(), Agency, 2026, 11, 1, NibrsSubmissionFormat.FbiFlatFile, "TX0000000", false, false, Today, Clerk, include, from);
+
+        var kept = With([incident, citation, incident], earlier);
+        Assert.Equal([incident, citation], kept.IncludedReportList);
+        Assert.Equal(earlier, kept.IncludeRejectedFrom);
+        Assert.Equal(kept.IncludedReportList, NibrsReportSource.Split(kept.IncludedReports));
+        Assert.Null(With(null).IncludedReports);
+        Assert.Null(With([]).IncludeRejectedFrom);
+
+        Assert.Throws<ArgumentException>(() => With([new NibrsReportSource(NibrsReportSourceKind.Arrest, Guid.Empty)]));
+        Assert.Throws<ArgumentException>(() => With([null!]));
+        Assert.Throws<ArgumentException>(() => With([], Guid.Empty));
+        var tooMany = Enumerable.Range(0, NibrsSubmission.MaxIncludedReports + 1)
+            .Select(_ => new NibrsReportSource(NibrsReportSourceKind.Incident, Guid.NewGuid())).ToList();
+        Assert.Equal("nibrs.submission.too-many-included", Assert.Throws<DomainException>(() => With(tooMany)).Code);
+        // A part the stored form cannot read is skipped, never guessed.
+        Assert.Equal([incident], NibrsReportSource.Split($"Nothing:{Guid.NewGuid():D} Incident:{incident.Id:D} Arrest:not-an-id"));
+    }
+
     [Theory]
     [InlineData(null, 2026, 11, "nibrs.submission.ori-required")]
     [InlineData("TX00", 2026, 11, "nibrs.submission.ori-required")]

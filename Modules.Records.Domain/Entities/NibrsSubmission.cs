@@ -144,7 +144,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         Guid? includeRejectedFrom = null)
     {
         var included = (include ?? []).Distinct().ToList();
-        if (included.Any(s => s.Id == Guid.Empty || !Enum.IsDefined(s.Kind)))
+        if (included.Any(s => s is null || s.Id == Guid.Empty || !Enum.IsDefined(s.Kind)))
             throw new ArgumentException("A report added is named by its record: kind and id.", nameof(include));
         if (included.Count > MaxIncludedReports)
             throw new DomainException("nibrs.submission.too-many-included", $"At most {MaxIncludedReports} reports can be added to one preparation by name.");

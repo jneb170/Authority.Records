@@ -42,7 +42,8 @@ public sealed record PrepareNibrsSubmissionCommand(
     /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects()
     {
-        var include = Include ?? [];
+        // A null entry is the validator's to refuse; the audit row of that refusal still names the rest.
+        var include = (Include ?? []).OfType<NibrsReportSource>().ToList();
         return
         [
             .. AuditSubjects.ByIds(AuditSubjects.NibrsSubmission, IncludeRejectedFrom is { } from ? new[] { from } : null),
@@ -75,9 +76,11 @@ public sealed class PrepareNibrsSubmissionValidator : AbstractValidator<PrepareN
         RuleFor(x => x.Include)
             .Must(i => i is null || i.Count <= NibrsSubmission.MaxIncludedReports)
             .WithMessage($"At most {NibrsSubmission.MaxIncludedReports} reports can be added to one preparation by name.");
+        RuleFor(x => x.Include)
+            .Must(i => i is null || i.All(s => s is not null))
+            .WithMessage("Name each report added by its kind and id.");
         RuleForEach(x => x.Include).ChildRules(source =>
         {
-            source.RuleFor(s => s).NotNull().WithMessage("Name each report added by its kind and id.");
             source.RuleFor(s => s.Kind).IsInEnum().WithMessage("A report added is an incident, an arrest or a citation.");
             source.RuleFor(s => s.Id).NotEmpty().WithMessage("Name each report added by its id.");
         });

@@ -46,6 +46,16 @@ public sealed class NibrsSubmissionCommandValidatorTests
     }
 
     [Fact]
+    public void A_null_report_added_is_refused_and_its_refusal_still_names_the_others()
+    {
+        var incident = Guid.NewGuid();
+        var request = new PrepareNibrsSubmissionCommand(2026, 11, Include: [null!, new NibrsReportSource(NibrsReportSourceKind.Incident, incident)]);
+
+        Assert.Equal(nameof(PrepareNibrsSubmissionCommand.Include), Assert.Single(_prepare.Validate(request).Errors).PropertyName);
+        Assert.Equal(incident, Assert.Single(request.GetAuditSubjects()).RecordId);
+    }
+
+    [Fact]
     public void At_most_the_cap_of_reports_can_be_added_by_name()
     {
         var many = Enumerable.Range(0, NibrsSubmission.MaxIncludedReports + 1)
