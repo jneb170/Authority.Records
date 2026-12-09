@@ -168,10 +168,13 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
         return await db.NibrsReportStates.AsNoTracking().SingleOrDefaultAsync(s => s.SourceKind == kind && s.SourceId == sourceId);
     }
 
-    /// <summary>A submission asked for, as PR 4b's command will create it: preparing, next in the agency's sequence.</summary>
+    /// <summary>
+    /// A submission asked for through the factory, as <see cref="PrepareNibrsSubmissionCommand"/> creates it: preparing, next in
+    /// the agency's sequence, with the clerk's additions kept on it. The command's own tests send the command.
+    /// </summary>
     protected async Task<Guid> RequestAsync(
         DateOnly? month = null, bool zeroReport = false, NibrsSubmissionFormat format = NibrsSubmissionFormat.TexasDpsFlatFile,
-        string ori = Ori, Guid? agencyId = null)
+        string ori = Ori, Guid? agencyId = null, NibrsPreparationInputs? inputs = null)
     {
         var agency = agencyId ?? AgencyA;
         var reporting = month ?? Month;
@@ -182,22 +185,21 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
         var cargoTheft = settings.ReportsCargoTheft || await NibrsSubmissionFacts.CargoTheftLockedAsync(db, agency, CancellationToken.None);
         var submission = new NibrsSubmissionFactory().Prepare(
             JurisdictionId, agency, reporting.Year, reporting.Month, sequence, format, ori, cargoTheft, zeroReport,
-            settings.Today(DateTime.UtcNow), UserA);
+            settings.Today(DateTime.UtcNow), UserA, inputs?.Include, inputs?.IncludeRejectedFrom);
         db.NibrsSubmissions.Add(submission);
         await db.SaveChangesAsync();
         return submission.Id;
     }
 
     /// <summary>The preparation of <paramref name="submissionId"/>, run as the worker runs it: no signed-in user.</summary>
-    protected async Task<NibrsPreparationResult> RunPreparationAsync(Guid submissionId, NibrsPreparationInputs? inputs = null)
+    protected async Task<NibrsPreparationResult> RunPreparationAsync(Guid submissionId)
     {
         var (userId, agencyId) = (Acting.UserId, Acting.AgencyId);
         ActAs(Guid.Empty, Guid.Empty);
         try
         {
             await using var db = CreateDb();
-            return await NibrsSubmissionPreparation.RunAsync(
-                db, JurisdictionId, submissionId, inputs ?? NibrsPreparationInputs.None, NullLogger.Instance, CancellationToken.None);
+            return await NibrsSubmissionPreparation.RunAsync(db, JurisdictionId, submissionId, NullLogger.Instance, CancellationToken.None);
         }
         finally
         {
@@ -209,8 +211,8 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
     protected async Task<NibrsSubmission> PrepareAsync(bool zeroReport = false, NibrsPreparationInputs? inputs = null, DateOnly? month = null,
         NibrsSubmissionFormat format = NibrsSubmissionFormat.TexasDpsFlatFile, string ori = Ori)
     {
-        var id = await RequestAsync(month, zeroReport, format, ori);
-        var result = await RunPreparationAsync(id, inputs);
+        var id = await RequestAsync(month, zeroReport, format, ori, inputs: inputs);
+        var result = await RunPreparationAsync(id);
         Assert.Equal(NibrsPreparationOutcome.Prepared, result.Outcome);
         return await LoadAsync(id);
     }

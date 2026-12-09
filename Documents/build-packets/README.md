@@ -110,7 +110,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
-- **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
+- **Next in a started item:** 1.15 PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
@@ -308,11 +308,10 @@ Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the
 
 ### 1.15 Texas NIBRS submission
 
-Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part; its packet is deleted.
+Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part, and PR 4 (4a #634, 4b #644) prepares a month; their packets are deleted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.15-pr4](1.15-pr4.md) | preparing a month | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.15-pr5](1.15-pr5.md) | sending and responses | L | Opus `xhigh` | 5a, 5b, 5c | nothing unmerged (5a first; 5c after 5b) |
 | [1.15-pr6](1.15-pr6.md) | the HTTP API | L | Opus `xhigh` | proposed | 1.15 PR 4 and 5 |
 | [1.15-pr8](1.15-pr8.md) | the React screens | L | Opus `high` | 8a, 8b (8b Sonnet `medium`) | 1.15 PR 6 |
