@@ -346,6 +346,10 @@ The owner answered "Yes" on 9 December (about 11:35 UTC, 05:35 CST) in the sessi
 
 - Done: follow-up (4), the `Random.Shared` and incident-scope GUID record numbers in the integration tests moved to a counter (#629); the GUID-derived arrest, citation and warrant numbers in `Reports`, `CourtOrderRegister` and a few other files were left.
 
+## Owner decisions (9 December, about 12:40 UTC)
+
+On #631 (no reply in 15 minutes, taken as recommended under the owner's standing rule of 9 December): the two area maps (`Documents/area-maps/`) are accepted at about 16 KB each; a docs PR refreshes `Documents/core-files-digest.md`, fixes the 1.3R spec's `PermissionCatalog.Requires` sentence and adds `scripts/check-area-maps.py` to CI; a test-only Opus `xhigh` PR is queued for the two untested invariants (a failed restriction stamp fails the save; no `ReadToDecide` value reaches a DTO, page or file); `CLAUDE.md` is unchanged (the packets index and the review reference point at the maps).
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
