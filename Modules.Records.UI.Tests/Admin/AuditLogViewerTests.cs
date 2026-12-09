@@ -201,6 +201,18 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void A_row_whose_number_is_another_records_offers_no_entries_about_it()
+    {
+        // A filing's row shows the number of its incident: that number is not the filing's.
+        _entries = [Entry(recordType: "CaseFiling")];
+        var viewer = Render();
+
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+
+        Assert.DoesNotContain(viewer.FindAll("button"), b => b.TextContent == "Entries about this record");
+    }
+
+    [Fact]
     public void A_prepared_change_shows_its_requests_outcome_and_id_which_filters_on_it()
     {
         _entries = [Entry(actionType: "Prepared", accessOutcome: AuditOutcomes.Failed)];

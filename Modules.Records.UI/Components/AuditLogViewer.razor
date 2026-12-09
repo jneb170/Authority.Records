@@ -426,7 +426,7 @@ else if (_result is not null)
                                 {
                                     <span>@number</span>
                                 }
-                                @if (Modules.Records.Application.Abstractions.Audit.AuditSubjects.All.Contains(entry.RecordType))
+                                @if (NumberedRecordTypes.Contains(entry.RecordType))
                                 {
                                     <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline"
                                             @onclick="() => FilterOnAsync(recordNumber: number, recordType: entry.RecordType)">Entries about this record</button>
@@ -802,6 +802,14 @@ else if (_result is not null)
     /// <summary>A user's name from the users the page lists, for the integrity panel (who acknowledged a break).</summary>
     private string? UserName(Guid userId) =>
         _users.FirstOrDefault(u => Guid.TryParse(u.Id, out var id) && id == userId)?.FullName;
+
+    // The record types whose number the search looks up (SubjectRecordType with RecordNumber, roadmap 1.4 PR 6b). A row of
+    // another type (a case, a filing, a narrative) may show the number of the incident it belongs to, which is not its own.
+    private static readonly IReadOnlySet<string> NumberedRecordTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Name, AuditSubjects.Location,
+        AuditSubjects.PropertyItem, AuditSubjects.Vehicle, AuditSubjects.ProtectionOrder, AuditSubjects.Warrant,
+    };
 
     private static string CategoryLabel(string category) => category switch
     {
