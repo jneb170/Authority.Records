@@ -273,6 +273,12 @@ public static class CourtOrderStoreCatalog
         new("ProtectionOrderRelatedOrders", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
         new("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes"),
         new("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        // An evidence item and its chain of custody (roadmap 1.11, D28): records of their own that can name a person (the notes,
+        // the intake copy's description, a reason, an outside party's person) and are not a scope line; 3.3's executor reaches
+        // them through the checked exemption of D6, after the physical item is dealt with. Every agency user an event names is
+        // kept by name in it (owner, 9 December 2026).
+        new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
+        new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),

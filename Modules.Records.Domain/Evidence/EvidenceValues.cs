@@ -44,6 +44,37 @@ public static class EvidenceRetentionClasses
     public static string? Find(string? value)
         => All.FirstOrDefault(c => string.Equals(c, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The NIBRS property description code of firearms (D12).</summary>
+    public const string FirearmDescriptionCode = "13";
+
+    /// <summary>The NIBRS property description code of drugs and narcotics (D12).</summary>
+    public const string DrugDescriptionCode = "10";
+
+    /// <summary>
+    /// The classes a firearm's or drug's own facts raise (D12): those with no rules of their own for such an item. A category the
+    /// agency mapped to a class with its own floor or law (contraband, biological evidence, a sexual assault kit) keeps it.
+    /// </summary>
+    private static readonly IReadOnlyList<string> RaisedByFacts = [General, Weapon, Currency, DigitalMedia];
+
+    /// <summary>
+    /// An item's class at intake (D12): <paramref name="mappedClass"/>, the class <c>EvidenceCategoryClasses</c> gives its
+    /// category, raised by the item's own facts. Description code 13 or any firearm field (gun type, make, caliber, barrel length)
+    /// makes it at least <see cref="Firearm"/>; code 10 or a drug line on the report at least <see cref="Drugs"/>. "At least": a
+    /// class in <see cref="RaisedByFacts"/> gives way; any other stays. Firearm facts are read first.
+    /// </summary>
+    public static string AtIntake(string? mappedClass, string? propertyDescriptionCode, bool hasFirearmFields, bool hasDrugLines)
+    {
+        var mapped = Find(mappedClass) ?? General;
+        if (!RaisedByFacts.Contains(mapped))
+            return mapped;
+        var code = propertyDescriptionCode?.Trim();
+        if (code == FirearmDescriptionCode || hasFirearmFields)
+            return Firearm;
+        if (code == DrugDescriptionCode || hasDrugLines)
+            return Drugs;
+        return mapped;
+    }
+
     /// <summary>
     /// Parses a comma-separated list of classes, or <see cref="None"/>, matched without regard to case; the classes come back in
     /// <see cref="All"/> order, each once.

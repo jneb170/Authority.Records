@@ -134,6 +134,57 @@ test('a reviewer returns a submitted report with what to fix, which the report t
   }
 });
 
+test('a reviewer approves a submitted report, which opens it', async ({ page, browser }) => {
+  // The author's side through the API: a visitor writes a draft and submits it for someone else's review.
+  await signInAsVisitor(page);
+  const id = await createReadyDraft(page);
+  const submitted = await reviewStep(page, id, 'submit', { approveNow: false });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+
+  // Another visitor reviews it: they did not write it, so theirs is a review, not a self-approval.
+  const reviewer = await (await browser.newContext()).newPage();
+  try {
+    const noErrors = watchForErrors(reviewer);
+    await signInAsVisitor(reviewer);
+    await reviewer.goto(`/app/incidents/${id}`);
+    const review = reviewer.getByRole('region', { name: /Supervisor review/ });
+    await expect(review.getByRole('heading')).toContainText('Waiting for review');
+    // The status beside the page's heading.
+    const status = reviewer.locator('[data-page-heading] + div');
+    await expect(status.getByText('Draft', { exact: true })).toBeVisible();
+
+    await review
+      .getByRole('group', { name: 'Review actions' })
+      .getByRole('button', { name: 'Approve', exact: true })
+      .click();
+    const dialog = reviewer.getByRole('alertdialog', { name: 'Approve this report?' });
+    await expect(dialog.getByText('A draft is opened by the approval and becomes part of the record.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Confirm approval' }).click();
+
+    // The outcome takes the focus; the slot says who approved it, and the draft is now open.
+    await expect(reviewer.locator(':focus')).toContainText('Report approved.');
+    await expect(review.getByRole('heading')).toContainText('Approved');
+    await expect(review.getByRole('heading')).not.toContainText('self-approved');
+    await expect(review.getByText(/^Approved by .+ on /)).toBeVisible();
+    await expect(status.getByText('Open', { exact: true })).toBeVisible();
+    // The server agrees: the report is open.
+    const incident = (await (await reviewer.request.get(`/api/v1/incidents/${id}`)).json()) as { status: string };
+    expect(incident.status).toBe('Open');
+    noErrors();
+
+    // Leaves no approved report at the top of the list: later specs (incidents.spec.ts) open the newest Draft or Open
+    // report nobody holds and press Modify, which on an approved report asks why first. Voiding takes it out of them.
+    const voided = await reviewer.request.post(`/api/v1/incidents/${id}/void`, {
+      headers: await antiforgery(reviewer),
+      data: { reason: 'Written by the review e2e; voided so later specs do not open it.' },
+    });
+    expect(voided.ok(), `void: ${voided.status()} ${await voided.text()}`).toBe(true);
+  } finally {
+    await withdrawIfPending(page, id);
+    await reviewer.context().close();
+  }
+});
+
 test('Modify on an approved report asks why, opens an amendment and edits, and the report lists it', async ({
   page,
 }) => {

@@ -212,7 +212,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.8 | Attachments on any record | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.8-attachments.md`, eight build PRs; re-sized to L by the owner on 7 December 2026): mugshots only today |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports, the HTTP API and the React screens built; the citation link next (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | Built: item index, property on reports, owner links, the HTTP API and the React screens; the NIBRS property segment (1.10N) specified and built (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (PRs 2a and 2b: the segments' derivation with the drug entries, the offense's property answer and drugs not seized, the drug order setting and the incident's choice, and the projection; PR 3: the property loaded, accepted reports marked on property and setting changes with the re-check command, and the HTTP API; PRs 4a and 4b: the FBI property errors and warnings; PR 4c: the RMS checks RMS-012 to RMS-020; PR 4d: the demo's property passes them; PR 4e: the roadmap's done test, a burglary, a robbery, a drug seizure and a vehicle theft with no finding; PR 5a: Texas Segment 8's drug seizure data and drug overflow; PR 5b: its Texas DPS edits T-825, T-842 and T-843; PR 6: the property panel, the offenses' answers, the drug choice and the Texas drug seizure panel on the classic incident page; PR 7: the same on the React incident, without Texas, and the work queue's re-check button) (`Documents/specs/1.10-property-index.md`) |
-| 1.11 | Property and evidence custody | 1 | XL | 5 | Being built: PR 2 of 14 (permissions, module, settings, picklists, storage locations); `Documents/specs/1.11-evidence-custody.md` |
+| 1.11 | Property and evidence custody | 1 | XL | 5 | Being built: PR 2 of 14 and the first part of PR 3a (permissions, module, settings, picklists, storage locations; the evidence item and its chain, domain and persistence); `Documents/specs/1.11-evidence-custody.md` |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.12-location-index.md`, ten build PRs; re-sized from M to L by the owner on 7 December 2026): location kinds with intersections, numeric coordinates with a source and the legacy text read in the background, a per-agency geofile of dated boundary versions, areas stamped on reports at their event date, premise hazard notes kept to the writing agency, duplicate detection and search by block, area and distance |
 | 1.13 | Organization index | 1 | L | 3 | Specified, not yet built (`Documents/specs/1.13-organization-index.md`, six build PRs; re-sized from M to L by the owner on 7 December 2026): organizations stay in the name index with a fixed type (no gang type, no membership), closed date, dated legal, trade and prior names, premises, business identifiers, dated and reviewed contacts, matching at the premises, a review list for existing business names, organizations at a location for 1.12, organizations as NIBRS victims |
 | 1.14 | Search across all indices | 1 | L | 4 | Specified, not yet built (`Documents/specs/1.14-search-across-indices.md`, five build PRs and one after 1.13; organizations are the name index's businesses until 1.13) |
@@ -561,17 +561,15 @@ SQLite and SQL Server migration folders are deleted.
 
 ### 1.6I AWS platform as code, deployed to development
 
-Effort L · Value 5 · Status: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3, 1.6D
+Effort L · Value 5 · Status: specified (`Documents/specs/1.6I-aws-platform.md`, see its Progress list); nothing built: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3 (answered 9 December 2026), 1.6D
 
-**Before starting.** Planning this item also adds
-`.claude/skills/production-operations/references/terraform-aws.md`, linked from that
-skill: module layout, state storage and locking, how GitHub Actions authenticates through
-OIDC, how the development setting differs from production, and what CJIS hosting evidence
-each resource gives. Every statement is marked verified in this repository, verified in
-AWS or Terraform documentation (page cited), or unverified. The plan also says whether a
-Terraform plugin or MCP server would help and which network hosts the cloud environment
-would have to allow for it; enabling it is the owner's decision. Delete this paragraph
-when the reference exists.
+**Specification.** `Documents/specs/1.6I-aws-platform.md` has the decisions, the pull requests in order and the
+owner's questions; `.claude/skills/production-operations/references/terraform-aws.md` has the Terraform conventions,
+state and identity setup and the CJIS evidence by resource, each statement marked verified or not. The specification
+refines two rows of the table below: development has subnets in two zones (a load balancer and a database subnet
+group need two) with everything running in one, and an idle development environment is destroyed, not stopped. It
+also found that two app tasks need more than the five changes listed (the background workers and three permission
+caches assume one process): its PR 8.
 
 **Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
 little control over networking, keys and audit, and runs everything on one host. This
@@ -622,7 +620,15 @@ month in which it was destroyed between sessions is under about $10.
 
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
+Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.6-production-readiness.md`); today a single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133 (closed)
+
+**Specification.** `Documents/specs/1.6-production-readiness.md` has the gap list by CJIS Security Policy control
+(each met, partly met or not met, with the PR, owner action or agency duty that closes it), the decisions, thirteen
+pull requests in order, the owner's checklist of what no software provides (the Security Addendum, fingerprint-based
+checks, training, the written plans, the state's approval) and eleven open questions. It recommends AWS GovCloud for
+staging and production (its question 1), which the hosting table above already assumes. Four of its PRs need no AWS
+and no pilot: the control matrix, field protection for Social Security numbers, the operational events and incident
+hooks, and the installation notice with the vulnerability reporting channel.
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
 asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency
@@ -695,7 +701,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort XL · Value 5 · Status: being built, PR 2 done (the `evidence.*` permissions and their default grants, the `evidence` module, the "Property and evidence" settings and picklists, and the storage location tree with `/api/v1/evidence-locations`); specified in `Documents/specs/1.11-evidence-custody.md` ( storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the owner re-sized it from L to XL on 6 December 2026) · Depends on: builds on 1.10; before go-live, 1.3
+Effort XL · Value 5 · Status: being built, PR 2 done (the `evidence.*` permissions and their default grants, the `evidence` module, the "Property and evidence" settings and picklists, and the storage location tree with `/api/v1/evidence-locations`) and PR 3a's first part (the evidence item and its append-only chain of custody, domain and persistence, no route yet); specified in `Documents/specs/1.11-evidence-custody.md` ( storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the owner re-sized it from L to XL on 6 December 2026) · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.
@@ -1216,7 +1222,7 @@ These choices affect many items above. Making them late means rework.
 | D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
-| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
+| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6 (`Documents/specs/1.6-production-readiness.md`, question 1, which recommends it): GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
 | D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 

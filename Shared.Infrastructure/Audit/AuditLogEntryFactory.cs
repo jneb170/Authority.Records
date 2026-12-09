@@ -620,6 +620,31 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Evidence location {location.Code} ({location.Kind}) {location.Change.ToLowerInvariant()}{fields}{was}.", AuditMessageMaxLength));
         }
 
+        // Roadmap 1.11: an evidence item and its chain of custody. The tag, the kind and the sequence; never a name, a value someone
+        // typed, the notes or a reason (the spec's "What rows hold").
+        if (domainEvent is EvidenceItemTakenInDomainEvent takenIn)
+        {
+            return new AuditLogMetadata("Information", "EvidenceItem", "TakenIn",
+                Truncate($"Evidence {takenIn.TagNumber} taken in ({takenIn.CustodyReason}, {takenIn.RetentionClass}).", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceCustodyEventRecordedDomainEvent custody)
+        {
+            var severity = custody.Kind is nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.Corrected) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReportedMissing)
+                or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.MissingConfirmed) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReclassifyConfirmed) || custody.IsLateEntry
+                ? "Warning"
+                : "Information";
+            var late = custody.IsLateEntry ? ", a late entry" : "";
+            return new AuditLogMetadata(severity, "EvidenceItem", custody.Kind,
+                Truncate($"Evidence {custody.TagNumber}: custody event {custody.Sequence}, {custody.Kind}{late}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceItemNotesUpdatedDomainEvent notes)
+        {
+            return new AuditLogMetadata("Information", "EvidenceItem", "NotesUpdated",
+                Truncate($"Evidence {notes.TagNumber}: notes changed.", AuditMessageMaxLength));
+        }
+
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,

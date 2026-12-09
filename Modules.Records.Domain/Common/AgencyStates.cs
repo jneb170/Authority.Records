@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Common.Nibrs.Submission;
+using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Domain.Common;
@@ -134,6 +135,23 @@ public sealed record StateProfile(string Code)
     /// demand.
     /// </summary>
     public bool CitationMinimumWaivedOnEarlierHearingDemand => IsTexas;
+
+    /// <summary>
+    /// Why a firearm or weapon in evidence was seized, where the state's disposal rules turn on it (roadmap 1.11, D2 and D18): in
+    /// Texas an offense involving a weapon (CCP art. 18.19), an emergency detention (art. 18.191), or another basis (art. 18.17),
+    /// read on the statute text on 2026-12-06. None where no state's rules are on file: such an agency records no seizure basis.
+    /// Intake and a reclassification take the basis only from this list; PR 5b hangs the Texas disposal rules on it.
+    /// </summary>
+    public IReadOnlyList<EvidenceSeizureBasis> EvidenceSeizureBases => IsTexas ? TexasEvidenceSeizureBases : [];
+
+    private static readonly IReadOnlyList<EvidenceSeizureBasis> TexasEvidenceSeizureBases =
+        [EvidenceSeizureBasis.WeaponOffense, EvidenceSeizureBasis.EmergencyDetention, EvidenceSeizureBasis.Other];
+
+    /// <summary>
+    /// Whether an item the agency recorded as stolen records if it came from a pawnshop (roadmap 1.11, D2): in Texas a return of
+    /// such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
+    /// </summary>
+    public bool RecordsEvidencePawnshopFlag => IsTexas;
 
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;

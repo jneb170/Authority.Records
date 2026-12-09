@@ -6,8 +6,11 @@
 >
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 > - [1.10N.md](rulings/1.10N.md): NIBRS property segment
+> - [1.11.md](rulings/1.11.md): property and evidence custody
+> - [1.4.md](rulings/1.4.md): complete audit
 > - [1.12.md](rulings/1.12.md): location index
 > - [1.3R.md](rulings/1.3R.md): role editor and unit setup
+> - [1.6I.md](rulings/1.6I.md): AWS platform as code (the hosting decision, D3)
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
