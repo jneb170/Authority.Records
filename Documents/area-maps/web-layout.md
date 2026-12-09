@@ -38,7 +38,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `PageHeader.tsx` | 7-43 | `PageHeaderProps` (7), `eyebrow` (10), `PageHeader` (23) | The one `h1`, the breadcrumb above it (`eyebrow`), actions. |
 | `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |
 | `Tabs.tsx` | 9-67 | `TabItem` (9), `TabsProps` (21), `Tabs` (30) | A tab list over one panel; wraps. |
-| `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm. `FormDialog.tsx` (`FormDialog`) shares its stylesheet. **No maximum height, no scrolling body.** |
+| `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm; `ReturnReviewDialog.tsx` and `NewLocationDialog.tsx` use its stylesheet. `FormDialog.tsx` (`FormDialog`) has its own, and the lock dialogs (`locks/TakeOverDialog.tsx`, `locks/AmendmentReasonDialog.tsx`) a third. **None has a maximum height or a scrolling body.** |
 | `SearchComboBox.tsx` | 15-143 | `SearchComboBoxProps` (15), `SearchComboBox` (51) | Search-as-you-type picker; under `LocationPicker.tsx`, `ChargePicker.tsx`. `NewLocationDialog.tsx` (`NewLocationDialog`) is the picker's create dialog. |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
 | `NarrativesSection.tsx` | 153-271 | `NarrativesSectionProps` (153), `NarrativesSection` (169) | The narratives of a report, arrest or citation: the largest shared component (1,065 lines), with its own editors and guard. |
