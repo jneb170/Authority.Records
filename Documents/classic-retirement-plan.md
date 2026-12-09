@@ -109,7 +109,8 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
   `master`'s copy against whatever is deployed (`demo-reset.yml`, `demo-check.yml`), so the rewritten check must pass
   on the image before the first removal and on the one after it.
 - **`review-flow.js`** drives the classic home's review queues and the classic incident page. No workflow runs it (the
-  `run-demo` skill lists it) and `web/e2e/incident-review.spec.ts` covers the flow in React: delete it, do not rewrite it.
+  `run-demo` skill lists it) and `web/e2e/incident-review.spec.ts` covers the flow in React but for a reviewer's
+  approval: add that case there and delete the script, do not rewrite it.
 - **`a11y.js` `DEFAULT_PAGES`** has about 50 classic entries (lines 66 to 95) and `smoke.js` 20. Each removal deletes the
   entry and checks the React equivalent exists in the `/app` block. Only `/account/*`, `/Account/Login` and the 404 stay.
 - **`web/src/layout/navigation.tsx`** has about 14 entries that point at classic routes (`/names/duplicates`, `/admin/picklists`, `charges`, `configurations`, `read-model-rebuild`, `agencies`, `users`, `roles`, `hotkeys`, `nicknames`, `name-index-settings`, `location-settings`, `logs`). Each port repoints its own entry to the React route.
@@ -276,7 +277,8 @@ Nothing was run: a finding that needs the running app says so.
    details pages, plus `issued` on the citation list, `queue` on the case list, `Size` on the Texas print, `first` and
    `second` on the merge page).
 4. **The nested create forms cannot be redirected to the React create forms** (finding 7).
-5. **A0 deletes `review-flow.js`** instead of rewriting it (finding 13), and keeps one classic step (finding 5).
+5. **A0 deletes `review-flow.js`** instead of rewriting it, after adding the one step the React e2e lacks (finding
+   13), and keeps one classic step (finding 5).
 6. **The Risk on circuit plumbing** said removing it "changes how `/api` resolves tenant and user". `/api` is already
    claims-only; the change is to every other request (finding 15).
 7. **B0 and B17 added** to the PR sequence; A1 and A2 re-described; the packet count dated (109 files at `e8af631`).
@@ -307,13 +309,19 @@ Nothing was run: a finding that needs the running app says so.
    (`nibrs/AdministrativePanel.tsx`), but the case's disposition cannot be chosen. Everything else the plan asked to
    verify is there (steps, filings, the case report print). Owner question 3.
 3. **A navigation in code to a removed route does not reach the redirect.** `Routes.razor:2-4`: an in-app navigation
-   to an unknown address shows `NotFound` in place. After A1, `Nav.NavigateTo("/arrests/create")` in
-   `ArrestDetails.razor:1193,1198,1212`, `"/incidents/create"` in `IncidentDetails.razor:1048,1053` and
-   `"/citations/create"` in `CitationDetails.razor:1504,1509,1523` (the New hotkey and the leave-page prompt of pages
-   that stay) would show "not found". Each becomes `NavigateTo("/app/…", forceLoad: true)`, as
-   `NavMenu.razor:322` leaves for `/app/`. A clicked anchor is expected to load the address from the server (the
-   plain `/app/` anchors of `ActiveWarrantsLine.razor:27` and `Agencies.razor:78` work that way), so anchors would
-   follow the redirect, but each is repointed anyway. **Check both in the running app**; bUnit does not route.
+   to an unknown address shows `NotFound` in place. In the pages that stay, three kinds lead to a route A1 removes:
+   the New hotkey (`RequestNewAsync`: `ArrestDetails.razor:1193,1198`, `IncidentDetails.razor:1048,1053`,
+   `CitationDetails.razor:1504,1509`); the unsaved-changes prompt, whose target is `PendingReleaseTarget`
+   (`IncidentDetails.razor:1066-1067`, `ArrestDetails.razor:1212`, `CitationDetails.razor:1523`) and whose navigation
+   is a bare `Nav.NavigateTo(target)` (`IncidentDetails.razor:1078,1089`, `ArrestDetails.razor:1224,1235`,
+   `CitationDetails.razor:1534,1545`); and the return after a delete
+   (`ArrestDetails.razor:1596`, `CitationDetails.razor:1871`: `IncidentReturnLinks.Or(…, "/arrests")`). Changing the
+   strings is not enough: each call that can carry an `/app/` address needs `forceLoad: true`, as
+   `NavMenu.razor:322` leaves for `/app/`. A2 has the same three in `LocationDetails.razor` (637, 642, 656, 667, 678,
+   856) and the first two in `NameDetails.razor` (1183, 1188, 1202, 1233, 1244). A clicked anchor is expected to load
+   the address from the server (the plain `/app/` anchors of `ActiveWarrantsLine.razor:27` and `Agencies.razor:78`
+   work that way), so anchors would follow the redirect, but each is repointed anyway. **Check all of it in the
+   running app**; bUnit does not route.
 4. **A refused page writes a `Denied` row; a refused React route writes nothing.** `PageRefusalResultHandler`
    records every refusal of a signed-in user by a permission policy, "a page's, a Razor Page's or an endpoint's"
    (roadmap 1.4 PR 4c, CJIS AU-2). The React guard (`web/src/layout/areas.ts:55`, `requireRead`) answers "Page not
@@ -343,29 +351,45 @@ Nothing was run: a finding that needs the running app says so.
 7. **The nested create forms have no target that needs no lookup.** `/incidents/{i}/arrests/create` carries a record
    number; `/app/arrests/new` and `/app/citations/new` take `?incident=<uuid>`. A redirect that read the incident
    would be an endpoint with a rule of its own and would tell a caller whether a number exists. Redirect both to
-   `/app/incidents/by-number/{i}`; the classic incident page, which knows the id, links straight to
-   `/app/arrests/new?incident={id}` (`IncidentDetails.razor:452,514`), and so does
-   `web/src/features/incidents/LinkedRecordsSections.tsx:223`. Owner question 5.
+   `/app/incidents/by-number/{i}`. Today the classic incident page (`IncidentDetails.razor:452,514`) and
+   `web/src/features/incidents/LinkedRecordsSections.tsx:223` link to the nested classic forms; both know the
+   incident's id, so A1 changes them to link straight to `/app/arrests/new?incident={id}` and
+   `/app/citations/new?incident={id}`. A caller the page admitted without `incident.read` cannot open the incident:
+   for them the row goes to the plain create form, chosen from the caller's permissions, not from the record. Owner
+   question 5.
 8. **Temporary redirects, one row per removed page, and no route twice.** A permanent redirect is cached by browsers
    and survives a rollback to an image where the classic page was the only one: use 302 with `no-store` until C2. A
    redirect mapped for a route whose page still exists is an ambiguous match at request time: a test asserts no
    redirect template is also a page's.
-9. **`/` to `/app/`, and the roles with no React screen.** Three React links point at `/` as "the classic view" and
-   would loop: `layout/AppShell.tsx:73`, `layout/NoScreensScreen.tsx:11`, `layout/NotFoundScreen.tsx:31`. A Super
-   user (`RolePermissions.cs:119`) and an Auditor (`:184`) read no React screen: after A1 their sign-in lands on
-   `NoScreensScreen`, and they reach `/super/*` and `/admin/logs` only through the React menu's `href` entries
-   (`layout/navigation.tsx:175,192,194`). Whether the session and the menu work for a Super user, who has no tenant,
-   was not run. A1 proves it with an e2e test for each of the two roles, or leaves `Index` in place.
-10. **Tests and requests that go with the pages.** For A1 and A2: `PageRolesBaseline.tsv` (the removed routes' rows),
-    `PageRefusalTests` (19 references to the removed page types), `PageNotAuthorizedTests`,
-    `PageRefusalAuditRecorderTests`, `Lists/ListStaleLoadTests` (source checks of the classic lists),
-    `Accessibility/FormMarkupAccessibilityTests`, `Navigation/NavMenuAuthorizationTests`, and `Names/DriversLicenseScanPanelTests` (a
-    component `NameCreate` hosts; it goes only if nothing else hosts the panel). Each removal PR says, per deleted test, which test now holds the behaviour (the redirect
-    tests for policies and refusals; Vitest and Playwright for the screen) or why none is needed. No e2e test opens a
-    page A1 or A2 removes (`web/e2e` uses classic addresses only for details pages that stay: the incident, arrest, name and citation pages).
-    `RequestAuditCoverageTests` is unaffected, but `Index` is the only sender of `GetDashboardCountsQuery`,
-    `GetRecentActivityQuery` and `GetMapMarkersQuery` (`Services/HomeService.cs:31-41`): delete them with their
+9. **`/` to `/app/`, and the roles with little or nothing in React.** Three React links point at `/` as "the classic
+   view" and would loop: `layout/AppShell.tsx:73`, `layout/NoScreensScreen.tsx:11`, `layout/NotFoundScreen.tsx:31`.
+   **A Super user** (`RolePermissions.cs:119`) is sent today from `/`, and from any classic page outside `/super`, to
+   `/super/jurisdictions` by the classic layout (`MainLayout.razor:243-250,290-297`); a plain `/` to `/app/` row would
+   skip that and leave them on `NoScreensScreen`. The `/` row sends a Super user to `/super/jurisdictions`, decided
+   from the principal alone. Whether the React session and menu work for a Super user, who has no tenant, was not
+   run. **An Auditor** (`:184`) holds `config.read`, so `/app/` lands them on "My shortcuts"
+   (`layout/navigation.tsx:182`), and they reach `/admin/logs` through the menu's `href` entry (`:175`). A1 proves
+   both landings with an e2e test, or leaves `Index` in place.
+10. **Tests, crawl rows and requests that go with the pages.** For A1 and A2: `PageRolesBaseline.tsv` (the removed
+    routes' rows), `PageRefusalTests` (15 references to the removed page types, lines 28 to 172),
+    `PageNotAuthorizedTests`, `PageRefusalAuditRecorderTests`, `Lists/ListStaleLoadTests` (source checks of the classic
+    lists), `Accessibility/FormMarkupAccessibilityTests`, `Navigation/NavMenuAuthorizationTests`, and
+    `Names/DriversLicenseScanPanelTests` (a component `NameCreate` hosts; it goes only if nothing else hosts the
+    panel). **Two files load the removed routes over the real host:** `Authorization/RefusedRecordPageTests.cs`
+    (`/citations` and `/citations/create` at 29 to 42 and 91, `/cases` at 59, and at 147 to 150 that the incident list
+    hides "Sort by Arrests" from a role without `arrest.read`) and `Authorization/WithheldRecordPageTests.cs` (`/cases`
+    at 21, the menu's `href="cases"` at 18, `href="/citations"` at 81). The sort check is a restricted column: it
+    moves to a Vitest test of `IncidentListScreen` (`canReadArrests`). Each removal PR says, per deleted test, which
+    test now holds the behaviour (the redirect tests for policies and refusals; Vitest and Playwright for the screen)
+    or why none is needed. **The crawl's only checks of two dialogs that stay** are on removed pages:
+    `a11y.js:72` (`/incidents/create`, "Add Charge": `ChargeSearchModal`, still on the details pages through
+    `RecordChargesSection.razor`) and `:77` (`/arrests/create`, "Assign Name": `NameSearchModal`). Both rows move to
+    a details page in Modify. No e2e test opens a page A1 or A2 removes (`web/e2e` uses classic addresses only for
+    details pages that stay: the incident, arrest, name and citation pages). `RequestAuditCoverageTests` is
+    unaffected, but `Index` is the only sender of `GetDashboardCountsQuery`, `GetRecentActivityQuery`,
+    `GetMapMarkersQuery` and `CountMapMarkersQuery` (`Services/HomeService.cs:31-53`): delete them with their
     handlers, tests and `RequestRolesBaseline.tsv` rows, or they stay as audited requests nothing sends.
+    `MarkerCoordinates`, in the same folder, stays: the analytics map uses it.
 11. **Order against 1.23 and the queued packets.** A0 meets nothing of 1.23. A1 and A2 delete rows of
     `scripts/demo-browser/a11y.js` `DEFAULT_PAGES` (1.23 PR 2 edits around the list, 9c reads its account rows) and
     change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
@@ -373,14 +397,20 @@ Nothing was run: a finding that needs the running app says so.
     One at a time on each. 1.12 PR 10 edits `LocationCreate.razor`, which A2 deletes: A2 first, and 1.12 PR 10 drops
     those lines. The removals shrink the classic half of the crawl, which 1.23's D2 leaves alone. 1.23 PR 9c (the
     classic account pages) follows C1, which replaces `ChangePassword.razor`.
-12. **Where the React guard and the page policy differ.** `/locations/create` asks for `location.write`
-    (`LocationCreate.razor:2`); `/app/locations/new` asks for `location.read` (`locations/routes.tsx:43`), so a role an
-    agency gave write without read is turned away (names has `creatable` for this). `/cases` asks for `case.read` and
-    `incident.read` (`CaseList.razor:2,5`); `/app/cases` asks for `case.read` alone (`cases/routes.tsx:19`), and the
-    requests decide. A2 settles both with a test each.
+12. **Where the React guard and the page policy differ.** Three create pages ask for the write permission, and their
+    React routes for the read one: `/incidents/create` (`IncidentCreate.razor:2`, `incident.write`) against
+    `/app/incidents/new` (`incidents/routes.tsx:28-33`, `readable`); `/arrests/create` against `/app/arrests/new`
+    (`arrests/routes.tsx:48-51`); `/locations/create` (`LocationCreate.razor:2`) against `/app/locations/new`
+    (`locations/routes.tsx:43`). A role an agency gave write without read passes the redirect's policy and is then
+    told "Page not found". Citations (`citations/routes.tsx:36`) and names (`creatable`) already ask for write.
+    `/cases` asks for `case.read` and `incident.read` (`CaseList.razor:2,5`); `/app/cases` asks for `case.read` alone
+    (`cases/routes.tsx:19`), and the requests decide. A1 settles incidents and arrests, A2 locations and cases, each
+    with a test.
 13. **`review-flow.js` breaks at its first step once `Index` goes** (it waits for the classic home's
-    `.review-queues`). Nothing runs it but a person following the `run-demo` skill, and
-    `web/e2e/incident-review.spec.ts` covers submit, return, approve and withdraw. A0 deletes it.
+    `.review-queues`). Nothing runs it but a person following the `run-demo` skill.
+    `web/e2e/incident-review.spec.ts` covers submit and withdraw, return, and amending an approved report; no e2e
+    test has a reviewer approve a submitted report, which the script did (`review-flow.js:45-47`). A0 adds that case
+    to the spec and deletes the script.
 
 **Low**
 
@@ -405,19 +435,21 @@ Nothing was run: a finding that needs the running app says so.
 20. **No Blazor service or circuit plumbing dies in A0 to A2.** `MainLayout`, `NavMenu`, `KeyboardShortcutHandler`,
     `CircuitRequests`, `BlazorTenantProvider` and the UI services stay for the pages that stay. A1 may delete
     `HomeService` and `ReviewQueuesSection` if nothing else uses them, and A2 the components only the removed pages
-    use (`grep -w` each). The classic pages' activity handlers (`ApplicationActivityHandler`, `ActivityCircuitHandler`)
-    go in C2, which checks what the session timeout then rests on.
+    use (`grep -w` each). `Shared/ApplicationActivityHandler.razor` and `Middleware/ActivityCircuitHandler.cs`
+    count work on a circuit as activity, so the outbox processor and `/health/ready` do not go idle under someone
+    working on one page; they go in C2, when every request is an HTTP request that `ApplicationMaintenanceMiddleware`
+    already counts.
 
 ### Checked, no finding
 
 - **Permissions, restricted and juvenile records, the demo quota, validation:** the React screens send the same
-  MediatR requests through `/api/v1`, so the pipeline is the same. The lists and create forms have no page-side
-  handling of a withheld record; the page-side tests (`RefusedRecordPageTests`, `WithheldRecordPageTests`) are about
-  details pages, which A1 and A2 do not remove.
+  MediatR requests through `/api/v1`, so the pipeline is the same. What the classic lists do page-side for a role that
+  may not read a linked type (a hidden sort or column) is tested over the pages today and must move (finding 10).
 - **List exports and the deleted lists:** the six React lists export (`OutputApiTests` covers each, refused ones
   too), and the React incident list has the deleted list the classic one has, for `incident.delete`
   (`IncidentListScreen.tsx:39`).
-- **Keyboard:** the five React lists and five create screens use `useShortcuts`; the case list has no hotkey on either side.
+- **Keyboard:** the React lists of incidents, arrests, citations, locations and names and the five create screens use
+  `useShortcuts`; the case list has no hotkey on either side.
 - **Locks:** a list shows who holds a lock on both sides; a create form takes none.
 - **Printing:** the pages A1 and A2 remove print nothing but the list exports.
 

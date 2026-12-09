@@ -14,7 +14,7 @@ Read the area map first: [web layout](../area-maps/web-layout.md), "Entry points
 - No page is removed. `check-deploy.js` stops driving the classic incident **list**, so that A1 can remove it: its "incident list" step opens `/app/incidents` and waits for a seeded row; a new step opens that incident in the React app.
 - **One classic step stays** (finding 5, owner question 4): the same incident on its classic page, with the Blazor error banner check. It is the only deploy-time proof that a circuit starts while classic pages still carry NIBRS and administration work. The PR that removes the page it opens repoints it at a classic page that remains; C2 deletes it.
 - The check runs from `master` against whatever version is deployed (`.github/workflows/demo-reset.yml`, `.github/workflows/demo-check.yml`) and after each deploy (`.github/workflows/deploy.yml`, where a failure rolls back). Every step must pass on today's image and on the image after A1: it uses only `/app/incidents`, an incident's React screen and an incident's classic page, all of which exist on both.
-- `scripts/demo-browser/review-flow.js` is deleted (finding 13): it drives the classic home, no workflow runs it, and `web/e2e/incident-review.spec.ts` covers the flow.
+- `scripts/demo-browser/review-flow.js` is deleted (finding 13): it drives the classic home and no workflow runs it. `web/e2e/incident-review.spec.ts` covers submit, withdraw, return and amending; the one step it lacks, a reviewer approving a submitted report, is added to it first.
 
 ## Read first
 - `scripts/demo-browser/check-deploy.js:42-88` (`checkVisitorFlow`, `step`, `firstIncident`): the three steps today; the sign-in step already tolerates a React landing.
@@ -26,6 +26,7 @@ Read the area map first: [web layout](../area-maps/web-layout.md), "Entry points
 ## Files
 **Change**
 - `scripts/demo-browser/check-deploy.js:1-12` (`Steps`): the header comment; `:70-81` (`incident list`): the list step on `/app/incidents`, a "React incident" step that opens the first row and waits for its heading, and the classic step on `/incidents/{recordNumber}` with the heading "Incident Report". The Blazor error banner is checked on the classic step; `pageerror` and `http5xx` events fail every step, as now. A React page that shows its error screen (the router's error component or "Page not found") fails the step.
+- `web/e2e/incident-review.spec.ts:93-136` (`a reviewer returns a submitted report`): beside it, a case in which the reviewer approves a submitted report and the report opens, as `scripts/demo-browser/review-flow.js:45-49` (`Approve`) checked on the classic page.
 - `.claude/skills/run-demo/SKILL.md` (the commands list): drop the `review-flow.js` line; say the review flow is `web/e2e/incident-review.spec.ts`.
 - `.claude/skills/production-operations/references/runbook.md` and `Documents/aws-deployment-guide.md` (where they describe the visitor check): the steps as they now are.
 - `Documents/classic-retirement-plan.md`: strike row A0.
@@ -34,12 +35,15 @@ Read the area map first: [web layout](../area-maps/web-layout.md), "Entry points
 
 ## Owner rulings
 - Classic pages are frozen and removed as soon as practical; the classic home's counts, feed and map stay dropped: `Documents/rulings/process.md`, 9 December, about 17:30 UTC.
-- **Open:** owner question 4 of the Attack notes (keep one classic step). Build it as recommended; if the owner says no, delete the classic step in this PR.
 
 ## Tests
 - No test project covers the script. Run it against a local instance: `scripts/run-local-demo.sh --fresh`, then `node scripts/demo-browser/check-deploy.js`, and attach the output to the PR. Run it a second time on the same instance (a second visitor account) to show it does not depend on a fresh database.
 - Show it fails when it should: stop the front-end build from being served (rename `wwwroot/app/index.html` in the work directory) and the list step fails; open a record number that does not exist and the classic step fails. Say in the PR what was tried.
+- `web/e2e/incident-review.spec.ts`: the new approval case, run with the rest of the file against a `--fresh` instance (`npx playwright test incident-review --trace off`).
 - `node scripts/demo-browser/smoke.js` and the crawl are unchanged by this PR.
 
 ## Migration
 None.
+
+## Open for the owner
+- **Keep one classic step** (Attack notes, question 4). Recommendation: yes; the builder builds it so. If the owner says no, the classic step is deleted in this PR and the check is React only.
