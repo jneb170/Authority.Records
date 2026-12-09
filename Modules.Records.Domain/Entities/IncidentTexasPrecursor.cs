@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -46,9 +47,11 @@ public sealed record TexasDrugSeizure
     public IReadOnlyList<TexasPrecursorChemical> Precursors { get; init; } = [];
 
     /// <summary>The six lab counts in the order of character spaces 259 to 264 (T7 codes 1 to 6).</summary>
+    [JsonIgnore]
     public IReadOnlyList<int?> Labs => [MethamphetamineLabs, AmphetamineLabs, P2pLabs, PcpLabs, CrackCocaineLabs, OtherLabs];
 
     /// <summary>Nothing entered: no field, no lab and no precursor.</summary>
+    [JsonIgnore]
     public bool IsEmpty => MarijuanaFieldType is null && MarijuanaFieldCount is null && Labs.All(l => l is null) && (Precursors ?? []).Count == 0;
 
     /// <summary>The same data, field by field and precursor by precursor, in order.</summary>

@@ -22,14 +22,15 @@ namespace Modules.Records.UI.Api;
 /// assault lines), an arrest's and a citation's arrestee report (its details and whether each incident link reports
 /// it), recording by hand that the state accepted or deleted a report, the agency's work queue, and the code lists and
 /// field rules the segment editors follow (<c>GET /nibrs/code-lists</c>); and, from roadmap 1.10N PR 3, an offense's
-/// property answer, the incident's drug choice and the re-check of the agency's accepted reports. Each endpoint
+/// property answer, the incident's drug choice and the re-check of the agency's accepted reports, and from its PR 5 the
+/// Texas drug seizure data (Segment 8). Each endpoint
 /// sends the MediatR request the pages send (<c>IncidentNibrsService</c> for the incident), so permissions,
 /// validation, the lock and lifecycle rules, the Texas gate and what each reader is shown are the server's. Another
 /// agency's record is a 404.
 /// </summary>
 /// <remarks>
 /// <para><b>Locks.</b> The segments and the segment answers (offenses, victims, offenders, cargo theft, family
-/// violence, the Segment 9 lines) follow the NIBRS segments' rules: free on a draft nobody holds, the caller's own
+/// violence, the drug seizure, the Segment 9 lines) follow the NIBRS segments' rules: free on a draft nobody holds, the caller's own
 /// lock afterwards (409 <c>record.lock.required</c>, or the lock conflict naming the holder), refused once voided or
 /// archived. An arrest's or a citation's NIBRS data, the link flag included, follows that record's edit rules: free
 /// on a draft, the caller's lock afterwards, refused once the arrest is closed; the incident's lock is not needed. The exceptional clearance takes no lock
@@ -95,6 +96,15 @@ public static class NibrsApiEndpoints
         incident.MapPut("/texas/family-violence", SetTexasFamilyViolenceAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Override the Texas family violence indicator (DPS T2); null returns to the value derived from the relationships")
             .WithDescription("Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply.");
+        incident.MapPut("/texas/drug-seizure", SetTexasDrugSeizureAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Replace the incident's Texas drug seizure data (DPS Segment 8): marijuana fields and gardens, clandestine labs and precursor chemicals")
+            .WithDescription("Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules "
+                + "apply, and it is what the report says: refused while the report awaits review, and on an approved report it needs your "
+                + "open amendment. marijuanaFieldType (T4, 1 to 4) and marijuanaFieldCount (T5, 1 to 9) go together; each lab count (T6) is "
+                + "1 to 9 or blank; precursors (T8 and T9) is a list of up to six, each a whole quantity 1 to 9,999,999 with a measurement "
+                + "GM, KG, OZ, LB, ML, LT, FO or GL, each measurement once (400 with field errors otherwise). An object with nothing "
+                + "entered clears it. The drug overflow past three seized drugs is not entered here: the view's "
+                + "property.drugPriority.texasOverflow shows it.");
         incident.MapPost("/texas/sexual-assault", AddTexasSexOffenseAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Add a Texas sexual assault (DPS Segment 9) line")
             .WithDescription("Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. 201 with the line's id. One line per "
@@ -129,7 +139,8 @@ public static class NibrsApiEndpoints
             .WithDescription("Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), "
                 + "how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment "
                 + "limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the "
-                + "Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings "
+                + "Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an "
+                + "agency whose state has no Texas DPS addendum. The incident's findings "
                 + "stay in GET /incidents/{id}/nibrs.");
 
         api.MapPost("/nibrs/reports/recheck", RecheckAsync).WithTags("NIBRS").Produces<NibrsReportsRecheckedDto>()
@@ -394,6 +405,10 @@ public static class NibrsApiEndpoints
     private static Task<IResult> SetTexasFamilyViolenceAsync(
         Guid id, SetTexasFamilyViolenceRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         WriteAsync(new SetTexasFamilyViolenceCommand(id, request.Override), id, sender, users, user, ct);
+
+    private static Task<IResult> SetTexasDrugSeizureAsync(
+        Guid id, TexasDrugSeizure seizure, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        WriteAsync(new SetTexasDrugSeizureCommand(id, seizure), id, sender, users, user, ct);
 
     private static Task<IResult> AddTexasSexOffenseAsync(
         Guid id, TexasSexOffenseLine line, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>

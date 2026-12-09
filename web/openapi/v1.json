@@ -10544,6 +10544,12 @@
               "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
             },
             "type": "array"
+          },
+          "texasOverflow": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -10551,7 +10557,8 @@
           "agencyOrder",
           "agencyOrderIsStateDefault",
           "seizedEntries",
-          "reportedFirst"
+          "reportedFirst",
+          "texasOverflow"
         ],
         "type": "object"
       },
@@ -10785,6 +10792,16 @@
       },
       "IncidentNibrsTexasDto": {
         "properties": {
+          "drugSeizure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TexasDrugSeizure"
+              }
+            ]
+          },
           "familyViolence": {
             "$ref": "#/components/schemas/TexasFamilyViolenceIndicator"
           },
@@ -17446,6 +17463,12 @@
             },
             "type": "array"
           },
+          "labDrugType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "marijuanaFieldType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
           "maxExtendedBias": {
             "format": "int32",
             "type": "integer"
@@ -17462,6 +17485,21 @@
             "format": "int32",
             "type": "integer"
           },
+          "maxPrecursorQuantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxPrecursors": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxSeizureCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "precursorMeasurement": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
           "sexOffense": {
             "$ref": "#/components/schemas/NibrsCodeListDto"
           }
@@ -17472,7 +17510,13 @@
           "maxExtendedWeapons",
           "maxExtendedInjuries",
           "maxExtendedSuspectedOfUsing",
-          "maxExtendedBias"
+          "maxExtendedBias",
+          "marijuanaFieldType",
+          "labDrugType",
+          "precursorMeasurement",
+          "maxSeizureCount",
+          "maxPrecursors",
+          "maxPrecursorQuantity"
         ],
         "type": "object"
       },
@@ -28032,6 +28076,89 @@
         ],
         "type": "object"
       },
+      "TexasDrugSeizure": {
+        "properties": {
+          "amphetamineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "crackCocaineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isEmpty": {
+            "type": "boolean"
+          },
+          "labs": {
+            "items": {
+              "format": "int32",
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "marijuanaFieldCount": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "marijuanaFieldType": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "methamphetamineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "otherLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "p2pLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pcpLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "precursors": {
+            "items": {
+              "$ref": "#/components/schemas/TexasPrecursorChemical"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "TexasFamilyViolenceIndicator": {
         "properties": {
           "applies": {
@@ -28067,6 +28194,22 @@
           "derived",
           "override",
           "reason"
+        ],
+        "type": "object"
+      },
+      "TexasPrecursorChemical": {
+        "properties": {
+          "measurement": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quantity",
+          "measurement"
         ],
         "type": "object"
       },
@@ -41484,6 +41627,41 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/nibrs/texas/drug-seizure": {
+      "put": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply, and it is what the report says: refused while the report awaits review, and on an approved report it needs your open amendment. marijuanaFieldType (T4, 1 to 4) and marijuanaFieldCount (T5, 1 to 9) go together; each lab count (T6) is 1 to 9 or blank; precursors (T8 and T9) is a list of up to six, each a whole quantity 1 to 9,999,999 with a measurement GM, KG, OZ, LB, ML, LT, FO or GL, each measurement once (400 with field errors otherwise). An object with nothing entered clears it. The drug overflow past three seized drugs is not entered here: the view's property.drugPriority.texasOverflow shows it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TexasDrugSeizure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the incident's Texas drug seizure data (DPS Segment 8): marijuana fields and gardens, clandestine labs and precursor chemicals",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/nibrs/texas/family-violence": {
       "put": {
         "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply.",
@@ -46896,7 +47074,7 @@
     },
     "/api/v1/nibrs/code-lists": {
       "get": {
-        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
+        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
         "responses": {
           "200": {
             "content": {
