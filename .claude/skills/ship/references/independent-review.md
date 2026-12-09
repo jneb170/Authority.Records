@@ -76,7 +76,7 @@ reviewer to read its "Review pack" section with the saved diff, before the code 
 The pack lists the area's invariants, each with the code or test that enforces it: the reviewer
 checks the diff against every item it touches and reports each one it breaks or leaves without
 its test. The map's tables give a member's file and line range, so the reviewer reads that range
-instead of exploring; the ranges were checked at the commit on the map's first line, so
+instead of exploring; the ranges were checked at the commit named at the top of the map, so
 `grep -n` a member that has moved. The pack is a floor, not the whole review: the list above
 still applies.
 
