@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
@@ -402,5 +403,36 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         await SetAsync(ConfigurationKeys.NibrsSubmissionStartMonth, StartMonth(MonthEnd.AddDays(1)));
         Assert.Contains("before the agency's first NIBRS month",
             (await Assert.ThrowsAsync<NibrsPreparationRefusedException>(() => RunPreparationAsync(unset))).Message);
+    }
+
+    [Fact]
+    public async Task The_due_counts_count_by_query_only_what_the_caller_may_read()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        await RobberyAsync(At(Day(3)), "26-U0001");                                    // new, in the month
+        await RobberyAsync(At(Month.AddMonths(-3).AddDays(2)), "26-U0002");            // before the start month
+        await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-3001"); // a new Group B report
+        var changed = await RobberyAsync(At(Day(5)), "26-U0003");
+        var voided = await RobberyAsync(At(Day(6)), "26-U0004");
+        await AcceptIncidentAsync(changed);
+        await AcceptIncidentAsync(voided);
+        await SetVictimAgeAsync(changed, "41");
+        await Send(new VoidIncidentCommand(voided, "Entered twice."));
+
+        var counts = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal(StartMonth(Month.AddMonths(-1)), counts.StartMonth);
+        Assert.Equal((1, 1, 1, 1, 1), (counts.NewGroupA, counts.NewGroupB, counts.Changed, counts.DeletionNeeded, counts.BeforeStartMonth));
+
+        // A reader who may not read arrests is told of no Group B report, as the work queue tells them of none.
+        ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.CitationRead });
+        var narrower = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal((1, 0, 1, 1, 1), (narrower.NewGroupA, narrower.NewGroupB, narrower.Changed, narrower.DeletionNeeded, narrower.BeforeStartMonth));
+        ActWith(null);
+
+        // A report awaiting its outcome at the state is not due (D16).
+        var submission = await PrepareAsync();
+        await RecordSentAsync(submission.Id);
+        var afterSending = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal((0, 0, 0, 0, 1), (afterSending.NewGroupA, afterSending.NewGroupB, afterSending.Changed, afterSending.DeletionNeeded, afterSending.BeforeStartMonth));
     }
 }

@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Nibrs.Submissions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Xunit.Abstractions;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// A month's NIBRS submission prepared on PostgreSQL (roadmap 1.15, PR 4): the queries the in-memory SQLite tests do not
+/// translate as PostgreSQL does (the owned items read across submissions for D16 and D3's listing, the incidents' date
+/// range over a coalesced instant, the report rows not held by the state), and the volume a month of a mid-sized agency
+/// asks of it (Risks, 3): 5,000 incidents prepared within a stated budget.
+/// </summary>
+public sealed class PostgresNibrsSubmissionTests : IDisposable
+{
+    /// <summary>
+    /// Risks, 3: a mid-sized agency's month prepared in minutes at most. 5,000 robberies, each built with its arrestees and
+    /// property, checked and written, measured at about a minute on a four-core cloud session; the budget leaves room for a
+    /// slower runner without hiding a change that makes the preparation several times slower.
+    /// </summary>
+    private static readonly TimeSpan VolumeBudget = TimeSpan.FromMinutes(5);
+
+    private const int VolumeIncidents = 5_000;
+    private const string Ori = "TX0000000";
+
+    private static readonly DateOnly Month = FirstOfMonth(DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-2));
+
+    private readonly PostgresTestDatabase? _database;
+    private readonly ITestOutputHelper _output;
+    private readonly Guid _user = Guid.NewGuid();
+
+    public PostgresNibrsSubmissionTests(ITestOutputHelper output)
+    {
+        _output = output;
+        if (!PostgresTestServer.IsConfigured)
+            return;
+
+        _database = new PostgresTestDatabase();
+        try
+        {
+            using var app = _database.CreateAppContext();
+            app.Database.EnsureCreated();
+        }
+        catch
+        {
+            _database.Dispose();
+            throw;
+        }
+    }
+
+    private PostgresTestDatabase Database => _database!;
+
+    public void Dispose() => _database?.Dispose();
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_a_month_is_prepared_a_report_at_the_state_waits_and_a_rejected_one_is_listed_until_added()
+    {
+        await SettingsAsync();
+        var fresh = await RobberyAsync("26-PG0001", Month.AddDays(2));
+        var accepted = await RobberyAsync("26-PG0002", Month.AddDays(3));
+        await AcceptAsync(accepted);
+        await using (var db = Database.CreateAppContext())
+        {
+            // Changed since the state accepted it, with no tracker to see it: D19's live re-evaluation finds it.
+            var incident = await db.Incidents.SingleAsync(i => i.Id == accepted);
+            incident.AcquireLock(new UserModificationContext(_user), TimeSpan.FromMinutes(30));
+            incident.UpdateVictim(incident.Victims.Single().Id, Victim("41"), new UserModificationContext(_user));
+            await db.SaveChangesAsync();
+        }
+
+        var first = await PrepareAsync(sequence: 1);
+        Assert.Equal(NibrsSubmissionStatus.Prepared, first.Status);
+        Assert.Equal(NibrsSubmissionAction.Report, first.Items.Single(i => i.SourceId == fresh).Action);
+        Assert.Equal(NibrsSubmissionAction.Replace, first.Items.Single(i => i.SourceId == accepted).Action);
+        Assert.All(first.Items, i => Assert.False(i.Held, i.HoldReasons));
+        await using (var db = Database.CreateAppContext())
+        {
+            var file = await db.NibrsSubmissionFiles.SingleAsync(f => f.SubmissionId == first.Id);
+            Assert.Equal(first.FileSha256, file.Sha256);
+        }
+
+        // Sent; the state rejects the new report and has not answered for the replacement.
+        await using (var db = Database.CreateAppContext())
+        {
+            var submission = await db.NibrsSubmissions.SingleAsync(s => s.Id == first.Id);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            submission.RecordSent(today, today, null, _user, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+            submission.RecordOutcome(submission.Items.Single(i => i.SourceId == fresh).Id, NibrsSubmissionOutcome.Rejected, null, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        var second = await PrepareAsync(sequence: 2);
+        Assert.DoesNotContain(second.Items, i => i.SourceId == accepted);                  // D16: awaiting its outcome
+        Assert.Equal(NibrsHoldReasons.RejectedUnchanged, second.Items.Single(i => i.SourceId == fresh).HoldReasons);
+        await DiscardAsync(second.Id);
+
+        var third = await PrepareAsync(sequence: 3, new NibrsPreparationInputs([], first.Id));
+        Assert.False(third.Items.Single(i => i.SourceId == fresh).Held);
+        Assert.EndsWith("-3.txt", (await FileNameAsync(third.Id)));
+
+        // D20 against what the state holds: the replacement awaits its outcome, the acceptance is dated in the month.
+        await using (var db = Database.CreateAppContext())
+        {
+            Assert.Equal(ZeroReportRefusals.IncidentInMonth, await NibrsDueReports.ZeroReportConflictAtStateAsync(
+                db, Database.TenantId, Database.AgencyId, Month, Month.AddMonths(1).AddDays(-1), CancellationToken.None));
+        }
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_a_month_of_five_thousand_incidents_is_prepared_within_its_budget()
+    {
+        await SettingsAsync();
+        for (var batch = 0; batch < VolumeIncidents / 250; batch++)
+        {
+            await using var db = Database.CreateAppContext();
+            for (var i = 0; i < 250; i++)
+            {
+                var n = batch * 250 + i + 1;
+                db.Incidents.Add(Robbery($"26-V{n:D6}", Month.AddDays(n % 28)));
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var watch = Stopwatch.StartNew();
+        var submission = await PrepareAsync(sequence: 1);
+        watch.Stop();
+        _output.WriteLine($"{VolumeIncidents} incidents prepared in {watch.Elapsed.TotalSeconds:F1} s ({submission.FileLineCount} lines).");
+
+        Assert.Equal(NibrsSubmissionStatus.Prepared, submission.Status);
+        Assert.Equal(VolumeIncidents, submission.Items.Count);
+        Assert.Equal(VolumeIncidents, submission.NewReportCount);
+        Assert.True(watch.Elapsed < VolumeBudget, $"Preparing {VolumeIncidents} incidents took {watch.Elapsed}, over the budget of {VolumeBudget}.");
+    }
+
+    // ---- Seeding ----
+
+    private static DateOnly FirstOfMonth(DateOnly day) => new(day.Year, day.Month, 1);
+
+    private async Task SettingsAsync()
+    {
+        await using var db = Database.CreateAppContext();
+        void Set(string key, string value) => db.AgencyConfigurations.Add(new AgencyConfiguration(Database.TenantId, Database.AgencyId, key, value));
+        Set(ConfigurationKeys.AgencyOri, Ori);
+        Set(ConfigurationKeys.NibrsSubmissionStartMonth, NibrsSettings.StartMonth(Month.AddMonths(-1)));
+        // Without property the check finds 074 on a robbery: written all the same, so the writer runs over every report.
+        Set(ConfigurationKeys.NibrsHoldReportsWithErrors, NibrsSettings.No);
+        Set(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.No);
+        await db.SaveChangesAsync();
+    }
+
+    private static IncidentVictimDetails Victim(string age) => new()
+    {
+        VictimType = "I", OffenseCodes = ["120"], Age = age, Sex = "F", Race = "W", Injuries = ["N"],
+        Relationships = [new NibrsRelationship(1, "ST")],
+    };
+
+    private Incident Robbery(string number, DateOnly occurred)
+    {
+        var context = new UserModificationContext(_user);
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = number, Description = "PostgreSQL submission", LocalNum = string.Empty },
+        });
+        incident.UpdateDetails(incident.Details, occurred.ToDateTime(new TimeOnly(18, 0), DateTimeKind.Utc), context);
+        incident.AddOffense("120", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13",
+            Weapons = [new NibrsWeapon("12")],
+        }, context);
+        incident.AddOffender(new IncidentOffenderDetails { Age = "36", Sex = "M", Race = "W" }, context);
+        incident.AddVictim(Victim("40"), context);
+        incident.Open(context, new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        return incident;
+    }
+
+    private async Task<Guid> RobberyAsync(string number, DateOnly occurred)
+    {
+        await using var db = Database.CreateAppContext();
+        var incident = Robbery(number, occurred);
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    private async Task AcceptAsync(Guid incidentId)
+    {
+        await using var db = Database.CreateAppContext();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        var current = await NibrsReportSources.ForIncidentAsync(db, incident, CancellationToken.None);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        db.NibrsReportStates.Add(new NibrsReportStateFactory().Accept(
+            Database.TenantId, Database.AgencyId, NibrsReportSourceKind.Incident, incidentId, incident.RecordNumber, current.Report!,
+            current.Fingerprint!, today.AddDays(-1), null, today, _user, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<NibrsSubmission> PrepareAsync(int sequence, NibrsPreparationInputs? inputs = null)
+    {
+        Guid id;
+        await using (var db = Database.CreateAppContext())
+        {
+            var submission = new NibrsSubmissionFactory().Prepare(
+                Database.TenantId, Database.AgencyId, Month.Year, Month.Month, sequence, NibrsSubmissionFormat.TexasDpsFlatFile, Ori,
+                reportsCargoTheft: false, zeroReportRequested: false, DateOnly.FromDateTime(DateTime.UtcNow), _user);
+            db.NibrsSubmissions.Add(submission);
+            await db.SaveChangesAsync();
+            id = submission.Id;
+        }
+
+        await using (var db = Database.CreateAppContext())
+        {
+            var result = await NibrsSubmissionPreparation.RunAsync(
+                db, Database.TenantId, id, inputs ?? NibrsPreparationInputs.None, NullLogger.Instance, CancellationToken.None);
+            Assert.Equal(NibrsPreparationOutcome.Prepared, result.Outcome);
+        }
+
+        await using (var db = Database.CreateAppContext())
+            return await db.NibrsSubmissions.AsNoTracking().SingleAsync(s => s.Id == id);
+    }
+
+    private async Task DiscardAsync(Guid id)
+    {
+        await using var db = Database.CreateAppContext();
+        (await db.NibrsSubmissions.SingleAsync(s => s.Id == id)).Discard(_user, confirmedNotUploaded: false, DateTime.UtcNow);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<string> FileNameAsync(Guid id)
+    {
+        await using var db = Database.CreateAppContext();
+        return await db.NibrsSubmissionFiles.Where(f => f.SubmissionId == id).Select(f => f.FileName).SingleAsync();
+    }
+}
