@@ -43,7 +43,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     /// <summary>An incident with a victim (Alma Pseudovictim, with a phone) and a suspect (Dale Suspectson).</summary>
     private async Task<Report> ReportAsync(string? description = null)
     {
-        var incidentId = await CreateIncidentAsync(number: "26-PSD00001");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PSD"));
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
@@ -349,7 +349,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             await db.SaveChangesAsync();
         }
         await PseudonymAsync(report);
-        var other = await CreateIncidentAsync(number: "26-PSO00002");
+        var other = await CreateIncidentAsync(number: NextIncidentNumber("26-PSO"));
 
         static DailyIncidentRow Row(Guid incidentId, long recordNumber, string address) =>
             new(incidentId, recordNumber, "26-" + recordNumber, DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
@@ -563,7 +563,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     private async Task<(Guid IncidentId, long RecordNumber, IReadOnlyList<Guid> Involvements)> PeopleAsync(
         string pseudonym, string narrative, params (Guid NameId, string Role)[] people)
     {
-        var incidentId = await CreateIncidentAsync(number: "26-PSP00003");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PSP"));
         var involvements = new List<Guid>();
         foreach (var (nameId, role) in people)
             involvements.Add(await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,

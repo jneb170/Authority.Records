@@ -71,7 +71,7 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
     /// </summary>
     private async Task<Report> ReportAsync()
     {
-        var incidentId = await CreateIncidentAsync(number: "26-PSS00001");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PSS"));
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,

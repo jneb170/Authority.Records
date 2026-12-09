@@ -197,6 +197,12 @@ public abstract class MasterIndexHarness : IDisposable
 
     private int _incidentNumbers;
 
+    /// <summary>
+    /// An incident number no other in this test's database has: the prefix and a count of the numbers asked for so far,
+    /// so it is the same on every run. For a test that wants a prefix of its own to look for.
+    /// </summary>
+    protected string NextIncidentNumber(string prefix) => $"{prefix}{++_incidentNumbers:D5}";
+
     protected async Task<Guid> CreateIncidentAsync(bool open = true, string? number = null)
     {
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
@@ -208,7 +214,7 @@ public abstract class MasterIndexHarness : IDisposable
                 // Counted, not random: each test has a database of its own, so the numbers are the same on every run
                 // and two never collide. A random number failed now and then, holding by chance the digits a test
                 // asserted were absent (a screened phone's "512", #615) or matching another incident's in the same test.
-                IncidentNum = number ?? $"26-H{++_incidentNumbers:D5}",
+                IncidentNum = number ?? NextIncidentNumber("26-H"),
                 Description = "Master index test incident",
                 LocalNum = string.Empty
             }

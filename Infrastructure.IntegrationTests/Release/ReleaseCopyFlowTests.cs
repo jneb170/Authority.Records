@@ -49,7 +49,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
 
     private async Task<Report> ReportAsync(params (string Last, string First, DateTime? Dob, string Role)[] people)
     {
-        var incidentId = await CreateIncidentAsync(number: "26-REL00001");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-REL"));
         await OccurredAsync(incidentId, DateTime.UtcNow.AddDays(-5));
         var involvements = new List<Guid>();
         foreach (var (last, first, dob, role) in people)
@@ -238,7 +238,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     {
         // 17 in Texas: an adult for criminal purposes (not refused), but under the child-victim age of 18.
         var dob = YearsAgo(17).AddDays(-30);
-        var incidentId = await CreateIncidentAsync(number: "26-REL00002");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-REL"));
         await OccurredAsync(incidentId, DateTime.UtcNow.AddDays(-5));
         var teen = await CreateNameAsync("Teenvictim", "Robin", dob);
         var victim = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, teen,
