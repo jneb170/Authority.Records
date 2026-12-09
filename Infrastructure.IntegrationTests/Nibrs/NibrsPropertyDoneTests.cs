@@ -17,6 +17,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
+using static System.FormattableString;
 
 namespace Infrastructure.IntegrationTests.Nibrs;
 
@@ -95,15 +96,18 @@ public sealed class NibrsPropertyDoneTests : MasterIndexHarness
         return dto;
     }
 
-    /// <summary>The reported Property Segments, one line each: DE 14, then DE 15 = DE 16 (@ DE 17), DE 18 and 19, DE 20 to 22.</summary>
+    /// <summary>
+    /// The reported Property Segments, one line each, written in the invariant culture: DE 14, then DE 15 = DE 16 (@ DE 17),
+    /// DE 18 and 19, DE 20 to 22.
+    /// </summary>
     private static List<string> Segments(IncidentNibrsDto dto) =>
         dto.Property!.Segments!.Select(s => string.Join(" ", new[]
             {
                 s.LossType,
-                string.Join(",", s.Descriptions.Select(d => $"{d.Code}={d.Value}{(d.DateRecovered is { } r ? $"@{r:yyyy-MM-dd}" : "")}")),
+                string.Join(",", s.Descriptions.Select(d => Invariant($"{d.Code}={d.Value}{(d.DateRecovered is { } r ? Invariant($"@{r:yyyy-MM-dd}") : "")}"))),
                 s.StolenVehicles is { } stolen ? $"stolen vehicles {stolen}" : null,
                 s.RecoveredVehicles is { } recovered ? $"recovered vehicles {recovered}" : null,
-                s.Drugs.Count == 0 ? null : "drugs " + string.Join(",", s.Drugs.Select(d => $"{d.DrugType} {d.Quantity:0.###} {d.Measurement}")),
+                s.Drugs.Count == 0 ? null : "drugs " + string.Join(",", s.Drugs.Select(d => Invariant($"{d.DrugType} {d.Quantity:0.###} {d.Measurement}"))),
             }.Where(part => !string.IsNullOrEmpty(part))))
             .ToList();
 
