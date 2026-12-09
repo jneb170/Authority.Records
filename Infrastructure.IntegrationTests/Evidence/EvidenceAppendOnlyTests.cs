@@ -192,22 +192,29 @@ public abstract class EvidenceAppendOnlyScenarios
         Assert.Equal([1, 2, 3], chain.Select(e => e.Sequence));
         Assert.Equal(shelfB.Id, read.LocationId);
 
-        // Even with the item rows left out of the saves, one sequence number of an item is taken once.
+        // Nor can an event be saved without its item's state moving with it, or the state move without an event (D25).
         await using (var third = CreateContext())
-        await using (var fourth = CreateContext())
         {
             var c = await third.EvidenceItems.SingleAsync(i => i.Id == itemId);
-            var d = await fourth.EvidenceItems.SingleAsync(i => i.Id == itemId);
-            var one = c.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
-            var two = d.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
+            var alone = c.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
             third.Entry(c).State = EntityState.Unchanged;
-            fourth.Entry(d).State = EntityState.Unchanged;
-            third.EvidenceCustodyEvents.Add(one);
-            await third.SaveChangesAsync();
-            fourth.EvidenceCustodyEvents.Add(two);
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => fourth.SaveChangesAsync());
+            third.EvidenceCustodyEvents.Add(alone);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => third.SaveChangesAsync());
         }
-        Assert.Equal([1, 2, 3, 4], (await ReadAsync(itemId)).Chain.Select(e => e.Sequence));
+        await using (var fourth = CreateContext())
+        {
+            var d = await fourth.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            fourth.Entry(d).Property(nameof(EvidenceItem.LocationId)).CurrentValue = shelfC.Id;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => fourth.SaveChangesAsync());
+        }
+        await using (var fifth = CreateContext())
+        {
+            var e = await fifth.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            e.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => fifth.SaveChangesAsync());
+        }
+        var (after, unchanged) = await ReadAsync(itemId);
+        Assert.Equal(([1, 2, 3], shelfB.Id), (unchanged.Select(x => x.Sequence).ToList(), after.LocationId!.Value));
     }
 
     public async Task A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it()

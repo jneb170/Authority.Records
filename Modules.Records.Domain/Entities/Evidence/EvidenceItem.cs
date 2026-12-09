@@ -480,11 +480,19 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
         ArgumentNullException.ThrowIfNull(chain);
         if (chain.Count != LastSequence || chain.Any(e => e.EvidenceItemId != Id))
             throw new DomainException("evidence.correct.chain", "Read the item's whole chain before correcting it.");
-        if (to?.Location is { } location && location.Path.Length == 0)
-            throw new DomainException("evidence.correct.to", "Name the location with its path.");
 
         var target = chain.FirstOrDefault(e => e.Id == eventId)
             ?? throw new DomainException("evidence.correct.target", "The event to correct is not in this item's chain.");
+        // Where it really went is a place in use now, of the kind the act puts items in: a drop locker for a submission, a
+        // storage location for every other act. Where it came from is history and is checked only by the replay.
+        if (to?.Location is not null)
+        {
+            var place = to.Place ?? throw new DomainException("evidence.correct.to", "Choose the location from the agency's locations.");
+            if (target.Kind is EvidenceCustodyKind.Submitted or EvidenceCustodyKind.Resubmitted)
+                SubmitTarget(EvidenceDropOff.IntoLocation(place));
+            else
+                RequireStorage(place);
+        }
         var times = Times(act, reasonRequired: true);
         var by = EvidencePerson.Checked(act.By, "custodian");
         var correction = EvidenceCustodyEvent.Create(this, LastSequence + 1, EvidenceCustodyKind.Corrected, times, by,

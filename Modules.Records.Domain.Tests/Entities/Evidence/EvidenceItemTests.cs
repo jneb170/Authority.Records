@@ -640,6 +640,9 @@ public sealed class EvidenceItemTests
         var h = new Harness().Accepted();
         var move = h.Do(i => i.Move(ShelfB, h.By(Custodian)));
         var actual = new EvidencePlace(Guid.NewGuid(), "MAIN Main property room / SHELF-C Shelf C", false, true);
+        h.Refused("evidence.correct.to", i => i.Correct(h.Chain, move.Id, null, EvidenceEndpoint.At(actual.Ref), h.By(Custodian, "Shelf C")));
+        h.Refused("evidence.location.temporary", i => i.Correct(h.Chain, move.Id, null, EvidenceEndpoint.At(DropLocker), h.By(Custodian, "Locker")));
+        h.Refused("evidence.location.inactive", i => i.Correct(h.Chain, move.Id, null, EvidenceEndpoint.At(OldShelf), h.By(Custodian, "Old shelf")));
         h.Do(i => i.Correct(h.Chain, move.Id, null, EvidenceEndpoint.At(actual), h.By(Custodian, "It went to shelf C")));
         Assert.Equal((actual.Id, actual.Path), (h.Item.LocationId!.Value, h.Item.LocationPath));
     }

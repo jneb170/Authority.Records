@@ -90,10 +90,13 @@ public sealed record EvidenceEndpoint
     public EvidencePerson? User { get; private init; }
     public EvidenceOutsideParty? Party { get; private init; }
 
+    /// <summary>The location with its facts as they are now, when the endpoint was made from one (a correction's right to).</summary>
+    internal EvidencePlace? Place { get; private init; }
+
     private EvidenceEndpoint() { }
 
     public static EvidenceEndpoint At(EvidenceLocationRef location) => new() { Location = location };
-    public static EvidenceEndpoint At(EvidencePlace place) => new() { Location = place.Ref };
+    public static EvidenceEndpoint At(EvidencePlace place) => new() { Location = place.Ref, Place = place };
     public static EvidenceEndpoint With(EvidencePerson user) => new() { User = user };
     public static EvidenceEndpoint With(EvidenceOutsideParty party) => new() { Party = party };
 

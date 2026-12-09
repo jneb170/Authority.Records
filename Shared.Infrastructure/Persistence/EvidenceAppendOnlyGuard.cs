@@ -48,9 +48,24 @@ internal static class EvidenceAppendOnlyGuard
         nameof(EvidenceItem.SubmittedAtUtc),
     ];
 
+    /// <summary>
+    /// The item's columns that change without a custody event: its notes (D4) and what the save itself stamps (versions, who
+    /// changed it). Every other column of an item is its state, which moves only with an event (D25).
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ChangedWithoutAnEvent = new HashSet<string>(StringComparer.Ordinal)
+    {
+        nameof(EvidenceItem.Notes),
+        nameof(AggregateRoot.Version),
+        nameof(AggregateRoot.RowVersion),
+        nameof(AggregateRoot.ModifiedAt),
+        nameof(AggregateRoot.ModifiedBy),
+    };
+
     /// <summary>Refuses the save when it would change the chain of custody other than by adding to it.</summary>
     public static void Apply(ChangeTracker tracker)
     {
+        CheckEventsMoveWithTheirItems(tracker);
+
         foreach (var entry in tracker.Entries())
         {
             if (entry.State is not (EntityState.Modified or EntityState.Deleted))
@@ -73,6 +88,39 @@ internal static class EvidenceAppendOnlyGuard
             if (FixedItemProperties.FirstOrDefault(p => entry.Property(p).IsModified && !Equals(entry.Property(p).OriginalValue, entry.Property(p).CurrentValue)) is { } changed)
                 throw Refused($"An {type.Name}'s {changed} is fixed when it is taken in.");
         }
+    }
+
+    /// <summary>
+    /// D25: an item's state moves only with its events, in the same save. Each custody event added is one of the events its item,
+    /// tracked in this save, has just recorded (its sequence between the item's last sequence before the save and after it); each
+    /// item whose last sequence moved adds every event in between; and an item whose state columns changed with no new event is
+    /// refused.
+    /// </summary>
+    private static void CheckEventsMoveWithTheirItems(ChangeTracker tracker)
+    {
+        var added = tracker.Entries<EvidenceCustodyEvent>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .GroupBy(e => e.EvidenceItemId)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Sequence).Order().ToList());
+
+        foreach (var entry in tracker.Entries<EvidenceItem>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+                continue;
+            var before = entry.State == EntityState.Added ? 0 : (int)entry.Property(nameof(EvidenceItem.LastSequence)).OriginalValue!;
+            var after = entry.Entity.LastSequence;
+            var recorded = added.Remove(entry.Entity.Id, out var sequences) ? sequences : [];
+            if (!recorded.SequenceEqual(Enumerable.Range(before + 1, Math.Max(0, after - before))))
+                throw Refused("An evidence item's state and its custody events are saved together, every event once (D25).");
+            if (after == before && entry.State == EntityState.Modified
+                && entry.Properties.FirstOrDefault(p => p.IsModified && !ChangedWithoutAnEvent.Contains(p.Metadata.Name)
+                    && !Equals(p.OriginalValue, p.CurrentValue)) is { } changed)
+                throw Refused($"An evidence item's {changed.Metadata.Name} changes only with a custody event (D25).");
+        }
+
+        if (added.Count > 0)
+            throw Refused("A custody event is saved only with its item, whose state it moves (D25).");
     }
 
     private static InvalidOperationException Refused(string message) => new(message);
