@@ -729,8 +729,11 @@ public static class NibrsSubmissionPreparation
 /// </summary>
 public static class NibrsHoldReasons
 {
+    /// <summary>How <see cref="CheckErrors"/> begins, whatever the count.</summary>
+    public const string CheckErrorsPrefix = "The NIBRS check finds ";
+
     public static string CheckErrors(int count) =>
-        $"The NIBRS check finds {count} {(count == 1 ? "error" : "errors")} on this report: it is sent once corrected, while the agency holds reports with errors (NibrsHoldReportsWithErrors).";
+        $"{CheckErrorsPrefix}{count} {(count == 1 ? "error" : "errors")} on this report: it is sent once corrected, while the agency holds reports with errors (NibrsHoldReportsWithErrors).";
 
     public const string AwaitsApproval =
         "The incident is waiting for a supervisor's approval: its report is sent once it is approved.";
