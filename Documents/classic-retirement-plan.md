@@ -6,12 +6,16 @@ changes. Method: `@page` directives under `Modules.Records.UI` (46 pages in 46 `
 `web/src/features/*/routes.tsx`, the header comments of each React screen (they say what "stays on the classic page"),
 `grep` for dependents. Where parity rests on a comment rather than a read of the screen it says **verify**.
 
+**Attacked on 9 December before the first removal PR** (base `e8af631`): the findings, the corrections made to this
+file and the open owner questions are in [Attack notes](#attack-notes) at the end. The first three PRs have build
+packets: `Documents/build-packets/classic-A0.md`, `classic-A1.md`, `classic-A2.md`.
+
 ## Counts
 
 | Disposition | Pages |
 |---|---|
-| REMOVE (React has parity; redirect) | 14 |
-| PORT-THEN-REMOVE | 30 (five of them are one port, the Relationships screen) |
+| REMOVE (React has parity; redirect) | 13 |
+| PORT-THEN-REMOVE | 31 (five of them are one port, the Relationships screen) |
 | KEEP-ON-SERVER | 2 `.razor` pages, plus 8 Razor Pages (`.cshtml`) that are not `@page` components (below) |
 
 ## Inventory
@@ -47,7 +51,7 @@ Sizes S/M/L are for the port, not the removal.
 | `CitationRelationships` | Graph | None | CitationRead | RL | PORT-THEN-REMOVE (shared) |
 | `CitationTexasPrint` (`/citations/{n}/texas-print`) | Printable Texas citation form (two sizes) | None; packet web-citations-pr8 queues it | CitationRead | `CitationDetails` Print button; `Pages/Citations/TexasCitationPdf.cshtml` and `Printing/CitationTexas*` stay | PORT-THEN-REMOVE, M |
 | `CaseList` (`/cases`) | Queues with counts, My tasks | Full (`CaseListScreen`) | CaseRead + IncidentRead; also CaseSupervise | A11Y, NAV, BASE | REMOVE |
-| `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Likely full: `CaseSteps` and `api.ts` have assign, status, close, screen, task, filing and Log activity; `CaseScreen` header says "read only" but is stale. **Verify** the clearance logic (`CaseDetails.razor:203,1449`) is in React; `/cases/by-incident/{n}` exists; a visible "Open in the classic view" link to delete (`CaseScreen.tsx:153`) | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | REMOVE (after the verify) |
+| `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Partial (checked by the attack): `CaseSteps` and `api.ts` have assign, status, close, screen, task, filing and Log activity, and `CaseScreen` prints the case report; the `CaseScreen` header's "read only" is stale. **Not in React:** closing or asking to close as "Cleared by exceptional means" (reason, date, the four conditions; `caseCodes.ts`, `closeChoices` leaves it out by decision 5 of `Documents/specs/web-cases.md`) and the still-cleared warning on a reopened case (`CaseDetails.razor:203`). `/cases/by-incident/{n}` exists; the "Open in the classic view" link (`CaseScreen.tsx:153`) goes with the page | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | PORT-THEN-REMOVE, S to M (NIBRS clearance: PR B17) |
 
 ### Names and locations
 
@@ -101,16 +105,28 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
 
 - **`check-deploy.js`** gates deploy and rollback. Its steps "incident list" and "incident {n}" drive the classic
   `/incidents` and `table tbody tr td a[href^="/incidents/"]`, and wait for the heading "Incident Report". Rewrite for
-  `/app/incidents` first; it is a precondition of the first removal.
+  `/app/incidents` first; it is a precondition of the first removal. The nightly reset and the on-demand check run
+  `master`'s copy against whatever is deployed (`demo-reset.yml`, `demo-check.yml`), so the rewritten check must pass
+  on the image before the first removal and on the one after it.
+- **`review-flow.js`** drives the classic home's review queues and the classic incident page. No workflow runs it (the
+  `run-demo` skill lists it) and `web/e2e/incident-review.spec.ts` covers the flow in React: delete it, do not rewrite it.
 - **`a11y.js` `DEFAULT_PAGES`** has about 50 classic entries (lines 66 to 95) and `smoke.js` 20. Each removal deletes the
   entry and checks the React equivalent exists in the `/app` block. Only `/account/*`, `/Account/Login` and the 404 stay.
 - **`web/src/layout/navigation.tsx`** has about 14 entries that point at classic routes (`/names/duplicates`, `/admin/picklists`, `charges`, `configurations`, `read-model-rebuild`, `agencies`, `users`, `roles`, `hotkeys`, `nicknames`, `name-index-settings`, `location-settings`, `logs`). Each port repoints its own entry to the React route.
 - **React links to classic URLs** (listed in the table under RL, plus `CaseScreen.tsx:153`, `AgencySetupScreen`, `SignInScreen`):
   each port removes its own link; the redirects cover the rest and the cleanup PR deletes the rest.
-- **Redirect table** needed: `/incidents/{n}` to `/app/incidents/by-number/{n}`, `/incidents/{n}/case` to
+- **Redirect table.** It holds a row only for a page that has been removed; each removal PR adds its own rows. A row
+  for a page that is still classic would hide that page (`/incidents/{n}` stays the classic editor until B4). Rows to
+  come, in the PR that removes the page: `/incidents/{n}` to `/app/incidents/by-number/{n}`, `/incidents/{n}/case` to
   `/app/cases/by-incident/{n}`, `/arrests/{n}`, `/citations/{n}` (and the nested `/incidents/{i}/arrests/{n}` forms) to
-  their `by-number`, `*/create` to `*/new` keeping `?autoModify=true` as the React parameter (arrests `?modify=1`, `arrests/routes.tsx:58`; incidents `?edit=1`, `incidents/routes.tsx:37`; verify citations, names, locations before A1), `/admin/*` to `/app/admin/*`.
-  Names and locations need `by-number` routes first.
+  their `by-number`, with `?autoModify=true` (a parameter of the five details pages, not of the create pages) turned
+  into the React route's own (`?edit=1` on incidents, `incidents/routes.tsx:35-37`; `?modify=1` on arrests,
+  `arrests/routes.tsx:58-60`; citations, names and locations have none yet), `/admin/*` to `/app/admin/*`. `*/create`
+  goes to `*/new`. The nested create forms (`/incidents/{i}/arrests/create`, `/incidents/{i}/citations/create`) carry
+  the incident's record number, and the React forms take its id (`?incident=<uuid>`), which a redirect cannot know
+  without reading the incident: they go to `/app/incidents/by-number/{i}`. Names and locations need `by-number` routes
+  first. A row keeps the removed page's permission policy, passes on only the query parameters it lists, and is a
+  temporary redirect (see Attack notes, findings 4, 6 and 8).
 - **bUnit and UI tests** (`Modules.Records.UI.Tests`, 20 files use bUnit): `Nibrs/*` (8: incident and arrest NIBRS panels),
   `Admin/*` (viewer, banner, configurations, roles), `Charges/*`, `Names/*` (4), `Authorization/Page*` tests,
   `Navigation/NavMenuAuthorizationTests`, `Accessibility/*`, `Lists/*`, `Architecture/UiDataAccessArchitectureTests`,
@@ -135,7 +151,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 
 ## Packets to rewrite
 
-29 of the 101 files in `Documents/build-packets` mention a `.razor` file or "classic page". Not queued for change
+29 of the 101 files in `Documents/build-packets` mentioned a `.razor` file or "classic page" when this was written (the folder holds 109 at `e8af631`; re-count before rewriting). Not queued for change
 (React-only already or only prose): 1.8-pr4a, 1.8-pr6, 1.20-pr11, 1.12-pr3, 1.12-attack-notes, README, 1.25-pr13 prose.
 
 | Packet | Classic part today | To become React-only it needs |
@@ -166,16 +182,17 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| A0 | Rewrite `check-deploy.js` and the review flow to the React app; **no page removed** | S | Opus high (it gates rollback) |
-| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create` | M | Opus xhigh (routing, page-refusal audit, baseline) |
-| A2 | Remove `LocationList/Create`, `CaseList`, `CaseDetails`, `NameCreate`, after the two `verify` checks | M | Opus xhigh (restricted-record access) |
-| A3 | Retire `Admin/TestDataGeneration` (owner question 1) | S | Sonnet medium (pure delete) |
+| A0 | Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**. Packet `classic-A0` | S | Opus high (it gates rollback) |
+| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0, or the owner's ruling on question 1 of the Attack notes | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
+| A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
+| A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
 | A4 | Remove `LocationDetails`, after port B3 | S | Opus high |
 
 ### Group B: ports (each removes its page), ordered by queued packets unblocked
 
 | PR | Content | Packets unblocked | Size | Model / effort |
 |---|---|---|---|---|
+| B0 | The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Needs a short specification first | every removal | M | Opus xhigh (tenant resolution, sessions, audit) |
 | B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users` | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |
@@ -191,7 +208,8 @@ bUnit test covered.
 | B13 | Super jurisdictions and admins | 0 | M | Opus xhigh |
 | B14 | Configurations (with print logo, transfer) | 0 | L | Opus high |
 | B15 | Small settings: hotkeys (agency), location settings, name-index settings, nicknames | 0 | M | Opus high |
-| B16 | Read-model rebuild (owner question 2) | 0 | S | Opus high |
+| B16 | Read-model rebuild (approved, owner question 2) | 0 | S | Opus high |
+| B17 | Exceptional clearance in the React close and ask-to-close forms, and the still-cleared warning; removes `CaseDetails` (and the classic link in `CaseScreen.tsx`) | 0 | S to M | Opus xhigh (NIBRS clearance, `incident.clear`) |
 
 ### Group C: server-kept pages and the final deletion, last
 
@@ -203,9 +221,10 @@ bUnit test covered.
 
 ## Risks
 
-- **Deep links and bookmarks.** Record numbers are printed on paper and in other systems; they must keep resolving. A
-  redirect table, tested for every route above including the nested incident forms and query strings, ships with A1, and
-  names and locations need `by-number` routes first. Keep the table after C2.
+- **Deep links and bookmarks.** Record numbers are printed on paper and in other systems; they must keep resolving. The
+  redirect table and its tests ship with A1, holding the rows of the pages A1 removes; every later removal adds its
+  rows and their tests (the nested incident forms and the query strings among them), and names and locations need
+  `by-number` routes first. Keep the table after C2.
 - **`check-deploy.js` and the e2e/axe suites.** A removed page leaves a 404 in `a11y.js`, `smoke.js` or
   `check-deploy.js`, and the last one rolls back a deploy. A0 comes first for that reason. The crawl keeps `/app` entries
   only; every classic entry removed needs the React page checked in the same PR.
@@ -219,8 +238,10 @@ bUnit test covered.
 - **Gaps hidden by stale comments.** React headers (`CaseScreen`, `ArrestScreen`, `CitationScreen`) lag the code. Each
   removal PR re-reads the classic page against the React screen first.
 - **Circuit and `ISender` plumbing.** Pages inject `ISender` through `CircuitRequests` so a closing circuit waits for in-flight
-  work. Removing it changes how `/api` resolves tenant and user: C2 only, after every page is gone, with the claims-only
-  providers already used by `/api`.
+  work. `/api` already takes tenant and user from the principal alone (`RecordsApi.AddPrincipalOnlyTenancy`); what C2
+  changes is every other request: the two PDF Razor Pages (they send MediatR requests), the mugshot endpoints, the
+  status pages and the redirects, which today get `BlazorTenantProvider` and with it the agency chosen in the classic
+  header. C2 only, after every page is gone and after B0, with `ApiTenancyTests` rewritten for the one provider.
 - **Queued packets editing pages that are going.** Rewrite the packets above before they start; a packet that edits `Users.razor`
   and a removal of it will collide.
 - **Demo and sign-in landing.** `/` currently serves the classic home to anyone not redirected; check-deploy and the nightly
@@ -228,9 +249,194 @@ bUnit test covered.
 
 ## Owner questions
 
+All six answered by the owner on 9 December, about 17:30 UTC: each recommendation approved
+(`Documents/rulings/process.md`). The questions the attack raised are in Attack notes.
+
 1. Retire `Admin/TestDataGeneration` outright? Recommend **yes**: demo-only, the seeder and the nightly reset cover it.
 2. `Admin/ReadModelRebuild`: React screen (S) or an operator command? Recommend **React screen**, one button and its status, same permission.
 3. Freeze classic pages now (security and data-loss fixes only; no new fields, no new panels)? Recommend **yes**, today; the packets above stop editing them.
 4. Keep the classic-URL redirect map after the final deletion? Recommend **yes**, indefinitely; it is a small table and printed record numbers outlive the app version.
 5. Confirm sign-in, second factor, logout, access-denied, the error page, `/account/set-password` and the two PDFs stay server-rendered Razor Pages. Recommend **yes**.
 6. Confirm the classic home's counts, feed and map stay dropped (already the decision in `e2e/home.spec.ts`). Recommend **yes**.
+
+## Attack notes
+
+Attacked on 9 December 2026 at `e8af631`, before the first removal PR, by a session that had not written the plan. Read:
+this file, the three area maps (web layout, audit and access, roles and assignments), `Program.cs` and the routing by
+`grep`, the 1.23 specification's scope, the scripts under `scripts/demo-browser/`, and the code each finding names.
+Nothing was run: a finding that needs the running app says so.
+
+### Corrections made to this file
+
+1. **`CaseDetails` is PORT-THEN-REMOVE, not REMOVE** (finding 2). Counts: REMOVE 13, PORT-THEN-REMOVE 31. A2 no longer
+   removes it; B17 does.
+2. **The redirect table holds only removed pages** (finding 8): "Dependencies that move with the pages" and the first
+   Risk said A1 ships a row for every route, which would hide the pages that stay.
+3. **`?autoModify=true` belongs to the details pages**, not to `*/create` (`grep SupplyParameterFromQuery`: the five
+   details pages, plus `issued` on the citation list, `queue` on the case list, `Size` on the Texas print, `first` and
+   `second` on the merge page).
+4. **The nested create forms cannot be redirected to the React create forms** (finding 7).
+5. **A0 deletes `review-flow.js`** instead of rewriting it (finding 13), and keeps one classic step (finding 5).
+6. **The Risk on circuit plumbing** said removing it "changes how `/api` resolves tenant and user". `/api` is already
+   claims-only; the change is to every other request (finding 15).
+7. **B0 and B17 added** to the PR sequence; A1 and A2 re-described; the packet count dated (109 files at `e8af631`).
+8. **Owner questions** marked answered (`Documents/rulings/process.md`, 9 December, about 17:30 UTC).
+
+### Findings
+
+**Blocker**
+
+1. **A user of several agencies can work in another agency only on the classic pages.** The classic header's selector
+   (`Shared/MainLayout.razor:221-227`, `SetActiveAgencyAsync`) sets `ActiveAgencyContext`, which `BlazorTenantProvider`
+   reads. `/api` takes the agency from the principal's claim and nothing else (`HttpTenantProvider.GetAgencyId`;
+   `http-api-conventions`: "A multi-agency user acts in their primary agency through the API";
+   `Documents/specs/frontend-shell.md`, "Multi-agency users"; `Documents/specs/1.25-http-api-remaining.md`, "Choosing
+   the active agency through the API", a follow-up never built). So every removal takes that record type away from
+   such a user in every agency but their primary one, and a user who chose agency B in the classic header and follows
+   a menu link into `/app/` reads and writes in agency A. A jurisdiction administrator with no home agency
+   (`RolePermissions.cs:317-318`) may have no agency claim at all: not checked here. The plan did not list it.
+   Owner question 1.
+
+**High**
+
+2. **`CaseDetails` is not at parity.** The classic close and ask-to-close forms offer "Cleared by exceptional means"
+   with its reason, date and four conditions (`CaseDetails.razor:1449`, `CaseClosureChoices.For`), and a reopened case
+   warns that the incident is still cleared (`:203`). The React close form leaves the disposition out on purpose
+   (`web/src/features/cases/caseCodes.ts:140-151`, `closeChoices`; `Documents/specs/web-cases.md`, decision 5 and "Not
+   in this item"), and no React file has the warning. The React incident screen can set the clearance on the incident
+   (`nibrs/AdministrativePanel.tsx`), but the case's disposition cannot be chosen. Everything else the plan asked to
+   verify is there (steps, filings, the case report print). Owner question 3.
+3. **A navigation in code to a removed route does not reach the redirect.** `Routes.razor:2-4`: an in-app navigation
+   to an unknown address shows `NotFound` in place. After A1, `Nav.NavigateTo("/arrests/create")` in
+   `ArrestDetails.razor:1193,1198,1212`, `"/incidents/create"` in `IncidentDetails.razor:1048,1053` and
+   `"/citations/create"` in `CitationDetails.razor:1504,1509,1523` (the New hotkey and the leave-page prompt of pages
+   that stay) would show "not found". Each becomes `NavigateTo("/app/…", forceLoad: true)`, as
+   `NavMenu.razor:322` leaves for `/app/`. A clicked anchor is expected to load the address from the server (the
+   plain `/app/` anchors of `ActiveWarrantsLine.razor:27` and `Agencies.razor:78` work that way), so anchors would
+   follow the redirect, but each is repointed anyway. **Check both in the running app**; bUnit does not route.
+4. **A refused page writes a `Denied` row; a refused React route writes nothing.** `PageRefusalResultHandler`
+   records every refusal of a signed-in user by a permission policy, "a page's, a Razor Page's or an endpoint's"
+   (roadmap 1.4 PR 4c, CJIS AU-2). The React guard (`web/src/layout/areas.ts:55`, `requireRead`) answers "Page not
+   found" without a request, so nothing is written, today as after the removal. A redirect row that keeps the removed
+   page's policy keeps the row for the classic address at no cost (the handler covers endpoints; the target reads
+   `GET /incidents` in place of `Incidents.IncidentList`), keeps the 404 and the "module switched off" answers, and
+   keeps `PageRefusalAuditTests` meaningful. A signed-out visitor is still sent to the server sign-in page with the
+   address as `returnUrl`, and comes back through the redirect. The React guard is owner question 2.
+5. **The deploy check runs `master`'s copy against whatever is deployed, and A0 as written would stop proving that a
+   Blazor circuit starts.** `deploy.yml` runs `check-deploy.js` after a deploy and rolls back if it fails;
+   `demo-reset.yml` and `demo-check.yml` run it against the public site at whatever version is there. After A1, the
+   classic `/incidents` step finds no `a[href^="/incidents/"]` and every deploy rolls back: A0 first, as planned, and
+   A0's steps must pass before and after A1. About 30 classic pages keep work no React screen has until the ports
+   land, and a deploy that breaks the circuit would pass a React-only check. Keep the classic incident page step
+   until B4 removes that page. Owner question 4.
+
+**Medium**
+
+6. **Redirects, query strings and open redirects.** Every classic record route is constrained (`{RecordNumber:long}`),
+   so a target built from the route template and its typed values cannot leave the site. Rules for the table: the
+   target is a fixed `/app/…` template; route values are written as numbers; only the query parameters a row lists
+   are passed on (`issued` on `/citations`, `queue` on `/cases`; both exist in React with the same names, and a value
+   React does not know falls back to its default), never the raw query string and never a `returnUrl`; `PathBase` is
+   kept; GET and HEAD only. The fragment (`#nibrs-section`) is the browser's to carry. The sign-in pages already use
+   `LocalRedirect` and `Url.IsLocalUrl`; the React sign-in confines `returnTo` to `/app/` (`auth/returnPath.ts`).
+7. **The nested create forms have no target that needs no lookup.** `/incidents/{i}/arrests/create` carries a record
+   number; `/app/arrests/new` and `/app/citations/new` take `?incident=<uuid>`. A redirect that read the incident
+   would be an endpoint with a rule of its own and would tell a caller whether a number exists. Redirect both to
+   `/app/incidents/by-number/{i}`; the classic incident page, which knows the id, links straight to
+   `/app/arrests/new?incident={id}` (`IncidentDetails.razor:452,514`), and so does
+   `web/src/features/incidents/LinkedRecordsSections.tsx:223`. Owner question 5.
+8. **Temporary redirects, one row per removed page, and no route twice.** A permanent redirect is cached by browsers
+   and survives a rollback to an image where the classic page was the only one: use 302 with `no-store` until C2. A
+   redirect mapped for a route whose page still exists is an ambiguous match at request time: a test asserts no
+   redirect template is also a page's.
+9. **`/` to `/app/`, and the roles with no React screen.** Three React links point at `/` as "the classic view" and
+   would loop: `layout/AppShell.tsx:73`, `layout/NoScreensScreen.tsx:11`, `layout/NotFoundScreen.tsx:31`. A Super
+   user (`RolePermissions.cs:119`) and an Auditor (`:184`) read no React screen: after A1 their sign-in lands on
+   `NoScreensScreen`, and they reach `/super/*` and `/admin/logs` only through the React menu's `href` entries
+   (`layout/navigation.tsx:175,192,194`). Whether the session and the menu work for a Super user, who has no tenant,
+   was not run. A1 proves it with an e2e test for each of the two roles, or leaves `Index` in place.
+10. **Tests and requests that go with the pages.** For A1 and A2: `PageRolesBaseline.tsv` (the removed routes' rows),
+    `PageRefusalTests` (19 references to the removed page types), `PageNotAuthorizedTests`,
+    `PageRefusalAuditRecorderTests`, `Lists/ListStaleLoadTests` (source checks of the classic lists),
+    `Accessibility/FormMarkupAccessibilityTests`, `Navigation/NavMenuAuthorizationTests`, `Names/` tests of the licence
+    scan on `NameCreate`. Each removal PR says, per deleted test, which test now holds the behaviour (the redirect
+    tests for policies and refusals; Vitest and Playwright for the screen) or why none is needed. No e2e test opens a
+    page A1 or A2 removes (`web/e2e` uses classic addresses only for the arrest, name and citation pages).
+    `RequestAuditCoverageTests` is unaffected, but `Index` is the only sender of `GetDashboardCountsQuery`,
+    `GetRecentActivityQuery` and `GetMapMarkersQuery` (`Services/HomeService.cs:31-41`): delete them with their
+    handlers, tests and `RequestRolesBaseline.tsv` rows, or they stay as audited requests nothing sends.
+11. **Order against 1.23 and the queued packets.** A0 meets nothing of 1.23. A1 and A2 delete rows of
+    `scripts/demo-browser/a11y.js` `DEFAULT_PAGES` (1.23 PR 2 edits around the list, 9c reads its account rows) and
+    change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
+    `web/src/features/arrests/` (1.23 PR 7), `web/src/features/locations/` (1.23 PR 8, 1.12 PR 8 and 10, 1.13 PR 5).
+    One at a time on each. 1.12 PR 10 edits `LocationCreate.razor`, which A2 deletes: A2 first, and 1.12 PR 10 drops
+    those lines. The removals shrink the classic half of the crawl, which 1.23's D2 leaves alone. 1.23 PR 9c (the
+    classic account pages) follows C1, which replaces `ChangePassword.razor`.
+12. **Where the React guard and the page policy differ.** `/locations/create` asks for `location.write`
+    (`LocationCreate.razor:2`); `/app/locations/new` asks for `location.read` (`locations/routes.tsx:43`), so a role an
+    agency gave write without read is turned away (names has `creatable` for this). `/cases` asks for `case.read` and
+    `incident.read` (`CaseList.razor:2,5`); `/app/cases` asks for `case.read` alone (`cases/routes.tsx:19`), and the
+    requests decide. A2 settles both with a test each.
+13. **`review-flow.js` breaks at its first step once `Index` goes** (it waits for the classic home's
+    `.review-queues`). Nothing runs it but a person following the `run-demo` skill, and
+    `web/e2e/incident-review.spec.ts` covers submit, return, approve and withdraw. A0 deletes it.
+
+**Low**
+
+14. `ArrestCreateScreen.tsx:420-426` sends a role without `name.read` to "the classic page". The classic dialog
+    searches and reads names through the same requests (`NameSearchModal.razor:171,208,243`), so it serves that role
+    no better: the sentence and its link go in A1. `CitationCreateScreen.tsx:475` points at the citation's classic
+    page, which stays until B6.
+15. The two PDF Razor Pages send MediatR requests (`TexasCitationPdf.cshtml.cs`, `FilingPacketPdf.cshtml.cs`) and get
+    `BlazorTenantProvider` today (`RecordsApi.cs:154-171`; `ApiTenancyTests`, "everything else the Blazor one"). C2
+    moves them to the claims-only pair, after B0.
+16. The packet folder has 109 files, not 101; 24 to 26 name a `.razor` file or a classic page, depending on the
+    pattern. Re-count when the packets are rewritten.
+17. `smoke.js` follows a redirect and prints the React page as a pass; the crawl would run a classic entry's
+    `modify` clicks on a React page. Prune both lists in the removal PR; a green run does not show the entry is gone.
+18. Audit rows from the React screens carry the origin `Api`, the classic pages' `Web` (`UiAuditOrigin.cs`). The Logs
+    viewer's origin filter and any saved search by origin read differently after each removal; nothing is lost.
+19. **Nothing A0 to A2 remove needs a server-rendered path by law or the CJIS Security Policy.** What must stay
+    server-rendered is what the owner already kept (sign-in, the second factor, sign-out, access denied, the error
+    page, the password page, the two PDFs), and with them the sign-in notice (1.5 PR 4) and the session lock page
+    (1.5 PR 3a and 3b), which those packets already build as server pages. `ChangePassword.razor` is an interactive
+    Blazor page: C1 before C2.
+20. **No Blazor service or circuit plumbing dies in A0 to A2.** `MainLayout`, `NavMenu`, `KeyboardShortcutHandler`,
+    `CircuitRequests`, `BlazorTenantProvider` and the UI services stay for the pages that stay. A1 may delete
+    `HomeService` and `ReviewQueuesSection` if nothing else uses them, and A2 the components only the removed pages
+    use (`grep -w` each). Idle sign-out on the classic pages comes from the circuit's activity handlers; the React
+    shell has its own (1.5). C2 checks the server pages that remain need neither.
+
+### Checked, no finding
+
+- **Permissions, restricted and juvenile records, the demo quota, validation:** the React screens send the same
+  MediatR requests through `/api/v1`, so the pipeline is the same. The lists and create forms have no page-side
+  handling of a withheld record; the page-side tests (`RefusedRecordPageTests`, `WithheldRecordPageTests`) are about
+  details pages, which A1 and A2 do not remove.
+- **List exports and the deleted lists:** the six React lists export (`OutputApiTests` covers each, refused ones
+  too), and the incident, arrest, location and name lists show deleted records to the roles the classic lists do.
+- **Keyboard:** the five React lists and five create screens use `useShortcuts`; the case list has no hotkey on either side.
+- **Locks:** a list shows who holds a lock on both sides; a create form takes none.
+- **Printing:** the pages A1 and A2 remove print nothing but the list exports.
+
+### Owner questions
+
+1. **The active agency (finding 1).** Build the choice of agency for the API and the React shell (B0) before any
+   record page is removed, or remove now and let a user of several agencies work only in their primary agency until
+   B0? *Recommended:* B0 first. A0 can go today; B0 needs a short specification (the choice carried by the credential
+   and audited, as the 1.25 specification's follow-up says) and is Opus 5.5 `xhigh`; A1 follows it. The other way
+   round, a user can write a report into the wrong agency without the screen saying so.
+2. **A refused React route writes no audit row (finding 4).** Accept it, with the redirects keeping the row for the
+   classic addresses? *Recommended:* accept, and record it in the audit item's rulings. The server writes a `Denied`
+   row for every refused request for data; a route guard that sends no request has refused nothing the server knows
+   of, and a row the browser reports could be forged or withheld.
+3. **`CaseDetails` (finding 2).** Port the exceptional clearance into the React close forms (B17, Opus 5.5 `xhigh`,
+   S to M) and then remove the page, or remove it now and leave the disposition to the API? *Recommended:* port
+   first; a supervisor closing a case as cleared by exceptional means has no other screen.
+4. **The deploy check (finding 5).** Keep one classic step (the incident page) in `check-deploy.js` until that page
+   is removed? *Recommended:* yes. It costs a few seconds per deploy and rolls back a deploy that breaks the pages
+   NIBRS and administration still depend on.
+5. **Bookmarks of the nested create forms (finding 7)** land on the incident, not on a new arrest or citation form.
+   *Recommended:* yes; the alternative is a redirect that reads the record.
+
+Totals: 20 findings (1 blocker, 4 high, 8 medium, 7 low); 5 owner questions.

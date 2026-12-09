@@ -46,7 +46,8 @@ classic Blazor pages are removed as soon as practical. The six recommendations o
 - **Test Data is retired without a port.** `Admin/TestDataGeneration` is deleted with no React screen (the plan's PR A3).
 - **The read-model rebuild becomes a small React screen**, one button and its status, under the same permission (the
   plan's PR B16), not an operator command.
-- **The classic pages are frozen from now**: security fixes only, no new field and no new panel. A queued packet that
+- **The classic pages are frozen from now**: security fixes only, as the conductor relayed it (the plan's question 3,
+  which the owner approved, reads "security and data-loss fixes only"); no new field and no new panel. A queued packet that
   edits a classic page is rewritten before it starts (the plan's "Packets to rewrite"). An edit a removal PR needs in a
   page that stays (a link or a navigation that pointed at the removed page) is part of the removal, not a breach of
   the freeze.
