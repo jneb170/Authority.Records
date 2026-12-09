@@ -77,7 +77,7 @@ describe('IncidentListScreen filters', () => {
     expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toHaveValue('25-99');
   });
 
-  it('shows the first address\'s filters again after a search and Back to it', async () => {
+  it("shows the first address's filters again after a search and Back to it", async () => {
     const view = show(base);
     await userEvent.type(screen.getByRole('searchbox', { name: /Incident # contains/ }), '26-00{Enter}');
     view.show({ ...base, q: '26-00' });

@@ -224,13 +224,13 @@ function countText(total: number, tab: QueueTab): string {
 }
 
 /**
- * "12 accepted reports checked, 2 changed." The reports that could not be rebuilt are named as failures: they were left
- * as they were and logged.
+ * "12 accepted reports checked, 2 changed." The reports that could not be rebuilt, counted among those checked, are named
+ * as failures: they were left as they were and logged.
  */
 function recheckText({ checked, changed, failed = 0 }: NibrsRecheckResult): string {
   const counted = `${checked.toLocaleString()} accepted report${checked === 1 ? '' : 's'} checked, ${changed.toLocaleString()} changed.`;
   return failed > 0
-    ? `${counted} ${failed.toLocaleString()} could not be checked and ${failed === 1 ? 'was' : 'were'} left as ${failed === 1 ? 'it was' : 'they were'}: try again, or report it if it keeps failing.`
+    ? `${counted} ${failed.toLocaleString()} of them could not be rebuilt and ${failed === 1 ? 'was' : 'were'} left as ${failed === 1 ? 'it was' : 'they were'}: try again, or report it if it keeps failing.`
     : counted;
 }
 

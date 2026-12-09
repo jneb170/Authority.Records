@@ -45,7 +45,9 @@ export function NarrativeTemplatesScreen() {
     try {
       await setNarrativeTemplateActive(t.id, !t.isActive);
       await refresh();
-      setNotice(t.isActive ? `"${t.name}" is switched off: writers are no longer offered it.` : `"${t.name}" is switched on.`);
+      setNotice(
+        t.isActive ? `"${t.name}" is switched off: writers are no longer offered it.` : `"${t.name}" is switched on.`,
+      );
     } catch (e) {
       setProblem(e);
     }
@@ -67,12 +69,17 @@ export function NarrativeTemplatesScreen() {
         }
       />
       <p className={styles.note}>
-        A template holds headings or prompts the writer replaces, never facts of a record. It is offered when the report has
-        one of its offense codes, or for every report when it lists none. Narratives already written from it do not change.
+        A template holds headings or prompts the writer replaces, never facts of a record. It is offered when the report
+        has one of its offense codes, or for every report when it lists none. Narratives already written from it do not
+        change.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem !== undefined && (
-        <ProblemMessage error={problem} action="Could not change the template" onDismiss={() => setProblem(undefined)} />
+        <ProblemMessage
+          error={problem}
+          action="Could not change the template"
+          onDismiss={() => setProblem(undefined)}
+        />
       )}
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage narrative templates.</p>
@@ -138,8 +145,11 @@ function TemplateDialog({
   const [problem, setProblem] = useState<unknown>();
   // A 400 `validation` puts each message on its field (the validator's property names); anything else is a message.
   const server =
-    problem instanceof ApiProblem && problem.problem.code === ProblemCodes.validation ? problem.problem.errors : undefined;
-  const serverError = (key: string) => server?.[key]?.[0] ?? Object.entries(server ?? {}).find(([k]) => k.startsWith(`${key}[`))?.[1][0];
+    problem instanceof ApiProblem && problem.problem.code === ProblemCodes.validation
+      ? problem.problem.errors
+      : undefined;
+  const serverError = (key: string) =>
+    server?.[key]?.[0] ?? Object.entries(server ?? {}).find(([k]) => k.startsWith(`${key}[`))?.[1][0];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -159,15 +169,19 @@ function TemplateDialog({
       setBusy(false);
     }
   };
-  const fieldError = { name: errors.name ?? serverError('Name'), codes: errors.codes ?? serverError('OffenseCodes'), text: errors.text ?? serverError('Text') };
+  const fieldError = {
+    name: errors.name ?? serverError('Name'),
+    codes: errors.codes ?? serverError('OffenseCodes'),
+    text: errors.text ?? serverError('Text'),
+  };
   const other = problem !== undefined && !server ? problem : undefined;
 
   return (
     <FormDialog isOpen title={template ? `Change "${template.name}"` : 'New narrative template'} onCancel={onCancel}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
-          Write headings and prompts in square brackets for the writer to replace. Do not put names, numbers or other facts of a
-          real record in a template.
+          Write headings and prompts in square brackets for the writer to replace. Do not put names, numbers or other
+          facts of a real record in a template.
         </p>
         <TextField
           label="Name"

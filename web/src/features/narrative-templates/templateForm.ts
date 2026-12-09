@@ -4,7 +4,14 @@ export const templateLimits = { name: 100, text: 20_000, codes: 20 } as const;
 
 /** Offense codes typed with commas, spaces or one to a line: each upper-cased, each once. */
 export function parseCodes(typed: string): string[] {
-  return [...new Set(typed.split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  return [
+    ...new Set(
+      typed
+        .split(/[\s,;]+/)
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 export interface TemplateValues {
@@ -16,11 +23,13 @@ export interface TemplateValues {
 export function checkTemplate(v: TemplateValues): Partial<Record<keyof TemplateValues, string>> {
   const errors: Partial<Record<keyof TemplateValues, string>> = {};
   if (!v.name.trim()) errors.name = 'Enter a name.';
-  else if (v.name.trim().length > templateLimits.name) errors.name = `Must be ${templateLimits.name} characters or fewer.`;
+  else if (v.name.trim().length > templateLimits.name)
+    errors.name = `Must be ${templateLimits.name} characters or fewer.`;
   if (!v.text.trim()) errors.text = 'Enter the text of the template.';
   else if (v.text.length > templateLimits.text)
     errors.text = `Must be ${templateLimits.text.toLocaleString('en-US')} characters or fewer.`;
-  if (parseCodes(v.codes).length > templateLimits.codes) errors.codes = `List at most ${templateLimits.codes} offense codes.`;
+  if (parseCodes(v.codes).length > templateLimits.codes)
+    errors.codes = `List at most ${templateLimits.codes} offense codes.`;
   return errors;
 }
 

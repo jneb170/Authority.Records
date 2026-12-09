@@ -473,11 +473,14 @@ describe('editing', () => {
         },
       ],
     });
-    const { setEditing } = show();
+    const { setEditing, onDraft } = show();
     expect(await screen.findByText('None given')).toBeInTheDocument();
     setEditing(true);
+    expect(onDraft).toHaveBeenLastCalledWith(false);
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 1/ }));
     await userEvent.click(screen.getByRole('option', { name: 'E = Marijuana' }));
+    // Picked and not saved: leaving the report asks first.
+    expect(onDraft).toHaveBeenLastCalledWith(true);
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 2/ }));
     await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));

@@ -309,7 +309,7 @@ describe('the NIBRS work queue', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Check accepted reports again' }));
     expect(
       await screen.findByText(
-        '1 accepted report checked, 0 changed. 1 could not be checked and was left as it was: try again, or report it if it keeps failing.',
+        '1 accepted report checked, 0 changed. 1 of them could not be rebuilt and was left as it was: try again, or report it if it keeps failing.',
       ),
     ).toBeInTheDocument();
   });

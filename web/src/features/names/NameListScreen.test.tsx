@@ -159,7 +159,7 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Nguyen');
   });
 
-  it('shows the first address\'s filters again after a search and Back to it', async () => {
+  it("shows the first address's filters again after a search and Back to it", async () => {
     const view = show({});
     await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), 'Carter{Enter}');
     view.show({ q: 'Carter', page: 1 });

@@ -8,7 +8,7 @@
 // Property (Segment 3) panel with the choice of the drug types reported first, and each property offense's "Property
 // involved" with its answer None or Unknown, each sent by its own request (D16). Arrestees, the Texas DPS segments
 // (drug seizure included) and the report's status with the state stay on the classic page for now.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { AlertTriangle, ExternalLink, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
@@ -51,7 +51,7 @@ import {
 } from './api';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
 import { ChangedMeanwhile } from './NibrsFields';
-import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel } from './PropertyPanel';
+import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
 import {
   drugLabel,
   expectsProperty,
@@ -134,6 +134,15 @@ export function NibrsSection({
   const [removal, setRemoval] = useState<Removal>();
   const [busy, setBusy] = useState(false);
   const [clearanceDraft, setClearanceDraft] = useState(false);
+  // The property controls saved by a button (the drug choice, a 35A's drug types not seized) that hold picks not saved.
+  const [propertyDrafts, setPropertyDrafts] = useState<readonly string[]>([]);
+  const onPropertyDraft = useCallback(
+    (key: string, hasInput: boolean) =>
+      setPropertyDrafts((d) =>
+        hasInput === d.includes(key) ? d : hasInput ? [...d, key] : d.filter((k) => k !== key),
+      ),
+    [],
+  );
   const doneRef = useRef<HTMLDivElement>(null);
   const problemRef = useRef<HTMLDivElement>(null);
   const say = (text: string) => setDone((d) => ({ text, n: (d?.n ?? 0) + 1 }));
@@ -141,9 +150,9 @@ export function NibrsSection({
 
   const dirty = open?.typed !== undefined && JSON.stringify(open.typed) !== JSON.stringify(open.form);
   useEffect(() => {
-    onDraft?.(dirty || clearanceDraft);
+    onDraft?.(dirty || clearanceDraft || propertyDrafts.length > 0);
     return () => onDraft?.(false);
-  }, [dirty, clearanceDraft, onDraft]);
+  }, [dirty, clearanceDraft, propertyDrafts, onDraft]);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
@@ -327,6 +336,7 @@ export function NibrsSection({
         canWrite={free}
         busy={busy}
         open={open}
+        onPropertyDraft={onPropertyDraft}
         setPropertyAnswer={(o, loss, drugs) => {
           const label = offenseLabel(codes, o.offenseCode);
           return run(
@@ -495,6 +505,7 @@ export function NibrsSection({
             expected={expectsProperty(nibrs, codes)}
             canWrite={free}
             busy={busy}
+            onDraft={onPropertyDraft}
             setDrugPriority={(drugTypes) =>
               run(
                 () => setDrugPriority(id, drugTypes),
@@ -670,7 +681,10 @@ function OffensesBlock({
   onEdit,
   onRemove,
   setPropertyAnswer,
+  onPropertyDraft,
 }: BlockProps<NibrsOffenseItem, OffenseForm> & {
+  /** Whether a property control holds picks not saved (PropertyPanel's DraftReporter). */
+  onPropertyDraft: DraftReporter;
   /** Sends an offense's property answer by its own request (D16); resolves false when refused. */
   setPropertyAnswer: (
     offense: NibrsOffenseItem,
@@ -755,6 +769,7 @@ function OffensesBlock({
                     lists={codes}
                     busy={busy}
                     setAnswer={(loss, drugs) => setPropertyAnswer(o, loss, drugs)}
+                    onDraft={onPropertyDraft}
                   />
                 )}
                 {canWrite && (

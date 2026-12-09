@@ -41,7 +41,13 @@ vi.mock('./api', async (original) => ({
 
 const { WarrantListScreen } = await import('./WarrantListScreen');
 
-const base: WarrantListParams = { status: 'Active', sort: 'issued', desc: true, page: 1, size: 50 } as WarrantListParams;
+const base: WarrantListParams = {
+  status: 'Active',
+  sort: 'issued',
+  desc: true,
+  page: 1,
+  size: 50,
+} as WarrantListParams;
 const box = () => screen.getByRole('searchbox', { name: /Warrant #/ });
 
 function show(q?: string) {
@@ -83,7 +89,7 @@ describe('WarrantListScreen filters', () => {
     expect(box()).toHaveValue('W-200');
   });
 
-  it('shows the first entry\'s filters again after a search and Back to it', async () => {
+  it("shows the first entry's filters again after a search and Back to it", async () => {
     const view = show();
     await userEvent.type(box(), 'W-100{Enter}');
     view.show('W-100');
