@@ -165,6 +165,19 @@ public sealed class TexasDrugSeizurePanelTests : IDisposable
         Assert.Equal([new TexasPrecursorChemical(0, "KG")], Assert.Single(_nibrs.Saved).Seizure!.Precursors);
     }
 
+    [Fact]
+    public void While_the_section_is_busy_the_panel_waits_and_keeps_an_open_form()
+    {
+        var panel = Panel(Stored(), canModify: true);
+        panel.FindAll("button").Single(b => b.TextContent.Contains("Edit the drug seizure")).Click();
+        panel.Find("#nibrs-seg8-field-count").Change("5");
+
+        panel.Render(p => p.Add(c => c.Busy, true));
+
+        Assert.Equal("5", panel.Find("#nibrs-seg8-field-count").GetAttribute("value"));
+        Assert.True(panel.Find("[data-testid=nibrs-texas-drug-seizure-form] button.btn-primary").HasAttribute("disabled"));
+    }
+
     public void Dispose() => _context.Dispose();
 
     /// <summary>Records the drug seizure saves; any other member is not used by these tests.</summary>

@@ -41,6 +41,12 @@ else
                     @NibrsCodes.PropertyLossType.Describe(derived) (derived: every offense that uses property was attempted)
                 </div>
             }
+            else if (PropertyWithheld)
+            {
+                <div class="text-muted" data-testid="nibrs-offense-property-withheld">
+                    The report's property is withheld from you, so whether this offense reports items is not shown.
+                </div>
+            }
             else if (ReportsItems)
             {
                 <div class="text-muted">The property on the report (below)</div>
@@ -92,6 +98,9 @@ else
 
     /// <summary>The report carries property items (a segment other than None or Unknown); false when the property is withheld.</summary>
     [Parameter] public bool ReportsItems { get; set; }
+
+    /// <summary>The reader does not hold property.read: the report's property, and a None derived from it, are not shown (D15).</summary>
+    [Parameter] public bool PropertyWithheld { get; set; }
 
     /// <summary>The reader may edit the incident's NIBRS data now (modify mode, no other form open).</summary>
     [Parameter] public bool CanModify { get; set; }

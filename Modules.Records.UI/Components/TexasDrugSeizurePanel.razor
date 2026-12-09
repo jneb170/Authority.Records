@@ -107,12 +107,12 @@
                     var row = form.Precursors[index];
                     <div class="row g-2 align-items-end mb-1" data-testid="nibrs-seg8-precursor">
                         <div class="col-6 col-md-3">
-                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-quantity">Quantity, whole number</label>
+                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-quantity">Precursor @(index + 1) quantity, whole number</label>
                             <input id="nibrs-seg8-precursor-@index-quantity" type="number" min="1" max="@TexasNibrsCodes.MaxPrecursorQuantity"
                                    class="form-control form-control-sm" @bind="row.Quantity" />
                         </div>
                         <div class="col-6 col-md-3">
-                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-measurement">Measurement</label>
+                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-measurement">Precursor @(index + 1) measurement</label>
                             <select id="nibrs-seg8-precursor-@index-measurement" class="form-select form-select-sm"
                                     value="@row.Measurement" @onchange="e => row.Measurement = Blank(e.Value as string)">
                                 <option value="">—</option>

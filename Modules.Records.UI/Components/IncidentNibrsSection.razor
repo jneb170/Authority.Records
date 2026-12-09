@@ -82,7 +82,7 @@
             @VictimsBlock()
             @OffendersBlock()
             @AdministrativeBlock()
-            <IncidentNibrsPropertyPanel Property="_data.Property" Expected="@_data.Offenses.Any(o => NibrsOffenseFields.UsesProperty(o.OffenseCode))"
+            <IncidentNibrsPropertyPanel IncidentId="IncidentId" Property="_data.Property" Expected="@_data.Offenses.Any(o => NibrsOffenseFields.UsesProperty(o.OffenseCode))"
                                         CanModify="@(CanModify && _editing is null)" Busy="_busy" RenderKey="_propertyRenderKey"
                                         OnDrugPriority="OnDrugPriorityAsync" />
             <IncidentArresteesPanel Arrestees="_data.Arrestees" Findings="_data.Findings" />
@@ -249,7 +249,7 @@
                                 <td>@(NibrsCodes.LocationType.MeaningOf(o.Details.LocationType) ?? "—")</td>
                                 <td>@(o.Details.Weapons.Count == 0 ? "—" : string.Join(", ", o.Details.Weapons.Select(w => NibrsCodes.WeaponForce.MeaningOf(w.Code) + (w.Automatic ? " (automatic)" : ""))))</td>
                                 <td>
-                                    <IncidentOffensePropertyAnswer Offense="o" ReportsItems="ReportsPropertyItems" CanModify="@(CanModify && _editing is null)"
+                                    <IncidentOffensePropertyAnswer Offense="o" ReportsItems="ReportsPropertyItems" PropertyWithheld="@(_data.Property?.Withheld == true)" CanModify="@(CanModify && _editing is null)"
                                                                    Busy="_busy" RenderKey="_propertyRenderKey" OnAnswer="OnPropertyAnswerAsync" />
                                 </td>
                                 <td class="text-end text-nowrap">

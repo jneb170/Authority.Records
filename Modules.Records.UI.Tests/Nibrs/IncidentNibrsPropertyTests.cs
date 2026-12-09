@@ -183,12 +183,79 @@ public sealed class IncidentNibrsPropertyTests : IDisposable
     [Fact]
     public void Only_the_answers_the_code_lists_allow_for_the_saved_status_are_offered()
     {
-        // A completed 280 takes None only (error 081).
+        // A completed 280 takes None only (error 081), an attempted one None or Unknown (the derived-None test).
         var section = Render(Data(new IncidentNibrsPropertyDto(false, [], null), Offense("280", "C")), canModify: true);
 
         var offered = section.FindAll($"#nibrs-offense-property-{OffenseId:N} option").Select(o => o.GetAttribute("value")).Skip(1).ToList();
-        Assert.NotEmpty(offered);
-        Assert.Equal(NibrsOffenseFields.PropertyLossAnswers("280", "C").Select(a => a.Code), offered);
+        Assert.Equal(["1"], offered);
+    }
+
+    [Fact]
+    public void A_stored_answer_the_status_no_longer_allows_stays_selectable_so_it_can_be_cleared()
+    {
+        // Unknown was answered while the 23H was attempted; completed, it allows neither answer (error 081).
+        var section = Render(Data(new IncidentNibrsPropertyDto(false, [], null), Offense("23H", "C", loss: "8")), canModify: true);
+
+        var select = section.Find($"#nibrs-offense-property-{OffenseId:N}");
+        Assert.Equal(["", "8"], select.QuerySelectorAll("option").Select(o => o.GetAttribute("value")).ToArray());
+        select.Change("");
+
+        Assert.Equal((OffenseId, (string?)null, (IReadOnlyList<string>?)null), Assert.Single(_nibrs.PropertyLosses));
+    }
+
+    [Fact]
+    public void Without_property_read_an_offense_says_its_property_is_withheld_not_that_nothing_is_answered()
+    {
+        var section = Render(Data(IncidentNibrsPropertyDto.WithheldPart, Offense()));
+
+        Assert.Contains("withheld", Text(section, "nibrs-offense-property-withheld"));
+        Assert.DoesNotContain("Not answered", Text(section, "nibrs-offense-property"));
+    }
+
+    [Fact]
+    public void While_an_offense_form_is_open_the_property_controls_are_not_offered()
+    {
+        var section = Render(Data(FourDrugs(), Offense("35A", "C", loss: "1", notSeized: ["E"])), canModify: true);
+        Assert.NotEmpty(section.FindAll("[data-testid=nibrs-offense-property] select"));
+
+        section.FindAll("button").First(b => b.TextContent.Trim() == "Edit").Click();
+
+        Assert.NotEmpty(section.FindAll("[data-testid=nibrs-offense-form]"));
+        Assert.Empty(section.FindAll("[data-testid=nibrs-offense-property] select"));
+        Assert.Empty(section.FindAll("[data-testid=nibrs-drug-priority] select"));
+    }
+
+    [Fact]
+    public void A_stored_drug_choice_with_three_entries_or_fewer_is_shown_and_can_be_dropped()
+    {
+        var property = new IncidentNibrsPropertyDto(false, [],
+            new IncidentNibrsDrugPriorityDto(["E", "A"], ["A", "E"], true, [Drug("E", 10, "GM")], [], []));
+        var section = Render(Data(property, Offense("35A")), canModify: true);
+
+        Assert.Contains("applies only when more than three drug entries are seized", Text(section, "nibrs-drug-priority-kept"));
+        section.Find("[data-testid=nibrs-drug-priority-kept] button").Click();
+
+        Assert.Empty(Assert.Single(_nibrs.DrugPriorities));
+    }
+
+    [Fact]
+    public void A_drug_choice_picked_and_not_saved_is_not_carried_to_another_incident()
+    {
+        var panel = _context.Render<IncidentNibrsPropertyPanel>(p => p
+            .Add(c => c.IncidentId, IncidentId)
+            .Add(c => c.Property, FourDrugs())
+            .Add(c => c.Expected, true)
+            .Add(c => c.CanModify, true));
+        panel.Find("#nibrs-drug-priority-first").Change("C");
+
+        IReadOnlyList<string>? sent = null;
+        panel.Render(p => p
+            .Add(c => c.IncidentId, Guid.NewGuid())
+            .Add(c => c.OnDrugPriority, (IReadOnlyList<string> drugs) => sent = drugs));
+        panel.Find("[data-testid=nibrs-drug-priority-save]").Click();
+
+        Assert.NotNull(sent);
+        Assert.Empty(sent);
     }
 
     [Fact]

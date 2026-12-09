@@ -126,10 +126,25 @@
                 }
             </div>
         }
+        else if (property.DrugPriority is { IncidentChoice.Count: > 0 } kept)
+        {
+            <div class="small mt-1" data-testid="nibrs-drug-priority-kept">
+                This incident's choice of the drug types reported first (@string.Join(", ", kept.IncidentChoice.Select(NibrsCodes.DrugType.Describe)))
+                is kept, and applies only when more than three drug entries are seized.
+                @if (CanModify)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-1" disabled="@Busy"
+                            @onclick="() => OnDrugPriority.InvokeAsync([])">Follow the agency's order</button>
+                }
+            </div>
+        }
     </div>
 }
 
 @code {
+    /// <summary>The incident shown, so a choice picked on one and not saved is not carried to another.</summary>
+    [Parameter] public Guid IncidentId { get; set; }
+
     /// <summary>The property part of the NIBRS view; null shows nothing.</summary>
     [Parameter] public IncidentNibrsPropertyDto? Property { get; set; }
 
@@ -150,13 +165,13 @@
 
     private string? _first;
     private string? _second;
-    private (string, int)? _syncedWith;
+    private (Guid, string, int)? _syncedWith;
 
     protected override void OnParametersSet()
     {
         // The stored choice, read again after each save or refusal; what was picked but not saved is kept until then.
         var choice = Property?.DrugPriority?.IncidentChoice ?? [];
-        var key = (string.Join(",", choice), RenderKey);
+        var key = (IncidentId, string.Join(",", choice), RenderKey);
         if (_syncedWith != key)
         {
             _first = choice.Count > 0 ? choice[0] : null;
