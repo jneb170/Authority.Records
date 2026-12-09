@@ -224,7 +224,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register, its candidate search and its HTTP API are built; no order changes a record yet |
 | 1.21 | Standard reports and statistics | 1 | L | 4 | Built (`Documents/specs/1.21-reports.md`, with 1.28): the permissions, module, `Report` audit kind and settings, the fact projections and their worker, the measure catalog, the internal standard reports with drill-down, daily activity and the analytics tiles and map over HTTP, their prints and CSV files through 1.7, the React screens for them, the media blotter and public statistics over HTTP with the owner's rulings of 4 and 6 December on them, and their React screens (PR 10: prepare, decide held rows, issue by a second person, the issued outputs with their files and corrections), with demo data, and the classic home page's counts, recent activity and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
-| 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
+| 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Specified (`Documents/specs/1.23-field-usable-layout.md`), not built; desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, cases, names, locations, property (1.10), protection orders (1.18), warrants (1.16), lock takeover, record versions, lookups, map settings, user names, the user's own recent work, reports and the analytics page (1.21), records release and victim pseudonyms (1.19) |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Done: settings catalog, settings over HTTP, export and import, new-agency setup and its React wizard, print logo (`Documents/specs/1.26-agency-configuration.md`) |
@@ -849,7 +849,7 @@ screening questions, release, and Texas magistration and release-deadline timers
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Effort M · Value 4 · Status: desktop-first; #132 (closed) fixed labels and landmarks, shows lists as cards on phones, made the save bar sticky, and runs the accessibility crawl at desktop and phone width on every pull request · Depends on: builds on #132
+Effort M · Value 4 · Status: specified (`Documents/specs/1.23-field-usable-layout.md`, React app only, eight build PRs in `Documents/build-packets/`), not built: desktop-first; #132 (closed) fixed labels and landmarks, shows lists as cards on phones, made the save bar sticky on the classic pages, and runs the accessibility crawl at desktop and phone width on every pull request · Depends on: builds on #132
 
 Every entry screen usable on an in-car laptop or tablet: touch-sized controls, no
 horizontal scroll, fast keyboard paths kept. This is online-only; offline is 3.10 and

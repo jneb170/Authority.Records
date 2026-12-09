@@ -22,6 +22,7 @@ For work in NIBRS or state submission, or in audit and access, read the area map
 - 1.11 (evidence and property custody): [evidence and property custody](../area-maps/evidence-property-custody.md).
 - 1.3R (roles, units, assignments, scopes): [roles and assignments](../area-maps/roles-assignments.md), on top of the audit and access map.
 - 1.12 (the Location index, coordinates, geocoding): [locations and GIS](../area-maps/locations-gis.md).
+- 1.23 (the React frame, shared components, tokens, the crawl and Playwright), and any PR that changes a shared component under `web/src`: [web layout](../area-maps/web-layout.md).
 
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
@@ -90,6 +91,8 @@ packets that build on it say which ranges to check again once it merges, and whe
 (`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
 packeting. Within an item the rows are in build order.
 
+Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
+
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
 packet proposes smaller PRs; the conductor decides whether to take the split. **After** is what must be on
@@ -104,7 +107,7 @@ No unbuilt dependency at `b3c335b`:
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 2.
+  1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 
 ### Order between items
@@ -125,6 +128,15 @@ No unbuilt dependency at `b3c335b`:
 - **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
 - **1.25 cleanup B and 1.12 PR 10:** B makes `expectedVersion` required on `UpdateLocationDetailsCommand`,
   which 1.12 PR 10 deletes; whichever lands second adjusts.
+- **1.23 PR 2 first, and early.** It adds layout rules to the crawl with a debt list that may only shrink, and
+  changes nothing a user sees. A React PR of any item that lands after it passes the rules at every profile, or adds
+  a debt entry naming the 1.23 PR that will clear it (the specification's D4).
+- **1.23 PRs 3 to 6** change files every screen imports (`tokens.css`, `fields.tsx`, `DataTable.tsx`, `AppFrame.tsx`,
+  `LockBanner.tsx`): one at a time, between other items' React PRs. **1.5 PR 3a and 3b** change `AppShell.tsx` (as
+  1.23 PR 3 does) and put a lock cover over `AppFrame` that makes the outlet inert (1.23 PRs 4 and 6 change the
+  frame): one after the other, either order; whichever lands second keeps the action slot under the cover.
+- **1.23 PRs 7 to 9** each sweep feature folders other items are building in (the packets name which): run one when
+  its folders are quiet, never beside a React PR in the same folder.
 - **1.8** is not needed by 1.11 PR 8 (a digital evidence reference is a link, not a file); 1.22 and
   3.2's attachments do wait for it.
 
@@ -159,13 +171,17 @@ Counts are packets whose "Files" list names the file.
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
 | Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |
 | `deploy/aws/` | 6 | 1.5 PR 3a, 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4 (4c, the journal volume) |
+| `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 adds the layout rules around the list and leaves the list in place, PR 6 and PR 9 add entries |
+| The web shell and shared components (`web/src/theme/`, `web/src/components/`, `web/src/layout/`, `web/src/locks/`) | 6 of 1.23, and any React PR that changes one | 1.23 PR 3 (tokens, `fields.tsx`, `AppShell.tsx`), PR 4 (`AppFrame.tsx`, every modal), PR 5 (`DataTable.tsx`), PR 6 (`AppFrame.tsx`, `LockBanner.tsx`, the command palette, the modals), PR 7 (`NarrativesSection.tsx`), PR 8 (the pickers, `NewLocationDialog.tsx`); 1.5 PR 3a and 3b (`AppShell.tsx`, a cover over `AppFrame`, `FormDialog.tsx`) |
+| `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md`, the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue |
 
 Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
 **audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
-**leftovers** (1.25, 1.9 PR 7, web-citations, #134). Two PRs with a records migration can still run side
+**leftovers** (1.25, 1.9 PR 7, web-citations, #134); **layout** (1.23: no server code, but it meets every
+React PR in the shared components and the feature folders). Two PRs with a records migration can still run side
 by side: the second to merge regenerates its migration (runbook, "Migrations", "Regenerating a migration").
 
 ### Questions that hold a PR back
@@ -194,6 +210,12 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
 - **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
+- **1.23 PR 6:** its first step finds what Save does while a subform is open and dirty; if it would drop the
+  subform's values, the fix changes every editor's Save and is the owner's call (the specification's question 4).
+  Recommended: disable the bar's Save while a subform is dirty, with the reason beside it.
+- **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
+  fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
+  not built.
 - **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
   differ (the specification's open question 5).
 
@@ -401,6 +423,21 @@ Spec `Documents/specs/1.17-field-interviews.md`. PR 9 waits for 1.14 PR 3a.
 | [1.17-pr8](1.17-pr8.md) | the React screens | L | Opus `high` | proposed | 1.17 PR 7 |
 | [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | 1.14 PR 3a; 1.17 PR 3 |
 
+### 1.23 Field-usable layout on tablets and phones
+
+Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PR 2 first and PR 3 directly after it; PRs 4 to 6 one at a time; PRs 7 to 9 when their folders are quiet.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.23-pr2](1.23-pr2.md) | the layout checks | M | Opus `high` |  | nothing unmerged |
+| [1.23-pr3](1.23-pr3.md) | tokens, density and fields | M | Opus `high` |  | 1.23 PR 2 |
+| [1.23-pr4](1.23-pr4.md) | the frame, the drawer and dialogs | M | Opus `high` |  | 1.23 PR 2 and 3 |
+| [1.23-pr5](1.23-pr5.md) | lists | M | Opus `high` |  | 1.23 PR 2 and 3 |
+| [1.23-pr6](1.23-pr6.md) | the save bar and section navigation | M to L | Opus `high` | proposed | 1.23 PR 2, 3 and 4 |
+| [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |
+| [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
+| [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
+
 ### Tier 0, #134: time handling, step 5
 
 `Documents/time-handling-decision.md`, "Migration plan". Gated on deploys the owner asks for.
@@ -436,15 +473,6 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   custody rules); what 1G.4 will need on the booking (TRN, TRS, fingerprint status); where the line
   with tier 6's jail management system falls. It is "later stage with 1.8" (booking photographs and
   documents are attachments; mugshots exist today).
-- **1.23 Field-usable layout on tablets and phones** (M; specification: Opus 5.5 `high`). Settle: the
-  list of entry screens and the widths that count (in-car laptop, tablet, phone), and whether both
-  front ends are in scope or only the React app (new screens are React only; the classic pages may be
-  left as they are); the touch-target, no-horizontal-scroll and keyboard-path rules as checks the axe
-  crawl or Playwright can run at each width, so "usable" is a test and not an opinion; which patterns
-  change in the shared components (tables to cards, the sticky save bar, section navigation) so it is
-  done once in `web/src` and not screen by screen; and the split into PRs by shared component, then by
-  feature folder. It is online only: offline is 3.10 and decision D1, which this specification must not
-  pre-empt.
 - **1.24 Administrative modules** (L each; build only when a pilot agency needs one). The roadmap's own
   answer is "by integration". A specification is written per module (personnel and training,
   equipment, fleet, permits and licensing, civil process) when an agency asks, and must settle first
