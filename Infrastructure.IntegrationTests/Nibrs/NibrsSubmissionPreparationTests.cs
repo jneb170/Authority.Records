@@ -8,6 +8,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Application.Nibrs.Arrestees;
 
 namespace Infrastructure.IntegrationTests.Nibrs;
@@ -281,18 +282,83 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         await AcceptIncidentAsync(referred);
         await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, referred, AcceptedOn.AddDays(1)));
 
-        var listed = await PrepareAsync();
+        var listed = await PrepareAsync(zeroReport: true);
         var item = ItemOf(listed, referred);
         Assert.Equal(NibrsSubmissionAction.Report, item.Action);
         Assert.True(item.Held);
         Assert.Equal(NibrsHoldReasons.DeletedAtState, item.HoldReasons);
+        // The referral is another agency's to report: nothing happened here this month, so the zero report goes.
+        Assert.Contains(listed.Items, i => i.Action == NibrsSubmissionAction.ZeroReport);
         await DiscardAsync(listed.Id);
 
-        var added = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, referred)], null));
+        var added = await PrepareAsync(zeroReport: true,
+            inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, referred)], null));
         var report = ItemOf(added, referred);
         Assert.Equal(NibrsSubmissionAction.Report, report.Action);
         Assert.False(report.Held, report.HoldReasons);
         Assert.Null(report.DeleteLine); // the state holds nothing to delete
+        Assert.DoesNotContain(added.Items, i => i.Action == NibrsSubmissionAction.ZeroReport); // added, it is reported here
+    }
+
+    [Fact]
+    public async Task A_replacement_whose_report_the_state_refused_after_deleting_it_is_sent_again_once_corrected_with_no_delete()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(15)), "26-H0001");
+        await AcceptIncidentAsync(robbery);
+        await SetVictimAgeAsync(robbery, "41");
+        var replaced = await PrepareAsync();
+        Assert.Equal(NibrsSubmissionAction.Replace, ItemOf(replaced, robbery).Action);
+        await RecordSentAsync(replaced.Id);
+
+        // PR 5's halves: the delete went through, the report was refused, so the state holds nothing and its deletion is recorded.
+        await RecordOutcomeAsync(replaced.Id, robbery, NibrsSubmissionOutcome.Rejected);
+        await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, robbery, AcceptedOn.AddDays(1)));
+
+        // Not a referral: listed because the report is the one refused, not because the state deleted it.
+        var unchanged = await PrepareAsync();
+        Assert.Equal(NibrsSubmissionAction.Report, ItemOf(unchanged, robbery).Action);
+        Assert.Equal(NibrsHoldReasons.RejectedUnchanged, ItemOf(unchanged, robbery).HoldReasons);
+        await DiscardAsync(unchanged.Id);
+
+        await SetVictimAgeAsync(robbery, "42");
+        var corrected = await PrepareAsync();
+        var item = ItemOf(corrected, robbery);
+        Assert.Equal(NibrsSubmissionAction.Report, item.Action);
+        Assert.False(item.Held, item.HoldReasons);
+        Assert.Null(item.DeleteLine);
+    }
+
+    [Fact]
+    public async Task After_a_056_the_states_copy_is_replaced_not_listed_as_rejected()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var arrest = await DisorderlyConductArrestAsync(Day(16).ToDateTime(new TimeOnly(10, 0)), "AR-26-6001");
+        var sent = await PrepareAsync();
+        var first = ItemOf(sent, arrest);
+        Assert.Equal(NibrsSubmissionAction.Report, first.Action);
+        await RecordSentAsync(sent.Id);
+        await RecordOutcomeAsync(sent.Id, arrest, NibrsSubmissionOutcome.Rejected);
+
+        // 056: the state holds a copy the agency never recorded, recorded now (PR 5's command does this from the item).
+        await using (var db = CreateDb())
+        {
+            var today = (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, AgencyA, CancellationToken.None))
+                .Today(DateTime.UtcNow);
+            var keys = (await LoadAsync(sent.Id)).Items.Single(i => i.SourceId == arrest).ReadReport()!.Keys;
+            db.NibrsReportStates.Add(new NibrsReportStateFactory().RecordStateCopy(JurisdictionId, AgencyA, NibrsReportSourceKind.Arrest, arrest,
+                first.SourceRecordNumber!.Value, keys, today, today, sent.Id, UserA, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        // The same report again, but after a delete that clears the state's copy: not the file the state refused.
+        var replaced = await PrepareAsync();
+        var item = ItemOf(replaced, arrest);
+        Assert.Equal(NibrsSubmissionAction.Replace, item.Action);
+        Assert.False(item.Held, item.HoldReasons);
+        var lines = await FileLinesAsync(replaced.Id);
+        Assert.Equal("7D", lines[item.DeleteLine!.Value - 1].Substring(4, 2));
+        Assert.Equal("7A", lines[item.FirstLine!.Value - 1].Substring(4, 2));
     }
 
     [Fact]

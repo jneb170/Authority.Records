@@ -26,14 +26,16 @@ namespace Infrastructure.IntegrationTests.Postgres;
 public sealed class PostgresNibrsSubmissionTests : IDisposable
 {
     /// <summary>
-    /// Risks, 3: a mid-sized agency's month prepared in minutes at most. 5,000 robberies, each built with its arrestees and
-    /// property, checked and written, measured at about a minute on a four-core cloud session; the budget leaves room for a
-    /// slower runner without hiding a change that makes the preparation several times slower.
+    /// Risks, 3: a mid-sized agency's month prepared in minutes at most. 5,000 new robberies, each built with its arrestees
+    /// and property, checked and written, and 1,000 accepted reports of the recent window re-evaluated first (D19), measured
+    /// at about two and a half minutes on a four-core cloud session; the budget leaves room for a slower runner without
+    /// hiding a change that makes the preparation several times slower.
     /// </summary>
     private static readonly TimeSpan VolumeBudget = TimeSpan.FromMinutes(5);
 
     private const int VolumeIncidents = 5_000;
     private const int VolumeArrests = 5_000;
+    private const int VolumeAccepted = 1_000;
 
     /// <summary>
     /// The window classification the due counts run on a request (D3 (b)): reads and groups, builds no report. Its budget is
@@ -143,6 +145,25 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
             await db.SaveChangesAsync();
         }
 
+        // The accepted reports D19 re-evaluates at every preparation: robberies of the month before, each accepted as it stands.
+        for (var batch = 0; batch < VolumeAccepted / 250; batch++)
+        {
+            var ids = new List<Guid>();
+            await using (var db = Database.CreateAppContext())
+            {
+                for (var i = 0; i < 250; i++)
+                {
+                    var n = batch * 250 + i + 1;
+                    var incident = Robbery($"26-W{n:D6}", Month.AddMonths(-1).AddDays(n % 28));
+                    db.Incidents.Add(incident);
+                    ids.Add(incident.Id);
+                }
+                await db.SaveChangesAsync();
+            }
+            foreach (var id in ids)
+                await AcceptAsync(id);
+        }
+
         // And the arrests D3 (b)'s window classifies, which the due counts classify too on each request: a person's arrests
         // spread over the month, none with a charge, so none is a report but every one is read and grouped.
         var people = new List<Guid>();
@@ -186,10 +207,10 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         var watch = Stopwatch.StartNew();
         var submission = await PrepareAsync(sequence: 1);
         watch.Stop();
-        _output.WriteLine($"{VolumeIncidents} incidents prepared in {watch.Elapsed.TotalSeconds:F1} s ({submission.FileLineCount} lines).");
+        _output.WriteLine($"{VolumeIncidents} incidents prepared, {VolumeAccepted} accepted re-evaluated, in {watch.Elapsed.TotalSeconds:F1} s ({submission.FileLineCount} lines).");
 
         Assert.Equal(NibrsSubmissionStatus.Prepared, submission.Status);
-        Assert.Equal(VolumeIncidents, submission.Items.Count);
+        Assert.Equal(VolumeIncidents, submission.Items.Count);  // the accepted reports are unchanged: nothing to send
         Assert.Equal(VolumeIncidents, submission.NewReportCount);
         Assert.True(watch.Elapsed < VolumeBudget, $"Preparing {VolumeIncidents} incidents took {watch.Elapsed}, over the budget of {VolumeBudget}.");
     }

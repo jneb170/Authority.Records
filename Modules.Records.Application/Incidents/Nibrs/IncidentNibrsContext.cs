@@ -17,6 +17,19 @@ public static class IncidentNibrsContext
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
+        return await BuildWithArrestsAsync(db, incident, settings, cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="BuildWithArrestsAsync(IApplicationDbContext, Incident, CancellationToken)"/>, against settings the caller
+    /// read once for many incidents of the agency (roadmap 1.15: a month's preparation builds every report against the same
+    /// values).
+    /// </summary>
+    public static async Task<(NibrsCheckContext Context, NibrsArrestSet Arrests, AgencyNibrsSettings Settings)> BuildWithArrestsAsync(
+        IApplicationDbContext db, Incident incident, AgencyNibrsSettings settings, CancellationToken cancellationToken)
+    {
+        if (settings.AgencyId != incident.AgencyId)
+            throw new ArgumentException("The settings are another agency's.", nameof(settings));
 
         // DE 3: when the occurrence date is unknown, the date the report was taken is reported with
         // Report Date Indicator R. The incident has no separate "reported on" date, so the date the

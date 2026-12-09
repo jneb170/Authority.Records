@@ -82,6 +82,13 @@ public sealed class NibrsSubmissionWorkerTests : NibrsSubmissionHarness
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), ori: "TX0000002");
         var theirs = await RobberyAsync(At(Day(8)), "26-G0002");
         var theirArrest = await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(11, 0)), "AR-26-2001", person);
+        // Their reports the state accepted, one changed since and one voided: their replacement and their delete.
+        var theirChanged = await RobberyAsync(At(Day(9)), "26-G0003");
+        var theirVoided = await RobberyAsync(At(Day(10)), "26-G0004");
+        await AcceptIncidentAsync(theirChanged);
+        await AcceptIncidentAsync(theirVoided);
+        await SetVictimAgeAsync(theirChanged, "41");
+        await Send(new VoidIncidentCommand(theirVoided, "Entered twice."));
         var theirRequest = await RequestAsync(ori: "TX0000002", agencyId: AgencyB);
         ActAs(UserA, AgencyA);
 
@@ -93,12 +100,16 @@ public sealed class NibrsSubmissionWorkerTests : NibrsSubmissionHarness
         Assert.True(Carries(ourSubmission, ourArrest));
         Assert.False(Carries(ourSubmission, theirs));
         Assert.False(Carries(ourSubmission, theirArrest));
+        Assert.False(Carries(ourSubmission, theirChanged));
+        Assert.False(Carries(ourSubmission, theirVoided));
         Assert.DoesNotContain(ItemOf(ourSubmission, ourArrest).ContributingRecordList, r => r.Id == theirArrest);
         Assert.All(ourSubmission.Items, i => Assert.Equal(AgencyA, i.AgencyId));
 
         var theirSubmission = await LoadAsync(theirRequest);
         Assert.True(Carries(theirSubmission, theirs));
         Assert.True(Carries(theirSubmission, theirArrest));
+        Assert.Equal(NibrsSubmissionAction.Replace, ItemOf(theirSubmission, theirChanged).Action);
+        Assert.Equal(NibrsSubmissionAction.Delete, ItemOf(theirSubmission, theirVoided).Action);
         Assert.False(Carries(theirSubmission, ours));
         Assert.All(await FileLinesAsync(theirRequest), l => Assert.Equal("TX0000002", l.Substring(16, 9)));
     }

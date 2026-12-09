@@ -102,7 +102,21 @@ public static class NibrsSubmissionPreparation
         // 1. D19: the recent accepted reports, re-evaluated and saved, so the stored statuses read below are current.
         var recent = await NibrsDueReports.Recent(db, jurisdictionId, agencyId, window.RecentFrom)
             .OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(cancellationToken);
-        var (_, recheckFailed) = await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, agencyId, recent, logger, cancellationToken);
+        var recheckFailed = 0;
+        foreach (var page in recent.Chunk(NibrsReportRecheck.PageSize))
+        {
+            try
+            {
+                recheckFailed += (await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, agencyId, page, logger, cancellationToken)).Failed;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // The tracker saved one of the page's rows meanwhile (a user changed its record): that save made the row
+                // current, and the rows are read again below. The page's own changes are let go, not retried.
+                db.DetachAllTracked();
+                recheckFailed += page.Length;
+            }
+        }
         if (recheckFailed > 0)
         {
             // Each is logged by its ids; its stored status is left as it was, so it is taken as that status says.
@@ -198,6 +212,9 @@ public static class NibrsSubmissionPreparation
         public bool Skipped { get; set; }
 
         public bool Held => Reasons.Count > 0;
+
+        /// <summary>Listed because the state deleted it (an incident referred to another agency): not this agency's report now.</summary>
+        public bool ListedDeletedAtState { get; set; }
 
         /// <summary>The report could not be built, so its date is unknown: a zero report is refused beside it.</summary>
         public bool Unbuilt { get; set; }
@@ -343,7 +360,7 @@ public static class NibrsSubmissionPreparation
             }
 
             candidate.RecordNumber = incident.RecordNumber;
-            var (context, arrests, _) = await IncidentNibrsContext.BuildWithArrestsAsync(db, incident, cancellationToken);
+            var (context, arrests, _) = await IncidentNibrsContext.BuildWithArrestsAsync(db, incident, settings.Nibrs, cancellationToken);
             var current = NibrsReportSources.Assess(incident, context);
             var errors = current.Report is null
                 ? []
@@ -408,8 +425,11 @@ public static class NibrsSubmissionPreparation
 
                 candidate.Action = NibrsSubmissionAction.Report;
                 var included = _include.Contains((candidate.Kind, candidate.Id));
-                if (candidate.State is { Status: NibrsReportStatus.Deleted } && !included)
+                if (candidate.State is { Status: NibrsReportStatus.Deleted } && !included && !HalfOfAReplacement(candidate))
+                {
                     candidate.Reasons.Add(NibrsHoldReasons.DeletedAtState);
+                    candidate.ListedDeletedAtState = true;
+                }
                 if (!included && RejectedUnchanged(candidate))
                     candidate.Reasons.Add(NibrsHoldReasons.RejectedUnchanged);
             }
@@ -465,11 +485,26 @@ public static class NibrsSubmissionPreparation
         {
             if (!_earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest) || !latest.Rejected)
                 return false;
-            return candidate.Action == NibrsSubmissionAction.Delete
-                ? latest.Action == NibrsSubmissionAction.Delete
-                : latest.Action != NibrsSubmissionAction.Delete
-                  && string.Equals(latest.Fingerprint, candidate.Current?.Fingerprint, StringComparison.Ordinal);
+            if (candidate.Action == NibrsSubmissionAction.Delete || latest.Action == NibrsSubmissionAction.Delete)
+                return candidate.Action == latest.Action;
+
+            // A replacement after a rejected first report sends a delete first: the state held a copy the agency had not
+            // recorded (056, 759; recorded since as the state's copy), which the delete clears, so this is not the file
+            // that was refused. A first report after a rejected replacement repeats the replacement's report (its delete
+            // went through, PR 5's halves), so it is.
+            if (candidate.Action == NibrsSubmissionAction.Replace && latest.Action == NibrsSubmissionAction.Report)
+                return false;
+            return string.Equals(latest.Fingerprint, candidate.Current?.Fingerprint, StringComparison.Ordinal);
         }
+
+        /// <summary>
+        /// The state deleted the report as half of a replacement it otherwise refused (the delete accepted, the report
+        /// rejected: PR 5 records the deletion), not because the incident went to another agency: the report is the
+        /// agency's still and is sent again, with no delete, once corrected (<see cref="RejectedUnchanged"/> lists it until).
+        /// </summary>
+        private bool HalfOfAReplacement(Candidate candidate) =>
+            _earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest) && latest.Rejected
+            && latest.Action == NibrsSubmissionAction.Replace;
 
         /// <summary>
         /// What the state holds, as a delete names it (D4): the stored keys, and whether it was a standalone Texas Segment 9
@@ -551,7 +586,9 @@ public static class NibrsSubmissionPreparation
         /// </summary>
         private string? ZeroReportConflictHere()
         {
-            foreach (var candidate in _candidates.Where(c => !c.Skipped))
+            // A report the state deleted and the clerk did not add is another agency's (a referral): it says nothing about
+            // whether anything happened here, as ZeroReportConflictAtStateAsync does not count it either.
+            foreach (var candidate in _candidates.Where(c => !c.Skipped && !c.ListedDeletedAtState))
             {
                 if (candidate.Unbuilt)
                     return ZeroReportRefusals.ReportNotBuilt;
