@@ -27,13 +27,13 @@ public sealed record NibrsField(string Name, int Start, int Length, NibrsFieldFi
     public int End => Start + Length - 1;
 
     /// <summary>
-    /// A field that repeats: <paramref name="count"/> occurrences named "#1" onwards, each starting
-    /// <paramref name="stride"/> characters after the one before (the field's own length when not given).
+    /// A field that repeats: <paramref name="count"/> occurrences named "#<paramref name="first"/>" onwards (#1 when not
+    /// given), each starting <paramref name="stride"/> characters after the one before (the field's own length when not given).
     /// </summary>
     public static IReadOnlyList<NibrsField> Repeat(string name, int start, int length, int count,
-        NibrsFieldFill fill = NibrsFieldFill.Left, int? stride = null) =>
+        NibrsFieldFill fill = NibrsFieldFill.Left, int? stride = null, int first = 1) =>
         Enumerable.Range(0, count)
-            .Select(i => new NibrsField($"{name} #{i + 1}", start + (i * (stride ?? length)), length, fill))
+            .Select(i => new NibrsField($"{name} #{first + i}", start + (i * (stride ?? length)), length, fill))
             .ToList();
 }
 
@@ -190,6 +190,17 @@ internal sealed class NibrsLineBuilder
     }
 
     public NibrsLineBuilder Set(NibrsField field, int? value)
+    {
+        if (value is < 0)
+        {
+            Refuse(field, "is negative");
+            return this;
+        }
+
+        return Set(field, value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    public NibrsLineBuilder Set(NibrsField field, long? value)
     {
         if (value is < 0)
         {

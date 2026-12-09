@@ -43,6 +43,9 @@ public static class NibrsFileReadings
     /// <summary>D8: Level 2 with Bias Motivations #2 to #5 always (the short form is 0063).</summary>
     public const int OffenseLength = 71;
 
+    /// <summary>D8: Level 3: one form.</summary>
+    public const int PropertyLength = 307;
+
     /// <summary>D8: Level 4 with the LEOKA fields always (the short form is 0129).</summary>
     public const int VictimLength = 141;
 
