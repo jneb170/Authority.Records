@@ -6,7 +6,7 @@
 **Review:** up to two rounds (tier 1, size M), no reviewer below Sonnet 5.5 `high`; the spec asks the rule book's independent review on every slice (a citation is a charging instrument)
 **Size:** M
 **Depends on:** PR 4 (merged, ticked). Nothing on the server: every route exists.
-**Collides with:** web-citations PR 7 and PR 8 (same folder: `web/src/features/citations/CitationEditing.tsx`, `web/src/features/citations/CitationScreen.tsx`, `web/src/features/citations/citationForm.ts`; build PR 5 first, as the queue orders them); the Arrests (web) work on `web/src/features/arrests/links.ts` and `web/src/features/arrests/IncidentLinks.tsx` if a staging helper is moved out for both (tell that session first, spec "Build on what exists")
+**Collides with:** web-citations PR 7 and PR 8 (same folder: `web/src/features/citations/CitationEditing.tsx`, `web/src/features/citations/CitationScreen.tsx`, `web/src/features/citations/citationForm.ts`; build PR 5 first, as the queue orders them); the Arrests (web) work on `web/src/features/arrests/links.ts` and `web/src/features/arrests/IncidentLinks.tsx` if a staging helper is moved out for both (tell that session first, spec "Build on what exists"); 1.3R PR 10 and 1.8 PR 6 also change `web/src/features/citations/CitationScreen.tsx`
 
 ## Scope
 - In Modify, the Charges section adds with the charge picker (citation-eligible only, searched as in effect on the issue date's date part) and stages removes with Undo; the Incidents section links with the incident search (no voided or archived incident offered) and stages unlinks with Undo ([Record](../specs/web-citations.md#record-appcitationscitationid), "Charges" and "Incidents" bullets; "Staged incident and charge changes" under Editing).
