@@ -100,6 +100,7 @@ Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
 Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
+Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -192,6 +193,14 @@ No unbuilt dependency at `b3c335b`:
   data step and a records migration: after 1.6I PR 2 the step goes in the prepare list. **1.6 PR 3 (3b) one deploy
   after 3a**, and its column drop one deploy after that. A PR of another item that adds a column holding a Social
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
+
+- **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 also wants 1.11 PR 4b
+  (the delayed loosening), PR 4 wants 1.11 PR 4b (`ClosedAtUtc`) and 1.6I PR 2 (the prepare list), and PR 6 needs 1.20
+  PR 4 (4b, 4c), PR 9 and PR 10; evidence rows in PR 6 also need 1.20 PR 4d (a proposal with no packet yet) and the
+  owner's answer. It asks 1.17 PR 6 and 1.11 PR 4b and 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
+  to let the `Remove` walk take its authority as a value and to give the journal entry a kind, and 1.20 PR 10 to let
+  the reach suite take the act that removes as a parameter (the 1.20R specification, "Asked of other tracks"); if they
+  are built otherwise, 1.20R PR 6 makes the change.
 
 ### Steps that wait for a deploy
 
@@ -313,6 +322,13 @@ builder takes the recommendation and notes it in the PR. These should be answere
   custody, the recovery targets, protecting the SSN only), 6 (the audit tables' database rights, PR 13) and 7 (the
   daily re-scan) have recommendations a builder takes.
 
+- **1.20R PR 3:** the current Local Schedule PS and Local Schedule GR, supplied as files (the State Library's site
+  could not be reached from a cloud session; `Documents/specs/1.20R-records-retention.md`, owner question 2). Without
+  them PR 3 is not built and a Texas agency can save no rule but "keep". **1.20R PR 6:** question 3 (audit rows are
+  tombstoned; recommended yes) and question 4 (evidence rows; unanswered means such a family stays held). **1.20R PR 8
+  (8a):** question 7, the adviser's answers, and question 8 (a visitor cannot carry a batch out on the public demo;
+  recommended), before the first route that reaches a destruction merges.
+
 ### 1.10N NIBRS property segment
 
 Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are merged (#619, #624, #627); PR 7 is #630, which deleted its packet. No 1.10N packet is left.
@@ -422,6 +438,21 @@ Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
+
+### 1.20R Records retention and scheduled destruction
+
+Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.20R.md`. The whole item starts after 1.20 PR 10 (the owner's order). Nothing is destroyed before PR 6, and no route reaches the destruction before PR 8 (8a). Its "Asked of other tracks" names what it needs of 1.20 PR 4b, 4d and 10 and of 1.11 PR 4b; no packet of another item was edited for it.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b |
+| [1.20R-pr3](1.20R-pr3.md) | the Texas schedule's floors and defaults | S to M | Opus `xhigh` |  | 1.20R PR 2; owner question 2 |
+| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b; 1.6I PR 2 |
+| [1.20R-pr5](1.20R-pr5.md) | the destruction batch and its log | L | Opus `xhigh` |  | 1.20R PR 4 |
+| [1.20R-pr6](1.20R-pr6.md) | carrying a batch out | XL | Opus `xhigh` | 6a, 6b, 6c | 1.20R PR 5; 1.20 PR 4 (4b, 4c), 9 and 10; question 3 |
+| [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
+| [1.20R-pr8](1.20R-pr8.md) | carry-out over HTTP, the React screens and the demo | L | 8a Opus `xhigh`; 8b, 8c Opus `high` | 8a, 8b, 8c | 1.20R PR 6 and 7; questions 7 and 8 (8a) |
+| [1.20R-pr9](1.20R-pr9.md) | the documents | S | Sonnet `medium` |  | 1.20R PR 2 to 8 |
 
 ### 1.11 Property and evidence custody
 
