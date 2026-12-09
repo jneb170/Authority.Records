@@ -8,7 +8,7 @@
 - **Under it, 1.3** (`Documents/specs/1.3-permissions-remaining.md`): built up to PR 6 (modules, structure, restrictions, scopes, thirteen default roles); PR 7 is not.
 - **Today:** default roles only, grants and scopes editable per agency; units, shifts and dated unit assignments have routes, no screen; a user's roles are standing Identity roles, held in every agency they belong to, set on a Blazor page outside MediatR.
 - Background: the `agency-structure-and-permissions` skill (`references/authority-records-today.md`).
-- The shared pipeline (permissions, scopes, `RolePermissions`, `RecordAccess`, restrictions, the behaviors): `Documents/area-maps/audit-access.md`, "Access: key types". Not repeated here.
+- The shared pipeline (permissions, scopes, `RolePermissions`, `RecordAccess`, restrictions, the behaviors): `Documents/area-maps/audit-access.md`, "Access: key types".
 
 ## Key types
 
@@ -37,7 +37,7 @@ Under `Modules.Records.Domain/Entities/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `AgencyRole.cs` | 19-166 | `Permissions` (53), `Basis` (61), `Create` (74), `IsCustomized` (87), `KeepOnLegacyBasis` (98), `SetPermissions` (136) | A row per changed role; none means the default. |
+| `AgencyRole.cs` | 19-166 | `Permissions` (53), `Basis` (61), `Create` (74), `IsCustomized` (87), `KeepOnLegacyBasis` (98), `SetPermissions` (136) | A row per changed or legacy role; none means the default. |
 | `Organization/OrgUnit.cs` | 10-281 | `OrgUnitKind` (10), `Path` (45), `MoveTo` (129), `Deactivate` (169) | The unit tree, a materialised path. |
 | `Organization/Personnel.cs` | 9-217 | `Assign` (60), `End` (97), `Cancel` (122), `UnitAssignment` (158), `IsCurrentOn` (199) | One per user and agency; dated assignments, one primary a day. |
 | `Organization/Shift.cs` | Shifts. Scope values: `Modules.Records.Domain/Common/OrganizationScopes.cs`. |
@@ -120,7 +120,7 @@ See `Documents/build-packets/README.md` and "Collides with" in each packet (`1.3
 
 ## Review pack
 
-For a diff that touches a role, a unit, an assignment or user administration. The pack in `audit-access.md` applies too.
+For a diff touching a role, a unit, an assignment or user administration. The pack in `audit-access.md` applies too.
 
 - [ ] **Nobody grants what they do not hold, nor wider**, on every path that writes a role: `AgencyRoleWriter.WriteAsync`, and the import (`ConfigurationImportPlan.Sections.cs:29-130`, `PlanRoles`). `AgencyRolePermissionsTests.Nobody_grants_a_permission_they_do_not_hold_but_anyone_may_take_one_away`, `ConfigurationImportPlanTests.A_role_never_gains_a_permission_the_importer_lacks`.
 - [ ] **Every writer of role rows drops the cache**: the writer, the import (`ImportAgencyConfigurationCommand.cs:99-158`, `ApplyRolesAsync`), start-up steps, the demo seed. `AgencyRolePermissionsTests.Giving_a_role_a_permission_takes_effect_at_once`. No test lists the writers: grep `AgencyRoles.Add` and `SetPermissions(`.
@@ -133,5 +133,5 @@ For a diff that touches a role, a unit, an assignment or user administration. Th
 - [ ] **Assignments have dates; scope follows the current ones only**, at once. `PersonnelTests.Two_primary_assignments_never_cover_the_same_day`, `UserOrganizationTests.The_place_follows_the_date_end_dates_inclusive` and `The_structure_is_cached_and_the_commands_drop_the_cache`.
 - [ ] **A unit in use is not deactivated.** `OrgUnitCommandsTests.Deactivation_waits_for_the_units_beneath_and_for_current_and_future_assignments`.
 - [ ] **Role, unit and user-role changes are audited.** `AgencyRolePermissionsTests.A_change_is_audited_and_choosing_the_default_follows_it_again`, `OrgUnitCommandsTests.Every_change_is_audited_in_the_agency`, `AccountAuditTests.A_role_granted_and_revoked_are_named`.
-- [ ] **The last administrator.** No code or test keeps one today (only the Admin role's locked permissions). 1.3 PR 7 for standing roles, PR 5b over time (R14).
-- [ ] **Separation of duties** (1.3 PR 7), **restricted access confirmed** (PRs 3a, 4), **one answer to "which roles here"** (PR 5a): unbuilt, no test.
+- [ ] **The last administrator.** No code or test keeps one (only the Admin role's locked permissions). 1.3 PR 7 for standing roles, PR 5b over time (R14).
+- [ ] **Unbuilt, no test:** the separation catalogue (1.3 PR 7; its rules live in settings and `UserRoleAssignmentRule` today), restricted access confirmed (PRs 3a, 4), one answer to "which roles here" (PR 5a).
