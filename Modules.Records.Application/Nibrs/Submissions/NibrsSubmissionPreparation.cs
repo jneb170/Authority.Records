@@ -152,6 +152,11 @@ public static class NibrsSubmissionPreparation
             throw new NibrsPreparationRefusedException("The month is after the agency's current month.");
         if (!string.Equals(settings.Ori, requested.Ori, StringComparison.Ordinal))
             throw new NibrsPreparationRefusedException("The agency's ORI changed since this submission was asked for. Prepare the month again.");
+        if (settings.Nibrs.ReportsCargoTheft && !requested.ReportsCargoTheft)
+        {
+            // Turned on since: every report now carries DE 2A, which a file in the 0087 form has no place for (D8).
+            throw new NibrsPreparationRefusedException("The agency began reporting cargo theft since this submission was asked for. Prepare the month again.");
+        }
         if (settings.State.NibrsSubmissionFormat != requested.Format)
             throw new NibrsPreparationRefusedException("The agency's state, and so its file format, changed since this submission was asked for. Prepare the month again.");
 

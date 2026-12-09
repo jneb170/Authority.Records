@@ -147,9 +147,8 @@ public static class NibrsDueReports
             var rows = await db.NibrsSubmissions.AsNoTracking()
                 .Where(s => s.AgencyId == agencyId
                             && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed || s.Status == NibrsSubmissionStatus.Withdrawn))
-                .SelectMany(s => s.Items
-                    .Where(i => !i.Held && i.SourceId != null && page.Contains(i.SourceId.Value))
-                    .Select(i => new { s.Sequence, i.SourceKind, i.SourceId, i.Action, i.Outcome, i.Fingerprint }))
+                .SelectMany(s => s.Items, (s, i) => new { s.Sequence, i.Held, i.SourceKind, i.SourceId, i.Action, i.Outcome, i.Fingerprint })
+                .Where(i => !i.Held && i.SourceId != null && page.Contains(i.SourceId.Value))
                 .ToListAsync(cancellationToken);
             foreach (var row in rows.Where(r => r.SourceKind is not null))
             {
