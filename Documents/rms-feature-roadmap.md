@@ -620,7 +620,15 @@ month in which it was destroyed between sessions is under about $10.
 
 ### 1.6 Production readiness for real criminal justice information
 
-Effort L · Value 5 · Status: single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133
+Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.6-production-readiness.md`); today a single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133 (closed)
+
+**Specification.** `Documents/specs/1.6-production-readiness.md` has the gap list by CJIS Security Policy control
+(each met, partly met or not met, with the PR, owner action or agency duty that closes it), the decisions, twelve
+pull requests in order, the owner's checklist of what no software provides (the Security Addendum, fingerprint-based
+checks, training, the written plans, the state's approval) and ten open questions. It recommends AWS GovCloud for
+staging and production (its question 1), which the hosting table above already assumes. Four of its PRs need no AWS
+and no pilot: the control matrix, field protection for Social Security numbers, the operational events and incident
+hooks, and the installation notice with the vulnerability reporting channel.
 
 **Why.** No agency will put live records on the current demo deployment, and an evaluator
 asks for uptime, backup and CJIS evidence before features. Start this when a pilot agency
@@ -1214,7 +1222,7 @@ These choices affect many items above. Making them late means rework.
 | D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
-| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6: GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
+| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6 (`Documents/specs/1.6-production-readiness.md`, question 1, which recommends it): GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
 | D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 
