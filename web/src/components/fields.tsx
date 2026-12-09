@@ -129,6 +129,7 @@ export interface SelectFieldProps extends FieldChrome {
   defaultSelectedKey?: string;
   onSelectionChange?: (key: string) => void;
   placeholder?: string;
+  isDisabled?: boolean;
 }
 
 export function SelectField({
