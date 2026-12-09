@@ -370,8 +370,10 @@ internal static class NibrsSubmissionQuerySupport
 /// property (Level 3, Segment 8's drug part) to a reader of property (1.10N D15). Anyone else gets one neutral line for each.
 /// A writer refusal is held with the segment it is about (<see cref="NibrsHoldReasons.Refused"/>; the owner's answer on #644,
 /// question 3) and reduced by that segment, never by its wording; a refusal held before refusals carried one, or any other
-/// line this does not know, is told only to a reader who may open the arrestees and read property. The preparation's own
-/// reasons (<see cref="NibrsHoldReasons"/>) name no value and are shown as they are.
+/// line this does not know, is told only to a reader who may open the arrestees and read property. A held rule is told by
+/// where the check's catalogue or the writers' table files it (<see cref="NibrsSegments.OfRule"/>), and one neither knows
+/// likewise only to a reader of both. The preparation's own reasons (<see cref="NibrsHoldReasons"/>) name no value and are
+/// shown as they are.
 /// </summary>
 public static class NibrsHeldDetail
 {
@@ -384,16 +386,14 @@ public static class NibrsHeldDetail
     public const string OtherWithheld =
         "Something in this report's file holds it. Someone who may open every arrest and citation behind it and read property can see what.";
 
-    /// <summary>Rules the writer gives that the check's catalogue does not list, by what they are about.</summary>
-    private static readonly HashSet<string> ArresteeWriterRules = ["615", "715", "797", "T-943"];
-    private static readonly HashSet<string> PropertyWriterRules = ["T-840"];
+    /// <summary>Whether a held rule is about an arrestee: filed under Level 6 or 7 by the check or the writers (<see cref="NibrsSegments.OfRule"/>).</summary>
+    public static bool IsArresteeRule(string rule) => NibrsSegments.IsAboutArrestee(NibrsSegments.OfRule(rule));
 
-    /// <summary>Whether a held rule is about an arrestee: filed under Level 6 or 7 by the check, or one of the writer's.</summary>
-    public static bool IsArresteeRule(string rule) =>
-        ArresteeWriterRules.Contains(rule) || NibrsSegments.IsAboutArrestee(SegmentOf(rule));
+    /// <summary>Whether a held rule is about property: filed under the Property Segment (Level 3, Segment 8's drug part) by the check or the writers.</summary>
+    public static bool IsPropertyRule(string rule) => NibrsSegments.IsAboutProperty(NibrsSegments.OfRule(rule));
 
-    /// <summary>Whether a held rule is about property: filed under the Property Segment (Level 3, Segment 8's drug part) or one of the writer's.</summary>
-    public static bool IsPropertyRule(string rule) => PropertyWriterRules.Contains(rule) || NibrsSegments.IsAboutProperty(SegmentOf(rule));
+    /// <summary>A held rule neither the check's catalogue nor the writers' table knows: told only to a reader of both, as an unknown reason is.</summary>
+    public static bool IsUnknownRule(string rule) => NibrsSegments.OfRule(rule) is null;
 
     /// <summary>What a held reason is about, for the reader: by its segment for a writer refusal, the fixed reasons by name.</summary>
     public static HeldReasonKind KindOf(string reason)
@@ -413,8 +413,6 @@ public static class NibrsHeldDetail
 
     /// <summary>What a held reason is about: shown to every reader, about an arrestee, about property, or not known (told only to a reader of everything).</summary>
     public enum HeldReasonKind { Shown, Arrestee, Property, Unknown }
-
-    private static string? SegmentOf(string rule) => NibrsRules.All.FirstOrDefault(r => r.Number == rule)?.Segment;
 
     internal static NibrsSubmissionItemDto Shown(ItemRow row, bool opensArrestees, bool readsProperty)
     {
@@ -445,11 +443,13 @@ public static class NibrsHeldDetail
             }
         }
 
+        var readsEverything = opensArrestees && readsProperty;
         var shownRules = keptRules
-            .Where(r => (opensArrestees || !IsArresteeRule(r)) && (readsProperty || !IsPropertyRule(r)))
+            .Where(r => (opensArrestees || !IsArresteeRule(r)) && (readsProperty || !IsPropertyRule(r)) && (readsEverything || !IsUnknownRule(r)))
             .ToList();
         arresteeWithheld |= !opensArrestees && keptRules.Any(IsArresteeRule);
         propertyWithheld |= !readsProperty && keptRules.Any(IsPropertyRule);
+        otherWithheld |= !readsEverything && keptRules.Any(IsUnknownRule);
         if (arresteeWithheld)
             shownReasons.Add(ArresteeWithheld);
         if (propertyWithheld)

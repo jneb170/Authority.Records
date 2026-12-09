@@ -70,6 +70,22 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         return await db.NibrsRecheckQueue.IgnoreQueryFilters().AsNoTracking().OrderBy(q => q.QueuedAtUtc).ToListAsync();
     }
 
+    /// <summary>One pass for agency A that began at <paramref name="nowUtc"/>, as the worker runs it: with no signed-in user.</summary>
+    private async Task<NibrsRecheckPass> PassAsync(DateTime nowUtc)
+    {
+        var (userId, agencyId) = (Acting.UserId, Acting.AgencyId);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await using var db = CreateDb();
+            return await NibrsRecheckQueueWork.RunAsync(db, JurisdictionId, AgencyA, nowUtc, NibrsRecheckRetry.Default, NullLogger.Instance, CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+    }
+
     /// <summary>DE 2A is written only while the agency reports cargo theft: turning it off changes every accepted report's Level 1.</summary>
     private Task StopReportingCargoTheftAsync() =>
         Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "No"));
@@ -147,10 +163,57 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "Yes"));
         Assert.Equal(2, (await QueueAsync()).Count);
 
-        // One agency re-checked once, against the settings as they stand: the report is as accepted.
-        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
+        // One pass works both rows, against the settings as they stand: the report is as accepted.
+        Assert.Equal(new NibrsRecheckPass(2, 0, 0, null), await PassAsync(DateTime.UtcNow));
         Assert.Empty(await QueueAsync());
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
+    }
+
+    [Fact]
+    public async Task A_pass_deletes_only_the_rows_it_read_and_a_change_queued_meanwhile_waits_for_the_next()
+    {
+        var incidentId = await AcceptedRobberyAsync();
+        await StopReportingCargoTheftAsync();
+        var first = Assert.Single(await QueueAsync());
+
+        // A change saved while the pass runs: its row is queued after the pass began, so the pass neither reads nor deletes
+        // it, though it re-checks the agency and deletes the row it did read.
+        await using (var db = CreateDb())
+        {
+            db.NibrsRecheckQueue.Add(new NibrsRecheckQueueEntry(JurisdictionId, AgencyA, first.QueuedAtUtc.AddTicks(1)));
+            await db.SaveChangesAsync();
+        }
+        var pass = await PassAsync(first.QueuedAtUtc);
+        Assert.Equal((1, 1, 0), (pass.Rows, pass.Changed, pass.Failed));
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(incidentId)).Status);
+        var waiting = Assert.Single(await QueueAsync());
+        Assert.NotEqual(first.Id, waiting.Id);
+
+        // The next pass answers it.
+        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
+        Assert.Empty(await QueueAsync());
+    }
+
+    [Fact]
+    public async Task A_setting_event_delivered_by_the_outbox_processor_queues_the_agency_as_the_save_does()
+    {
+        // A setting event the save's delivery did not finish (a failure there, or one left in the outbox by the previous image)
+        // is delivered by the processor, with no user and jurisdiction-wide filters: the tracker queues the agency all the same.
+        var incidentId = await AcceptedRobberyAsync();
+        await StopReportingCargoTheftAsync();
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(1, await db.NibrsRecheckQueue.IgnoreQueryFilters().ExecuteDeleteAsync());
+            Assert.Equal(1, await db.OutboxMessages
+                .Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent)) && m.Content.Contains(ConfigurationKeys.NibrsReportsCargoTheft))
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.ProcessedOnUtc, (DateTime?)null)));
+        }
+
+        await DeliverOutboxAsync();
+        var row = Assert.Single(await QueueAsync());
+        Assert.Equal((JurisdictionId, AgencyA), (row.JurisdictionId, row.AgencyId));
+        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(incidentId)).Status);
     }
 
     [Fact]
@@ -161,14 +224,7 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         var queued = Assert.Single(await QueueAsync());
 
         // A pass that began before the row was queued neither reads nor deletes it.
-        ActAs(Guid.Empty, Guid.Empty);
-        await using (var db = CreateDb())
-        {
-            var pass = await NibrsRecheckQueueWork.RunAsync(db, JurisdictionId, AgencyA, queued.QueuedAtUtc.AddTicks(-1),
-                NibrsRecheckRetry.Default, NullLogger.Instance, CancellationToken.None);
-            Assert.Equal(new NibrsRecheckPass(0, 0, 0, null), pass);
-        }
-        ActAs(UserA, AgencyA);
+        Assert.Equal(new NibrsRecheckPass(0, 0, 0, null), await PassAsync(queued.QueuedAtUtc.AddTicks(-1)));
         Assert.Single(await QueueAsync());
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
 

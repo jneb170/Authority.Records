@@ -295,7 +295,7 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
                 Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Incident, SourceId = robbery, SourceRecordNumber = 1,
                 ContributingRecords = [new NibrsContributingRecord(NibrsReportSourceKind.Arrest, arrest)],
                 HoldReasons = [NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal, victimRefusal, unlabelled],
-                HeldRules = ["101", "605", "305"],
+                HeldRules = ["101", "605", "305", "RMS-999"], // the last known to neither the check nor the writers
             });
             submission.AddItem(new NibrsSubmissionEntry
             {
@@ -314,7 +314,7 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.PropertyRead });
         var everything = await ItemAsync();
         Assert.Equal([NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal, victimRefusal, unlabelled], everything.HoldReasons);
-        Assert.Equal(["101", "605", "305"], everything.HeldRules);
+        Assert.Equal(["101", "605", "305", "RMS-999"], everything.HeldRules);
         Assert.Equal(0, everything.HeldRulesNotShown);
 
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead });
@@ -323,7 +323,7 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
             [NibrsHoldReasons.CheckErrors(3), arresteeRefusal, victimRefusal, NibrsHeldDetail.PropertyWithheld, NibrsHeldDetail.OtherWithheld],
             noProperty.HoldReasons);
         Assert.Equal(["101", "605"], noProperty.HeldRules);
-        Assert.Equal(1, noProperty.HeldRulesNotShown);
+        Assert.Equal(2, noProperty.HeldRulesNotShown);
 
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead });
         var incidentOnly = await ItemAsync();
@@ -331,7 +331,7 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
             [NibrsHoldReasons.CheckErrors(3), victimRefusal, NibrsHeldDetail.ArresteeWithheld, NibrsHeldDetail.PropertyWithheld, NibrsHeldDetail.OtherWithheld],
             incidentOnly.HoldReasons);
         Assert.Equal(["101"], incidentOnly.HeldRules);
-        Assert.Equal(2, incidentOnly.HeldRulesNotShown);
+        Assert.Equal(3, incidentOnly.HeldRulesNotShown);
         Assert.DoesNotContain(incidentOnly.HoldReasons, r => r.Contains("DE 42", StringComparison.Ordinal) || r.Contains("DE 17", StringComparison.Ordinal)
             || r.Contains("DE 3 ", StringComparison.Ordinal));
 

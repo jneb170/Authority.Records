@@ -34,6 +34,25 @@ public static class NibrsSegments
         Administrative, Offense, Property, Victim, Offender, Arrestee, GroupB, Incident, FamilyViolence, SexualAssault, Report,
     };
 
+    /// <summary>
+    /// The rules the writers give (<c>NibrsWriteRefusal.Rule</c>) that the check's catalogue does not list, by the segment
+    /// they are about; a held rule is told to a reader by it as a held reason is (<c>NibrsHeldDetail</c>). A new writer rule
+    /// the catalogue does not list goes here (<c>WriteRefusalSegmentTests</c> compares each refusal's rule with it).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> WriterRules = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["028"] = Report, ["029"] = Report,
+        ["152"] = Administrative, ["170"] = Administrative, ["197"] = Administrative,
+        ["615"] = Arrestee, ["T-943"] = Arrestee,
+        ["715"] = GroupB, ["797"] = GroupB,
+        ["T-840"] = Property,
+        ["T-932"] = SexualAssault, ["T-935"] = SexualAssault,
+    };
+
+    /// <summary>The segment a rule is about: where the check's catalogue files it, else <see cref="WriterRules"/>; null when neither knows it.</summary>
+    public static string? OfRule(string rule) =>
+        NibrsRules.All.FirstOrDefault(r => r.Number == rule)?.Segment ?? WriterRules.GetValueOrDefault(rule);
+
     /// <summary>Whether a finding or refusal filed under <paramref name="segment"/> is about an arrestee (Level 6, or a Group B report's Level 7).</summary>
     public static bool IsAboutArrestee(string? segment) => segment is Arrestee or GroupB;
 

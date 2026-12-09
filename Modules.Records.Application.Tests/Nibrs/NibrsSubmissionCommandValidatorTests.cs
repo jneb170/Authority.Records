@@ -122,6 +122,15 @@ public sealed class NibrsSubmissionCommandValidatorTests
     public void Property_rules_are_those_filed_under_the_property_segment_and_the_writers_own(string rule, bool property) =>
         Assert.Equal(property, NibrsHeldDetail.IsPropertyRule(rule));
 
+    [Theory]
+    [InlineData("101", false)]
+    [InlineData("T-943", false)]
+    [InlineData("028", false)]
+    [InlineData("RMS-999", true)]
+    [InlineData("", true)]
+    public void A_rule_neither_the_check_nor_the_writers_know_is_unknown(string rule, bool unknown) =>
+        Assert.Equal(unknown, NibrsHeldDetail.IsUnknownRule(rule));
+
     [Fact]
     public void The_preparations_own_reasons_are_shown_but_the_arrest_awaiting_approval_and_none_reads_as_a_refusal()
     {

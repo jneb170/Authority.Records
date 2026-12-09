@@ -39,6 +39,7 @@ public sealed class WriteRefusalSegmentTests
 
         // An arrestee: Level 6, Level 7 and Segment 9's arrest numbers.
         { "DE 42 after the month (605)", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Arrestees = [ArresteeSegment(date: July)] }), Rule("605")), NibrsSegments.Arrestee },
+        { "DE 41 with a blank on Level 7 (715)", () => Refusal(Fbi, NibrsFileEntry.First(GroupB("AR 26")), Rule("715")), NibrsSegments.GroupB },
         { "DE 41 with a blank on Level 6 (615)", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Arrestees = [ArresteeSegment("AR 26")] }), Rule("615")), NibrsSegments.Arrestee },
         { "an arrestee's age with a blank", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Arrestees = [ArresteeSegment() with { Age = "2 5" }] }), Saying("Level 6")), NibrsSegments.Arrestee },
         { "a Group B arrest after the month (705)", () => Refusal(Fbi, NibrsFileEntry.First(GroupB(date: July)), Rule("705")), NibrsSegments.GroupB },
@@ -50,6 +51,7 @@ public sealed class WriteRefusalSegmentTests
         // Property: Level 3 and Segment 8's drug part.
         { "a recovery after the month (305)", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Property = [new NibrsPropertySegment(NibrsCodes.LossRecovered, [new NibrsPropertyDescription(NibrsCodes.PropertyFirearms, 400, July)], null, null, [])] }), Rule("305")), NibrsSegments.Property },
         { "a loss type too long", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Property = [AnyPropertySegment() with { LossType = "77" }] }), Saying("Level 3")), NibrsSegments.Property },
+        { "Segment 8's drug overflow without X in Level 3 (T-840)", () => Refusal(Texas, NibrsFileEntry.First(Assault() with { TexasDrugSeizure = new([new NibrsDrugEntry("F", 2m, "FO")], null, null, [null, null, null, null, null, null], []) }), Rule("T-840")), NibrsSegments.Property },
         { "a Segment 8 marijuana field count too long", () => Refusal(Texas, NibrsFileEntry.First(Assault() with { TexasDrugSeizure = new([], 4, 12, [null, null, null, null, null, null], []) }), Saying("Number of Marijuana Fields")), NibrsSegments.Property },
 
         // The report as a whole, and its ORI.
@@ -62,6 +64,7 @@ public sealed class WriteRefusalSegmentTests
 
         // Texas Segments 8 and 9 otherwise.
         { "a Segment 8 family violence indicator too long", () => Refusal(Texas, NibrsFileEntry.First(TexasAssault(familyViolence: "YY") with { TexasSexualAssault = [] }), Saying("Family Violence Indicator")), NibrsSegments.FamilyViolence },
+        { "a Segment 9 line with extended fields and no 03, 06 or 08 (T-935)", () => Refusal(Texas, NibrsFileEntry.First(TexasAssault() with { TexasSexualAssault = [new TexasSexualAssaultSegment(1, 1, ["04"], null, null, TexasAssault().TexasSexualAssault[1].Extended)] }), Rule("T-935")), NibrsSegments.SexualAssault },
         { "a Segment 9 line without a Texas code (T-932)", () => Refusal(Texas, NibrsFileEntry.First(TexasAssault() with { TexasSexualAssault = [new TexasSexualAssaultSegment(1, 1, [], null, null, null)] }), Rule("T-932")), NibrsSegments.SexualAssault },
     };
 
@@ -75,18 +78,30 @@ public sealed class WriteRefusalSegmentTests
 
     [Theory]
     [MemberData(nameof(Refusals))]
-    public void A_refusal_whose_rule_the_check_lists_is_about_what_the_check_files_it_under(string because, Func<NibrsWriteRefusal> make, string _)
+    public void A_refusals_rule_is_about_what_the_check_or_the_writers_table_files_it_under(string because, Func<NibrsWriteRefusal> make, string _)
     {
         var refusal = make();
-        if (refusal.Rule is not { } rule || NibrsRules.All.FirstOrDefault(r => r.Number == rule) is not { } listed)
+        if (refusal.Rule is not { } rule)
             return;
 
-        // An arrest number refused on a Group B report is filed under Group B, which the check's DE 41 rules call Arrestee:
-        // both are an arrestee's.
+        // A held rule is told to a reader by NibrsSegments.OfRule, a held reason by the refusal's segment: they must agree,
+        // so a rule the catalogue does not list must be in WriterRules. An arrest number refused on a Group B report is filed
+        // under Group B, which the check's DE 41 rules call Arrestee: both are an arrestee's.
+        var filed = NibrsSegments.OfRule(rule);
+        Assert.True(filed is not null, $"{because}: rule {rule} is neither in the check's catalogue nor in NibrsSegments.WriterRules.");
         Assert.True(
-            listed.Segment == refusal.Segment
-            || (NibrsSegments.IsAboutArrestee(listed.Segment) && NibrsSegments.IsAboutArrestee(refusal.Segment)),
-            $"{because}: rule {rule} is filed under {listed.Segment}, the refusal under {refusal.Segment}.");
+            filed == refusal.Segment || (NibrsSegments.IsAboutArrestee(filed) && NibrsSegments.IsAboutArrestee(refusal.Segment)),
+            $"{because}: rule {rule} is filed under {filed}, the refusal under {refusal.Segment}.");
+    }
+
+    [Fact]
+    public void The_writers_rules_table_lists_only_rules_the_check_does_not_and_only_known_segments()
+    {
+        Assert.All(NibrsSegments.WriterRules, r =>
+        {
+            Assert.DoesNotContain(NibrsRules.All, listed => listed.Number == r.Key);
+            Assert.Contains(r.Value, NibrsSegments.All);
+        });
     }
 
     [Fact]
@@ -102,9 +117,14 @@ public sealed class WriteRefusalSegmentTests
         var clash = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault("AR-26-000050")), NibrsFileEntry.First(GroupB("AR-26-000050"))], zeroReport: false, fileNumber: 1);
         Assert.Equal(NibrsSegments.GroupB, Assert.Single(clash.Items.SelectMany(i => i.Result.Refusals), r => r.Rule == "088").Segment);
 
-        // The zero report beside a report of the month (028) is about the report as a whole.
+        // The zero report beside a report of the month (028, 029) is about the report as a whole.
         var zero = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault())], zeroReport: true, fileNumber: 1);
-        Assert.Equal(NibrsSegments.Report, Assert.Single(zero.ZeroReport!.Result.Refusals).Segment);
+        var withIncident = Assert.Single(zero.ZeroReport!.Result.Refusals);
+        Assert.Equal(("028", NibrsSegments.Report), (withIncident.Rule, withIncident.Segment));
+        var zeroB = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(GroupB())], zeroReport: true, fileNumber: 1);
+        var withArrest = Assert.Single(zeroB.ZeroReport!.Result.Refusals);
+        Assert.Equal(("029", NibrsSegments.Report), (withArrest.Rule, withArrest.Segment));
+        Assert.All(new[] { withIncident, withArrest }, r => Assert.Equal(NibrsSegments.OfRule(r.Rule!), r.Segment));
     }
 
     [Fact]
