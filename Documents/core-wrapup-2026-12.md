@@ -6,6 +6,7 @@
 >
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 > - [1.10N.md](rulings/1.10N.md): NIBRS property segment
+> - [1.4.md](rulings/1.4.md): complete audit
 > - [1.12.md](rulings/1.12.md): location index
 > - [1.3R.md](rulings/1.3R.md): role editor and unit setup
 

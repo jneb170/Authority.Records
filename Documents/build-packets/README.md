@@ -113,8 +113,8 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
-- **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
-  its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
+- **Classic retirement:** classic B0a (the active agency on the session) once its question below is answered
+  (classic A0, the deploy check, is built). A1 and A2 wait for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
@@ -471,7 +471,6 @@ packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [classic-A0](classic-A0.md) | the deploy check on the React app | S | Opus `high` |  | nothing unmerged |
 | [classic-B0a](classic-B0a.md) | the active agency on the session: the resolver, the switch and its audit rows, `/auth/me`, the `X-Active-Agency` rule, the classic header on the same value | M to L | Opus `xhigh` | proposed (B0a1, B0a2) | nothing unmerged |
 | [classic-B0b](classic-B0b.md) | choosing the agency in the React shell: the selector, other tabs, the not-found sentence, the `?agency=` prompt | M | Opus `xhigh` |  | classic B0a |
 | [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; classic B0a and B0b (the owner's ruling of 9 December) |

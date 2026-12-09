@@ -183,7 +183,7 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| A0 | Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**. Packet `classic-A0` | S | Opus high (it gates rollback) |
+| ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (PR A0, `claude/classic-a0`): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
 | A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
@@ -469,13 +469,17 @@ Nothing was run: a finding that needs the running app says so.
    classic addresses? *Recommended:* accept, and record it in the audit item's rulings. The server writes a `Denied`
    row for every refused request for data; a route guard that sends no request has refused nothing the server knows
    of, and a row the browser reports could be forged or withheld.
+   **Answered (9 December, about 18:29 UTC): accepted**, `Documents/rulings/process.md` and `Documents/rulings/1.4.md`.
 3. **`CaseDetails` (finding 2).** Port the exceptional clearance into the React close forms (B17, Opus 5.5 `xhigh`,
    S to M) and then remove the page, or remove it now and leave the disposition to the API? *Recommended:* port
    first; a supervisor closing a case as cleared by exceptional means has no other screen.
+   **Answered (9 December, about 18:29 UTC): port first (B17)**, `Documents/rulings/process.md`.
 4. **The deploy check (finding 5).** Keep one classic step (today the incident page) in `check-deploy.js` until the
    last classic page is removed? *Recommended:* yes. It costs a few seconds per deploy and rolls back a deploy that breaks the pages
    NIBRS and administration still depend on.
+   **Answered (9 December, about 18:29 UTC): yes**, `Documents/rulings/process.md`; built in A0.
 5. **Bookmarks of the nested create forms (finding 7)** land on the incident, not on a new arrest or citation form.
    *Recommended:* yes; the alternative is a redirect that reads the record.
+   **Answered (9 December, about 18:29 UTC): yes**, `Documents/rulings/process.md`.
 
 Totals: 20 findings (1 blocker, 4 high, 8 medium, 7 low); 5 owner questions.

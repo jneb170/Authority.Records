@@ -35,6 +35,14 @@ Source: the conductor
 
 - Two Opus sessions may run at once (was one).
 
+## Owner decisions (9 December, about 16:49 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #639 (tests for two access invariants), relayed by the conductor
+
+- #639 is merged with its last commit, `59bcadf` ("Let a read go into a collection wrapper without looking named"),
+  unreviewed: no further review round ran on it. Carried out in: the merge of #639.
+
 ## Owner decisions (9 December, about 17:30 UTC)
 
 Answered by: the owner
@@ -68,6 +76,15 @@ Source: #647 (the attack on the classic retirement plan, `Documents/classic-reti
 - The choice of agency for the API and the React shell (B0) is built before any record page is removed: classic A1 and
   A2 wait for it; A0 does not. Carried out in: the plan's rows A1 and B0; `Documents/build-packets/README.md`
   ("What can start today", the classic rows' "After" column).
+- A refused React route writes no audit row; the redirects keep the row for the classic addresses (the plan's "Attack
+  notes", owner question 2). Carried out in: `Documents/rulings/1.4.md`; `Documents/build-packets/classic-A1.md`.
+- Exceptional clearance is ported to the React close forms (B17) before `CaseDetails` is removed (owner question 3).
+  Carried out in: the plan's rows A2 and B17.
+- `scripts/demo-browser/check-deploy.js` keeps one classic step until the last classic page is removed (owner
+  question 4). Carried out in: classic A0 (`claude/classic-a0`): the check's classic incident step, the PR that
+  removes the page it opens repoints it, and C2 deletes it.
+- Bookmarks of the nested create forms land on the incident, not on a new arrest or citation form (owner question 5).
+  Carried out in: `Documents/build-packets/classic-A1.md` (the redirect table).
 
 ## Owner decisions (9 December, about 18:35 UTC)
 
@@ -77,3 +94,21 @@ Source: the conductor, on who writes the B0 specification
 - The B0 specification is written on Fable (the owner's answer), with its build packets, in one docs-only PR. Carried
   out in: `Documents/specs/classic-B0-active-agency.md`, `Documents/build-packets/classic-B0a.md` and
   `Documents/build-packets/classic-B0b.md`.
+
+## Owner decisions (9 December, about 19:29 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #649 (the B0 specification, `Documents/specs/classic-B0-active-agency.md`, "Owner questions" 1 to 6), relayed by the conductor
+
+- One active agency per signed-in session, for all its tabs and both interfaces, not one per browser tab (question
+  1). Carried out in: the specification, D2.
+- A new sign-in starts in the home agency; the agency last used is not remembered (question 2). Carried out in: the
+  specification, D3.
+- An edit left open in another tab when the session switches has its saves refused until the user switches back; the
+  switch is not refused for a held lock (question 3). Carried out in: the specification, D14 and D17.
+- B0b builds the `?agency=` prompt on a link (question 4). Carried out in: the specification, D21;
+  `Documents/build-packets/classic-B0b.md`.
+- A switch is recorded in both agencies, the one left and the one entered (question 5). Carried out in: the
+  specification, D8.
+- No demo account in two agencies; the host tests and Vitest cover the selector (question 6). Carried out in: the
+  specification ("Owner questions"); no `DemoSeeder` change.

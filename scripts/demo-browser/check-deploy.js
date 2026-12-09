@@ -6,10 +6,18 @@
 //   DEMO_BASE_URL=https://authorityrecords.dev EXPECTED_REVISION=<sha> node scripts/demo-browser/check-deploy.js
 //
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
-// live demo" signs a visitor in and its landing page, the React home, renders, the incident
-// list shows seeded records, and the first incident opens. Any page error, HTTP 5xx or Blazor
-// error banner along the way fails it. Each run creates one demo visitor account, which expires
-// like any other.
+// live demo" signs a visitor in and its landing page, the React home, renders, the React incident
+// list (/app/incidents) shows seeded records, the first of them opens in the React app with its
+// number as the heading, and the same incident opens on its classic page (/incidents/{ID}). Any
+// page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
+// screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
+// banner. Each run creates one demo visitor account, which expires like any other.
+//
+// The classic step is the one deploy-time proof that a Blazor circuit starts, kept while classic
+// pages still carry work (ruling of 9 December 2026, Documents/rulings/process.md): the PR that
+// removes the page it opens repoints it at a classic page that remains, and C2 of
+// Documents/classic-retirement-plan.md deletes it. The check runs from master against whatever
+// version is deployed, so every step uses only addresses both the deployed and the next image serve.
 const { start, BASE, SHOTS } = require('./lib');
 
 const expectedRevision = process.env.EXPECTED_REVISION || '';
@@ -37,6 +45,14 @@ async function checkHealth() {
     await sleep(6000);
   }
   throw new Error(`/health did not report ${expectedRevision ? `revision ${expectedRevision}` : 'Healthy'}: ${last}`);
+}
+
+/** What a React page shows instead of its screen, if anything: its error screen, or its heading. */
+async function reactProblem(page) {
+  const crash = page.getByText('Something went wrong!');
+  if (await crash.count()) return ': the React error screen ("Something went wrong!") is showing';
+  const h1 = (await page.getByRole('heading', { level: 1 }).first().innerText({ timeout: 1000 }).catch(() => '')).trim();
+  return h1 ? `: the page shows "${h1}"` : ' (no heading: is the front end built?)';
 }
 
 async function checkVisitorFlow() {
@@ -67,16 +83,42 @@ async function checkVisitorFlow() {
         });
     });
 
-    let firstIncident = '';
-    await step('incident list', async () => {
-      await t.go('/incidents');
-      const link = t.page.locator('table tbody tr td a[href^="/incidents/"]').first();
-      await link.waitFor({ timeout: 20000 });
-      firstIncident = await link.getAttribute('href');
+    // The React incident list: the first row a visitor sees, its React address and its ID (record
+    // number) column, which the classic page is addressed by.
+    let row = { href: '', title: '', recordNumber: '' };
+    await step('React incident list', async () => {
+      await t.page.goto(`${BASE}/app/incidents`, { waitUntil: 'load' });
+      const first = t.page.locator('[role="row"][data-href]').first();
+      await first.waitFor({ timeout: 20000 }).catch(async () => {
+        throw new Error(`no incident row showed${await reactProblem(t.page)}`);
+      });
+      const headers = await t.page.getByRole('columnheader').allInnerTexts();
+      const idColumn = headers.findIndex((h) => h.trim() === 'ID');
+      if (idColumn < 0) throw new Error(`the list has no ID column (columns: ${headers.join(', ')})`);
+      const cells = await first.getByRole('gridcell').or(first.getByRole('rowheader')).allInnerTexts();
+      row = {
+        href: await first.getAttribute('data-href'),
+        title: (cells[0] || '').trim(),
+        recordNumber: (cells[idColumn] || '').trim(),
+      };
+      if (!/^\/app\/incidents\/[^/]+$/.test(row.href || '')) throw new Error(`the first row links to "${row.href}"`);
+      if (!/^\d+$/.test(row.recordNumber)) throw new Error(`the first row's ID is "${row.recordNumber}"`);
     });
 
-    await step(`incident ${firstIncident}`, async () => {
-      await t.go(firstIncident);
+    await step(`React incident ${row.title || row.recordNumber}`, async () => {
+      await t.page.goto(BASE + row.href, { waitUntil: 'load' });
+      // The screen's heading is the incident number, or "Incident {ID}" for a report without one.
+      await t.page
+        .getByRole('heading', { level: 1 })
+        .filter({ hasText: row.title || `Incident ${row.recordNumber}` })
+        .waitFor({ timeout: 20000 })
+        .catch(async () => {
+          throw new Error(`the incident did not open${await reactProblem(t.page)}`);
+        });
+    });
+
+    await step(`classic incident /incidents/${row.recordNumber}`, async () => {
+      await t.go(`/incidents/${row.recordNumber}`);
       await t.page.getByRole('heading', { name: 'Incident Report' }).waitFor({ timeout: 20000 });
     });
 
