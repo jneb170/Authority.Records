@@ -22,10 +22,15 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
         ["Shared.Infrastructure/Persistence/LegacyRoleBasis.cs"] = "Start-up step: keeps an agency's earlier role sets as legacy-basis rows so a release changes nobody's access.",
         ["Shared.Infrastructure/Persistence/EditedRoleDefaultsGrant.cs"] = "Start-up step: adds a new default grant to roles an agency already edited (shared by the evidence and NIBRS-submit steps), as the system.",
         ["Shared.Infrastructure/Persistence/EditedAdminAuditManageGrant.cs"] = "Start-up step: adds the audit-management grant to an edited Admin role, as the system.",
+        ["Shared.Infrastructure/Persistence/Migrations/EditedRoleGrant.cs"] = "Migration data step (raw SQL): grants a new permission to roles an agency already edited, with its change rows.",
+        ["Shared.Infrastructure/Persistence/Migrations/RestrictedJuvenileGrant.cs"] = "Migration data step (raw SQL): grants the restricted-juvenile permissions to edited roles, with its change rows.",
+        ["Shared.Infrastructure/Persistence/Migrations/ArrestReviewData.cs"] = "Migration data step (raw SQL): grants the arrest-review permissions to edited roles.",
         ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Demo seed: gives the demo Supervisor role the release permissions, at start-up.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Demo seed: gives the demo Supervisor role the public-output permissions, at start-up.",
     };
 
+    // The list is per file, not per call: a second writer added inside a listed file is not flagged, so review a diff that
+    // touches a listed file as a role writer.
     [Fact]
     public void Only_the_listed_places_write_agency_role_rows()
     {
@@ -59,6 +64,8 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [InlineData("var row = AgencyRole.Create(jurisdictionId, agencyId, name);")]
     [InlineData("role.SetPermissions(grants, defaults);")]
     [InlineData("if (row.KeepOnLegacyBasis(kept)) { }")]
+    [InlineData("db.Set<AgencyRole>().Add(row);")]
+    [InlineData("public const string Grant = \"UPDATE \\\"AgencyRoles\\\" SET \\\"Permissions\\\" = NULL\";")]
     [InlineData("await db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"AgencyRoles\\\" SET \\\"Permissions\\\" = NULL\");")]
     public void The_scan_recognises_each_way_of_writing_a_role_row(string code) =>
         Assert.True(WritesRoleRows(code), code);
@@ -68,6 +75,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [InlineData("await db.Invoices.Where(i => i.Open).ExecuteDeleteAsync(ct);")]
     [InlineData("// role.SetPermissions(grants, defaults); is the writer's call")]
     [InlineData("var granted = row.EffectiveGrants(defaults);")]
+    [InlineData("if (await db.AgencyRoles.AnyAsync(ct)) { await db.Invoices.ExecuteDeleteAsync(ct); }")]
     public void The_scan_ignores_reads_comments_and_other_tables(string code) =>
         Assert.False(WritesRoleRows(code), code);
 
@@ -116,11 +124,13 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     // or raw SQL that names the table.
     [GeneratedRegex(
         @"\bAgencyRoles\s*\.\s*(Add|AddAsync|AddRange|AddRangeAsync|Remove|RemoveRange|Attach|AttachRange|Update|UpdateRange)\s*\("
-        + @"|\bAgencyRoles\b[^;]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
+        + @"|\bSet\s*<\s*AgencyRole\s*>\s*\(\s*\)\s*\.\s*(Add|AddRange|Remove|RemoveRange|Attach|Update)\s*\("
+        + @"|\bAgencyRoles\b[^;{}]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
         + @"|\bAgencyRole\s*\.\s*Create\s*\("
         + @"|\.\s*SetPermissions\s*\("
         + @"|\.\s*KeepOnLegacyBasis\s*\("
-        + @"|\bExecuteSql\w*\s*\([^;]*\bAgencyRoles\b",
+        + @"|\bExecuteSql\w*\s*\([^;]*\bAgencyRoles\b"
+        + @"|\b(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+(\\?""|\\\\""|"")?AgencyRoles\b",
         RegexOptions.Singleline)]
     private static partial Regex RoleRowWrite();
 
