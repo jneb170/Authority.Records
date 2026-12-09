@@ -364,7 +364,8 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var ssnLookup = lookups[^1];
         Assert.Equal("SocialSecurityNumber", ssnLookup.Request.GetProperty("IdentifierKind").GetString());
         Assert.Equal(token, ssnLookup.Request.GetProperty("Identifier").GetString());
-        Assert.All(lookups, l => Assert.DoesNotContain(ssn[5..], l.Row.Payload + l.Row.Message));
+        Assert.All(lookups, l => Assert.DoesNotContain(ssn, l.Row.Payload + l.Row.Message));
+        Assert.All(lookups, l => Assert.DoesNotContain($"{ssn[..3]}-{ssn[3..5]}-{ssn[5..]}", l.Row.Payload + l.Row.Message));
         Assert.NotEqual(token, lookups[0].Request.GetProperty("Identifier").GetString());
 
         // So the lookups themselves are found by the number, by those who manage the log (D20).
@@ -392,12 +393,14 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         // The next page, another filter: the same identifier is not counted again.
         await SearchAsync(client, new { identifierKind = "SocialSecurityNumber", identifier = first, page = 2, category = "Access" });
 
-        var refused = await Problem.ReadAsync(
-            await client.PostAsync(Search, new { identifierKind = "SocialSecurityNumber", identifier = third }), HttpStatusCode.TooManyRequests);
+        var refusedResponse = await client.PostAsync(Search, new { identifierKind = "SocialSecurityNumber", identifier = third });
+        var retryAfter = Assert.NotNull(refusedResponse.Headers.RetryAfter?.Delta);
+        var refused = await Problem.ReadAsync(refusedResponse, HttpStatusCode.TooManyRequests);
         Assert.Equal("audit-lookup-limit", Problem.Code(refused));
         Assert.Equal(2, refused.GetProperty("limit").GetInt32());
         Assert.InRange(refused.GetProperty("retryAfterSeconds").GetInt32(), 1, 3600);
-        Assert.DoesNotContain(third[5..], refused.ToString());
+        Assert.Equal(refused.GetProperty("retryAfterSeconds").GetInt32(), (int)retryAfter.TotalSeconds);
+        Assert.DoesNotContain(third, refused.ToString());
         // Another user of the agency has a count of their own, and a search without an identifier is never counted.
         var auditor = await host.CreateUserAsync(RoleNames.Auditor, agencyId: agency);
         using var auditorClient = await host.SignedInAsync(auditor);

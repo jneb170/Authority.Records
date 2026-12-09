@@ -143,8 +143,8 @@
                                disabled="@string.IsNullOrEmpty(_identifierKind)"
                                @bind="_identifier" aria-describedby="@($"{_uid}-identifier-help")" />
                         <div id="@($"{_uid}-identifier-help")" class="form-text">
-                            Finds the entries that hold it: who searched for it, and records that held it. A few different ones an
-                            hour; each lookup is recorded.
+                            Finds the entries that hold it: who searched for it, and records that held it (Show turns to
+                            Everything). A few different ones an hour; each lookup is recorded.
                         </div>
                     </div>
                 }
@@ -416,9 +416,17 @@ else if (_result is not null)
         _actionType = string.Empty;
     }
 
-    // A value typed for one kind (a date for a date of birth) means nothing for another.
-    private void OnIdentifierKindChanged() =>
+    // A value typed for one kind (a date for a date of birth) means nothing for another. Who searched for an identifier are
+    // access entries, and the page shows changes by default: a lookup shows every kind unless another is chosen.
+    private void OnIdentifierKindChanged()
+    {
         _identifier = string.Empty;
+        if (!string.IsNullOrEmpty(_identifierKind) && _category == AuditLogCategoryFilters.Changes)
+        {
+            _category = string.Empty;
+            OnCategoryChanged();
+        }
+    }
 
     private static readonly IReadOnlyList<(string Kind, string Label)> IdentifierKinds = AuditIdentifierLookups.Kinds
         .Select(kind => (kind.ToString(), kind switch

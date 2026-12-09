@@ -347,9 +347,10 @@ internal static class AuditLogQueryExecutor
         // Free text matches the message only, in any letter case (roadmap 1.4 PR 6b2), within the range the validator bounds.
         if (!string.IsNullOrWhiteSpace(request.SearchText))
         {
-            var searchText = request.SearchText.Trim().ToLowerInvariant();
-            query = await MatchingTextAsync(db, query, x => x.Message.ToLower().Contains(searchText), access, reader, pseudonyms,
-                cancellationToken);
+            // Both sides lower-cased in the query, by the database's own rule (CLAUDE.md).
+            var searchText = request.SearchText.Trim();
+            query = await MatchingTextAsync(db, query, x => x.Message.ToLower().Contains(searchText.ToLower()), access, reader,
+                pseudonyms, cancellationToken);
         }
 
         return query;

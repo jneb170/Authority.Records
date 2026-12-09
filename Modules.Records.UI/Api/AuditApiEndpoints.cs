@@ -105,14 +105,15 @@ public static class AuditApiEndpoints
                 + "ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from "
                 + "an arrest of the same number). messageContains is text the entry's message contains, in any letter case "
                 + "(never its payload), and needs from and to at most " + AuditLogSearchRequestValidator.MaxTextSearchDays
-                + " days apart (errors[\"Request.SearchText\"]). identifier with identifierKind (one of "
+                + " days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of "
                 + string.Join(", ", AuditIdentifierLookups.Kinds) + "; a date of birth as yyyy-MM-dd) finds the entries "
                 + "holding that identifier's token: the searches that asked for it, the records' details that held it, the "
                 + "reasons typed with it. The identifier travels only in this body; the entry this search writes holds its "
                 + "token, never the value. Each user may look up " + ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour
                 + " different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the "
                 + "same identifier again within its hour (the next page, another filter) is not counted again. Past the limit "
-                + "the search is a 429 audit-lookup-limit with limit and retryAfterSeconds, and is still recorded. page is from 1 (past the "
+                + "the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still "
+                + "recorded. page is from 1 (past the "
                 + "last, the last), pageSize from 1 to " + ListPaging.MaxPageSize + " (default " + ListPaging.DefaultPageSize
                 + "), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending "
                 + "true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how "

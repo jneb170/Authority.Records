@@ -11,9 +11,9 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <remarks>
 /// An identifier is counted once in its hour, by its token under the current key (never the value): the next page of the same
 /// lookup, another sort or another filter beside it does not count again, and a guess at another value always does. The hour
-/// runs from the first lookup of each identifier. The count is kept in memory: a restart begins it again (a deploy, at most
-/// nightly; no reader can cause one), and two hosts would each keep their own, which the single-host deployment does not
-/// have. Every lookup is recorded in the audit log all the same, the refused ones included.
+/// runs from the first lookup of each identifier. The count is kept in memory: a restart (a deploy, a rollback, a crash)
+/// begins it again, and two hosts would each keep their own, which the single-host deployment does not have. Every lookup is
+/// recorded in the audit log all the same, the refused ones included, so a reader who outpaces the limit that way is seen.
 /// </remarks>
 public sealed class AuditIdentifierLookupLimiter(TimeProvider? time = null)
 {
