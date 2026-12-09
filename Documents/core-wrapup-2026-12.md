@@ -7,6 +7,7 @@
 > Every item has a line, whether or not its file exists yet (a file is created by the first ruling that needs it; a link to a
 > missing file is expected).
 >
+> - [1.1.md](rulings/1.1.md): supervisor report review and approval
 > - [1.2.md](rulings/1.2.md): NIBRS completion
 > - [1.3.md](rulings/1.3.md): permissions model
 > - [1.3R.md](rulings/1.3R.md): role editor and unit setup
