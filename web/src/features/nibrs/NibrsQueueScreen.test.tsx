@@ -1,9 +1,10 @@
 // The NIBRS work queue with the router and the API replaced: each row's record, status, report, change and times; the
 // links to each record type's classic page; the tabs and the request each sends; the empty queue of each tab; and a
-// refusal (roles change mid-session) shown as the server words it.
+// refusal (roles change mid-session) shown as the server words it; the re-check button (roadmap 1.10N), its outcome and
+// the queue read again after it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -35,8 +36,10 @@ let rows: NibrsQueueItem[] = [];
 let total: number | undefined;
 let failure: unknown;
 const asked: NibrsQueueParams[] = [];
+const recheck = vi.fn<() => Promise<unknown>>();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
+  recheckNibrsReports: () => recheck(),
   nibrsQueueQuery: (params: NibrsQueueParams) => ({
     queryKey: ['nibrs', 'queue', params],
     queryFn: () => {
@@ -88,6 +91,7 @@ beforeEach(() => {
   permissions = ['nibrs.report', 'incident.read', 'arrest.read', 'citation.read'];
   failure = undefined;
   settingsError = null;
+  recheck.mockReset();
 });
 
 describe('the NIBRS work queue', () => {
@@ -284,5 +288,46 @@ describe('the NIBRS work queue', () => {
     expect(screen.getByText("Could not load your agency's settings", { exact: false })).toBeInTheDocument();
     expect(within(table).getByText('…')).toBeInTheDocument();
     expect(within(table).queryByText(/CST/)).not.toBeInTheDocument();
+  });
+
+  it('checks the accepted reports again, says what it found, and reads the queue again', async () => {
+    rows = [item()];
+    recheck.mockResolvedValue({ checked: 12, changed: 2, failed: 0 });
+    mount();
+    await screen.findByText('Incident #10007');
+    const before = asked.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Check accepted reports again' }));
+    expect(recheck).toHaveBeenCalledTimes(1);
+    const said = await screen.findByText('12 accepted reports checked, 2 changed.');
+    expect(said.closest('[tabindex="-1"]')).toHaveFocus();
+    await waitFor(() => expect(asked.length).toBeGreaterThan(before));
+  });
+
+  it('names the reports the re-check could not rebuild as failures', async () => {
+    recheck.mockResolvedValue({ checked: 1, changed: 0, failed: 1 });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check accepted reports again' }));
+    expect(
+      await screen.findByText(
+        '1 accepted report checked, 0 changed. 1 of them could not be rebuilt and was left as it was: try again, or report it if it keeps failing.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a refused re-check as the server words it, and keeps the queue', async () => {
+    rows = [item()];
+    recheck.mockRejectedValue(
+      new ApiProblem(409, {
+        title: 'Conflict',
+        status: 409,
+        code: 'concurrency',
+        detail: 'A report changed meanwhile. Run it again.',
+      }),
+    );
+    mount();
+    await screen.findByText('Incident #10007');
+    await userEvent.click(screen.getByRole('button', { name: 'Check accepted reports again' }));
+    expect(await screen.findByText('A report changed meanwhile. Run it again.', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('Incident #10007')).toBeInTheDocument();
   });
 });

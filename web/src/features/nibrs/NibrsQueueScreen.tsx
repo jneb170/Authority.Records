@@ -2,23 +2,29 @@
 // reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change
 // first, a page at a time (GET /api/v1/nibrs/queue). The tab is in the URL (listSearch.ts). The server lists, and counts,
 // only reports whose record this reader may read, and for a reader who cannot open every arrest and citation it does
-// not say that an Arrestee segment changed; the screen shows what it is given. Nothing is recorded here: each row opens
-// its record's classic page, whose NIBRS section shows the report and records the state's acceptance or deletion.
-import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+// not say that an Arrestee segment changed; the screen shows what it is given. No acceptance or deletion is recorded
+// here: each row opens its record's classic page, whose NIBRS section shows the report and records the state's answer.
+// "Check accepted reports again" re-evaluates the accepted reports this queue reaches (POST /nibrs/reports/recheck,
+// roadmap 1.10N, D14 and the owner's ruling of 8 December 2026), correcting their stored status and change summary on
+// the server, says what it found, and reads the queue again.
+import { useEffect, useRef } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { Tabs } from '../../components/Tabs';
 import { formatWallDate } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { nibrsQueueQuery, type NibrsQueueItem } from './api';
+import { nibrsKeys, nibrsQueueQuery, recheckNibrsReports, type NibrsQueueItem, type NibrsRecheckResult } from './api';
 import {
   acceptedNumberLabels,
   classicHref,
@@ -47,6 +53,23 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   useEffect(() => {
     document.title = 'NIBRS work queue — Authority Records';
   }, []);
+
+  const queryClient = useQueryClient();
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  const recheck = useMutation({
+    mutationFn: recheckNibrsReports,
+    // A report it corrected may join or leave the queue: every tab and page is read again, and an incident's NIBRS view
+    // already read (its report status) is read again when next shown.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: nibrsKeys.all }),
+        queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'incidents' && q.queryKey[3] === 'nibrs' }),
+      ]),
+  });
+  // The outcome takes the focus, so a keyboard or screen reader user hears it where the button was pressed.
+  useEffect(() => {
+    if (recheck.isSuccess || recheck.isError) focusWhenPresent(() => outcomeRef.current);
+  }, [recheck.isSuccess, recheck.isError, recheck.submittedAt]);
 
   const go = (change: NibrsQueueSearch) =>
     void navigate({
@@ -114,7 +137,32 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
         eyebrow="NIBRS"
         title="NIBRS work queue"
         meta={total !== undefined ? countText(total, view.tab) : 'Reports to resubmit or delete at the state'}
+        actions={
+          <Button onPress={() => recheck.mutate()} isDisabled={recheck.isPending}>
+            <RefreshCw aria-hidden="true" />
+            {recheck.isPending ? 'Checking accepted reports…' : 'Check accepted reports again'}
+          </Button>
+        }
       />
+      {(recheck.isSuccess || recheck.isError) && (
+        <div ref={outcomeRef} tabIndex={-1}>
+          {recheck.isSuccess ? (
+            <StatusMessage
+              kind={recheck.data.failed ? 'warning' : 'success'}
+              dismissible
+              onDismiss={() => recheck.reset()}
+            >
+              {recheckText(recheck.data)}
+            </StatusMessage>
+          ) : (
+            <ProblemMessage
+              error={recheck.error}
+              action="Could not check the accepted reports again"
+              onDismiss={() => recheck.reset()}
+            />
+          )}
+        </div>
+      )}
       <p className={styles.note}>
         Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest
         change first. Each opens on its record's classic page, whose NIBRS section shows the report and records the
@@ -174,6 +222,17 @@ function countText(total: number, tab: QueueTab): string {
   const what = tab === 'resubmit' ? 'to resubmit' : tab === 'delete' ? 'to delete' : 'to resubmit or delete';
   if (total === 0) return `No reports ${what}`;
   return `${total.toLocaleString()} report${total === 1 ? '' : 's'} ${what}`;
+}
+
+/**
+ * "12 accepted reports checked, 2 changed." The reports that could not be rebuilt, counted among those checked, are named
+ * as failures: they were left as they were and logged.
+ */
+function recheckText({ checked, changed, failed = 0 }: NibrsRecheckResult): string {
+  const counted = `${checked.toLocaleString()} accepted report${checked === 1 ? '' : 's'} checked, ${changed.toLocaleString()} changed.`;
+  return failed > 0
+    ? `${counted} ${failed.toLocaleString()} of them could not be rebuilt and ${failed === 1 ? 'was' : 'were'} left as ${failed === 1 ? 'it was' : 'they were'}: try again, or report it if it keeps failing.`
+    : counted;
 }
 
 /** The status as text on a tinted pill, with what to do; the colour only repeats the words. */
