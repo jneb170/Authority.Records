@@ -207,7 +207,6 @@ Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PR 5a is in flight (#619
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.10N-pr5b](1.10N-pr5b.md) | the Texas drug seizure rules | S | Opus `xhigh` |  | 1.10N PR 5a (#619) |
 | [1.10N-pr6](1.10N-pr6.md) | the classic incident page | M | Opus `high` |  | 1.10N PR 5a (#619); not 5b |
 | [1.10N-pr7](1.10N-pr7.md) | the React incident editor | M | Opus `high` |  | nothing unmerged |
 
