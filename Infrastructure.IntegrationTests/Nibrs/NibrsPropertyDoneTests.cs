@@ -10,6 +10,8 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles.Commands;
@@ -46,21 +48,27 @@ public sealed class NibrsPropertyDoneTests : MasterIndexHarness
         AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = location,
     };
 
-    /// <summary>A draft incident as the New Incident page creates it, with the date it occurred.</summary>
+    /// <summary>
+    /// A draft incident as the New Incident page creates it, with where and when it occurred and its narrative, the fields
+    /// the agency needs before the report is opened.
+    /// </summary>
     private async Task<Guid> NewIncidentAsync(string description)
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
         var details = new IncidentDetails { IncidentNum = "", LocalNum = "", Description = description };
         var recordNumber = await Send(new CreateIncidentCommand(details));
-        Guid incidentId;
+        var locationNumber = await Send(new CreateLocationCommand("Main St", "Austin", StreetNumber: "100"));
+        Guid incidentId, locationId;
         await using (var db = CreateDb())
         {
             var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.RecordNumber == recordNumber);
             incidentId = incident.Id;
             details = incident.Details;
+            locationId = await db.Locations.Where(l => l.RecordNumber == locationNumber).Select(l => l.Id).SingleAsync();
         }
 
-        await Send(new UpdateIncidentDetailsCommand(incidentId, details, OccurredOn: OccurredOn));
+        await Send(new UpdateIncidentDetailsCommand(incidentId, details, LocationId: locationId, OccurredOn: OccurredOn));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Original", description));
         return incidentId;
     }
 
