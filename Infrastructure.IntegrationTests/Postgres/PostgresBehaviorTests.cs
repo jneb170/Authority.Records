@@ -146,6 +146,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal(UnsentNibrsSubmission, predicates["IX_NibrsSubmissions_AgencyId_Unsent"]);
         // A live response's place is unique; removed ones keep theirs beside it (roadmap 1.15).
         Assert.Equal("(\"RemovedAtUtc\" IS NULL)", predicates["IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live"]);
+        // At most one active evidence item of an agency per property item; disposed ones are kept beside it (roadmap 1.11, D1).
+        Assert.Equal("((\"Status\")::text <> 'Disposed'::text)", predicates["IX_EvidenceItems_AgencyId_PropertyItemId_Active"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -165,6 +167,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"ChainSequence\" IS NULL)",
             UnsentNibrsSubmission,
             "(\"RemovedAtUtc\" IS NULL)",
+            "((\"Status\")::text <> 'Disposed'::text)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
