@@ -123,6 +123,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceItem>().OwnsOne(x => x.IntakeCopy);
 
         // Unused here, and its JSON-converted values need the production mapping.
 
