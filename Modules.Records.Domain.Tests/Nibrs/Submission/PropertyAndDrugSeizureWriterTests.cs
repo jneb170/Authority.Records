@@ -177,6 +177,33 @@ public sealed class PropertyAndDrugSeizureWriterTests
     }
 
     [Fact]
+    public void Six_seized_drug_types_write_four_overflow_entries_in_code_order_with_their_converted_quantities()
+    {
+        // Texas's order ranks D and A first of these, so Segment 3 reports A and D beside X and Segment 8 the other four in
+        // code order, each quantity as D6 sums it: B's kilogram and grams in kilograms, E's pound and ounces in pounds.
+        var incident = IncidentWith("35A");
+        var report = Projected(incident,
+        [
+            SeizedDrugs(new NibrsPropertyDrugLine("F", 2m, "FO")),
+            SeizedDrugs(new("B", 1m, "KG"), new("B", 500m, "GM")),
+            SeizedDrugs(new NibrsPropertyDrugLine("D", 3m, "GM")),
+            SeizedDrugs(new("E", 0.5m, "LB"), new("E", 4m, "OZ")),
+            SeizedDrugs(new NibrsPropertyDrugLine("C", 2.25m, "OZ")),
+            SeizedDrugs(new NibrsPropertyDrugLine("A", 1.5m, "KG")),
+        ]);
+
+        var lines = Texas.Lines(NibrsFileEntry.First(report));
+
+        Assert.Equal(["A", "D", "X"], Assert.Single(Level3(lines)).Each(Property.DrugTypes));
+        var segment8 = TexasSegment8.Layout.Read(lines[^1]);
+        Assert.Equal(["B", "C", "E", "F"], segment8.Each(TexasSegment8.DrugTypes));
+        Assert.Equal(["000000001", "000000002", "000000000", "000000002"], segment8.Each(TexasSegment8.DrugQuantities));
+        Assert.Equal(["500", "250", "750", "000"], segment8.Each(TexasSegment8.DrugQuantityFractions));
+        Assert.Equal(["KG", "OZ", "LB", "FO"], segment8.Each(TexasSegment8.DrugMeasurements));
+        Assert.Equal("B000000001500KGC000000002250OZE000000000750LBF000000002000FO", lines[^1][46..106]);
+    }
+
+    [Fact]
     public void Outside_Texas_the_four_drug_seizure_is_Level_3_with_X_and_no_Segment_8()
     {
         var report = FourDrugCase(StateProfile.FromConfigValue("OK"));
@@ -434,10 +461,13 @@ public sealed class PropertyAndDrugSeizureWriterTests
     [Fact]
     public void A_recovery_dated_after_the_submission_month_is_refused_305()
     {
-        var recovered = new NibrsPropertySegment(Recovered, [new NibrsPropertyDescription("03", 14_000, new DateOnly(2026, 7, 1))], null, 1, []);
+        static NibrsIncidentReport RecoveredOn(DateOnly on) =>
+            Assault() with { Property = [new NibrsPropertySegment(Recovered, [new NibrsPropertyDescription("03", 14_000, on)], null, 1, [])] };
 
-        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault() with { Property = [recovered] })), r => r.Rule == "305");
-        Assert.Single(Level3(Fbi.Lines(NibrsFileEntry.First(Assault() with { Property = [recovered] }), FileHeader(month: 7))));
+        // June's file: the last day of June is written, the first of July is refused; July's file takes it.
+        Assert.Equal("20260630", Assert.Single(Level3(Fbi.Lines(NibrsFileEntry.First(RecoveredOn(new DateOnly(2026, 6, 30))))))[Property.DatesRecovered[0]]);
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(RecoveredOn(new DateOnly(2026, 7, 1)))), r => r.Rule == "305");
+        Assert.Single(Level3(Fbi.Lines(NibrsFileEntry.First(RecoveredOn(new DateOnly(2026, 7, 1))), FileHeader(month: 7))));
     }
 
     // ---------------------------------------------------------------------
