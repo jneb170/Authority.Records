@@ -41,18 +41,18 @@ start to last update: 42 to 127 minutes (spec ranges 115 to 127; packets 42 to 1
 | Group | Sessions | Avg cost | Avg cache read | Avg output | Avg final context | $ per 100 lines |
 |---|---|---|---|---|---|---|
 | Spec ranges only (#618, #619, #622) | 3 | $34.92 | 113 M | 340 k | 494 k | 2.38 |
-| Packet (#624 to #630) | 4 | $26.35 | 71 M | 246 k | 407 k | 1.78 |
-| Packet + map (#630, #634 partial) | 2 | $26.57 | 81 M | 250 k | 469 k | 1.30 |
+| Packet (#624, #625, #626, #627, #630) | 5 | $25.08 | 77 M | 253 k | 406 k | 1.75 |
+| Of those with a map: #630, #634 (partial) | 2 | $26.57 | 81 M | 250 k | 469 k | 1.24 |
 
-The five packet-era PRs that finished (#624 to #630) cost 25% less per session and 26% less per changed line
-than the three before. Cache reads fell 32%, output 28%. Treat that as a direction, not a result:
+The five finished packet-era PRs cost 28% less per session and 26% less per changed line than the three
+before. Cache reads fell 32%, output 26%. Treat that as a direction, not a result:
 
 - **Few samples** (3 against 4 or 5), and no control: nothing was run both ways.
 - **PRs differ in size and risk.** #624 is the smallest and the most expensive per line ($3.24 per 100):
   cost correlates only weakly with size (r = 0.32 over the nine), so a fixed cost per PR of roughly $20 is
   visible. Per-line figures flatter large PRs.
-- **Effort differs.** The two cheapest per line, #627 ($13.61) and #630, ran at `high`, the rest at `xhigh`.
-  #627 also had two rounds, not three. Some of the "packet" saving may be effort, not the packet.
+- **Effort differs.** #627 (the cheapest finished PR, $13.61, two rounds) and #630 ran at `high`, the rest at
+  `xhigh`. Some of the "packet" saving may be effort, not the packet.
 - **Area maps are barely sampled.** Only #630 (map arrived mid-run) and #634 (partial) saw one. #634 is the
   cheapest per line of all but is not finished and has had no review rounds. No claim about maps is safe yet.
 - **Different areas.** The spec-range group is 1.4 and 1.10N; the packet group adds 1.15 and the 1.4 viewer.
@@ -81,15 +81,14 @@ than the three before. Cache reads fell 32%, output 28%. Treat that as a directi
 2. **Spend a second and third review round only where the risk table says so.** Round 1 Sonnet `high` on every
    PR; a later round (Opus `xhigh`) only for access, audit, state-submission or existing-data PRs, or when
    round 1 had an important finding. Cuts the common case (no important finding in 3 of 8 PRs) to one
-   or two rounds. Decide on **Sonnet 5.5 `medium`** for the doc edit to the `ship` skill; the owner decides the
-   rule.
+   or two rounds. The owner decides the rule; the `ship` skill edit is **Sonnet 5.5 `medium`**.
 3. **Measure the split properly next time.** Have the conductor read `get_session` usage at three points
    (build done, review start, end) and record them in the handoff; the numbers then separate build from
    review. Add the snapshot step to `scripts/session-usage.md`. **Sonnet 5.5 `medium`** (a note, no product code).
 
 Owner questions: (a) accept recommendation 1 as a conductor rule? Recommended yes, trial it on the next
 three PRs. (b) Hold effort at `high` for non-risk builds to test the effort effect? Recommended yes, since
-#627 and #630 suggest the saving.
+#627 is the cheapest finished PR.
 
 ## 6. Review
 
