@@ -86,12 +86,18 @@ public sealed record IncidentNibrsDrugEntryDto(
 /// Past three entries, the two reported (the first two of <paramref name="SeizedEntries"/>, written in code order) beside
 /// X = Over 3 Drug Types; none with three or fewer, which are all reported.
 /// </param>
+/// <param name="TexasOverflow">
+/// For an agency whose state has the Texas addendum, the entries Texas Segment 8 carries past the two reported first (1.10N,
+/// D19): the rest of <paramref name="SeizedEntries"/> in their order, up to fourteen; none with three or fewer, and none
+/// outside Texas.
+/// </param>
 public sealed record IncidentNibrsDrugPriorityDto(
     IReadOnlyList<string> IncidentChoice,
     IReadOnlyList<string> AgencyOrder,
     bool AgencyOrderIsStateDefault,
     IReadOnlyList<IncidentNibrsDrugEntryDto> SeizedEntries,
-    IReadOnlyList<IncidentNibrsDrugEntryDto> ReportedFirst);
+    IReadOnlyList<IncidentNibrsDrugEntryDto> ReportedFirst,
+    IReadOnlyList<IncidentNibrsDrugEntryDto> TexasOverflow);
 
 /// <summary>Builds <see cref="IncidentNibrsPropertyDto"/> from the projection's own derivation, so the view and the report agree.</summary>
 internal static class IncidentNibrsPropertyView
@@ -127,6 +133,10 @@ internal static class IncidentNibrsPropertyView
         var reportedFirst = ranked.Count > NibrsPropertyDrugs.MaxReported
             ? NibrsPropertyDrugs.Reported(ranked, priority).Where(d => d.DrugType != NibrsCodes.DrugOverThreeTypes).ToList()
             : [];
+        // The projection's own overflow (D19), only where the state profile has the addendum, as the report.
+        var texasOverflow = context.State.HasTexasNibrsAddendum
+            ? NibrsPropertySegments.TexasDrugOverflow(incident, entries, agencyOrder)
+            : [];
 
         return new IncidentNibrsPropertyDto(
             Withheld: false,
@@ -136,7 +146,8 @@ internal static class IncidentNibrsPropertyView
                 agencyOrder,
                 agencyOrder.SequenceEqual(context.State.DefaultNibrsDrugPriority, StringComparer.Ordinal),
                 ranked.Select(IncidentNibrsDrugEntryDto.From).ToList(),
-                reportedFirst.Select(IncidentNibrsDrugEntryDto.From).ToList()));
+                reportedFirst.Select(IncidentNibrsDrugEntryDto.From).ToList(),
+                texasOverflow.Select(IncidentNibrsDrugEntryDto.From).ToList()));
     }
 
     /// <summary>

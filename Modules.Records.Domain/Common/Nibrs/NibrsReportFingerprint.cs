@@ -29,6 +29,9 @@ public static class NibrsReportFingerprint
     public const string TexasFamilyViolence = "TexasFamilyViolence";
     public const string TexasSexualAssault = "TexasSexualAssault";
 
+    /// <summary>Segment 8's drug seizure part (roadmap 1.10N), a group written only when the report has it (D13).</summary>
+    public const string TexasDrugSeizure = "TexasDrugSeizure";
+
     /// <summary>The one segment of a Group B report.</summary>
     public const string GroupBArrest = "GroupBArrest";
 
@@ -82,7 +85,7 @@ public static class NibrsReportFingerprint
 
     /// <summary>The segment groups in sequence order, which <see cref="ChangedSegments"/> lists them in.</summary>
     private static readonly string[] SegmentOrder =
-        [Administrative, Offense, Property, Victim, Offender, Arrestee, TexasFamilyViolence, TexasSexualAssault, GroupBArrest];
+        [Administrative, Offense, Property, Victim, Offender, Arrestee, TexasFamilyViolence, TexasDrugSeizure, TexasSexualAssault, GroupBArrest];
 
     private static int SequenceOrder(string segment)
     {
@@ -100,6 +103,7 @@ public static class NibrsReportFingerprint
         Offender => "Offender",
         Arrestee => "Arrestee",
         TexasFamilyViolence => "Texas family violence (Segment 8)",
+        TexasDrugSeizure => "Texas drug seizure (Segment 8)",
         TexasSexualAssault => "Texas sexual assault (Segment 9)",
         GroupBArrest => "Group B arrest",
         _ => segment,
@@ -108,7 +112,7 @@ public static class NibrsReportFingerprint
     private static IReadOnlyList<(string, string)> IncidentSegments(NibrsIncidentReport report)
     {
         var a = report.Administrative;
-        return
+        List<(string, string)> segments =
         [
             // DE 1 (the ORI) is left out on purpose: see the class summary.
             (Administrative, Canonical(w => w
@@ -227,6 +231,32 @@ public static class NibrsReportFingerprint
                 }
             })),
         ];
+
+        // Roadmap 1.10N, D13: appended after Segment 9 and only when present, so a report without it keeps the bytes it had.
+        if (report.TexasDrugSeizure is { } seizure)
+        {
+            segments.Add((TexasDrugSeizure, Canonical(w =>
+            {
+                w.Field("drugs", seizure.Drugs.Count);
+                foreach (var drug in seizure.Drugs)
+                {
+                    w.Field("DE20", drug.DrugType)
+                        .Field("DE21", drug.Quantity?.ToString("0.000", CultureInfo.InvariantCulture))
+                        .Field("DE22", drug.Measurement);
+                }
+
+                w.Field("T4", seizure.MarijuanaFieldType)
+                    .Field("T5", seizure.MarijuanaFieldCount)
+                    .Field("labs", seizure.Labs.Count);
+                foreach (var labs in seizure.Labs)
+                    w.Field("T6", labs);
+                w.Field("precursors", seizure.Precursors.Count);
+                foreach (var precursor in seizure.Precursors)
+                    w.Field("T8", precursor.Quantity).Field("T9", precursor.Measurement);
+            })));
+        }
+
+        return segments;
     }
 
     private static void Write(CanonicalWriter w, NibrsArresteeSegment a) => w

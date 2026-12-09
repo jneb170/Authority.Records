@@ -72,4 +72,55 @@ public static class TexasNibrsCodes
     /// <summary>Victim and offender sequence numbers a Segment 9 line can use (T-904, T-905).</summary>
     public const int MaxVictimSequence = 999;
     public const int MaxOffenderSequence = 99;
+
+    /// <summary>
+    /// Segment 8's Type Marijuana Fields and Gardens (data element T4, T-830; roadmap 1.10N, D17). Where several types were
+    /// seized, DPS asks for the one the largest amount came from.
+    /// </summary>
+    public static readonly NibrsCodeList MarijuanaFieldType = new("T4", "Type Marijuana Fields and Gardens",
+    [
+        new("1", "Gardens"),
+        new("2", "Wild Fields"),
+        new("3", "Cultivated Fields"),
+        new("4", "Greenhouses"),
+    ]);
+
+    /// <summary>
+    /// Segment 8's Type of Drug Manufactured in the clandestine labs seized (data element T7, "a code of 1-6"), in the order
+    /// of the six character spaces, 259 to 264, that hold each type's number of labs (T6).
+    /// </summary>
+    public static readonly NibrsCodeList LabDrugType = new("T7", "Type of Drug Manufactured",
+    [
+        new("1", "Methamphetamine"),
+        new("2", "Amphetamines"),
+        new("3", "P2P – Phenylacetone"),
+        new("4", "PCP – Phencyclidine"),
+        new("5", "“Crack” cocaine"),
+        new("6", "Other (Controlled Substances)"),
+    ]);
+
+    /// <summary>
+    /// Segment 8's Type Measurement for Precursor Chemical Seized (data element T9, T-833): weight and capacity only, in the
+    /// order DPS lists them, which is the order the precursors are stored and reported in.
+    /// </summary>
+    public static readonly NibrsCodeList PrecursorMeasurement = new("T9", "Type Measurement for Precursor Chemical",
+    [
+        new("GM", "Gram"),
+        new("KG", "Kilogram"),
+        new("OZ", "Ounce"),
+        new("LB", "Pound"),
+        new("ML", "Milliliter"),
+        new("LT", "Liter"),
+        new("FO", "Fluid Ounce"),
+        new("GL", "Gallon"),
+    ]);
+
+    /// <summary>The number of marijuana fields and gardens (T5, T-831) and of labs of one drug type (T6, T-838): one digit, 1 to 9.</summary>
+    public const int MaxSeizureCount = 9;
+
+    /// <summary>Precursor chemicals per incident: DPS's six occurrences of T8 and T9, one per measurement (T-883).</summary>
+    public const int MaxPrecursors = 6;
+
+    /// <summary>The largest precursor quantity (T8): a whole number in seven characters (T-832).</summary>
+    public const int MaxPrecursorQuantity = 9_999_999;
 }

@@ -161,7 +161,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     /// </summary>
     private protected virtual void WriteStateSegments(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
-        if (report.TexasFamilyViolence is not null || report.TexasSexualAssault.Count > 0)
+        if (report.TexasFamilyViolence is not null || report.TexasDrugSeizure is not null || report.TexasSexualAssault.Count > 0)
             refusals.Add(TexasSegmentsNotInFormat);
     }
 

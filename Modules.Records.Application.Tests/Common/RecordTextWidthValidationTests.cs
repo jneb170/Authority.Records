@@ -1,7 +1,6 @@
 using FluentValidation.Results;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Validators;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
@@ -36,11 +35,8 @@ public sealed class RecordTextWidthValidationTests
         AssertRefused(await create.ValidateAsync(Create(51)), "ArrestNum");
         Assert.True((await save.ValidateAsync(Save(50))).IsValid);
         AssertRefused(await save.ValidateAsync(Save(51)), "ArrestNum");
-
-        // The details-only update, which no page sends today, has the same rules.
-        var update = new UpdateArrestDetailsCommandValidator(TestAgencyClocks.Utc());
-        AssertRefused(await update.ValidateAsync(new UpdateArrestDetailsCommand(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, Text(51))), "ArrestNum");
-        AssertRefused(await update.ValidateAsync(new UpdateArrestDetailsCommand(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, "AR-1",
+        // The arrest snapshot's names are held to the same widths.
+        AssertRefused(await save.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, "AR-1",
             AtTimeOfName: new NameSnapshotInput("Person", "Driver", Text(101)))), "AtTimeOfName.FirstName");
     }
 

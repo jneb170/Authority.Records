@@ -49,6 +49,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
+        typeof(IncidentTexasPrecursor),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -169,6 +170,14 @@ internal static class IncidentReviewFreeze
                 case IncidentTexasSexOffense texasSexOffense:
                     content.Add(texasSexOffense.IncidentId);
                     amended.Add(texasSexOffense.IncidentId);
+                    break;
+
+                // Texas drug seizure precursor chemicals (roadmap 1.10N, DPS segment 8): what the report says, with no
+                // exemption (D16). The domain's save raises an event that moves the incident's version as well; this case
+                // holds for a row changed without one.
+                case IncidentTexasPrecursor texasPrecursor:
+                    content.Add(texasPrecursor.IncidentId);
+                    amended.Add(texasPrecursor.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:

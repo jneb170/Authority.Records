@@ -326,6 +326,10 @@ The owner answered "All as recommended" on 9 December (about 03:00 UTC, 21:00 CS
 
 The owner answered "All as recommended" on 9 December (about 04:45 UTC, 22:45 CST on 8 December), recorded in `Documents/specs/1.4-complete-audit.md`, "Owner decisions", on #618's questions (1.4 PR 6b, merged): PR 6b2 (the identifier lookup and the free-text rule) comes next, before PR 6c; the four nits declined in review are accepted as declined; the round-3 spec wording gets no further review; and the Blazor Logs page's changes in #618 are accepted.
 
+## Owner decisions (9 December, about 05:00 UTC)
+
+The owner answered "All as recommended" on 9 December (about 05:01 UTC), recorded in `Documents/specs/1.25-http-api-remaining.md` ("Owner decisions"): 1.25 PR 13 strikes the home page's counts and map (the React home dropped them on 29 November); 1.25 cleanup A (delete `UpdateArrestDetailsCommand`) runs on Sonnet 5.5 `medium`.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.

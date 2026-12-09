@@ -116,6 +116,31 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task A_pending_reports_texas_drug_seizure_is_frozen_down_to_a_precursors_quantity()
+    {
+        // Roadmap 1.10N, D16: the drug seizure is what the report says, down to a change of a precursor's quantity alone,
+        // which changes no incident column (the save's event still moves the incident's version, so the incident's own case
+        // sees it; the precursor rows' case covers a row changed without one).
+        var seizure = new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(500, "GM")] };
+        var (incidentId, _) = await SubmittedRobberyWithArrestAsync(id => Send(new SetTexasDrugSeizureCommand(id, seizure)));
+
+        ActAsOfficer();
+        var quantity = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetTexasDrugSeizureCommand(incidentId, seizure with { Precursors = [new TexasPrecursorChemical(750, "GM")] })));
+        Assert.Equal("incident.review.pending", quantity.Code);
+        var fields = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetTexasDrugSeizureCommand(incidentId, seizure with { MarijuanaFieldType = 1, MarijuanaFieldCount = 1 })));
+        Assert.Equal("incident.review.pending", fields.Code);
+        var cleared = await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasDrugSeizureCommand(incidentId, null)));
+        Assert.Equal("incident.review.pending", cleared.Code);
+
+        await using var db = CreateDb();
+        var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Null(unchanged.TexasMarijuanaFieldType);
+        Assert.Equal(new TexasPrecursorChemical(500, "GM"), Assert.Single(unchanged.TexasPrecursors).Chemical);
+    }
+
+    [Fact]
     public async Task A_pending_reports_texas_lines_cannot_be_changed_or_removed()
     {
         var lineId = Guid.Empty;

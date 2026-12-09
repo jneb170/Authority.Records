@@ -3,7 +3,6 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Commands.UpdateCitationDetails;
 using Modules.Records.Application.DTOs;
@@ -146,7 +145,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
         var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
 
-        await Send(new UpdateArrestDetailsCommand(arrest.Id, nameId, Local(2025, 12, 1, 9, 15), null, arrest.ArrestNum));
+        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 12, 1, 9, 15), null, arrest.ArrestNum));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding", Local(2025, 12, 1, 9, 15), null, citation.CitationNum));
 
         arrest = await ArrestAsync(arrest.Id);
@@ -181,7 +180,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
 
         // Saved again after the change with the same times, each keeps Chicago.
-        await Send(new UpdateArrestDetailsCommand(arrest.Id, nameId, arrest.ArrestedAt, null, arrest.ArrestNum));
+        await Send(new SaveArrestPageCommand(arrest.Id, nameId, arrest.ArrestedAt, null, arrest.ArrestNum));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding, 45 in a 30", citation.IssueDate, null, citation.CitationNum));
         var saved = await IncidentAsync(incident.Id);
         await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: AsUtc(saved.OccurredOn)));
@@ -191,7 +190,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
 
         // Re-entered after the change: read in Denver time, which the screen labelled them with.
-        await Send(new UpdateArrestDetailsCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum));
+        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum));
         await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: Utc(2025, 7, 5, 14, 0)));
 

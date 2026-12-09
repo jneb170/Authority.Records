@@ -106,10 +106,16 @@ public sealed record IncidentNibrsAdministrativeDto(
 /// <param name="FamilyViolence">Segment 8's indicator: derived, overridden, and why.</param>
 /// <param name="SexualAssault">Segment 9's lines.</param>
 /// <param name="OffersSexualAssault">The screen shows the Segment 9 editor: the incident has 11A to 11D, 370 or 64A, or already has a line.</param>
+/// <param name="DrugSeizure">
+/// Segment 8's drug seizure data as entered (roadmap 1.10N, D17): fields and gardens, labs and precursors, or null when none
+/// is. The incident's own data, holding no item, so it follows <c>incident.read</c>; the drug overflow, which comes from the
+/// report's seized drugs, is the property part's (<c>property.drugPriority.texasOverflow</c>).
+/// </param>
 public sealed record IncidentNibrsTexasDto(
     TexasFamilyViolenceIndicator FamilyViolence,
     IReadOnlyList<IncidentTexasSexOffenseDto> SexualAssault,
-    bool OffersSexualAssault);
+    bool OffersSexualAssault,
+    TexasDrugSeizure? DrugSeizure = null);
 
 public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexOffenseLine Line);
 
@@ -323,7 +329,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         {
             var lines = incident.TexasSexOffenses.Select(l => new IncidentTexasSexOffenseDto(l.Id, l.Label, l.Line)).ToList();
             var offers = lines.Count > 0 || incident.Offenses.Any(o => o.OffenseCode is "11A" or "11B" or "11C" or "11D" or "370" or "64A");
-            texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
+            texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers, incident.TexasDrugSeizure);
         }
 
         // The report status, recomputed live against the full context (the report is the agency's). Its fingerprint
