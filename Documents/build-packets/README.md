@@ -99,14 +99,12 @@ No unbuilt dependency at `b3c335b`:
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **Since #619 merged:** 1.10N PR 5b (#624) and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs 1.13 PR 2.
+- **Since #624 merged:** 1.10N PR 6; 1.15 PR 7 is #625. 1.13 PR 6 needs 1.13 PR 2.
 
 ### Order between items
 
 - **1.3 PR 7 before most of 1.3R.** 1.3R PR 4 (its preview half) and 5a need its separation catalogue
   and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.10N PR 5a and 5b before 1.15 PR 7**, and PR 7 early: until it merges every report with a Property
-  Segment is held out of a prepared file.
 - **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
   4b is to carry the protected-name exclusion (otherwise whichever lands second adds it).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
@@ -238,14 +236,13 @@ Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the
 
 ### 1.15 Texas NIBRS submission
 
-Spec `Documents/specs/1.15-nibrs-submission.md`. Until PR 7 the writer refuses every report with a Property Segment, so run PR 7 as soon as 1.10N PR 5b merges, not last.
+Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part; its packet is deleted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.15-pr4](1.15-pr4.md) | preparing a month | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.15-pr5](1.15-pr5.md) | sending and responses | L | Opus `xhigh` | 5a, 5b, 5c | nothing unmerged (5a first; 5c after 5b) |
 | [1.15-pr6](1.15-pr6.md) | the HTTP API | L | Opus `xhigh` | proposed | 1.15 PR 4 and 5 |
-| [1.15-pr7](1.15-pr7.md) | Level 3 and Segment 8's drug part | M | Opus `xhigh` |  | 1.10N PR 5a (#619) and 5b |
 | [1.15-pr8](1.15-pr8.md) | the React screens | L | Opus `high` | 8a, 8b (8b Sonnet `medium`) | 1.15 PR 6 |
 
 ### 1.5 Session and password hardening

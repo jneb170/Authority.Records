@@ -3,12 +3,12 @@ using static Modules.Records.Domain.Common.Nibrs.Submission.NibrsFieldFill;
 namespace Modules.Records.Domain.Common.Nibrs.Submission;
 
 /// <summary>
-/// The position table of every segment the writer writes (roadmap 1.15, D6): the FBI's Levels 0, 1, 2, 4, 5, 6 and 7
-/// (FBI 2025.0 NIBRS Technical Specification, section 6, figures 6-1 to 6-10) and Texas DPS's Levels 8 and 9 (Texas
-/// NIBRS User Manual, the Segment Level 8 and 9 layouts), as the <c>nibrs-ucr-reporting</c> skill transcribes them in
+/// The position table of every segment the writer writes (roadmap 1.15, D6): the FBI's Levels 0 to 7 (FBI 2025.0 NIBRS
+/// Technical Specification, section 6, figures 6-1 to 6-10) and Texas DPS's Levels 8 and 9 (Texas NIBRS User Manual, the
+/// Segment Level 8 and 9 layouts), as the <c>nibrs-ucr-reporting</c> skill transcribes them in
 /// <c>references/record-layouts.md</c> and <c>references/texas-reporting.md</c>. Positions are 1-based and inclusive.
-/// Level 3 and Segment 8's drug fields (positions 47 to 318) are 1.15 PR 7's, from 1.10N's records. The Time-Window
-/// fields (Level 1 positions 58 to 87, Level 6 80 to 110) are declared so the tests can prove they stay blank (error 159).
+/// The Time-Window fields (Level 1 positions 58 to 87, Level 6 80 to 110) are declared so the tests can prove they stay
+/// blank (error 159). Level 3's positions 278 to 307 are the only ones no field covers: the layout leaves them blank.
 /// </summary>
 public static class NibrsSegmentLayouts
 {
@@ -83,6 +83,33 @@ public static class NibrsSegmentLayouts
             [
                 .. Header.With(Header.IncidentNumber), OffenseCode, AttemptedCompleted, .. OffenderSuspectedOfUsing, LocationType,
                 PremisesEntered, MethodOfEntry, .. CriminalActivity, .. Weapons, .. AutomaticWeapons, .. BiasMotivations,
+            ]);
+    }
+
+    /// <summary>
+    /// Level 3, the Property Segment (0307, D8), one per DE 14 loss type: ten groups of DE 15 to DE 17 of 19 characters from
+    /// position 39, DE 18 and DE 19, then three drug groups of DE 20 to DE 22 of 15 characters from 233; 278 to 307 are blank.
+    /// </summary>
+    public static class Property
+    {
+        public static readonly NibrsField LossType = new("Type Property Loss/Etc. (DE 14)", 38, 1, Zero);
+        public static readonly IReadOnlyList<NibrsField> Descriptions = NibrsField.Repeat("Property Description (DE 15)", 39, 2, 10, Zero, stride: 19);
+        public static readonly IReadOnlyList<NibrsField> Values = NibrsField.Repeat("Value of Property (DE 16)", 41, 9, 10, Zero, stride: 19);
+        public static readonly IReadOnlyList<NibrsField> DatesRecovered = NibrsField.Repeat("Date Recovered (DE 17)", 50, 8, 10, stride: 19);
+        public static readonly NibrsField StolenVehicles = new("Number of Stolen Motor Vehicles (DE 18)", 229, 2, Zero);
+        public static readonly NibrsField RecoveredVehicles = new("Number of Recovered Motor Vehicles (DE 19)", 231, 2, Zero);
+        public static readonly IReadOnlyList<NibrsField> DrugTypes = NibrsField.Repeat("Suspected Drug Type (DE 20)", 233, 1, 3, stride: 15);
+
+        /// <summary>Twelve digits: nine of whole units, then three of thousandths (<c>000000001000</c> is 1).</summary>
+        public static readonly IReadOnlyList<NibrsField> DrugQuantities = NibrsField.Repeat("Estimated Drug Quantity (DE 21)", 234, 12, 3, Zero, stride: 15);
+
+        public static readonly IReadOnlyList<NibrsField> DrugMeasurements = NibrsField.Repeat("Type Drug Measurement (DE 22)", 246, 2, 3, stride: 15);
+
+        public static readonly NibrsSegmentLayout Layout = new(
+            $"Level 3 Property ({NibrsFileReadings.PropertyLength:0000})", '3', NibrsFileReadings.PropertyLength,
+            [
+                .. Header.With(Header.IncidentNumber), LossType, .. Descriptions, .. Values, .. DatesRecovered, StolenVehicles,
+                RecoveredVehicles, .. DrugTypes, .. DrugQuantities, .. DrugMeasurements,
             ]);
     }
 
@@ -203,16 +230,40 @@ public static class NibrsSegmentLayouts
 
     /// <summary>
     /// Texas DPS Segment Level 8 (318): positions 6 to 37 as a Group A incident's, the incident date and the family
-    /// violence indicator (T2). Positions 47 to 318, the drug seizure fields, are 1.15 PR 7's and stay blank here.
+    /// violence indicator (T2), then the drug seizure fields: the drug overflow, drugs #4 to #17 after Level 3's three, in
+    /// groups of 15 characters from position 47 (each quantity nine digits and a three-digit fraction); the marijuana
+    /// fields and gardens (T4, T5); the six lab counts (T6, one position per T7 drug type, 259 to 264); and six precursor
+    /// groups of 9 characters from 265 (T8 seven digits, T9).
     /// </summary>
     public static class TexasSegment8
     {
         public static readonly NibrsField IncidentDate = new("Incident Date", 38, 8);
         public static readonly NibrsField FamilyViolence = new("Family Violence Indicator (T2)", 46, 1);
+        public static readonly IReadOnlyList<NibrsField> DrugTypes = NibrsField.Repeat("Suspected Drug Type", 47, 1, 14, stride: 15, first: 4);
+        public static readonly IReadOnlyList<NibrsField> DrugQuantities = NibrsField.Repeat("Estimated Drug Quantity", 48, 9, 14, Zero, stride: 15, first: 4);
+        public static readonly IReadOnlyList<NibrsField> DrugQuantityFractions = NibrsField.Repeat("Estimated Drug Quantity Fraction", 57, 3, 14, Zero, stride: 15, first: 4);
+        public static readonly IReadOnlyList<NibrsField> DrugMeasurements = NibrsField.Repeat("Type Measurement", 60, 2, 14, stride: 15, first: 4);
+        public static readonly NibrsField MarijuanaFieldType = new("Type of Marijuana Field/Gardens (T4)", 257, 1, Zero);
+        public static readonly NibrsField MarijuanaFieldCount = new("Number of Marijuana Fields/Gardens (T5)", 258, 1, Zero);
+
+        /// <summary>T6 for each T7 drug type, in the order of <see cref="TexasDrugSeizureSegment.Labs"/>.</summary>
+        public static readonly IReadOnlyList<NibrsField> Labs =
+        [
+            new("Number of Meth Labs", 259, 1, Zero), new("Number of Amphetamine Labs", 260, 1, Zero),
+            new("Number of P2P Labs", 261, 1, Zero), new("Number of PCP Labs", 262, 1, Zero),
+            new("Number of Crack Labs", 263, 1, Zero), new("Number of Other Controlled Substance Labs", 264, 1, Zero),
+        ];
+
+        public static readonly IReadOnlyList<NibrsField> PrecursorQuantities = NibrsField.Repeat("Quantity of Precursor Chemicals (T8)", 265, 7, 6, Zero, stride: 9);
+        public static readonly IReadOnlyList<NibrsField> PrecursorMeasurements = NibrsField.Repeat("Type Measurement for Precursor Chemicals (T9)", 272, 2, 6, stride: 9);
 
         public static readonly NibrsSegmentLayout Layout = new(
             $"Texas Segment Level 8 ({NibrsFileReadings.TexasSegment8Length:0000})", '8', NibrsFileReadings.TexasSegment8Length,
-            [.. Header.With(Header.IncidentNumber), IncidentDate, FamilyViolence]);
+            [
+                .. Header.With(Header.IncidentNumber), IncidentDate, FamilyViolence, .. DrugTypes, .. DrugQuantities,
+                .. DrugQuantityFractions, .. DrugMeasurements, MarijuanaFieldType, MarijuanaFieldCount, .. Labs,
+                .. PrecursorQuantities, .. PrecursorMeasurements,
+            ]);
     }
 
     /// <summary>

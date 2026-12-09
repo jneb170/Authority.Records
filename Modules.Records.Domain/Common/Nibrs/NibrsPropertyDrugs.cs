@@ -125,7 +125,8 @@ public static class NibrsPropertyDrugs
     /// The drug entries Texas Segment 8 carries (D19, DPS: "Up to an additional fourteen drug types can be captured in Segment
     /// Level 8"; T-840, T-841): past three entries, every entry after the two <see cref="Reported"/> reports beside X, up to
     /// <see cref="TexasOverflowMax"/> (more is RMS-017), written in code order; none with three or fewer, which Segment 3
-    /// reports whole. So X is in Segment 3 exactly when the overflow has an entry. As for the two reported first, the order of
+    /// reports whole. So X is in Segment 3's seized drugs exactly when the overflow has an entry (an X among a 35A's drug types
+    /// not seized has none, the check's T-841). As for the two reported first, the order of
     /// <see cref="Ranked"/> picks the entries (past sixteen, also which are carried) and code order writes them, so a change of
     /// the agency's order that leaves the same entries carried changes nothing reported (the owner's ruling of
     /// 9 December 2026 on #619).

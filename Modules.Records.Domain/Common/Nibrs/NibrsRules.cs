@@ -200,6 +200,7 @@ public static class NibrsRules
         // the same way (D15). T-847 is read as T-825 (open question 5); the other T-8xx rows are the save's or hold by
         // construction, and the file rules are 1.15's.
         new("T-825", E, "Property", "Seg 8, DE 20, 22", "A drug type is entered once per measurement category, and U once, counting Segment 8's drug entries.", Dps),
+        new("T-841", E, "Property", "Seg 8, DE 20", "X (over 3 drug types) is reported only with Segment 8's drug overflow, which drugs not seized cannot fill.", Dps),
         new("T-842", E, "Property", "T4, T5, DE 20", "Marijuana fields and gardens are entered, but no seized marijuana (E) is reported.", Dps),
         new("T-843", E, "Property", "T4, T5, DE 20, 22", "Marijuana measured in plants (E, NP) needs the type and number of fields and gardens.", Dps),
 

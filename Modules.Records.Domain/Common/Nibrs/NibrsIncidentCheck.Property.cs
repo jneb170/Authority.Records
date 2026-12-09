@@ -932,8 +932,9 @@ public static partial class NibrsIncidentCheck
     /// report carries: Segment 3's seized drugs and Segment 8's overflow, from <see cref="NibrsPropertySegments.TexasDrugOverflow"/>
     /// as the projection takes it, so the check and the report agree. T-842 and T-843 hold the incident's marijuana fields and
     /// gardens (T4, T5) to the marijuana reported; T-825 is the duplicate 306 cannot see because Segment 8 carries an entry of
-    /// it (T-847 read as T-825, the owner's decision of 6 December 2026, open question 5). Only where the state profile has the
-    /// Texas NIBRS addendum, and only once the loader has set the property (the caller's). In segment
+    /// it (T-847 read as T-825, the owner's decision of 6 December 2026, open question 5); T-841 is X among a 35A's drug types
+    /// not seized, which Segment 8 cannot carry, so the Texas file holds the report (1.15 PR 7). Only where the state profile
+    /// has the Texas NIBRS addendum, and only once the loader has set the property (the caller's). In segment
     /// <see cref="PropertySegment"/>, so a reader without <c>property.read</c> sees them reduced (D15). The other T-8xx rows
     /// are the save's (T-830 to T-839, T-883), hold by how the overflow is built, or are 1.15's file rules.
     /// </summary>
@@ -975,6 +976,22 @@ public static partial class NibrsIncidentCheck
                 + "fields and gardens they were seized from (T4 and T5). Enter them with the incident's Texas drug seizure data, or "
                 + "correct the measurement on the drug lines if the marijuana was not counted in plants.",
                 DrugEntryItems(entries, [plants]));
+        }
+
+        // T-841: X in Level 3 needs Segment 8's drug overflow, whose entries are seized drugs with their quantities (T-826).
+        // Past three seized entries the projection writes both, so the only X without them is a 35A answered None listing
+        // X among the drug types not seized (D10), for which DPS has no entries: the Texas file holds the report (1.15 PR 7),
+        // and the finding says so on the record. Answered on the offense, so it points at it.
+        if (overflow.Count == 0
+            && segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossNone) is { } none
+            && none.Drugs.Any(d => d.DrugType == NibrsCodes.DrugOverThreeTypes)
+            && incident.Offenses.FirstOrDefault(o => o.OffenseCode == NibrsPropertySegments.DrugViolations
+                                                     && o.PropertyLoss == NibrsCodes.LossNone) is { } notSeized)
+        {
+            Add(findings, "T-841", PropertySegment, notSeized.Id, OffenseLabel(notSeized),
+                $"{OffenseLabel(notSeized)} lists X (over 3 drug types) among the drug types not seized. DPS takes X only with the "
+                + "drug entries past the first two in Texas Segment 8, which carries seized drugs with their quantities, so it would "
+                + "reject the report. List the three drug types not seized instead of X.");
         }
 
         // T-825: a duplicate (DU and NP of one drug type, or U twice) with at least one entry in Segment 8. One wholly in

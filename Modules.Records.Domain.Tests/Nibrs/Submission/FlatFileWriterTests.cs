@@ -399,12 +399,13 @@ public sealed class FlatFileWriterTests
     }
 
     [Fact]
-    public void A_report_with_a_Property_Segment_is_refused_until_the_file_can_carry_Level_3()
+    public void A_report_with_a_Property_Segment_writes_it_as_Level_3_in_both_formats()
     {
+        // D25: written since 1.15 PR 7 (PropertyAndDrugSeizureWriterTests), no longer held.
         var report = Assault() with { Property = [AnyPropertySegment()] };
 
-        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(report)), r => r.Reason.Contains("Property Segments (Level 3)", StringComparison.Ordinal));
-        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(report)), r => r.Reason.Contains("Property Segments (Level 3)", StringComparison.Ordinal));
+        Assert.Equal(["1I", "2I", "3I", "4I", "5I", "5I", "6I"], Shape(Fbi.Lines(NibrsFileEntry.First(report))));
+        Assert.Equal(["1I", "2I", "3I", "4I", "5I", "5I", "6I"], Shape(Texas.Lines(NibrsFileEntry.First(report))));
     }
 
     [Fact]

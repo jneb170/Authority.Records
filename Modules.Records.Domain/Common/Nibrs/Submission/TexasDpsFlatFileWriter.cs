@@ -4,9 +4,9 @@ namespace Modules.Records.Domain.Common.Nibrs.Submission;
 
 /// <summary>
 /// The Texas DPS flat file (roadmap 1.15, D7): the FBI's Levels 0 to 7 as <see cref="FbiFlatFileWriter"/> writes them,
-/// with DPS's Segment 8 (the family violence indicator) and Segment 9 lines after each incident's FBI segments (D11),
-/// for an agency whose state profile has the Texas NIBRS addendum. Segments 8 and 9 take the incident's action (D12,
-/// <see cref="NibrsFileReadings.Level1DeleteRemovesTexasSegments"/>). Segment 8's drug fields are 1.15 PR 7's.
+/// with DPS's Segment 8 (the family violence indicator and the drug seizure part) and Segment 9 lines after each
+/// incident's FBI segments (D11), for an agency whose state profile has the Texas NIBRS addendum. Segments 8 and 9 take
+/// the incident's action (D12, <see cref="NibrsFileReadings.Level1DeleteRemovesTexasSegments"/>).
 /// </summary>
 public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
 {
@@ -17,24 +17,84 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
     private protected override void WriteStateSegments(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
         var administrative = report.Administrative;
-        if (report.TexasDrugSeizure is not null)
-        {
-            // D10 and D25: Segment 8's drug part (1.10N PR 5's projection) is written by 1.15 PR 7, at 318 characters. Until
-            // then a report that has it is held rather than sent without it.
-            refusals.Add(new(null, "The file can't carry Texas Segment 8's drug seizure part yet, so a report with it is held until it can."));
-        }
+        var familyViolence = report.TexasFamilyViolence;
+        var drugSeizure = report.TexasDrugSeizure;
 
-        if (report.TexasFamilyViolence is { } familyViolence)
+        // T-840 and T-841: X in Level 3 exactly when Segment 8 carries the drug overflow. The projection builds them together
+        // for seized drugs (1.10N D19); X among a 35A's drug types not seized has no overflow to go with it, which the check
+        // reports as T-841. A report that breaks the rule would be rejected, so it is held instead.
+        var overThreeTypes = report.Property.Any(p => p.Drugs.Any(d => d.DrugType == NibrsCodes.DrugOverThreeTypes));
+        var overflow = drugSeizure is { Drugs.Count: > 0 };
+        if (overThreeTypes && !overflow)
+            refusals.Add(new("T-841", "Level 3 reports X (over 3 drug types), but Texas Segment 8 carries no drug overflow."));
+        if (overflow && !overThreeTypes)
+            refusals.Add(new("T-840", "Texas Segment 8 carries a drug overflow, but Level 3 does not report X (over 3 drug types)."));
+
+        if (familyViolence is not null || drugSeizure is not null)
         {
-            // One Segment 8 per incident (T-810), its DE 2 as Level 1 writes it (T-815 to T-817).
-            lines.Add(Line(TexasSegment8.Layout, IncidentReport, header, refusals)
+            // One Segment 8 per incident (T-810), its DE 2 as Level 1 writes it (T-815 to T-817), with both parts. T2 is
+            // blank on a Segment 8 sent only for a drug seizure (1.10N, owner decision 5 of 6 December 2026).
+            var line = Line(TexasSegment8.Layout, IncidentReport, header, refusals)
                 .Set(Header.IncidentNumber, administrative.IncidentNumber)
                 .Set(TexasSegment8.IncidentDate, administrative.IncidentDate)
-                .Set(TexasSegment8.FamilyViolence, familyViolence.FamilyViolence)
-                .Build());
+                .Set(TexasSegment8.FamilyViolence, familyViolence?.FamilyViolence);
+            if (drugSeizure is not null)
+                SetDrugSeizure(line, drugSeizure, refusals);
+            lines.Add(line.Build());
         }
 
         WriteSegment9Lines(header, report, lines, refusals);
+    }
+
+    /// <summary>
+    /// Segment 8's drug part (1.10N, D17 and D19): the overflow entries as drugs #4 onwards, each quantity as nine digits and
+    /// a three-digit fraction (T-827); T4 and T5; each lab count at its drug type's position; and the precursors in order.
+    /// </summary>
+    private static void SetDrugSeizure(NibrsLineBuilder line, TexasDrugSeizureSegment seizure, List<NibrsWriteRefusal> refusals)
+    {
+        var layout = TexasSegment8.Layout;
+        if (seizure.Drugs.Count > TexasSegment8.DrugTypes.Count)
+        {
+            refusals.Add(new(null, $"{layout.Name}: the drug overflow has {seizure.Drugs.Count} entries; the segment holds {TexasSegment8.DrugTypes.Count}."));
+        }
+        else
+        {
+            for (var i = 0; i < seizure.Drugs.Count; i++)
+            {
+                var drug = seizure.Drugs[i];
+                var quantity = DrugQuantity(drug.Quantity, layout, refusals);
+                line.Set(TexasSegment8.DrugTypes[i], drug.DrugType)
+                    .Set(TexasSegment8.DrugQuantities[i], quantity?[..9])
+                    .Set(TexasSegment8.DrugQuantityFractions[i], quantity?[9..])
+                    .Set(TexasSegment8.DrugMeasurements[i], drug.Measurement);
+            }
+        }
+
+        line.Set(TexasSegment8.MarijuanaFieldType, seizure.MarijuanaFieldType)
+            .Set(TexasSegment8.MarijuanaFieldCount, seizure.MarijuanaFieldCount);
+
+        if (seizure.Labs.Count > TexasSegment8.Labs.Count)
+        {
+            refusals.Add(new(null, $"{layout.Name}: the seizure has {seizure.Labs.Count} lab counts; the segment holds {TexasSegment8.Labs.Count}."));
+        }
+        else
+        {
+            for (var i = 0; i < seizure.Labs.Count; i++)
+                line.Set(TexasSegment8.Labs[i], seizure.Labs[i]);
+        }
+
+        if (seizure.Precursors.Count > TexasSegment8.PrecursorQuantities.Count)
+        {
+            refusals.Add(new(null, $"{layout.Name}: the seizure has {seizure.Precursors.Count} precursor chemicals; the segment holds {TexasSegment8.PrecursorQuantities.Count}."));
+        }
+        else
+        {
+            for (var i = 0; i < seizure.Precursors.Count; i++)
+            {
+                line.Set(TexasSegment8.PrecursorQuantities[i], seizure.Precursors[i].Quantity)
+                    .Set(TexasSegment8.PrecursorMeasurements[i], seizure.Precursors[i].Measurement);
+            }
+        }
     }
 
     private protected override void WriteStandaloneSegment9(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)

@@ -325,16 +325,18 @@ public sealed class TexasDrugSeizureTests
     }
 
     // ---------------------------------------------------------------------
-    // The flat file (1.15 D10 and D25): held until 1.15 PR 7 writes Segment 8's drug part
+    // The flat file (1.15 D25): written by the Texas file since 1.15 PR 7, refused by the FBI's
     // ---------------------------------------------------------------------
 
     [Fact]
-    public void A_report_with_a_drug_seizure_is_held_by_both_flat_files_rather_than_written_without_it()
+    public void A_report_with_a_drug_seizure_is_written_by_the_Texas_file_and_refused_by_the_FBI_file()
     {
         var seizure = new TexasDrugSeizureSegment([], 1, 1, [null, null, null, null, null, null], []);
 
-        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(TexasAssault() with { TexasDrugSeizure = seizure })),
-            r => r.Reason.Contains("drug seizure", StringComparison.Ordinal));
+        var segment8 = Texas.Lines(NibrsFileEntry.First(TexasAssault() with { TexasDrugSeizure = seizure })).Single(l => l[4] == '8');
+        var values = NibrsSegmentLayouts.TexasSegment8.Layout.Read(segment8);
+        Assert.Equal(("Y", "1", "1"), (values[NibrsSegmentLayouts.TexasSegment8.FamilyViolence],
+            values[NibrsSegmentLayouts.TexasSegment8.MarijuanaFieldType], values[NibrsSegmentLayouts.TexasSegment8.MarijuanaFieldCount]));
         // The FBI's file carries no Texas segment: the same refusal as for Segment 8's family violence indicator.
         var texasSegment = Assert.Single(Fbi.Refusals(NibrsFileEntry.First(Assault() with { TexasFamilyViolence = new TexasFamilyViolenceSegment("Y") })));
         Assert.Equal(texasSegment, Assert.Single(Fbi.Refusals(NibrsFileEntry.First(Assault() with { TexasDrugSeizure = seizure }))));
