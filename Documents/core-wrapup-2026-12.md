@@ -336,6 +336,10 @@ The owner answered "All as recommended" on 9 December (about 04:55 UTC), recorde
 
 No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions"), on #624's questions (1.10N PR 5b, merged): T-825, T-842 and T-843 stay in segment Property, so a reader without `property.read` sees them reduced; T-825 is raised only where Segment 8 carries an entry of the pair, so a pair wholly in Segment 3 is error 306's alone; and #624 merged with its round-3 docs-only fixes unreviewed.
 
+## Owner decisions (9 December, about 09:30 UTC)
+
+No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.15-nibrs-submission.md` ("Owner decisions") and, for the DPS question, `Documents/specs/1.10N-nibrs-property-segment.md`, on #625's questions (1.15 PR 7, merged): a Texas 35A answered None listing X among drugs not seized stays held by T-841 (valid for the FBI, never sendable to DPS), asked of DPS with 1.10N open questions 3 and 5 before 1G.3; the D2 hold stays (property recovered after month M waits for a later file, else error 305), its cost added to the DPS question on D2 (open question 4); #625 merged with its round-3 test and documentation fixes unreviewed; and 1.15 PR 4 checks D20's "no recovery with a DE 17 in M" against already-accepted reports from their stored projection.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
