@@ -241,13 +241,6 @@ def check_text(doc: str, text: str, tree: Tree) -> list[str]:
                 if found:
                     check_range(n, span, found, int(lm.group(1)), int(lm.group(2)))
 
-        # --- prose: `Name` (N) after a named file in the same line
-        if file_spans:
-            span = file_spans[0][1].group(1)
-            found = tree.resolve(span)
-            if found and not any(fm.group(2) for _, fm in file_spans):
-                pass  # members without a table row carry no range; only `path:A-B` ranges are checked
-
     return errors
 
 
