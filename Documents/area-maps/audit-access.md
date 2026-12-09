@@ -1,0 +1,132 @@
+# Area map: audit and access
+
+**Checked at `91d56fd69e6cd16d5bcd30c45eaccbc85b3e7afb` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+
+## What it covers
+
+- **Audit** (roadmap 1.4, done): `Documents/specs/1.4-complete-audit.md`; "Access audit" in `ARCHITECTURE.md`.
+- **Access** (1.3, PR 7 not built): `Documents/specs/1.3-permissions-remaining.md`. Of **1.3R** (`Documents/specs/1.3R-role-editor-and-units.md`) only the specification is merged: roles, units and restrictions have routes and one Blazor page, no React screen.
+- `AppDbContext`, `AgencyScopeExtensions`, `RecordAccess` and `RecordRestrictionStamper` are tabled in `Documents/core-files-digest.md` ("the digest"; its ranges are older than this page's): read that, not the files.
+
+## Audit: key types
+
+Pipeline order: `Modules.Records.Application/AssemblyReference.cs:20-30` (`AuditBehavior`, `AuthorizationBehavior`, `RecordScopeBehavior`, `DemoRateLimitBehavior`, `ValidationBehavior`, `LockExpiryBehavior`). Audit is outermost.
+
+Under `Modules.Records.Application/Abstractions/Audit/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
+| `AuditRedactAttribute.cs` | 4-86 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (71) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
+| `AuditSubject.cs` | 7-168 | `AuditSubjects` (15), `IAuditSubjectSource` (153), `IAuditSubjects` (159), `IAuditSubject` (165) | Record types; the request, response and item interfaces. |
+| `AuditAccessEntry.cs` | 7-118 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope. |
+| `AuditIdentifierTokens.cs` | 25-181 | `Normalize` (75), `Format` (97) | Token shape; a token holds no digit. |
+
+Under `Modules.Records.Application/Common/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Behaviors/AuditBehavior.cs` | 66-178 | `Handle` (66) | Nested request skipped; a thrown one classified, written, rethrown; a success coalesced or written; a read refused if its row fails. |
+| `Behaviors/AuditBehavior.cs` | 295-563 | `ShouldWriteSuccess` (295), `Build` (304), `SafeCriteria` (440), `SafeRequestSubjects` (516), `TryWriteAsync` (543) | A change that wrote change rows writes no access row. |
+| `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
+| `Audit/AuditCriteria.cs` | 30-428 | `Serialize` (60), `Walk` (194), `MaskedByName` (337), `ScrubFreeText` (408) | Criteria JSON, fail closed. |
+| `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
+| `Audit/RestrictedRecordAccessLog.cs` | 87-200 | `RecordOpenedAsync` (108), `RefusalCheck` (144), `DecideRefusalAsync` (175) | Restricted opens; was a "not found" a refusal. |
+
+Under `Shared.Infrastructure/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
+| `Audit/AuditLogEntryFactory.cs` | 44-260 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (160) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditRecordStamp.cs` | 26-35 | `ApplyAsync` (35) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
+| `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
+| `Audit/Integrity/AuditChainSealer.cs` | 37-104 | `SealBatchAsync` (84) | Hash chains. |
+| `Audit/Integrity/AuditChainVerifier.cs` | 33-89 | `VerifyAsync` (54), `TryVerifyAsync` (72) | Verification. |
+| `Audit/Integrity/AuditRetention.cs` | 81-110 | `ApplyAsync` (100), `Decide` (110) | The only code that removes audit rows. |
+| `Audit/Integrity/AuditAlerts.cs` | 26-252 | `AuditAlertBook` (26), `AlertingAuditWriter` (209), `AuditAlertMonitor` (234) | Alerts. |
+| `Audit/Integrity/AuditIdentifierTokenizer.cs` | 99-219 | `Tokenize` (108), `AuditIdentifierTokenLookup` (217) | Keyed tokens; the lookup. |
+| `Audit/Integrity/AuditKeyRing.cs`, `Audit/Integrity/AuditCanonical.cs`, `Audit/Integrity/AuditChains.cs` | Keys; canonical forms; chain ids and break reports. |
+| `Identity/AuditingSignInManager.cs`, `Identity/SignInAuditRecorder.cs`, `Identity/AccountAuditInterceptor.cs` | Sign-in and account rows, outside MediatR. |
+
+The Logs search: `Modules.Records.Application/Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs` (`WithoutAuditManagement`, `SeenInFullAsync`). Settings: `Modules.Records.Application/Admin/AuditSettings.cs` (`SettingScope.Audit`).
+
+## Access: key types
+
+Under `Modules.Records.Application/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Abstractions/Permissions.cs` | 15-344 | `AuditRead` (278), `AuditManage` (285), `All` (316) | Permission names. |
+| `Abstractions/PermissionScope.cs` | 13-226 | `AllowedFor` (153), `Grant` (181) | Scopes; stored as `permission@scope`. |
+| `Abstractions/RolePermissions.cs` | 14-320 | `RestrictedAccess` (238), `For` (276), `ScopeFor` (284), `LockedFor` (288) | Default role sets. |
+| `Abstractions/RecordTargets.cs` | 19-145 | `ITargetsRecords` (19), `RecordTarget` (84), `CreatesRecordAttribute` (137), `ScopeCheckedInHandlerAttribute` (145) | How a command names its records. |
+| `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
+| `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
+| `Common/Scopes/RecordScopeCheck.cs` | 29-100 | `EnsureCoversAsync` (35), `CoversAsync` (69) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
+| `Roles/UserRoleAssignmentRule.cs` | 26-83 | `Refusal` (61) | Who may give a role. |
+| `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
+| `Abstractions/RecordAccess.cs` | 387-494 | `For` (387) | The only map from permissions to flags. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 591-630 | `ReadToDecide` (591) | And `WhereVisibleTo`. Digest. |
+
+Under `Shared.Infrastructure/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Persistence/AppDbContext.cs` | 541-660 | `SaveChangesAsync` (541), `Collect` (642), `ApplyAsync` (655) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1230-1274 | `ApplyGlobalFilters` (1230) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
+| `Persistence/RecordRestrictionStamper.cs` | 135-255 | `Collect` (135), `ApplyAsync` (255) | Digest. |
+| `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
+| `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Claims-only tenant and user for `/api`. |
+| `Identity/UserRecordAccess.cs` | Another user's `RecordAccess`, from their roles and units. |
+
+Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:154-171` (`AddPrincipalOnlyTenancy`); pages and circuits get `BlazorTenantProvider`.
+
+## Entry points
+
+- **Audit requests** (`Modules.Records.Application/Admin/`, all `AuditKind.AuditRead`): `GetJurisdictionAuditLogsQuery`, `GetAuditStatusQuery`, `VerifyAuditIntegrityCommand` (`audit.read`); `AcknowledgeAuditAlertCommand`, `GetAuditSettingsQuery`, `SetAuditSettingsCommand` (`audit.manage`); Super has twins of three only: `GetSuperAuditLogsQuery`, `GetSuperAuditStatusQuery`, `AcknowledgeSuperAuditAlertCommand`.
+- **Audit routes** (none for Super), `Modules.Records.UI/Api/AuditApiEndpoints.cs:48-138` (`MapAuditApi`): `GET /api/v1/audit/status`, `POST /api/v1/audit/verifications`, `POST /api/v1/audit/alerts/{id}/acknowledgements`, `POST /api/v1/audit/entries/search`, `GET` and `PUT /api/v1/audit/settings`.
+- **Audit pages** (Blazor): `/admin/logs` and `/super/logs` render `Modules.Records.UI/Components/AuditLogViewer.razor` with `AuditIntegrityPanel`.
+- **Roles**: `GetAgencyRolesQuery`, `SetAgencyRoleGrantsCommand`, `ResetAgencyRoleCommand`, and the Blazor page's `SetAgencyRolePermissionsCommand`. `Modules.Records.UI/Api/RoleApiEndpoints.cs`: `/api/v1/roles`, `/api/v1/roles/{role}/grants`, `/api/v1/roles/{role}/reset`. Page `/admin/roles`. A user's roles are set on `/admin/users` through `IUserManagementService`, not MediatR.
+- **Restrictions**: `Modules.Records.Application/Restrictions/RecordRestrictionRequests.cs:87-130` (`GetRecordRestrictionsQuery`, `RestrictRecordCommand`, `LiftRecordRestrictionCommand`, `SetRecordAccessListCommand`) and `SetUnitDefaultRestrictionCommand`. `Modules.Records.UI/Api/RestrictionApiEndpoints.cs`: `/api/v1/records/{type}/{id}/restrictions`, `/api/v1/records/{type}/{id}/access-list`, `/api/v1/units/{unitId}/default-restriction`.
+- **Structure** (no page): `Modules.Records.UI/Api/OrganizationApiEndpoints.cs` and `Modules.Records.UI/Api/ModuleApiEndpoints.cs`: `/api/v1/units`, `/api/v1/shifts`, `/api/v1/personnel`, `/api/v1/modules`.
+- **Outside MediatR**: `PageRefusalAuditRecorder` and `AdminServiceAuditProxy` (`Modules.Records.UI/Services/Audit/`), over `AdminCallAuditRecorder.cs` in the application's `Common/Audit`. Origin: `UiAuditOrigin.cs`. Page policies: `RecordsAuthorizationPolicies.cs`.
+
+## Tests
+
+- `Modules.Records.Application.Tests/Audit/`: `RequestAuditCoverageTests` (every request: declared, subjects, redaction; `ChangesNamingNoRecord`), `AuditBehaviorTests`, `AuditCriteriaTests`.
+- `Modules.Records.Application.Tests/Authorization/`: `CommandAuthorizationCoverageTests`, `RequestPermissionBaselineTests` (who may send what), `RecordVisibilityCoverageTests` and `RecordScopeCoverageTests` (source scans: filters, `WhereVisibleTo`, scopes).
+- `Infrastructure.IntegrationTests/Audit/` (`AccessAuditFlowTests`: the real pipeline) and `Infrastructure.IntegrationTests/Audit/Integrity/` (MAC, chains, breaks, retention, alerts, tokens).
+- `Infrastructure.IntegrationTests/AgencyIsolation/`, `Infrastructure.IntegrationTests/Restrictions/`, `Infrastructure.IntegrationTests/Organization/` (scopes), `Infrastructure.IntegrationTests/Identity/` (`SignInAuditTests`, `AccountAuditTests`, `DecisionReadTests`).
+- `Modules.Records.UI.Tests/Api/` (`AuditApiTests`, `AuditSearchApiTests`, `PageRefusalAuditTests`, `ApiTenancyTests`, `RoleApiTests`); `UiDataAccessArchitectureTests`, `PagePermissionBaselineTests`.
+
+## Shared files
+
+See "Shared files" in `Documents/build-packets/README.md`.
+
+- `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`: a line per new request.
+- `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs`: a new permission goes in all three, and in Admin's default or `RestrictedAccess`.
+- `RecordAccess.cs` (a flag in `For`) and `AgencyScopeExtensions.cs` (a `WhereVisibleTo`) for a new record type; `AppDbContext.cs` for a new aggregate or save rule.
+- `ChangesNamingNoRecord` (in `Modules.Records.Application.Tests/Audit/RequestAuditCoverageTests.Changes.cs`), with why, for a change about no record.
+- `SettingsCatalog.cs`, `ConfigurationKeys.cs`; `ApiContracts.cs` and `web/openapi/v1.json` for a route; a migration snapshot.
+
+## Review pack
+
+For a diff that touches a request, a read of records, an audit row, a role or a setting. Check the reason of any new allow-list entry in these tests.
+
+- [ ] **Every request is audited and permissioned**, with a baseline line. `RequestAuditCoverageTests.Every_request_declares_how_it_is_audited`, `CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out`, `RequestPermissionBaselineTests.A_new_request_is_added_to_the_baseline`.
+- [ ] **Subjects come from the request alone** (`RequestSubjects`), never a lookup. `AuditBehaviorTests.A_refused_change_names_the_record_it_asked_for_whatever_refused_it`.
+- [ ] **Refusals are recorded**: audit stays outermost; a page refusal goes through `PageRefusalAuditRecorder`. `RequestAuditCoverageTests.The_audit_behavior_runs_first`, `AccessAuditFlowTests.A_refused_request_is_recorded_as_denied`.
+- [ ] **A read is not shown without its row** (`AuditBehavior.TryWriteAsync`). `AuditBehaviorTests.A_read_is_refused_when_its_row_cannot_be_written`.
+- [ ] **Redaction**: an identifier or secret carries `[AuditRedact]`; each text property of a search, list or report carries that or `[AuditKeep]`. `RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail` and `Every_text_of_a_search_is_masked_or_kept_on_purpose`.
+- [ ] **No identifier in clear** in a row, payload, log line or URL; typed reasons are scrubbed (`AuditLogEntryFactory.ScrubTypedTextPayload`). `TypedTextAuditTests.Typed_text_in_a_change_rows_payload_is_masked`. New tests assert absence with `IdentifierLeakAssert`.
+- [ ] **Query filters stay on**: no bare `IgnoreQueryFilters()` in a handler; `WhereVisibleTo` on every read of a restrictable read model (domain event handlers are not scanned). `RecordVisibilityCoverageTests.No_handler_lifts_every_query_filter_with_a_bare_IgnoreQueryFilters_unless_listed`, `RecordVisibilityCoverageTests.Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed`.
+- [ ] **Tenant and agency isolation**: another agency's id finds nothing; `/api` takes the tenant from the principal only. `ParentIdQueryGuardTests`, `ApiTenancyTests.ApiRequests_GetThePrincipalOnlyTenant_EverythingElseTheBlazorOne`.
+- [ ] **`ReadToDecide` values decide and are never shown.** `RecordVisibilityCoverageTests.Every_named_lift_of_the_Visibility_filter_is_listed_with_its_reason` lists the lifts; no test proves a value stays out of a DTO, page or file: read each use.
+- [ ] **Restrictions are stamped inside the save's transaction** (`Shared.Infrastructure/Persistence/AppDbContext.cs:640-660`); `SystemAccess.Begin` wraps system work only. No test proves a failed stamp fails the save: read the code. A race: `PostgresRestrictionStampRaceTests.Two_saves_restricting_one_record_at_once_each_keep_their_category_on_postgres` (PostgreSQL only).
+- [ ] **Scope is enforced on commands**: `ITargetsRecords`, or one of the two attributes with why. `RecordScopeCoverageTests.Every_request_whose_permission_takes_a_narrower_scope_enforces_it`.
+- [ ] **The server decides, not the page**: endpoints and pages add no rules and take no context. `AuditApiTests.ARoleWithoutAuditRead_Is403_OnEveryRoute_AndSignedOut401`, `UiDataAccessArchitectureTests.No_other_source_file_names_a_database`.
+- [ ] **The chain holds**: every audit row is MACed and sealed, and every column is in the canonical form, so a changed or removed row is found. `AuditIntegrityTests.Every_column_of_an_audit_row_is_covered_by_the_canonical_form`, `AuditIntegrityTests.An_altered_column_is_found_at_its_entry`. A new column on an audit row joins `AuditCanonical`.
+- [ ] **The trail protects itself**: only retention deletes rows; audit reads are shown only to `audit.manage`. `AuditRetentionTests.Nothing_but_retention_removes_audit_entries`, `AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log`.
+- [ ] **Stricter, never looser**: a setting keeps its floor (`SettingDefinition.MinimumFor`); nobody grants what they do not hold. `AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default`, `RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it`.
