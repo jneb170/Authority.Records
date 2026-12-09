@@ -6,9 +6,10 @@ using static Modules.Records.Domain.Tests.Nibrs.NibrsTestIncident;
 namespace Modules.Records.Domain.Tests.Nibrs;
 
 /// <summary>
-/// The Property Segment's FBI errors and warnings of roadmap 1.10N PRs 4a and 4b and its RMS checks of PR 4c (specification
-/// "The rules (PR 4)"): one test or more per rule number, named after it, each with a case the check accepts and one it
-/// flags. Only the property findings are read: the incidents carry no victim or offender, whose rules have their own tests.
+/// The Property Segment's FBI errors and warnings of roadmap 1.10N PRs 4a and 4b, its RMS checks of PR 4c (specification
+/// "The rules (PR 4)") and the Texas DPS drug seizure edits of PR 5b ("Texas Segment 8: drug seizure"): one test or more per
+/// rule number, named after it, each with a case the check accepts and one it flags. Only the property findings are read:
+/// the incidents carry no victim or offender, whose rules have their own tests.
 /// </summary>
 public sealed class NibrsPropertyCheckTests
 {
@@ -79,12 +80,16 @@ public sealed class NibrsPropertyCheckTests
         ("RMS-018", NibrsFindingSeverity.Warning), ("RMS-019", NibrsFindingSeverity.Warning), ("RMS-020", NibrsFindingSeverity.Warning),
     ];
 
+    /// <summary>The Texas DPS drug seizure edits (PR 5b), all errors, each with tests named <c>TexasT{number}_</c>.</summary>
+    private static readonly string[] TexasEdits = ["T-825", "T-842", "T-843"];
+
     [Fact]
     public void Every_property_rule_is_in_the_rule_table_with_its_source_and_severity_and_no_other_is()
     {
         var rules = Errors.Select(n => (n, NibrsFindingSeverity.Error, NibrsRuleSource.Fbi))
             .Concat(Warnings.Select(n => (n, NibrsFindingSeverity.Warning, NibrsRuleSource.Fbi)))
             .Concat(RmsChecks.Select(r => (r.Number, r.Severity, NibrsRuleSource.Rms)))
+            .Concat(TexasEdits.Select(n => (n, NibrsFindingSeverity.Error, NibrsRuleSource.TexasDps)))
             .ToList();
         foreach (var (number, severity, source) in rules)
         {
@@ -103,6 +108,7 @@ public sealed class NibrsPropertyCheckTests
         var names = typeof(NibrsPropertyCheckTests).GetMethods().Select(m => m.Name).ToList();
         var untested = Errors.Select(n => $"Error{n}_").Concat(Warnings.Select(n => $"Warning{n}_"))
             .Concat(RmsChecks.Select(r => $"Rms{r.Number["RMS-".Length..]}_"))
+            .Concat(TexasEdits.Select(n => $"TexasT{n["T-".Length..]}_"))
             .Where(prefix => !names.Any(name => name.StartsWith(prefix, StringComparison.Ordinal)))
             .ToList();
 
@@ -1167,5 +1173,164 @@ public sealed class NibrsPropertyCheckTests
         var (sting, c) = IncidentWith(("35A", "C"));
         sting.SetOffensePropertyLoss(c[0].Id, "1", ["C"], Context);
         None(PropertyFindings(sting, [Entry(Seized, "20", 900)]));
+    }
+
+    // ---------------------------------------------------------------------
+    // The Texas drug seizure edits (PR 5b): T-825, T-842 and T-843
+    // ---------------------------------------------------------------------
+
+    private static readonly TexasDrugSeizure Greenhouses = new() { MarijuanaFieldType = 4, MarijuanaFieldCount = 2 };
+
+    /// <summary>A completed 35A, with the incident's Texas drug seizure data when given.</summary>
+    private static Incident TexasDrugCase(TexasDrugSeizure? seizure = null)
+    {
+        var (drugCase, _) = IncidentWith(("35A", "C"));
+        if (seizure is not null)
+            drugCase.SetTexasDrugSeizure(seizure, Context);
+        return drugCase;
+    }
+
+    /// <summary>
+    /// Seized drugs D and H, which Texas's order (D, H, P, A, ...) reports first past three entries, so whatever else is seized
+    /// goes to Segment 8 (D19).
+    /// </summary>
+    private static NibrsPropertyEntry RankedFirst() => Entry(Seized, "10", drugs: [new("D", 1m, "GM"), new("H", 1m, "GM")]);
+
+    private static List<NibrsFinding> TexasFindings(Incident incident, params NibrsPropertyEntry[] entries) =>
+        PropertyFindings(incident, entries, state: StateProfile.Texas);
+
+    [Fact]
+    public void TexasT842_fields_and_gardens_need_seized_marijuana()
+    {
+        var drugCase = TexasDrugCase(Greenhouses);
+
+        var finding = Flags(TexasFindings(drugCase, Entry(Seized, "10", drugs: [new("A", 1m, "GM")])), "T-842", NibrsFindingSeverity.Error, null);
+        Assert.Equal("Marijuana fields and gardens", finding.ItemLabel);
+        Assert.Contains("E Marijuana", finding.Message);
+
+        // With no property at all the incident reports none (074), and the fields still carry no marijuana.
+        Assert.Equal(["074", "T-842"], TexasFindings(drugCase).Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+
+        // Marijuana in Segment 3, or only in Segment 8's overflow (D, H and A reported first), passes.
+        None(TexasFindings(drugCase, Entry(Seized, "10", drugs: Marijuana)));
+        None(TexasFindings(drugCase, RankedFirst(), Entry(Seized, "10", drugs: [new("A", 1m, "GM"), new("E", 2m, "LB")])));
+
+        // Marijuana seized under an attempted 35A is not reported (D6), so the fields carry none.
+        var (attempt, _) = IncidentWith(("35A", "A"));
+        attempt.SetTexasDrugSeizure(Greenhouses, Context);
+        Assert.Contains(TexasFindings(attempt, Entry(Seized, "10", drugs: Marijuana)), f => f.ErrorNumber == "T-842");
+
+        // No fields and gardens, nothing to say.
+        None(TexasFindings(TexasDrugCase(), Entry(Seized, "10", drugs: [new("A", 1m, "GM")])));
+    }
+
+    [Fact]
+    public void TexasT842_marijuana_past_the_sixteen_entries_texas_reports_is_named_as_left_out()
+    {
+        // Seventeen drug types: Texas's order ranks E sixteenth and U seventeenth, so with U chosen first E is the one left out.
+        var drugCase = TexasDrugCase(Greenhouses);
+        drugCase.SetNibrsDrugPriority([NibrsCodes.DrugUnknown], Context);
+        var drugs = Entry(Seized, "10", drugs: [.. NibrsDrugPriorities.Texas.Select(code => new NibrsPropertyDrugLine(code, 1m, "GM"))]);
+
+        var findings = TexasFindings(drugCase, drugs);
+
+        Assert.Equal(["RMS-017", "T-842"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Contains("past the 16 drug entries Texas reports", Assert.Single(findings, f => f.ErrorNumber == "T-842").Message);
+    }
+
+    [Fact]
+    public void TexasT843_marijuana_in_plants_needs_the_fields_and_gardens()
+    {
+        var plants = Entry(Seized, "10", drugs: [new("E", 40m, "NP")]);
+
+        // In Segment 3.
+        var finding = Flags(TexasFindings(TexasDrugCase(), plants), "T-843", NibrsFindingSeverity.Error, plants.InvolvementId);
+        Assert.Equal($"Seized, 10 Drugs/Narcotics: item {plants.ItemNumber}", finding.ItemLabel);
+        Assert.Contains("E Marijuana is reported in plants (NP)", finding.Message);
+
+        // In Segment 8's overflow: D and H are reported first, A and E go to Segment 8. The finding names the plants' item.
+        var first = RankedFirst();
+        var overflow = Entry(Seized, "10", drugs: [new("A", 1m, "GM")]);
+        Flags(TexasFindings(TexasDrugCase(), first, overflow, plants), "T-843", NibrsFindingSeverity.Error, plants.InvolvementId);
+
+        // With the type and number of fields and gardens (T4, T5) entered, both pass; marijuana by weight needs none.
+        None(TexasFindings(TexasDrugCase(Greenhouses), plants));
+        None(TexasFindings(TexasDrugCase(Greenhouses), first, overflow, plants));
+        None(TexasFindings(TexasDrugCase(), Entry(Seized, "10", drugs: Marijuana)));
+    }
+
+    [Fact]
+    public void TexasT825_a_duplicate_with_an_entry_in_segment_8_is_flagged_beside_306()
+    {
+        // K in dosage units and in plants, from two items, past D and H: both K entries go to Segment 8, which 306, reading
+        // only Segment 3's entries, cannot see.
+        var first = RankedFirst();
+        var pills = Entry(Seized, "10", drugs: [new("K", 10m, "DU")]);
+        var plants = Entry(Seized, "10", drugs: [new("K", 15m, "NP")]);
+
+        var finding = Flags(TexasFindings(TexasDrugCase(), first, pills, plants), "T-825", NibrsFindingSeverity.Error, pills.InvolvementId);
+        Assert.Equal($"Seized, 10 Drugs/Narcotics: items {pills.ItemNumber} and {plants.ItemNumber}", finding.ItemLabel);
+        Assert.Contains("dosage units (DU) and plants (NP)", finding.Message);
+        Assert.Contains("Segment 8", finding.Message);
+
+        // One of the pair in Segment 3 and the other in Segment 8: the incident chose D and K, so D and K DU are reported first.
+        var split = TexasDrugCase();
+        split.SetNibrsDrugPriority(["D", "K"], Context);
+        Only(TexasFindings(split, first, pills, plants), "T-825");
+
+        // The pair wholly in Segment 3 (K chosen, so its two entries take both places) is 306's alone: one finding per duplicate.
+        var chosen = TexasDrugCase();
+        chosen.SetNibrsDrugPriority(["K"], Context);
+        Only(TexasFindings(chosen, first, pills, plants), "306");
+
+        // Weight and plants are two measurement categories, which T-825 allows.
+        None(TexasFindings(TexasDrugCase(), first, Entry(Seized, "10", drugs: [new("K", 5m, "LB")]), plants));
+    }
+
+    [Fact]
+    public void TexasT825_an_unknown_drug_type_in_segment_8_is_reported_only_once()
+    {
+        // U ranks last in Texas's order, so both U entries go to Segment 8.
+        var first = RankedFirst();
+        var powder = Entry(Seized, "10", drugs: [new("U", 5m, "GM")]);
+        var pills = Entry(Seized, "10", drugs: [new("U", 20m, "DU")]);
+
+        var finding = Flags(TexasFindings(TexasDrugCase(), first, powder, pills), "T-825", NibrsFindingSeverity.Error, powder.InvolvementId);
+        Assert.Contains("U is taken only once", finding.Message);
+
+        None(TexasFindings(TexasDrugCase(), first, powder, Entry(Seized, "10", drugs: [new("U", 2m, "GM")])));
+
+        // U in three entries with U chosen: two in Segment 3 (306) and the third in Segment 8, so T-825 names all three.
+        var liquid = Entry(Seized, "10", drugs: [new("U", 3m, "ML")]);
+        var chosen = TexasDrugCase();
+        chosen.SetNibrsDrugPriority([NibrsCodes.DrugUnknown], Context);
+        var findings = TexasFindings(chosen, first, powder, pills, liquid);
+        Assert.Equal(["306", "T-825"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Contains("in 3 entries (DU, GM, ML)", Assert.Single(findings, f => f.ErrorNumber == "T-825").Message);
+        Assert.Contains("in 2 entries (GM, ML)", Assert.Single(findings, f => f.ErrorNumber == "306").Message);
+    }
+
+    [Fact]
+    public void TexasT825_TexasT842_and_TexasT843_apply_only_in_texas_and_once_the_property_is_loaded()
+    {
+        var first = RankedFirst();
+        var pills = Entry(Seized, "10", drugs: [new("K", 10m, "DU")]);
+        var plants = Entry(Seized, "10", drugs: [new("K", 15m, "NP"), new("E", 40m, "NP")]);
+        var drugCase = TexasDrugCase();
+        var withFields = TexasDrugCase(Greenhouses);
+
+        // In Texas: T-825 (K in Segment 8) and T-843 (E in plants, no fields); T-842 with fields and no marijuana.
+        Assert.Equal(["T-825", "T-843"], TexasFindings(drugCase, first, pills, plants).Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Only(TexasFindings(withFields, first), "T-842");
+
+        // Elsewhere there is no Segment 8: the K pair is part of the X, and the fields are neither shown nor reported (D17).
+        None(PropertyFindings(drugCase, [first, pills, plants]));
+        None(PropertyFindings(withFields, [first]));
+        None(PropertyFindings(withFields, [first], state: StateProfile.FromConfigValue("CA")));
+
+        // Before the loader sets the property, no property rule runs (D11), these included.
+        var texas = NibrsCheckContext.ForTests(state: StateProfile.Texas);
+        Assert.DoesNotContain(Check(drugCase, texas), f => TexasEdits.Contains(f.ErrorNumber));
+        Assert.DoesNotContain(Check(withFields, texas), f => TexasEdits.Contains(f.ErrorNumber));
     }
 }

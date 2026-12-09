@@ -330,6 +330,8 @@ The owner answered "All as recommended" on 9 December (about 04:45 UTC, 22:45 CS
 
 The owner answered "All as recommended" on 9 December (about 05:01 UTC), recorded in `Documents/specs/1.25-http-api-remaining.md` ("Owner decisions"): 1.25 PR 13 strikes the home page's counts and map (the React home dropped them on 29 November); 1.25 cleanup A (delete `UpdateArrestDetailsCommand`) runs on Sonnet 5.5 `medium`.
 
+The owner answered "All as recommended" on 9 December (about 04:55 UTC), recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions"), on #619's question (1.10N PR 5a, merged): past three seized drugs, Segment 8's overflow is written in code order, as D7 writes Segment 3's two, so reordering the agency's drug list around an incident's chosen drugs no longer marks an accepted Texas report changed (built in 1.10N PR 5b, #624); and #619 merged with its round-3 nit fixes not reviewed again (accepted).
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.

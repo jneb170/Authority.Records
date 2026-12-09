@@ -162,16 +162,17 @@ public sealed class TexasDrugSeizureTests
     // ---------------------------------------------------------------------
 
     [Fact]
-    public void Past_three_seized_entries_segment_8_carries_the_rest_in_the_order_of_d7()
+    public void Past_three_seized_entries_segment_8_carries_the_rest_in_code_order()
     {
         var (incident, context) = DrugCase(FourDrugs);
 
         var report = NibrsIncidentReport.Build(incident, context);
 
-        // Texas's default order ranks P, A, F, E: A and P are reported beside X, F and E go to Segment 8 in that order.
+        // Texas's default order ranks P, A, F, E: A and P are reported beside X, and F and E go to Segment 8, written in code
+        // order as the two reported first are (the owner's ruling of 9 December 2026).
         Assert.Equal(["A", "P", "X"], report.Property.Single().Drugs.Select(d => d.DrugType));
         var seizure = Assert.IsType<TexasDrugSeizureSegment>(report.TexasDrugSeizure);
-        Assert.Equal([new NibrsDrugEntry("F", 2m, "FO"), new NibrsDrugEntry("E", 2.125m, "LB")], seizure.Drugs);
+        Assert.Equal([new NibrsDrugEntry("E", 2.125m, "LB"), new NibrsDrugEntry("F", 2m, "FO")], seizure.Drugs);
         Assert.Null(seizure.MarijuanaFieldType);
         Assert.Equal([null, null, null, null, null, null], seizure.Labs);
         Assert.Empty(seizure.Precursors);
@@ -182,13 +183,30 @@ public sealed class TexasDrugSeizureTests
     [Fact]
     public void The_incidents_choice_decides_the_two_reported_first_and_so_the_overflow()
     {
-        // The specification's example (PR 2b): with A, E chosen, P and F go to Segment 8, P first.
+        // The specification's example (PR 2b): with A, E chosen, P and F go to Segment 8, in code order.
         var (incident, context) = DrugCase(FourDrugs);
         incident.SetNibrsDrugPriority(["A", "E"], NibrsTestIncident.Context);
 
         var seizure = NibrsIncidentReport.Build(incident, context).TexasDrugSeizure!;
 
-        Assert.Equal([new NibrsDrugEntry("P", 500m, "DU"), new NibrsDrugEntry("F", 2m, "FO")], seizure.Drugs);
+        Assert.Equal([new NibrsDrugEntry("F", 2m, "FO"), new NibrsDrugEntry("P", 500m, "DU")], seizure.Drugs);
+    }
+
+    [Fact]
+    public void Reordering_the_agencys_drug_list_around_the_incidents_choice_changes_nothing_reported()
+    {
+        // The owner's ruling of 9 December 2026 (on #619): with A and E chosen, the agency's order no longer decides what is
+        // reported, only which entries Segment 8 carries past sixteen, so moving F before P (the national order) reports the
+        // same Segment 8 and marks no accepted report changed.
+        var (incident, context) = DrugCase(FourDrugs);
+        incident.SetNibrsDrugPriority(["A", "E"], NibrsTestIncident.Context);
+        var accepted = NibrsIncidentReport.Build(incident, context);
+
+        var reordered = NibrsIncidentReport.Build(incident, context with { DrugPriority = NibrsDrugPriorities.National });
+
+        Assert.Equal(accepted.TexasDrugSeizure!.Drugs, reordered.TexasDrugSeizure!.Drugs);
+        Assert.Empty(NibrsReportFingerprint.ChangedSegments(accepted, reordered));
+        Assert.Equal(NibrsReportFingerprint.Of(accepted), NibrsReportFingerprint.Of(reordered));
     }
 
     [Fact]
@@ -205,14 +223,22 @@ public sealed class TexasDrugSeizureTests
     [Fact]
     public void The_overflow_takes_fourteen_entries_and_leaves_the_rest_to_rms_017()
     {
-        // Seventeen drug types, one entry each: two in Segment 3, fourteen in Segment 8, one left out.
+        // Seventeen drug types, one entry each: two in Segment 3, fourteen in Segment 8, one left out. The agency's order picks
+        // the fourteen (U, ranked last, is left out) and they are written in code order.
         var lines = NibrsDrugPriorities.Texas.Select(code => new NibrsPropertyDrugLine(code, 1m, "GM")).ToArray();
         var (incident, context) = DrugCase(lines);
 
         var seizure = NibrsIncidentReport.Build(incident, context).TexasDrugSeizure!;
 
         Assert.Equal(NibrsPropertyDrugs.TexasOverflowMax, seizure.Drugs.Count);
-        Assert.Equal(NibrsDrugPriorities.Texas.Skip(2).Take(14), seizure.Drugs.Select(d => d.DrugType));
+        Assert.Equal(NibrsDrugPriorities.Texas.Skip(2).Take(14).Order(StringComparer.Ordinal), seizure.Drugs.Select(d => d.DrugType));
+        Assert.DoesNotContain(seizure.Drugs, d => d.DrugType == NibrsCodes.DrugUnknown);
+
+        // Ranking U third carries U instead of E, now the last, still written in code order.
+        string[] uThird = ["D", "H", NibrsCodes.DrugUnknown, .. NibrsDrugPriorities.Texas.Where(c => c is not ("D" or "H" or NibrsCodes.DrugUnknown))];
+        var withU = NibrsIncidentReport.Build(incident, context with { DrugPriority = uThird }).TexasDrugSeizure!;
+        Assert.Equal(uThird.Skip(2).Take(14).Order(StringComparer.Ordinal), withU.Drugs.Select(d => d.DrugType));
+        Assert.DoesNotContain(withU.Drugs, d => d.DrugType == NibrsCodes.DrugMarijuana);
     }
 
     [Fact]

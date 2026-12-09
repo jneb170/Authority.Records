@@ -194,7 +194,7 @@ public sealed record TexasFamilyViolenceSegment(string? FamilyViolence);
 /// </summary>
 /// <param name="Drugs">
 /// The drug overflow (D19): past three seized drug entries in a drug case, every entry after the two Segment 3 reports beside
-/// X, in the order of D7, up to fourteen (drug types 4 to 17). Each is a checked drug line's entry (D6), so T-822 to T-829,
+/// X, up to fourteen (drug types 4 to 17), picked by D7's order and written in code order. Each is a checked drug line's entry (D6), so T-822 to T-829,
 /// T-848 and T-884 hold by construction, and X is in Segment 3 exactly when this has an entry (T-840, T-841).
 /// </param>
 /// <param name="MarijuanaFieldType">T4, 1 to 4; blank when no field or garden was seized.</param>

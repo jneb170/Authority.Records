@@ -99,8 +99,7 @@ No unbuilt dependency at `b3c335b`:
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **When #619 merges:** 1.10N PR 5b and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs #619 and 1.13
-  PR 2.
+- **Since #619 merged:** 1.10N PR 5b (#624) and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs 1.13 PR 2.
 
 ### Order between items
 
@@ -201,12 +200,11 @@ Spec `Documents/specs/1.4-complete-audit.md`. PR 6b merged as #618 on 9 December
 
 ### 1.10N NIBRS property segment
 
-Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PR 5a is in flight (#619). PR 7 can start now.
+Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PR 5a is merged (#619) and 5b is #624. PRs 6 and 7 can start now.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.10N-pr5b](1.10N-pr5b.md) | the Texas drug seizure rules | S | Opus `xhigh` |  | 1.10N PR 5a (#619) |
-| [1.10N-pr6](1.10N-pr6.md) | the classic incident page | M | Opus `high` |  | 1.10N PR 5a (#619); not 5b |
+| [1.10N-pr6](1.10N-pr6.md) | the classic incident page | M | Opus `high` |  | nothing unmerged (PR 5a merged as #619); not 5b |
 | [1.10N-pr7](1.10N-pr7.md) | the React incident editor | M | Opus `high` |  | nothing unmerged |
 
 ### 1.3 Permissions model

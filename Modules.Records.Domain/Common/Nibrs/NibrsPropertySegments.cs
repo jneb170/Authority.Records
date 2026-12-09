@@ -144,9 +144,9 @@ public static class NibrsPropertySegments
     }
 
     /// <summary>
-    /// The seized drug entries Texas Segment 8 carries past the two the Seized segment reports beside X (D19), in the order of
-    /// the incident's choice and then <paramref name="drugPriority"/>, the agency's order (D7). Empty with three entries or
-    /// fewer, and when no completed 35A is on the incident.
+    /// The seized drug entries Texas Segment 8 carries past the two the Seized segment reports beside X (D19), picked by the
+    /// incident's choice and then <paramref name="drugPriority"/>, the agency's order (D7), and written in code order. Empty
+    /// with three entries or fewer, and when no completed 35A is on the incident.
     /// </summary>
     public static IReadOnlyList<NibrsDrugEntry> TexasDrugOverflow(
         Incident incident, IReadOnlyList<NibrsPropertyEntry> entries, IReadOnlyList<string> drugPriority)
