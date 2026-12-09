@@ -142,9 +142,21 @@ public sealed class AuditIdentifierLookupTests
         clock.Now += TimeSpan.FromMinutes(50);
         Assert.True(limiter.TryTake(user, "c", 2, out _));
         Assert.False(limiter.TryTake(user, "a", 2, out _));
+        // Lowered below the count, the wait is until enough leave the hour, not only the oldest.
+        clock.Now += TimeSpan.FromMinutes(5);
+        Assert.True(limiter.TryTake(user, "d", 5, out _));
+        clock.Now += TimeSpan.FromMinutes(5);
+        Assert.True(limiter.TryTake(user, "e", 5, out _));
+        Assert.False(limiter.TryTake(user, "f", 2, out var lowered));
+        // c, d and e are counted (b left the hour): under a limit of 2, d must leave as well as c.
+        Assert.Equal(TimeSpan.FromMinutes(55), lowered);
+        clock.Now += TimeSpan.FromMinutes(50);
+        Assert.False(limiter.TryTake(user, "f", 2, out _));
+        clock.Now += TimeSpan.FromMinutes(5);
+        Assert.True(limiter.TryTake(user, "f", 2, out _));
         // A higher limit applies at once; at 0 nothing is looked up, even one counted this hour.
-        Assert.True(limiter.TryTake(user, "a", 3, out _));
-        Assert.False(limiter.TryTake(user, "a", 0, out var off));
+        Assert.True(limiter.TryTake(user, "g", 3, out _));
+        Assert.False(limiter.TryTake(user, "g", 0, out var off));
         Assert.Null(off);
     }
 

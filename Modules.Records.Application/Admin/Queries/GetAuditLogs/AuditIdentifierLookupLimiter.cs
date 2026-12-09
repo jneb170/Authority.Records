@@ -14,6 +14,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// runs from the first lookup of each identifier. The count is kept in memory: a restart (a deploy, a rollback, a crash)
 /// begins it again, and two hosts would each keep their own, which the single-host deployment does not have. Every lookup is
 /// recorded in the audit log all the same, the refused ones included, so a reader who outpaces the limit that way is seen.
+/// The limit bounds lookups that run, not tokens made: a refused lookup's row keeps its token as any refused search keeps its
+/// criteria, and the name searches tokenize what they are given (the spec's known limits).
 /// </remarks>
 public sealed class AuditIdentifierLookupLimiter(TimeProvider? time = null)
 {
@@ -61,7 +63,10 @@ public sealed class AuditIdentifierLookupLimiter(TimeProvider? time = null)
                 return true;
             }
 
-            retryAfter = taken.Count == 0 ? null : taken.Values.Min() + Window - now;
+            // When enough leave the hour to bring the count under the limit: the oldest alone, unless the limit was lowered
+            // below the count since.
+            var counted = taken.Values.Order().ToList();
+            retryAfter = counted[counted.Count - limit] + Window - now;
             return false;
         }
     }
