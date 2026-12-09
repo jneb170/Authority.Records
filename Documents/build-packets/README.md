@@ -116,7 +116,7 @@ No unbuilt dependency at `b3c335b`:
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
-  PR that does is PR 7, after the owner's setup step.
+  PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
   its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
@@ -161,7 +161,9 @@ No unbuilt dependency at `b3c335b`:
   3.2's attachments do wait for it.
 - **1.6I PR 4 (4b) after 1.8 PR 2**, whose `IRecordFileStore` it implements on S3; **1.6I PR 9 after 1.8 PR 4a**.
   1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
-  step (1.12 PR 3 and 5, 1.13 PR 2 and 3a, 1.3R PR 8b) adds it there once PR 2 has merged. After 1.6I PR 3 a new
+  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4, 1.3R PR 8b) adds it there once PR 2 has merged.
+  **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
+  have; whichever lands second gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
@@ -198,8 +200,9 @@ Counts are packets whose "Files" list names the file.
 | Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |
 | `deploy/aws/` | 6 | 1.5 PR 3a, 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4 (4c, the journal volume) |
 | `Dockerfile` | 3 | 1.8 PR 2 (the attachments path); 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle). No 1.6I PR edits `deploy/aws/` |
-| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership), PR 9 (a scanner check); any item's PR that changes a worker's loop |
+| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 4 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership), PR 9 (a scanner check); 1.20 PR 4 (4c, a readiness check); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
 | `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5 |
+| `Modules.Records.UI/Program.cs` (the start-up steps and the hosted services registered there) | 12 | 1.6I PR 2 moves the steps into a prepare list, PR 4 changes the Data Protection block; 1.12 PR 3, 5; 1.13 PR 2, 3a, 3b; 1.15 PR 5; 1.17 PR 2; 1.5 PR 5; 1.9 PR 7; 1.20 PR 4. Also 1.3R PR 8b if it takes the start-up-step recommendation |
 | `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 adds the layout rules around the list and leaves the list in place, PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
 | `Modules.Records.UI/Endpoints/ClassicRedirects.cs` and its tests | 1, and every later removal | created by classic A1; each removal adds its rows |

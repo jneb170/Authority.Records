@@ -31,7 +31,9 @@ is `runbook.md`.
 Every statement of fact about AWS, Terraform, GitHub or .NET carries one mark:
 
 - **[repo]**: checked in this repository; the file is named.
-- **[docs: page]**: read in the vendor's documentation on 9 December 2026; the page is named.
+- **[docs: page]**: reported by a web search of the vendor's documentation on 9 December 2026, which named the page
+  and summarised it. The page was not opened and read in full, so this is stronger than memory and weaker than a
+  run: open the page before a design turns on its exact wording.
 - **[session]**: observed from a Claude Code cloud session on 9 December 2026.
 - **[unverified]**: from memory or inference. Check it before a design or an acceptance criterion depends on it,
   then change the mark and name the page or the run.
@@ -117,7 +119,7 @@ files set explicitly, so a reader sees the difference in the values files and no
 - AWS cannot match GitHub's custom claims, only `sub` and `aud` **[docs: same page]**. So the environment name is
   the whole gate: one role per GitHub environment, `StringEquals` on the full subject, never `StringLike` with `*`.
 - GitHub's pages say repositories created after 15 July 2026 get a subject built from immutable owner and repository
-  ids **[docs: same pages, as summarised by a search; not read in full]**. This repository is older. PR 7's first run
+  ids **[docs: same pages]**. This repository is older. PR 7's first run
   prints the token's `sub` (never the token) and the trust policy is corrected to match before anything is applied.
 
 The two roles (D8), both created by the foundation:
@@ -125,12 +127,30 @@ The two roles (D8), both created by the foundation:
 | Role | Trusted subject | May |
 |---|---|---|
 | `authority-dev-deploy` | `...:environment:aws-dev` | Manage the stack's resource types in the one region; read and write the environment's state key; push to the repository; run and update the ECS service; pass only roles under `/authority/dev/` |
-| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | The same policy with an explicit deny on `ecs:RunTask`, `ecs:CreateService`, `rds:Create*`, `ec2:RunInstances`, `elasticloadbalancing:Create*`, `iam:CreateRole`, `iam:PassRole`, `lambda:*` |
+| `authority-dev-teardown` | `...:environment:aws-dev-teardown` | An allow-list: `Describe*`, `List*` and `Get*` on the stack's resource types, the `Delete*`, `Deregister*` and `Detach*` actions a destroy needs, scaling the service to zero, and the environment's state key. Nothing that creates, modifies, registers, runs or passes a role |
 
-Both carry an explicit deny on `lightsail:*` and on every region but the environment's, and may create or change an
-IAM role only under the path `/authority/dev/` and only with the permissions boundary `authority-dev-boundary`
-attached (a condition on `iam:PermissionsBoundary`). The boundary allows what a *task* needs (its two buckets, its
-log groups, reading its secret) and nothing that administers IAM. Neither role can change the foundation stack.
+Both carry an explicit deny on `lightsail:*`. Both are denied every region but the environment's, **written with
+`NotAction` so that the global services are exempt**: IAM, Route 53, STS and the other services whose calls carry
+`us-east-1` as the requested region whatever the stack's region is **[unverified]**. A plain deny on
+`aws:RequestedRegion` would stop the first build at the task roles and the DNS records.
+
+The deploy role may create or change an IAM role only under the path `/authority/dev/` and only with the permissions
+boundary `authority-dev-boundary` attached (a condition on `iam:PermissionsBoundary`). The boundary allows what a
+*task* needs (its two buckets, its log groups, reading its secret) and nothing that administers IAM.
+
+Being outside the stack is not protection: a role could still call the APIs directly. So both roles are **explicitly
+denied**, by resource: any change to the two foundation roles (`iam:UpdateAssumeRolePolicy`, `iam:PutRolePolicy`,
+`iam:AttachRolePolicy` and their kin), any change to the boundary policy (`iam:CreatePolicyVersion`,
+`iam:SetDefaultPolicyVersion`, `iam:DeletePolicy`), `iam:DeleteRolePermissionsBoundary` on any role and
+`iam:PutRolePermissionsBoundary` with any other boundary, `s3:PutBucketPolicy` and `s3:DeleteBucketPolicy` on the
+state bucket, `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail` and `cloudtrail:UpdateTrail`, `budgets:Modify*` and
+`budgets:Delete*`, and any change to the OIDC provider. `scripts/ci/test_foundation_template.py` (by 1.6I PR 5)
+asserts each of these.
+
+**The environment name is the whole gate.** An environment-scoped subject does not say which event started the run:
+any workflow on an allowed branch that names the environment gets the role. What keeps a role from unreviewed code
+is the required reviewer on `aws-dev`, the branch limit on both environments, and a step of `Infrastructure checks`
+that fails when any workflow file but `aws-dev.yml` names either environment or asks for `id-token: write`.
 
 ## The foundation
 
@@ -163,14 +183,18 @@ Once, after 1.6I PR 5 merges. Nothing here is done by a session.
    no GitHub secret is created for AWS at all.
 4. **DNS.** Where the domain's DNS is managed today, add the four `NS` records the stack output for the development
    hostname. The certificate is issued by the first `up`, which waits for this delegation.
-5. **While PRs 6 and 7 are built**, add their branches to `aws-dev`'s allowed branches, and remove them after.
+5. **While PR 7 is built**, add its branch to `aws-dev`'s allowed branches, and remove it after. GitHub offers a
+   manual run only for a workflow file that already exists on the default branch **[unverified]**, which is why PR 5
+   lands `aws-dev.yml` as a stub; the run then uses the branch's version of the file.
 
 A later change to the foundation: merge the change to the template, then "Update stack" with the new file.
 
 ## Development and production values
 
 "Dev" is `environments/dev.tfvars`; "Production" is `environments/production.tfvars`, which 1.6I checks and never
-applies. A value marked `(guard)` is asserted by `tests/dev_cost.tftest.hcl`.
+applies. A value marked `(guard)` is asserted by `tests/dev_cost.tftest.hcl` or `dev_shape`. The cost guard is an
+allow-list: a resource type it does not name, a count above the one it allows, or an attribute outside its bound
+fails the check, so a new kind of resource in development is a reviewed change to the list, not an omission.
 
 | Piece | Dev | Production | Decision |
 |---|---|---|---|
@@ -182,10 +206,11 @@ applies. A value marked `(guard)` is asserted by `tests/dev_cost.tftest.hcl`.
 | Load balancer | HTTPS, stickiness, health on `/health/live` | The same, FIPS TLS policy | D12, D20 |
 | WAF | Off `(guard)` | On, AWS managed rules | D12 |
 | App | One Fargate Spot task, 0.5 vCPU, 1 GB `(guard)` | Two or more on-demand tasks, after PR 8 | D13, D29 |
+| A roll | Stop, then start: minimum healthy 0%, maximum 100% `(guard)` | The same until PR 8a; then rolling | D13 |
 | Database | `db.t4g.micro`, single zone, 20 GB, 1 day of backups, no final snapshot `(guard)` | Multi-AZ, point-in-time recovery, deletion protection, final snapshot | D15 |
 | KMS keys | One customer key for everything `(guard)` | One per store (database, files, key store, logs, secrets) | D15, D22, D23 |
 | Buckets | `force_destroy`, noncurrent versions expire in 7 days | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
-| Secrets | Two of the application's and RDS's own; deleted at once on destroy (recovery window 0) | 30-day recovery window | D25 |
+| Secrets | `generated` and RDS's own; no `operator` secret; deleted at once on destroy (recovery window 0) | `generated`, `operator` and RDS's own; 30-day recovery window | D25 |
 | Logs | 7 days `(guard)` | 365 days | D26 |
 | Security services | None `(guard)`; the foundation's trail only | GuardDuty, Config, Security Hub | D26 |
 | Scanner container | Off | On | D31 |
@@ -207,16 +232,18 @@ backups while stopped **[docs: same page]**.
   deliberate rotation, because a later apply that rewrote it would replace the audit keys, and a configured audit
   key is stored nowhere else **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, the summary of
   `AuditKeyRingBase`]**. `authority/<env>/operator` is created holding `{}` and edited only by the owner in the
-  console (`Bootstrap__SuperUserPassword`, `Demo__AdminPassword`); Terraform ignores its value. Mixing the two in one
-  object would let an apply erase what the owner typed.
+  console (`Bootstrap__SuperUserPassword`); Terraform ignores its value. Mixing the two in one object would let an
+  apply erase what the owner typed. **It exists only when the values file lists keys for it**: production does,
+  development lists none, since the nightly teardown deletes every secret of the environment and a rebuilt one would
+  lack what the owner typed.
 - ECS injects a single JSON key with `valueFrom = "<secret arn>:<key>::"` **[unverified]**. The values file lists
   every key name to inject from each secret; a key the task definition names must exist in the secret or the task
   does not start **[unverified]**, so an optional key is listed only once the owner has set it. A key name is not a
   secret; a value never appears in a values file, a plan or a log.
-- **Which audit keys have a host setting**: `Audit:IntegrityKey` and `Audit:IdentifierKey`
-  **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, `AuditIdentifierTokenizer.cs`]**. Any other key
-  of the ring stays wrapped by Data Protection, which is why the key store and the accounts database share a
-  lifetime (D22). PR 6 lists the ring's purposes before wiring.
+- **Which audit keys have a host setting**: `Audit:IntegrityKey` and `Audit:IdentifierKey`. The user-name key has
+  none (`AuditUserNameKeyRing`, `ConfiguredSetting => null`) and is always wrapped by Data Protection
+  **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, `AuditIdentifierTokenizer.cs`]**, which is why the
+  key store and the accounts database share a lifetime on AWS too (D22).
 - **Connection strings** are whole strings, as today **[repo: `Shared.Infrastructure/Persistence/DatabaseProviderOptions.cs`]**:
   `Host=<endpoint>;Database=authority_app;Username=authority;Password=...;SSL Mode=VerifyFull;Root Certificate=<path in the image>`.
   `Root Certificate` and `VerifyFull` are Npgsql's names **[unverified]**; RDS certificates chain to Amazon's RDS
@@ -243,7 +270,10 @@ backups while stopped **[docs: same page]**.
   definition names) and the task role (its two buckets, nothing else). The `prepare` task has its own execution role,
   the only one that can read the master secret.
 - **The service is created at zero tasks** with `lifecycle { ignore_changes = [task_definition, desired_count] }`
-  (D13). Only `infra/scripts/deploy-app.sh` moves them.
+  (D13). Only `infra/scripts/deploy-app.sh` moves them. Its minimum healthy percent is 0 and its maximum 100 until
+  PR 8a: ECS's default (100 and 200 **[unverified]**) starts the new task beside the old one.
+- **Task definitions keep their old revisions** (`skip_destroy = true` **[unverified]**), so the revision a failed
+  deploy goes back to is still registered.
 - **Buckets**: block all public access, deny requests where `aws:SecureTransport` is false, versioning on, KMS with a
   bucket key, a lifecycle rule for noncurrent versions, no Object Lock (a court can order a file destroyed: 1.8).
 - **Nothing sensitive in an `output`**; mark any that could be as `sensitive`.
@@ -282,11 +312,16 @@ cfn-lint ../bootstrap/foundation.yml
 
 | Action | Does | Environment |
 |---|---|---|
-| `plan` | `terraform plan`, printed as text | `aws-dev` |
+| `plan` | `terraform plan`, printed as a summary | `aws-dev` |
 | `up` | Build and push the image if its tag is missing; apply; run `prepare`; roll the service; check | `aws-dev` |
 | `check` | `/health` for the commit, `/health/ready`, `check-deploy.js`, `smoke.js` with `SMOKE_STRICT=1` | `aws-dev` |
 | `destroy` | `terraform destroy`; then list by tag and fail if anything is left | `aws-dev` |
 | (nightly) | `destroy` when the environment exists and `AWS_DEV_KEEP_UNTIL` is not a later date | `aws-dev-teardown` |
+
+**Run logs are public, because the repository is.** A run prints the plan as a summary only (resource addresses and
+actions, from the plan's JSON), never the full plan; it masks the account id, role ARN, bucket names, repository URI
+and database endpoint with `::add-mask::` before any step can print them; it uploads no plan, state or log bundle.
+A step that prints the token's `sub` prints that one claim.
 
 Every `aws-dev` run waits for the owner's approval. The checks take the site from `DEMO_BASE_URL` and the commit
 from `EXPECTED_REVISION` **[repo: `scripts/demo-browser/check-deploy.js`, `scripts/demo-browser/lib.js`]**. A first
@@ -295,7 +330,14 @@ build takes about a quarter of an hour, most of it the database **[unverified]**
 `deploy-app.sh`, in order: `aws ecs run-task` for `prepare` and wait for it to stop; read its exit code and fail on
 anything but 0, printing the task's log group and stream; `aws ecs update-service` to the new revision with the
 values file's count; `aws ecs wait services-stable`; the deployment circuit breaker with rollback is on in the
-service, so a revision that never becomes healthy is rolled back by ECS **[unverified]**.
+service, so a revision that never answers is rolled back by ECS **[unverified]**. Then the checks. Because the
+target group checks only liveness, ECS does not notice a revision that answers but cannot reach its database or
+fails the visitor check: **when a check after the roll fails, the script updates the service back to the revision
+it recorded before the roll, waits until that is stable, and exits non-zero** (D27).
+
+`check-destroyed.sh` lists by tag after a destroy and ignores what is known to linger: a KMS key pending deletion,
+inactive task definitions, and anything the tagging API still lists that the service's own API no longer finds
+**[unverified]**.
 
 ## CJIS evidence by resource
 
@@ -344,8 +386,10 @@ Where staging and production run is not decided (the specification, "How this re
 - Public DNS zones may not be available in the partition; the zone would then stay in a commercial account and point
   at the GovCloud load balancer.
 - Service coverage (GuardDuty features, Security Hub standards, WAF managed rule groups) differs by region.
-- AWS's CJIS page says FIPS endpoints are required for CJI in transit and are offered in both partitions, and that
-  no central body certifies a cloud for CJIS **[docs: aws.amazon.com/compliance/cjis/]**. Production sets the SDK's
+- AWS's CJIS page and public-sector posts say CJIS workloads can run in its US commercial regions as well as
+  GovCloud, with customer-managed encryption; that FIPS endpoints are required for CJI in transit and are offered in
+  both partitions; and that no central body certifies a cloud for CJIS **[docs: aws.amazon.com/compliance/cjis/]**.
+  A provider's statement is not an approval (`agency-readiness.md`, "Hosting and CJIS"). Production sets the SDK's
   FIPS endpoint switch and the load balancer's FIPS policy by variable.
 
 ## Unit prices
@@ -367,6 +411,18 @@ before owner step A.
 
 ## Traps
 
+- **A default ECS roll runs two tasks.** Minimum healthy 100% and maximum 200% **[unverified]** start the new task
+  while the old one serves; until PR 8a that is two of every worker on one database (D13).
+- **`aws:RequestedRegion` is `us-east-1` for global services** (IAM, Route 53, STS's global endpoint) **[unverified]**,
+  so a region deny must exempt them.
+- **`CREATE ROLE` and `ALTER ROLE ... PASSWORD` take no bind parameter** **[unverified]**, and a statement that fails
+  can be written to the server's log, which on RDS can be shipped to CloudWatch. Send a SCRAM-SHA-256 verifier
+  computed in the process as the password literal (D19); PostgreSQL stores a verifier given in that form as it is
+  **[unverified]**.
+- **The locale column of `pg_database` is `daticulocale` on PostgreSQL 15 and 16 and `datlocale` from 17**
+  **[repo: `Infrastructure.IntegrationTests/Postgres/PostgresBehaviorTests.cs`, `TheDatabase_SortsWithTheEnUsIcuCollation`]**:
+  read it as that test does.
+- **A task does not start when a secret key its definition names is missing** **[unverified]** (D25).
 - **A secret scheduled for deletion blocks its own name.** Destroy and rebuild within the recovery window fails
   unless development deletes with a window of zero **[unverified]**.
 - **A versioned bucket does not delete** without `force_destroy` (development only) or an emptied bucket.
@@ -395,7 +451,8 @@ before owner step A.
 
 ## Not verified
 
-The marks above, gathered for whoever does the first build. Before PR 5: mocked `plan` assertions. Before PR 6:
+The marks above, gathered for whoever does the first build. Every **[docs]** mark is a search's report of a page, not
+a reading of it. Before PR 5: mocked `plan` assertions; the requested region of global services. Before PR 6:
 write-only secret arguments and ephemeral values in the pinned versions; RDS-managed master passwords; ICU on RDS;
 Npgsql's certificate options; JSON-key injection of secrets. Before owner step A: every price. During PR 7: the
 token's `sub`; build time; the circuit breaker's rollback; that nothing tagged is left after a destroy. For 1.6: every
