@@ -20,8 +20,9 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         var familyViolence = report.TexasFamilyViolence;
         var drugSeizure = report.TexasDrugSeizure;
 
-        // T-840 and T-841: X in Level 3 exactly when Segment 8 carries the drug overflow. The projection builds them
-        // together (1.10N D19); a report that breaks it would be rejected, so it is held instead.
+        // T-840 and T-841: X in Level 3 exactly when Segment 8 carries the drug overflow. The projection builds them together
+        // for seized drugs (1.10N D19); X among a 35A's drug types not seized has no overflow to go with it, which the check
+        // reports as T-841. A report that breaks the rule would be rejected, so it is held instead.
         var overThreeTypes = report.Property.Any(p => p.Drugs.Any(d => d.DrugType == NibrsCodes.DrugOverThreeTypes));
         var overflow = drugSeizure is { Drugs.Count: > 0 };
         if (overThreeTypes && !overflow)

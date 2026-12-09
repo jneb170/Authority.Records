@@ -81,7 +81,7 @@ public sealed class NibrsPropertyCheckTests
     ];
 
     /// <summary>The Texas DPS drug seizure edits (PR 5b), all errors, each with tests named <c>TexasT{number}_</c>.</summary>
-    private static readonly string[] TexasEdits = ["T-825", "T-842", "T-843"];
+    private static readonly string[] TexasEdits = ["T-825", "T-841", "T-842", "T-843"];
 
     [Fact]
     public void Every_property_rule_is_in_the_rule_table_with_its_source_and_severity_and_no_other_is()
@@ -1222,6 +1222,28 @@ public sealed class NibrsPropertyCheckTests
 
         // No fields and gardens, nothing to say.
         None(TexasFindings(TexasDrugCase(), Entry(Seized, "10", drugs: [new("A", 1m, "GM")])));
+    }
+
+    [Fact]
+    public void TexasT841_x_among_the_drug_types_not_seized_has_no_segment_8_overflow_to_go_with()
+    {
+        // A 35A answered None listing A, E and X (D10 allows X third): the None segment reports X, and Segment 8's overflow,
+        // seized drugs with their quantities, has nothing to carry, so the Texas file would hold the report (1.15 PR 7).
+        var drugCase = TexasDrugCase();
+        var drugs = drugCase.Offenses.Single();
+        drugCase.SetOffensePropertyLoss(drugs.Id, "1", ["A", "E", "X"], Context);
+
+        var finding = Flags(TexasFindings(drugCase), "T-841", NibrsFindingSeverity.Error, drugs.Id);
+        Assert.Contains("lists X (over 3 drug types) among the drug types not seized", finding.Message);
+
+        // Three drug types not seized and no X pass; so does X beside more than three seized drugs, whose overflow Segment 8
+        // carries; and outside Texas X is the FBI's own code.
+        drugCase.SetOffensePropertyLoss(drugs.Id, "1", ["A", "E", "F"], Context);
+        Assert.DoesNotContain(TexasFindings(drugCase), f => f.ErrorNumber == "T-841");
+        drugCase.SetOffensePropertyLoss(drugs.Id, "1", ["A", "E", "X"], Context);
+        Assert.DoesNotContain(TexasFindings(drugCase, RankedFirst(), Entry(Seized, "10", drugs: [new("A", 1m, "GM"), new("E", 2m, "LB")])),
+            f => f.ErrorNumber == "T-841");
+        Assert.DoesNotContain(PropertyFindings(drugCase, []), f => f.ErrorNumber == "T-841");
     }
 
     [Fact]
