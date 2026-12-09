@@ -62,7 +62,7 @@ public sealed class PseudonymWithdrawalTests : MasterIndexHarness
 
     private async Task<Report> ReportAsync()
     {
-        var incidentId = await CreateIncidentAsync(number: $"26-PWD{Random.Shared.Next(10000, 99999)}");
+        var incidentId = await CreateIncidentAsync(number: "26-PWD00001");
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
