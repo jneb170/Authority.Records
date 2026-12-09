@@ -63,7 +63,7 @@ public sealed class DashboardOpenIncidentCountTests : ProjectionHarness
             AgencyId = AgencyId,
             Details = new IncidentDetails
             {
-                IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+                IncidentNum = NextIncidentNumber("26-"),
                 Description = "Dashboard count test incident",
                 LocalNum = string.Empty,
             },

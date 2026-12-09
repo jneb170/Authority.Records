@@ -39,7 +39,7 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
         // The time on the agency's clock two days ago, as the arrest screen sends it (no kind).
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-2);
-        var number = await Send(new CreateArrestCommand(nameId, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), primaryIncidentId));
+        var number = await Send(new CreateArrestCommand(nameId, arrestedAt, [], NextIncidentNumber("AR-"), primaryIncidentId));
         await using var db = CreateDb();
         return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
     }

@@ -308,7 +308,7 @@ public sealed partial class RestrictedRecordSurfaceTests
     {
         ActAs(UserA, AgencyA);
         ActWith(Officer);
-        var incidentNum = "26-" + Random.Shared.Next(100000, 999999);
+        var incidentNum = NextIncidentNumber("26-");
         var incidentId = await CreateIncidentWithCfsAsync(incidentNum, Cfs(incidentNum));
 
         if (former == Reader.Contributor)
@@ -369,7 +369,7 @@ public sealed partial class RestrictedRecordSurfaceTests
     {
         ActAs(UserA, AgencyA);
         ActWith(Officer);
-        var incidentNum = "26-" + Random.Shared.Next(100000, 999999);
+        var incidentNum = NextIncidentNumber("26-");
         var incidentId = await CreateIncidentWithCfsAsync(incidentNum, Cfs(incidentNum));
         var number = await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Report", "Text."));
         Guid narrativeId;

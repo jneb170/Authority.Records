@@ -50,7 +50,7 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, suspect));
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
-        var arrestNumber = await Send(new CreateArrestCommand(nameId, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+        var arrestNumber = await Send(new CreateArrestCommand(nameId, arrestedAt, [], NextIncidentNumber("AR-"), incidentId));
         var citationNumber = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
         ActWith(null);
         var caseId = await Send(new OpenCaseCommand(incidentId));

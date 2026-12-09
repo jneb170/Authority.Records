@@ -344,6 +344,8 @@ No reply in 15 minutes; taken as recommended under the owner's standing rule of 
 
 The owner answered "Yes" on 9 December (about 11:35 UTC, 05:35 CST) in the session that built #621 (test time and false failures), taking its four questions as recommended: (1) "run the full suite once before pushing" stays, since `scripts/test-affected.py` selects by name; (2) `scripts/ci/test_test_affected.py` is added to the Python tests `deploy.yml` runs, as a follow-up on Sonnet 5.5 `medium` (done: the existing scripts/ci test step in the Build job); (3) the single 503 `audit-unavailable` in `PostgresQuerySweepTests` (an audit write past its fixed timeout on a loaded runner, `master`, 30 November) is left unless it recurs, and then the timeout becomes a host option (Opus 5.5 `xhigh`); (4) the about 40 single random record numbers left in the integration tests move to the harness's counter in a test-only follow-up on Sonnet 5.5 `medium`. Whether #621 merges with its two review rounds' fixes (02328a4, aaba8be) not reviewed again was not one of the four questions and is not ruled here.
 
+- Done: follow-up (4), the `Random.Shared` and incident-scope GUID record numbers in the integration tests moved to a counter (#629); the GUID-derived arrest, citation and warrant numbers in `Reports`, `CourtOrderRegister` and a few other files were left.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.

@@ -414,7 +414,7 @@ public sealed partial class IncidentReviewFlowTests
     private async Task<Arrest> CreateDraftArrestAsync(Guid author)
     {
         ActAs(author, AgencyA, RoleNames.Officer);
-        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999), null);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, null, DateTime.UtcNow.AddHours(-2), _numbers.Next("AR-"), null);
         await using var db = CreateDb();
         db.Arrests.Add(arrest);
         await db.SaveChangesAsync();

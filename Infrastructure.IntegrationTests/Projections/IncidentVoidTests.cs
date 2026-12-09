@@ -127,7 +127,7 @@ public sealed class IncidentVoidTests : ProjectionHarness
             AgencyId = AgencyId,
             Details = new IncidentDetails
             {
-                IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+                IncidentNum = NextIncidentNumber("26-"),
                 Description = "Void test incident",
                 LocalNum = string.Empty
             }

@@ -236,13 +236,13 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
         if (recordType == RestrictableRecordTypes.Arrest)
         {
             var name = await CreateNameAsync("HELD", "ARR" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-30));
-            var number = await Send(new CreateArrestCommand(name, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [], "AR-" + Random.Shared.Next(100000, 999999)));
+            var number = await Send(new CreateArrestCommand(name, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [], NextIncidentNumber("AR-")));
             await using var db = CreateDb();
             recordId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
         }
         else
         {
-            var number = await Send(new CreateCitationCommand("Held citation", DateTime.UtcNow.Date.AddDays(-1), [], "CT-" + Random.Shared.Next(100000, 999999)));
+            var number = await Send(new CreateCitationCommand("Held citation", DateTime.UtcNow.Date.AddDays(-1), [], NextIncidentNumber("CT-")));
             await using var db = CreateDb();
             recordId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
         }
