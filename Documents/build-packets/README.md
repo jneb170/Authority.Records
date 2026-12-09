@@ -139,11 +139,13 @@ No unbuilt dependency at `b3c335b`:
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
   after the other, roles and units before the first administrator.
 - **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
-  `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). In order: classic B0a;
+  `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). Recommended order: classic
+  B0a (B0a1 is #652, then B0a2);
   then classic B0b beside 1.5 PR 3a; then 1.5 PR 3b on PR 3a's branch, both merged in one window; then 1.6 PR 4
   (4b). 1.5 PR 6b (6b-1) is the plan's C1; recommended before the plan's B1 (the Users screen), question 2 of the
-  notes. 1.5 PR 7b's prompt on that screen and PR 8's column come after B1. 1.23 PR 9 (9c) measures `/account/unlock` and `/account/set-password`,
-  so it follows 1.5 PR 3a and 6b-1. The reasons are in [1.5-attack-notes](1.5-attack-notes.md).
+  notes. 1.5 PR 7b's prompt on that screen and PR 8's column come after B1. 1.23 PR 9 (9c), if the owner has it built, would measure the sign-in
+  page with its notice, `/account/unlock` and `/account/set-password`, so it follows 1.5 PR 3a, PR 4 and 6b-1. 1.5
+  PR 7a can start today and is best after 3a and 6b-1. The reasons are in [1.5-attack-notes](1.5-attack-notes.md).
 - **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
   command, which covers 1.3R's new commands and screens whichever lands first.
 - **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
