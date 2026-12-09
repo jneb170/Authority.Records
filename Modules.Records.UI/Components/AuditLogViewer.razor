@@ -516,7 +516,8 @@ else if (_result is not null)
                 JurisdictionId: IsSuperView && _scope == AuditLogScopes.Jurisdiction
                     ? ParseGuid(_selectedJurisdictionIdText)
                     : null,
-                IdentifierKind: IsSuperView ? null : NullIfEmpty(_identifierKind),
+                // A kind chosen with no value yet is not a lookup: the other filters, sorting and paging still run.
+                IdentifierKind: IsSuperView || string.IsNullOrWhiteSpace(_identifier) ? null : NullIfEmpty(_identifierKind),
                 Identifier: IsSuperView || string.IsNullOrEmpty(_identifierKind) ? null : NullIfEmpty(_identifier));
 
             _result = IsSuperView

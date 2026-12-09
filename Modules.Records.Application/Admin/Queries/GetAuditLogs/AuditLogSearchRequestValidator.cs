@@ -79,9 +79,11 @@ public sealed class AuditLogSearchRequestValidator : AbstractValidator<AuditLogS
         // Free text matches the message only, within a range of at most a month, both ends given (roadmap 1.4 PR 6b2). The
         // messages say nothing that quotes the text (it may be an identifier).
         RuleFor(x => x.SearchText).MaximumLength(MaxSearchTextLength);
+        // An hour over, for a range of 31 days on the agency's clock across the autumn clock change, which is an hour longer
+        // in UTC.
         RuleFor(x => x.SearchText)
             .Must((request, _) => request.FromUtc.HasValue && request.ToUtc.HasValue
-                                  && request.ToUtc.Value - request.FromUtc.Value <= TimeSpan.FromDays(MaxTextSearchDays))
+                                  && request.ToUtc.Value - request.FromUtc.Value <= TimeSpan.FromDays(MaxTextSearchDays) + TimeSpan.FromHours(1))
             .When(x => !string.IsNullOrWhiteSpace(x.SearchText))
             .WithMessage($"Searching the messages needs a date range of at most {MaxTextSearchDays} days: give both From and To.");
 

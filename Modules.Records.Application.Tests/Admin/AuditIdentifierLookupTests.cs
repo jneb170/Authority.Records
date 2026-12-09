@@ -33,8 +33,20 @@ public sealed class AuditIdentifierLookupTests
         var criteria = Criteria(new AuditLogSearchRequest(IdentifierKind: kind, Identifier: "123-45-6789"));
 
         Assert.Equal($"idt-bbbbbbbb-{code.PadRight(24, 'c')}", criteria.GetProperty("Identifier").GetString());
-        Assert.Equal(kind, criteria.GetProperty("IdentifierKind").GetString());
+        Assert.Equal(kind, criteria.GetProperty("IdentifierKind").GetString(), ignoreCase: true);
         Assert.DoesNotContain("6789", criteria.ToString());
+    }
+
+    [Theory]
+    [InlineData("TX ABC1234")]
+    [InlineData("someone@example.org")]
+    public void A_value_sent_as_the_kind_is_never_kept(string sent)
+    {
+        // The kind is kept, as the enumeration names it; a value sent in its place (the two fields swapped) is not.
+        var criteria = Criteria(new AuditLogSearchRequest(IdentifierKind: sent, Identifier: "PlateNumber"));
+
+        Assert.Equal(AuditCriteria.Provided, criteria.GetProperty("IdentifierKind").GetString());
+        Assert.DoesNotContain(sent, criteria.ToString());
     }
 
     [Theory]
@@ -79,7 +91,9 @@ public sealed class AuditIdentifierLookupTests
         var to = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
 
         Assert.True(validator.Validate(new AuditLogSearchRequest(SearchText: "reason", FromUtc: to.AddDays(-31), ToUtc: to)).IsValid);
-        Assert.False(validator.Validate(new AuditLogSearchRequest(SearchText: "reason", FromUtc: to.AddDays(-31).AddSeconds(-1), ToUtc: to)).IsValid);
+        // 31 days on the agency's clock across the autumn clock change are an hour longer in UTC.
+        Assert.True(validator.Validate(new AuditLogSearchRequest(SearchText: "reason", FromUtc: to.AddDays(-31).AddHours(-1), ToUtc: to)).IsValid);
+        Assert.False(validator.Validate(new AuditLogSearchRequest(SearchText: "reason", FromUtc: to.AddDays(-31).AddHours(-1).AddSeconds(-1), ToUtc: to)).IsValid);
         Assert.False(validator.Validate(new AuditLogSearchRequest(SearchText: "reason", ToUtc: to)).IsValid);
         Assert.False(validator.Validate(new AuditLogSearchRequest(SearchText: "reason")).IsValid);
         // No text, no range needed.
