@@ -221,6 +221,10 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
 
         await RecordSentAsync(id);
         Assert.Equal("nibrs.submission.wrong-status", await RefusedAsync(() => Send(new DiscardNibrsSubmissionCommand(id))));
+
+        // Sent, it is one the clerk may add the rejected reports of, kept on the next submission.
+        var next = await PrepareCommandAsync(includeRejectedFrom: id);
+        Assert.Equal(id, (await LoadAsync(next)).IncludeRejectedFrom);
     }
 
     [Fact]

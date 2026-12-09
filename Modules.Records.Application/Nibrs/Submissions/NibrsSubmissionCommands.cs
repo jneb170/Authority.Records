@@ -37,8 +37,9 @@ public sealed record PrepareNibrsSubmissionCommand(
 {
     /// <summary>
     /// The records the request names, from the request alone (roadmap 1.4, #500): the earlier submission whose rejected items
-    /// it adds, and the reports it adds by name. A month asked for with neither names no record: the new submission's own
-    /// change row names it.
+    /// it adds, and the reports it adds by name, at most <see cref="AuditSubjects.MaxNamedByRequest"/> of each kind, as any
+    /// request naming records (the submission keeps them all, and the file's export names every record it draws from). A
+    /// month asked for with neither names no record: the new submission's own change row names it.
     /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects()
     {

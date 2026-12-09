@@ -125,12 +125,14 @@ public sealed class NibrsSubmissionCommandValidatorTests
     [Fact]
     public void The_preparations_own_reasons_are_neither_but_the_arrest_awaiting_approval()
     {
-        string[] own =
-        [
-            NibrsHoldReasons.AwaitsApproval, NibrsHoldReasons.BeforeStartMonth, NibrsHoldReasons.RejectedUnchanged,
-            NibrsHoldReasons.DeletedAtState, NibrsHoldReasons.StateCopyShapeUnknown, NibrsHoldReasons.AcceptedUnreadable,
-            NibrsHoldReasons.NotBuilt, NibrsHoldReasons.CheckErrors(1), NibrsHoldReasons.CheckErrors(7),
-        ];
+        // Every fixed reason the preparation gives, so a new one is not left to be read by its words.
+        var own = typeof(NibrsHoldReasons).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(string)
+                        && f.Name is not (nameof(NibrsHoldReasons.CheckErrorsPrefix) or nameof(NibrsHoldReasons.ArrestAwaitsApproval)))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Concat([NibrsHoldReasons.CheckErrors(1), NibrsHoldReasons.CheckErrors(7)])
+            .ToList();
+        Assert.Contains(NibrsHoldReasons.NotBuilt, own);
 
         Assert.All(own, r => Assert.False(NibrsHeldDetail.IsArresteeReason(r) || NibrsHeldDetail.IsPropertyReason(r), r));
         Assert.True(NibrsHeldDetail.IsArresteeReason(NibrsHoldReasons.ArrestAwaitsApproval));
