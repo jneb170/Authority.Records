@@ -63,29 +63,35 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
 
         var first = await ApiRecords.CreateIncidentAsync(officerClient, "Audit search: first");
         var second = await ApiRecords.CreateIncidentAsync(officerClient, "Audit search: second");
-        var number = (await ApiRecords.JsonAsync(await officerClient.GetAsync($"/api/v1/incidents/{second}")))
-            .GetProperty("recordNumber").GetInt64();
-        // A list of both: the second is listed beside the row, whichever is first on it.
+        var firstNumber = await NumberAsync(officerClient, first);
+        var secondNumber = await NumberAsync(officerClient, second);
+        // A list of both, newest first: the row names the second as its subject, and lists the first only beside it.
         var listed = await ApiRecords.JsonAsync(await officerClient.GetAsync("/api/v1/incidents?pageSize=50"));
-        Assert.Contains(listed.GetProperty("page").GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == first);
+        Assert.Equal([second, first], listed.GetProperty("page").GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
         Assert.Equal(HttpStatusCode.OK, (await officerClient.PostAsync($"/api/v1/incidents/{second}/report")).StatusCode);
 
-        var page = await SearchAsync(commandClient, new { recordNumber = number, userId = officer.UserId });
-        var items = Items(page);
-        var list = Assert.Single(items, i => Text(i, "category") == AuditKind.List.ToString());
+        // Who listed the first: found through the records the list returned, though the row's own record is the second.
+        var list = Assert.Single(Items(await SearchAsync(commandClient, new { recordNumber = firstNumber, userId = officer.UserId })),
+            i => Text(i, "category") == AuditKind.List.ToString());
+        Assert.Equal(secondNumber, list.GetProperty("recordNumber").GetInt64());
+        Assert.Equal("Listed (GetIncidentsPage): 2 results.", Text(list, "message"));
+        // As an incident's number, the same; as an arrest's, none of the officer's rows.
+        Assert.Contains(Items(await SearchAsync(commandClient, new { recordNumber = firstNumber, subjectRecordType = "Incident", userId = officer.UserId })),
+            i => Text(i, "id") == Text(list, "id"));
+        Assert.Empty(Items(await SearchAsync(commandClient, new { recordNumber = firstNumber, subjectRecordType = "Arrest", userId = officer.UserId })));
+
+        // Who printed the second: the print's access entry, with its request's session and outcome.
+        var items = Items(await SearchAsync(commandClient, new { recordNumber = secondNumber, userId = officer.UserId }));
+        Assert.Contains(items, i => Text(i, "id") == Text(list, "id"));
         var print = Assert.Single(items, i => Text(i, "category") == AuditKind.Print.ToString());
         Assert.Null(Text(print, "accessOutcome"));
+        Assert.Equal(AuditOutcomes.Succeeded, Text(print, "outcome"));
 
         // Each says where it came from and in which session: the officer's one sign-in.
         var session = Text(list, "sessionId");
         Assert.Matches("^[0-9a-f]{32}$", session!);
         Assert.All(items, i => Assert.Equal(AuditSources.Api, Text(i, "source")));
         Assert.All(items, i => Assert.Equal(session, Text(i, "sessionId")));
-        Assert.Equal(AuditOutcomes.Succeeded, Text(print, "outcome"));
-
-        // The number as an arrest's finds none of it.
-        var asArrest = Items(await SearchAsync(commandClient, new { recordNumber = number, subjectRecordType = "Arrest", userId = officer.UserId }));
-        Assert.DoesNotContain(asArrest, i => Text(i, "sessionId") == session);
 
         // One request: the print's access entry and its change, nothing else. The change (the output, written "prepared")
         // says through its access entry's outcome that the copy was handed over.
@@ -99,10 +105,76 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         // The session: everything the officer did in it, the sign-in included; not the command reader's.
         var inSession = Items(await SearchAsync(commandClient, new { sessionId = session, pageSize = 200 }));
         Assert.Contains(inSession, i => Text(i, "category") == AuditCategories.Authentication && Text(i, "actionType") == AuthenticationActions.SignIn);
+        Assert.Contains(inSession, i => Text(i, "id") == Text(print, "id"));
         Assert.All(inSession, i => Assert.Equal(officer.UserId, i.GetProperty("userId").GetGuid()));
 
-        var denied = Items(await SearchAsync(commandClient, new { outcome = AuditOutcomes.Denied, userId = officer.UserId }));
-        Assert.Empty(denied);
+        // The outcome and the source, each matched: everything the officer did succeeded, and came through the API.
+        var succeeded = Items(await SearchAsync(commandClient, new { outcome = AuditOutcomes.Succeeded, userId = officer.UserId, pageSize = 200 }));
+        Assert.Contains(succeeded, i => Text(i, "id") == Text(print, "id"));
+        Assert.All(succeeded, i => Assert.Equal(AuditOutcomes.Succeeded, Text(i, "outcome")));
+        Assert.Empty(Items(await SearchAsync(commandClient, new { outcome = AuditOutcomes.Denied, userId = officer.UserId })));
+        var fromApi = Items(await SearchAsync(commandClient, new { source = AuditSources.Api, userId = officer.UserId, pageSize = 200 }));
+        // Every row of the session, and the sign-in's first step, made before the session was issued.
+        Assert.All(fromApi, i => Assert.Equal(AuditSources.Api, Text(i, "source")));
+        Assert.Subset(fromApi.Select(i => Text(i, "id")).ToHashSet(), inSession.Select(i => Text(i, "id")).ToHashSet());
+        Assert.Contains(fromApi, i => Text(i, "actionType") == AuthenticationActions.SecondFactorRequired && Text(i, "sessionId") is null);
+        Assert.Empty(Items(await SearchAsync(commandClient, new { source = AuditSources.Web, userId = officer.UserId })));
+    }
+
+    private static async Task<long> NumberAsync(ApiClient client, Guid incidentId) =>
+        (await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
+
+    [Fact]
+    public async Task ARowFoundThroughARestrictedRecordItListed_KeepsItsText_FromAReaderWhoMayNotSeeThatRecord()
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: agency);
+        using var officerClient = await host.SignedInAsync(officer);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyId: agency));
+        // The Auditor reads the log and holds no restricted access; Command may see Sensitive records.
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agencyId: agency));
+        using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agencyId: agency));
+
+        var sensitive = await ApiRecords.CreateIncidentAsync(officerClient, "Audit search: sensitive");
+        var open = await ApiRecords.CreateIncidentAsync(officerClient, "Audit search: open");
+        var sensitiveNumber = await NumberAsync(officerClient, sensitive);
+        var openNumber = await NumberAsync(officerClient, open);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/records/incidents/{sensitive}/restrictions",
+            new { category = "Sensitive", reason = "Victim is a public figure." })).StatusCode);
+        // The officer wrote it, so still sees it: a list of both names the open one and lists the sensitive one beside it.
+        var listed = await ApiRecords.JsonAsync(await officerClient.GetAsync("/api/v1/incidents?pageSize=50"));
+        Assert.Equal([open, sensitive], listed.GetProperty("page").GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
+
+        JsonElement ListRow(JsonElement page) => Assert.Single(Items(page), i => Text(i, "category") == AuditKind.List.ToString());
+
+        // Found by the sensitive record's number, the row would say that this list, with its criteria, returned it: withheld.
+        var withheld = ListRow(await SearchAsync(auditor, new { recordNumber = sensitiveNumber, userId = officer.UserId }));
+        Assert.True(withheld.GetProperty("recordRestricted").GetBoolean());
+        Assert.Equal(string.Empty, Text(withheld, "payload"));
+        Assert.DoesNotContain("Listed", Text(withheld, "message"));
+        Assert.Equal(openNumber, withheld.GetProperty("recordNumber").GetInt64());
+        // A reader who may see Sensitive records reads it in full; so does the auditor, found by the open record's number.
+        Assert.Equal("Listed (GetIncidentsPage): 2 results.",
+            Text(ListRow(await SearchAsync(command, new { recordNumber = sensitiveNumber, userId = officer.UserId })), "message"));
+        var byOpen = ListRow(await SearchAsync(auditor, new { recordNumber = openNumber, userId = officer.UserId }));
+        Assert.False(byOpen.GetProperty("recordRestricted").GetBoolean());
+        Assert.Equal("Listed (GetIncidentsPage): 2 results.", Text(byOpen, "message"));
+    }
+
+    [Fact]
+    public async Task TheAddressFilter_FindsTheRowsMadeFromThatAddress()
+    {
+        var agency = Guid.NewGuid();
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+        var address = $"2001:db8::{Random.Shared.Next(1, 0xffff):x}:{Random.Shared.Next(1, 0xffff):x}";
+        var from = Guid.NewGuid();
+        await WriteAsync(Entry(AuditKind.View.ToString(), ApiTestHost.JurisdictionId, agency, from) with { ClientAddress = address });
+        await WriteAsync(Entry(AuditKind.View.ToString(), ApiTestHost.JurisdictionId, agency, Guid.NewGuid()) with { ClientAddress = "2001:db8::1" });
+
+        var row = Assert.Single(Items(await SearchAsync(client, new { clientAddress = address })));
+        Assert.Equal(from.ToString(), Text(row, "correlationId"));
+        Assert.Equal(address, Text(row, "clientAddress"));
     }
 
     [Fact]

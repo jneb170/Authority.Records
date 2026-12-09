@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -56,7 +57,7 @@ internal static class AuditLogQueryExecutor
         var pseudonyms = await AuditLogPseudonyms.ForAsync(
             db, reader, currentUser, request.Scope == AuditLogScopes.Jurisdiction ? request.JurisdictionId : null, cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, cancellationToken);
+        (query, var listing) = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
         // repeats nor skips a row.
         var (rows, totalCount, pageNumber) = await ApplySorting(query, request)
@@ -84,7 +85,8 @@ internal static class AuditLogQueryExecutor
         // is withheld from it too (D30), as from the rows that link.
         var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: reader.CanSeeDeletedIncidents,
             cancellationToken);
-        var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
+        var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken,
+            await ListedAsync(db, listing, rows, cancellationToken));
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
         var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
         var accessOutcomes = await AccessOutcomesAsync(visible, rows, cancellationToken);
@@ -215,7 +217,7 @@ internal static class AuditLogQueryExecutor
         return query;
     }
 
-    private static async Task<IQueryable<AuditLogReadModel>> ApplyFiltersAsync(
+    private static async Task<(IQueryable<AuditLogReadModel> Query, Expression<Func<AuditEntrySubjectReadModel, bool>>? Listing)> ApplyFiltersAsync(
         IApplicationDbContext db,
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
@@ -234,6 +236,7 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.RecordType == request.RecordType);
         }
 
+        Expression<Func<AuditEntrySubjectReadModel, bool>>? listing = null;
         if (request.RecordNumber.HasValue)
         {
             var recordNumber = request.RecordNumber.Value;
@@ -252,26 +255,16 @@ internal static class AuditLogQueryExecutor
 
             // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
             // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
-            // A listed record of a type found by its number above is matched by its id only, so the rules that number lookup
-            // applies (a deleted incident, a sealed warrant, another agency's record) hold for the listed ones too; one of
-            // another type, or listed by number only, by its number.
-            var byIdOnly = ResolvedByNumber;
+            listing = Listing(recordNumber, subjectType, aggregateIds, deletedIncident);
+            var listingRows = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(listing).Select(s => s.AuditEntryId);
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
-                                   || x.Subjects.Any(s =>
-                                       (s.RecordId != null && aggregateIds.Contains(s.RecordId.Value))
-                                       || (s.RecordNumber == recordNumber
-                                           && (s.RecordId == null || !byIdOnly.Contains(s.RecordType))
-                                           && !(deletedIncident && s.RecordType == IncidentRecordType))))
+                                   || listingRows.Contains(x.Id))
                 : query.Where(x => aggregateIds.Contains(x.AggregateId)
                                    || (x.RecordType == subjectType && x.RecordNumber == recordNumber
                                        && !(deletedIncident && x.RecordType == IncidentRecordType))
-                                   || x.Subjects.Any(s => s.RecordType == subjectType
-                                       && ((s.RecordId != null && aggregateIds.Contains(s.RecordId.Value))
-                                           || (s.RecordNumber == recordNumber
-                                               && (s.RecordId == null || !byIdOnly.Contains(s.RecordType))
-                                               && !(deletedIncident && s.RecordType == IncidentRecordType)))));
+                                   || listingRows.Contains(x.Id));
         }
 
         // Roadmap 1.4 PR 6b: how the attempt ended, where it came from, and the session, request and address it was made
@@ -312,7 +305,7 @@ internal static class AuditLogQueryExecutor
         }
 
         if (string.IsNullOrWhiteSpace(request.SearchText))
-            return query;
+            return (query, listing);
 
         var searchText = request.SearchText.Trim();
 
@@ -330,23 +323,70 @@ internal static class AuditLogQueryExecutor
                 .OrderByDescending(x => x.OccurredOnUtc)
                 .Take(SearchCheckLimit)
                 .ToListAsync(cancellationToken);
-            var named = await NamedRecordsAsync(db, candidates, reader, pseudonyms, cancellationToken);
+            var named = await NamedRecordsAsync(db, candidates, reader, pseudonyms, cancellationToken,
+                await ListedAsync(db, listing, candidates, cancellationToken));
             var withheld = await RestrictedRowsAsync(db, named, reader, cancellationToken);
             withheld.UnionWith(await pseudonyms.WithheldRowsAsync(db, candidates, named, cancellationToken));
             var allowed = candidates.Where(c => !withheld.Contains(c.Id)).Select(c => c.Id).ToList();
-            return query.Where(x =>
+            return (query.Where(x =>
                 x.EventType.Contains(searchText) ||
                 x.RecordType.Contains(searchText) ||
                 x.ActionType.Contains(searchText) ||
-                allowed.Contains(x.Id));
+                allowed.Contains(x.Id)), listing);
         }
 
-        return query.Where(x =>
+        return (query.Where(x =>
             x.Message.Contains(searchText) ||
             x.EventType.Contains(searchText) ||
             x.RecordType.Contains(searchText) ||
             x.ActionType.Contains(searchText) ||
-            x.Payload.Contains(searchText));
+            x.Payload.Contains(searchText)), listing);
+    }
+
+    /// <summary>
+    /// A listed record (<see cref="AuditEntrySubjectReadModel"/>) that is the record number <paramref name="recordNumber"/>
+    /// names (roadmap 1.4 PR 6b). A listed record of a type found by its number (<see cref="ResolvedByNumber"/>) is matched by
+    /// its id only, so the rules that lookup applies (a deleted incident, a sealed warrant, another agency's record) hold for
+    /// listed records too; one of another type, or listed by number only, by its number, as a row naming its record by number
+    /// is (D17), but for a deleted incident a reader may not see (D30).
+    /// </summary>
+    private static Expression<Func<AuditEntrySubjectReadModel, bool>> Listing(
+        long recordNumber, string? subjectType, List<Guid> ids, bool deletedIncident)
+    {
+        var byIdOnly = ResolvedByNumber;
+        return subjectType is null
+            ? s => (s.RecordId != null && ids.Contains(s.RecordId.Value))
+                   || (s.RecordNumber == recordNumber
+                       && (s.RecordId == null || !byIdOnly.Contains(s.RecordType))
+                       && !(deletedIncident && s.RecordType == IncidentRecordType))
+            : s => s.RecordType == subjectType
+                   && ((s.RecordId != null && ids.Contains(s.RecordId.Value))
+                       || (s.RecordNumber == recordNumber
+                           && (s.RecordId == null || !byIdOnly.Contains(s.RecordType))
+                           && !(deletedIncident && s.RecordType == IncidentRecordType)));
+    }
+
+    /// <summary>
+    /// The listed records of <paramref name="rows"/> that the search's record number matched (roadmap 1.4 PR 6b): a row found
+    /// only because it lists the record says, by being found, that its search returned it or its export held it, so the record
+    /// counts when its text is withheld (<see cref="NamedRecordsAsync"/>), as the spec's "and to subjects" asks. Only the
+    /// matched ones are read: a list can name 5,000 records, and the others are not shown or matched. Empty without a number.
+    /// </summary>
+    private static async Task<IReadOnlyList<(Guid RowId, string RecordType, Guid? RecordId)>> ListedAsync(
+        IApplicationDbContext db, Expression<Func<AuditEntrySubjectReadModel, bool>>? listing, IReadOnlyList<AuditLogReadModel> rows,
+        CancellationToken cancellationToken)
+    {
+        if (listing is null || rows.Count == 0)
+            return [];
+        var rowIds = rows.Select(r => r.Id).ToList();
+        return (await db.AuditLogReadModels.AsNoTracking()
+                .Where(r => rowIds.Contains(r.Id))
+                .SelectMany(r => r.Subjects)
+                .Where(listing)
+                .Select(s => new { s.AuditEntryId, s.RecordType, s.RecordId })
+                .ToListAsync(cancellationToken))
+            .Select(s => (s.AuditEntryId, s.RecordType, s.RecordId))
+            .ToList();
     }
 
     /// <summary>How many rows whose text matches a search are checked for a reader who does not qualify for every restriction.</summary>
@@ -390,9 +430,12 @@ internal static class AuditLogQueryExecutor
     /// or a case of one, cannot be worked out: it is <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
     /// rule can withhold anything from this reader.
     /// </summary>
+    /// <param name="listed">The listed records the search's record number matched, by row (<see cref="ListedAsync"/>): each
+    /// is a record the row names too. A listed part of a record (a case, a narrative, ...) is not worked out to its record
+    /// here, so its row is closed, as a record that cannot be worked out is.</param>
     private static async Task<AuditRowRecords> NamedRecordsAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, AuditLogPseudonyms pseudonyms,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyList<(Guid RowId, string RecordType, Guid? RecordId)>? listed = null)
     {
         if (rows.Count == 0 || (access.SeesEveryRestriction && !pseudonyms.MayHide))
             return AuditRowRecords.None;
@@ -416,6 +459,13 @@ internal static class AuditLogQueryExecutor
                 foreach (System.Text.RegularExpressions.Match m in PayloadId.Matches(row.Payload))
                     if (Guid.TryParse(m.Value, out var id))
                         Candidate(row.Id, id);
+        }
+        foreach (var (rowId, recordType, recordId) in listed ?? [])
+        {
+            if (recordId is { } listedId)
+                Candidate(rowId, listedId);
+            if (PartTypes.Contains(recordType) || CaseRowTypes.Contains(recordType))
+                undecided.Add(rowId);
         }
         var byNumber = new List<AuditLogReadModel>();
         var parts = new List<AuditLogReadModel>();
