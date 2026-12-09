@@ -234,7 +234,8 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
     {
         await using var db = CreateDb();
         var submission = await db.NibrsSubmissions.SingleAsync(s => s.Id == submissionId);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // The agency's date, not the UTC date: for some hours after UTC midnight the agency is still on the day before.
+        var today = (await AgencyNibrsSettings.GetAsync(db, submission.AgencyId, CancellationToken.None)).Today(DateTime.UtcNow);
         submission.RecordSent(today, today, null, UserA, DateTime.UtcNow);
         await db.SaveChangesAsync();
     }

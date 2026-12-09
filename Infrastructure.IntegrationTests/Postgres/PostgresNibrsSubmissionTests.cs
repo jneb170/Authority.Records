@@ -94,7 +94,9 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         await using (var db = Database.CreateAppContext())
         {
             var submission = await db.NibrsSubmissions.SingleAsync(s => s.Id == first.Id);
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            // The agency's date, not the UTC date: for some hours after UTC midnight the agency is still on the day before.
+            var today = (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, Database.AgencyId, CancellationToken.None))
+                .Today(DateTime.UtcNow);
             submission.RecordSent(today, today, null, _user, DateTime.UtcNow);
             await db.SaveChangesAsync();
             submission.RecordOutcome(submission.Items.Single(i => i.SourceId == fresh).Id, NibrsSubmissionOutcome.Rejected, null, DateTime.UtcNow);

@@ -49,8 +49,9 @@ public sealed class GetNibrsDueCountsValidator : AbstractValidator<GetNibrsDueCo
     public GetNibrsDueCountsValidator()
     {
         RuleFor(x => x.Month).InclusiveBetween(1, 12).WithMessage("The month is 1 to 12.");
-        RuleFor(x => x.Year).InclusiveBetween(NibrsSubmission.FirstReportingYear, 9999)
-            .WithMessage($"The year is {NibrsSubmission.FirstReportingYear} or later.");
+        // The month's last day and the day after it are read, so the last year a date can hold is out of range.
+        RuleFor(x => x.Year).InclusiveBetween(NibrsSubmission.FirstReportingYear, DateOnly.MaxValue.Year - 1)
+            .WithMessage($"The year is {NibrsSubmission.FirstReportingYear} to {DateOnly.MaxValue.Year - 1}.");
     }
 }
 

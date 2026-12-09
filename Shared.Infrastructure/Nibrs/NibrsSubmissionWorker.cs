@@ -73,7 +73,10 @@ public sealed class NibrsSubmissionWorker : BackgroundService
         }
     }
 
-    /// <summary>Builds every submission found preparing, oldest first. Returns how many it prepared or failed.</summary>
+    /// <summary>
+    /// Builds every submission found preparing, each agency's in the order it asked for them (<c>Sequence</c> is a running
+    /// number per agency, so it orders nothing between agencies). Returns how many it prepared or failed.
+    /// </summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
         List<Waiting> waiting;
