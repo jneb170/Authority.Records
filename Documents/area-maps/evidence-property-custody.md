@@ -1,0 +1,124 @@
+# Area map: evidence and property custody
+
+**Checked at `edcd79b18c0d717230c2d6012752ba4fb783d1ce` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+
+## What it covers
+
+- Roadmap 1.11: `Documents/specs/1.11-evidence-custody.md` (D1 to D28 under "Decisions taken"; "Owner decisions"). Its `## Progress`: PR 1 (the specification) and PR 2 (permissions, module, settings, picklists, storage locations) are done; PRs 3a to 10 are not built, one packet each (`Documents/build-packets/1.11-*.md`).
+- Today there is **no evidence item, chain of custody, hold, retention rule, disposition, inventory, label, print or digital reference**: only the storage locations, the permissions, and four settings nothing reads yet.
+- Built on 1.10's property index (`Documents/specs/1.10-property-index.md`): the shared `PropertyItem` and its entries on reports.
+- Skills: `rms-data-entry`, `agency-structure-and-permissions`, `modern-policing-practices`.
+
+Flow as specified (not built): report property → intake by one person, acceptance by another → append-only custody events → holds, retention → disposition approved by a second person.
+
+## Key types
+
+Under `Modules.Records.Domain/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Entities/Evidence/EvidenceStorageLocation.cs` | 10-250 | `EvidenceLocationKind` (10), `MaxDepth` (47), `LabelPrefix` (53), `Create` (106), `Update` (134), `MoveTo` (160), `Deactivate` (196), `Reactivate` (212), `NormalizeCode` (241) | The agency's location tree (D10), `IAgencyOwned`. The handler passes in whether it holds items. |
+| `Evidence/EvidenceValues.cs` | 11-286 | `EvidenceRetentionClasses` (11), `EvidenceIntakeWitness` (85), `EvidenceTagSources` (99), `EvidenceTags` (121), `EvidenceCategoryClasses` (182), `ClassOf` (278) | The fixed retention classes; the four settings' parsers. |
+| `DomainEvents/EvidenceLocationChangedDomainEvent.cs` | 4-32 | `EvidenceLocationChanges` (4), `EvidenceLocationChangedDomainEvent` (22) | The only evidence event: code, kind, changed field names. |
+| `Common/ConfigurationKeys.cs` | 352-381 | `EvidenceTagFormat` (358), `EvidenceCategoryClasses` (381) | The four setting keys. |
+| `Common/PicklistTypes.cs` | 113-118 | `EvidenceCategory` (115), `EvidenceCheckoutPurpose` (118) | Four picklists; defaults in `Common/PicklistDefaults.Evidence.cs`. |
+| `Entities/ReportPropertySnapshot.cs` | 11-105 | `Of` (52), `Copy` (105) | 1.10: the item as a report recorded it; D4's intake copy. |
+
+Under `Modules.Records.Application/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Evidence/Locations/EvidenceLocationRequests.cs` | 38-88 | `GetEvidenceLocationsQuery` (40), `CreateEvidenceLocationCommand` (48), `UpdateEvidenceLocationCommand` (59), `MoveEvidenceLocationCommand` (69), `DeactivateEvidenceLocationCommand` (74), `ReactivateEvidenceLocationCommand` (79), `SeedEvidenceDefaultsCommand` (88) | Every evidence request today: the read `evidence.read`, `AuditKind.Reference`; the rest `evidence.manage`, `AuditKind.Admin`. |
+| `Evidence/Locations/EvidenceLocationRequests.cs` | 131-237 | `EvidenceLocationRules`, `FindAsync` (145), `EnsureCodeFreeAsync` (154), `SaveWithCodeAsync` (168), `HoldsItemsAsync` (202), `DescendantsAsync` (206) | Another agency's location is "not found". **`HoldsItemsAsync` answers false until PR 3a.** |
+| `Evidence/Locations/EvidenceDefaults.cs` | 14-96 | `StarterTree` (33), `CreateStarterTree` (47), `AddMissingAsync` (65) | Starter tree, picklist defaults; a new agency's at setup (`Configurations/Setup/AgencyDefaults.cs:139-146`). |
+| `Abstractions/Permissions.cs` | 83-101 | `EvidenceRead` (83), `EvidenceCustody` (90), `EvidenceManage` (101) | The seven (D23). |
+| `Abstractions/PermissionCatalog.cs` | 45-134 | `ActsOnTheArea` (125) | Rows 45-51; every act requires the read. |
+| `Abstractions/RolePermissions.cs` | 75-270 | `EvidenceIntake` (78), `EvidenceOversight` (84), `RestrictedAccess` (238) | Default grants; the restricted three. |
+| `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; unapplied until PR 3c. |
+| `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
+| `Configurations/Settings/SettingsCatalog.cs` | 616-683 | `EvidenceTagSource` (619), `EvidenceCategoryClasses` (668) | The four declarations. |
+| `Involvements/ReportProperty/PropertyReportRules.cs` | 59-90 | `EnsureReportMayChangeAsync` (59) | 1.10: when a report's property may change; D26's guard goes here. |
+
+Under `Shared.Infrastructure/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Persistence/Configurations/EvidenceConfigurations.cs` | 8-30 | `EvidenceStorageLocationConfiguration` | Unique (agency, code); row version as concurrency token. |
+| `Persistence/EditedRoleEvidenceGrant.cs` | 37-83 | `Grants` (43), `KeptApart` (66), `RunAsync` (72) | Once at start-up (`Modules.Records.UI/Program.cs:305-307`): what edited roles could not be given. |
+| `Audit/AuditLogEntryFactory.cs` | 612-621 | `EvidenceLocationChangedDomainEvent` (614) | The change row's wording. |
+| `Persistence/AppDbContext.cs` | 163-164 | `EvidenceStorageLocations` | The set. Filters: `ApplyGlobalFilters`, `Documents/core-files-digest.md`. |
+
+Migration: `Shared.Infrastructure/Persistence/Migrations/Postgres/20261208111439_AddEvidenceStorageLocations.cs`.
+
+Under `Modules.Records.UI/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Api/EvidenceApiEndpoints.cs` | 17-68 | `MapEvidenceApi` (17) | Every evidence route. |
+| `Api/ApiContracts.cs` | 482-496 | `CreateEvidenceLocationRequest` (483), `UpdateEvidenceLocationRequest` (491), `MoveEvidenceLocationRequest` (496) | Bodies. |
+| `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | The demo's module is off until PR 9. |
+
+## Entry points
+
+- **MediatR.** The seven requests above (`Modules.Records.Application/Evidence/Locations/`), no other. 1.10: `Modules.Records.Application/PropertyItems/`, `GetReportPropertyQuery`.
+- **HTTP.** `Modules.Records.UI/Api/EvidenceApiEndpoints.cs:17-64` (`MapEvidenceApi`), mapped at `Modules.Records.UI/Api/RecordsApi.cs:229`: `GET` and `POST /api/v1/evidence-locations`, `PUT /api/v1/evidence-locations/{id}`, `POST` on its `/move`, `/deactivate` and `/reactivate`, `POST /api/v1/evidence-defaults`. 1.10: `Modules.Records.UI/Api/PropertyApiEndpoints.cs:45-141` (`MapPropertyApi`): `/api/v1/property`, `/api/v1/incidents/{id}/property`.
+- **Blazor pages.** None of its own: the settings, picklists (`Modules.Records.UI/Helpers/PicklistAdminMetadata.cs:98-101`) and permissions show on the admin pages.
+- **React.** None (PR 9 creates the folder). 1.10: `web/src/features/property/`; `IncidentPropertySection.tsx` is the incident editor's Property card.
+
+## Tests
+
+- `Modules.Records.Domain.Tests/`: `Entities/Evidence/EvidenceStorageLocationTests.cs`, `Evidence/EvidenceValuesTests.cs`.
+- `Modules.Records.Application.Tests/`: `Authorization/EvidencePermissionDefaultsTests.cs`, `Configurations/SettingsCatalogTests.cs`, seven lines of `Authorization/RequestRolesBaseline.tsv`.
+- `Infrastructure.IntegrationTests/`: `Evidence/EvidenceLocationConcurrencyTests.cs` (`EvidenceLocationConcurrencyScenarios`, on SQLite and PostgreSQL), `Postgres/DefaultRoleSetStepsTests.cs`, `Configurations/AgencySetupFlowTests.cs`. 1.10: `MasterIndices/PropertyOnReportsFlowTests.cs`.
+- `Modules.Records.UI.Tests/`: `Api/EvidenceApiTests.cs`, `Demo/DemoModulesTests.cs`. 1.10: `Api/PropertyApiTests.cs`.
+- Front end: none. 1.10: `web/e2e/property.spec.ts`.
+
+## Shared files
+
+The second to merge re-applies or regenerates ("Shared files" in `Documents/build-packets/README.md`). Packet ranges are older than this page: check them.
+
+- `EvidenceApiEndpoints.cs`, `ApiContracts.cs`, `web/openapi/v1.json` (regenerate), `RequestRolesBaseline.tsv`: 3b, 4, 5a, 5b, 6, 7a, 7b, 8.
+- `EvidenceConfigurations.cs`, the records snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres/AppDbContextModelSnapshot.cs`), `CourtOrderStoreCatalog.cs`, `DeletedRecordCatalog.cs`, `AppDbContext.cs`, `IApplicationDbContext.cs`: 3a, 4, 5a, 6, 8 (5b: the snapshot).
+- The append-only guard and trigger helper 3a creates: 4, 5a, 6.
+- `SettingsCatalog.cs`, `ConfigurationKeys.cs`, `SettingsCatalogTests.cs`: 3b, 4, 5a, 7a, 8. `PicklistTypes.cs`, `PicklistDefaults.Evidence.cs`: 5a, 8 (5a: `PicklistAdminMetadata.cs` too).
+- `AgencyStates.cs`: 4, 5b. `RecordOutputs.cs`: 7a, 7b. `AuditSubject.cs`: 3b, 5a. `AuditLogEntryFactory.cs`: 3a, 6. `ApiProblems.cs`: 3b, 6.
+- The demo's evidence seeder 3c creates: 4, 5b, 6. `DemoDataset.cs`: 3c. `DemoModules.cs`: 9.
+- `web/src/router.tsx`, `web/src/layout/navigation.tsx`, `scripts/demo-browser/a11y.js`, the feature folder: 9, 10.
+
+### What the remaining packets add
+
+- **3a**: `EvidenceItem`, `EvidenceCustodyEvent`, confirmations, reclassifications, tag numbers; the append-only guard (save step, source scan, triggers); the custody digest key. Changes `AppDbContext.cs`, `HoldsItemsAsync`, `AuditLogEntryFactory.cs`. No request or route.
+- **3b**: intake, the batch of custody acts, confirmations, corrections, reclassification, notes, five reads; the item routes in `MapEvidenceApi`. Changes `RequestExceptionClassifier.cs`, `DemoRateLimitBehavior.cs`, `AuditSubject.cs`.
+- **3c**: the item's `WhereVisibleTo` in `AgencyScopeExtensions.cs` (scope, restricted reports) on 3b's reads; D26's guard in `PropertyReportRules.cs` and the report delete handlers; the demo's evidence; `RecordVisibilityCoverageTests.cs`.
+- **4**: `EvidenceHold` and its release, derived holds, setting `EvidenceRetentionRules` with state floors (`AgencyStates.cs`), the 30-day delay on a loosening change (`SettingDefinition.cs`, `AgencySettings.cs`), the eligibility queue; hold routes.
+- **5a**: `EvidenceDispositionRequest` and its rows, the separation check, the disposal custody kinds, two settings, picklist `EvidenceDestructionMethod`, a record number (`AssignSqliteRecordNumbers`); disposition routes.
+- **5b**: the Texas rules as `StateProfile` members; the return to owner, its recipient a name link (`NameLinkRecordTypes.cs`, `NameMerge.cs`, the name-path handlers).
+- **6**: `EvidenceInventory` and its lines, audit independence; inventory routes.
+- **7a**: a Code 128 encoder, label and receipt PDFs in `Modules.Records.UI/Printing/`, settings `EvidenceBarcodeSymbology` and `EvidenceLabelSize`; the reserved location code (`EvidenceStorageLocation.Update`).
+- **7b**: the chain-of-custody PDF checked both ways against the audit trail (a verifier in `Shared.Infrastructure/Audit/Integrity/`), disposition record, discrepancy report, list CSV; tags on the incident print (`PrintIncidentReportCommand.cs`).
+- **8**: `DigitalEvidenceReference` on an incident, picklist `DigitalEvidenceSystem`, setting `DigitalEvidenceLinkTemplates`, routes under the incident; `IncidentReviewFreeze.cs` or `ReviewFreezeCoverageTests.cs`, as the owner decides.
+- **9**: React part 1: list, item and chain, My evidence, scan station; "Take into evidence" in `IncidentPropertySection.tsx` and `incidentRules.ts`; `web/src/auth/permissions.ts`; the demo's module on.
+- **10**: React part 2: locations, holds, dispositions, inventories, prints; the digital evidence card in `web/src/features/incidents/IncidentScreen.tsx`.
+
+## Review pack
+
+Most invariants are specified, not built: each names the PR that builds its guard, which then names its test here. The shared pipeline (audit, permissions, filters, `WhereVisibleTo`, restrictions): [audit and access](audit-access.md).
+
+- [ ] **The chain is append-only (D6).** Event, confirmation, hold, release, sign-off, decision and outcome rows are insert-only; items, requests and inventories are never deleted or soft deleted. No code or test enforces it yet: PR 3a (save guard, source scan, triggers, no exemption); 4, 5a and 6 add their tables.
+- [ ] **State moves only with its event (D25)**: in the aggregate, in the same save, never in a handler; no read model. Not built: PR 3a.
+- [ ] **Who may do what (D23).** `EvidencePermissionDefaultsTests.Each_role_holds_the_evidence_permissions_the_spec_gives_it`. Who moves, receives and confirms, each in their own session: not built, PR 3b.
+- [ ] **Separation of duties.** Roles: `EvidencePermissionDefaultsTests.No_default_role_holds_both_halves_of_a_separated_duty`; the edited-role step completes no pair (`Shared.Infrastructure/Persistence/EditedRoleEvidenceGrant.cs:66-70` (`KeptApart`), `DefaultRoleSetStepsTests.On_SQLite_edited_roles_gain_the_evidence_permissions_nobody_could_give_them_once`). No rule refuses a role edited into both (1.3 PR 7). Per item (D15: the approver touched nothing of it; user ids; no Admin or Super exception): not built, PR 5a.
+- [ ] **Holds and retention before disposal (D11 to D13).** Checked at request, approval and completion; a hold bumps its items' versions. Not built: PRs 4, 5a.
+- [ ] **Agency only (D24).** Another agency never sees evidence or learns an item is held. Locations today: the `Agency` filter, `EvidenceLocationRules.FindAsync`, `EvidenceApiTests.Another_agencys_location_is_not_found`. Items, counts, matches, name paths: PRs 3c, 5b.
+- [ ] **Restricted and sealed reports (D24).** A custodian sees the item and chain, not the report. Not built: PR 3c; until then 3b's reads fail closed. Today, by report permission only: `PropertyApiTests.AReportTypeTheReaderCannotRead_IsWithheld_NotShownAsNone`.
+- [ ] **An occupied location stays put (D10).** The aggregate refuses (`EvidenceStorageLocationTests.A_move_is_refused_under_itself_while_it_holds_items_and_past_six_levels`), but `HoldsItemsAsync` answers false until PR 3a. Deactivated, never deleted (`Modules.Records.Application/Abstractions/DeletedRecordCatalog.cs:118`; no delete request).
+- [ ] **Concurrent changes conflict.** `EvidenceLocationConcurrencyScenarios.Two_moves_that_cross_cannot_both_succeed`. Items (D9: sequence, row version, 409): PR 3a.
+- [ ] **A code or tag names one thing.** `EvidenceLocationConcurrencyScenarios.A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal`; a recode frees the old code today, and the owner's ruling that it stays reserved is PR 7a. A tag unique for ever and never changed (D3): PR 3a.
+- [ ] **Views and changes are audited; rows hold codes, never typed text.** `RequestAuditCoverageTests.Every_request_declares_how_it_is_audited`, `EvidenceApiTests.Each_change_writes_a_change_row_naming_the_code_and_never_the_address`. An item's views name the item (`AuditSubjects`, PR 3b). The custody digest (D21) is verified by 7b; which PR writes it is open in 3a's packet.
+- [ ] **Module off: refused, data kept.** `EvidenceApiTests.With_the_evidence_module_switched_off_every_route_is_refused_and_the_locations_are_kept`.
+- [ ] **The server decides.** `EvidenceApiTests.A_role_without_evidence_manage_gets_403_and_reads_only_with_evidence_read`. The screens never decide eligibility or separation.
+- [ ] **Stricter, never looser (D27).** Evidence policy needs `evidence.manage` besides `admin.config`: `EvidencePermissionDefaultsTests.The_four_settings_are_declared_in_the_evidence_area_with_their_permissions_and_defaults`. The 30-day delay and the legal floors: not built, PR 4.
+- [ ] **State law through `StateProfile` (D18).** No evidence rule is state-specific yet; PRs 4 and 5b add them with citations, none for an agency outside Texas.
+- [ ] **A report cannot drop held property (D26).** Unlink and delete refused while an item is active; voiding allowed. Not built: PR 3c.
+- [ ] **Every table is classified in the PR that adds it (D28).** `CourtOrderStoreCatalogTests.Every_table_of_the_model_is_classified`.
+- [ ] **Labels and links (D20, D22).** No person, owner, value or offense on a label; no URL typed or stored. Not built: PRs 7a, 8.

@@ -17,7 +17,11 @@ specification disagree, the specification wins, and the packet is corrected in t
    index line below goes with it). A packet that covers several PRs (a split, or #134's three releases) is
    deleted by the last of them; the earlier parts strike their own lines in it.
 
-For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack").
+For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack"). Three more, by item:
+
+- 1.11 (evidence and property custody): [evidence and property custody](../area-maps/evidence-property-custody.md).
+- 1.3R (roles, units, assignments, scopes): [roles and assignments](../area-maps/roles-assignments.md), on top of the audit and access map.
+- 1.12 (the Location index, coordinates, geocoding): [locations and GIS](../area-maps/locations-gis.md).
 
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
@@ -95,7 +99,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
+- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
@@ -192,11 +196,7 @@ builder takes the recommendation and notes it in the PR. These should be answere
 
 ### 1.10N NIBRS property segment
 
-Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a and 5b are merged (#619, #624); PR 6 is #627. PR 7 can start now.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.10N-pr7](1.10N-pr7.md) | the React incident editor | M | Opus `high` |  | nothing unmerged |
+Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are merged (#619, #624, #627); PR 7 is #630, which deleted its packet. No 1.10N packet is left.
 
 ### 1.3 Permissions model
 

@@ -1,5 +1,5 @@
 // A small copy of GET /nibrs/code-lists for the tests, in the API's shape: enough of each list and offense to exercise
-// the editors' logic. The real values are the server's (NibrsCodes, NibrsOffenseFields); nothing here ships.
+// the editors' logic and the property panel. The real values are the server's (NibrsCodes, NibrsOffenseFields); nothing here ships.
 import type { IncidentNibrs, NibrsCodeList, NibrsCodeLists, OffenseFields } from './api';
 
 const list = (
@@ -37,6 +37,10 @@ const offense = (o: Partial<OffenseFields> & Pick<OffenseFields, 'code' | 'name'
   ...o,
 });
 
+/** Error 081's answers for each DE 7, as NibrsOffenseFieldsDto.propertyLossAnswers gives them. */
+const answers = (byDe7: Record<string, string[]>) =>
+  Object.entries(byDe7).map(([attemptedCompleted, codes]) => ({ attemptedCompleted, codes }));
+
 export const lists: NibrsCodeLists = {
   offenses: [
     offense({
@@ -69,6 +73,8 @@ export const lists: NibrsCodeLists = {
       usesWeapons: true,
       usesInjury: true,
       requiresRelationships: true,
+      usesProperty: true,
+      propertyLossAnswers: answers({ A: ['1', '8'], C: [], U: [] }),
     }),
     offense({
       code: '220',
@@ -77,6 +83,8 @@ export const lists: NibrsCodeLists = {
       usesMethodOfEntry: true,
       premisesEnteredLocationTypes: ['14', '19'],
       criminalActivities: ['J', 'G', 'N'],
+      usesProperty: true,
+      propertyLossAnswers: answers({ A: ['1', '8'], C: ['1', '8'], U: ['1', '8'] }),
     }),
     offense({
       code: '35A',
@@ -85,6 +93,8 @@ export const lists: NibrsCodeLists = {
       allowsCyberspace: true,
       criminalActivities: ['B', 'P', 'J', 'G', 'N'],
       requiresCriminalActivity: true,
+      usesProperty: true,
+      propertyLossAnswers: answers({ A: ['1', '8'], C: ['1'], U: ['1'] }),
     }),
   ],
   clearedExceptionally: list('DE 4', 'Cleared Exceptionally', [
@@ -256,6 +266,50 @@ export const lists: NibrsCodeLists = {
     ],
   },
   texas: null,
+  property: {
+    lossType: list('DE 14', 'Type Property Loss/Etc.', [
+      ['1', 'None'],
+      ['5', 'Recovered'],
+      ['6', 'Seized'],
+      ['7', 'Stolen/Etc.'],
+      ['8', 'Unknown'],
+    ]),
+    description: list('DE 15', 'Property Description', [
+      ['07', 'Computer Hardware/Software'],
+      ['09', 'Credit/Debit Cards'],
+      ['10', 'Drugs/Narcotics'],
+      ['20', 'Money'],
+    ]),
+    drugType: list('DE 20', 'Suspected Drug Type', [
+      ['A', 'Crack Cocaine'],
+      ['E', 'Marijuana'],
+      ['F', 'Morphine'],
+      ['P', 'Other Depressants'],
+      ['U', 'Unknown Drug Type'],
+      ['X', 'Over 3 Drug Types'],
+    ]),
+    drugMeasurement: list('DE 22', 'Type Drug Measurement', [
+      ['KG', 'Kilogram'],
+      ['LB', 'Pound'],
+      ['FO', 'Fluid Ounce'],
+      ['DU', 'Dosage Units/Items'],
+    ]),
+    drugsNotSeizedOffense: '35A',
+    maxDrugTypesNotSeized: 3,
+    drugOverThreeType: 'X',
+    drugPriorityCodes: ['A', 'E', 'F', 'P', 'U'],
+    maxDrugPriorityChoice: 2,
+  },
+};
+
+/** The drug order of an incident with no seized drugs: the agency's, nothing chosen. */
+export const noDrugPriority = {
+  incidentChoice: [],
+  agencyOrder: ['A', 'E', 'F', 'P', 'U'],
+  agencyOrderIsStateDefault: true,
+  seizedEntries: [],
+  reportedFirst: [],
+  texasOverflow: [],
 };
 
 /** An incident's NIBRS view with nothing reported, for the tests to fill in. */
@@ -286,5 +340,6 @@ export const emptyNibrs = (over: Partial<IncidentNibrs> = {}): IncidentNibrs => 
   chargesSuggestGroupA: false,
   texas: null,
   reportStatus: null,
+  property: { withheld: false, segments: [], drugPriority: noDrugPriority },
   ...over,
 });

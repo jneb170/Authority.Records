@@ -46,12 +46,17 @@ public sealed record IncidentNibrsPropertySegmentDto(
 /// <param name="Value">DE 16 in whole dollars: the FBI's fixed value where it fixes one; blank for seized drugs in a drug case or when none was recorded.</param>
 /// <param name="DateRecovered">DE 17, in the Recovered segment: the earliest recovery date of its items.</param>
 /// <param name="ItemNumbers">The report items it reports, as the report numbers them.</param>
+/// <param name="ValueFixed">
+/// <paramref name="Value"/> is the FBI's fixed value for <paramref name="Code"/> (D3: $0 for 09, 22, 48, 65 and 66, $1 for
+/// 88), reported whatever was recorded, so a screen says "fixed by the FBI" rather than the total of the items.
+/// </param>
 public sealed record IncidentNibrsPropertyDescriptionDto(
     string Code,
     string Label,
     long? Value,
     DateOnly? DateRecovered,
-    IReadOnlyList<int> ItemNumbers);
+    IReadOnlyList<int> ItemNumbers,
+    bool ValueFixed = false);
 
 /// <summary>One DE 20 to 22 occurrence.</summary>
 /// <param name="Quantity">DE 21 with up to three decimals; null for X and for a drug type not seized.</param>
@@ -119,7 +124,10 @@ internal static class IncidentNibrsPropertyView
                         NibrsCodes.PropertyDescription.Describe(d.Code),
                         d.Value,
                         d.DateRecovered,
-                        NibrsPropertySegments.EntriesOf(s, d, entries).Select(e => e.ItemNumber).Distinct().ToList()))
+                        NibrsPropertySegments.EntriesOf(s, d, entries).Select(e => e.ItemNumber).Distinct().ToList(),
+                        ValueFixed: d.Value is { } value
+                                    && NibrsPropertySegments.FixedValues.TryGetValue(d.Code, out var fixedValue)
+                                    && fixedValue == value))
                     .ToList(),
                 s.StolenVehicles,
                 s.RecoveredVehicles,

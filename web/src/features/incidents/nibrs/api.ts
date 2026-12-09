@@ -1,6 +1,7 @@
 // The incident's NIBRS report over /api/v1 (Modules.Records.UI/Api/NibrsApiEndpoints.cs, roadmap 1.2): the view with its
 // segments, administrative answers and the check's findings (GET /incidents/{id}/nibrs), the offense, victim and
-// offender writes, cargo theft, and the exceptional clearance; and the code lists and field rules the editors follow
+// offender writes, cargo theft, the exceptional clearance, and the property's two edits (roadmap 1.10N: an offense's
+// answer None or Unknown, and the drug types reported first); and the code lists and field rules the editors follow
 // (GET /nibrs/code-lists, 1.2 PR 6c), so the screen holds no NIBRS code or rule of its own. The segment writes follow
 // the incident's lock (free on a draft nobody holds, the caller's lock afterwards); the clearance takes none.
 import { queryOptions } from '@tanstack/react-query';
@@ -21,6 +22,12 @@ export type NibrsCodeLists = components['schemas']['NibrsCodeListsDto'];
 export type NibrsCodeList = components['schemas']['NibrsCodeListDto'];
 export type OffenseFields = components['schemas']['NibrsOffenseFieldsDto'];
 export type SegmentRules = components['schemas']['NibrsSegmentRulesDto'];
+export type NibrsProperty = components['schemas']['IncidentNibrsPropertyDto'];
+export type NibrsPropertySegment = components['schemas']['IncidentNibrsPropertySegmentDto'];
+export type NibrsPropertyDescription = components['schemas']['IncidentNibrsPropertyDescriptionDto'];
+export type NibrsDrugEntry = components['schemas']['IncidentNibrsDrugEntryDto'];
+export type NibrsDrugPriority = components['schemas']['IncidentNibrsDrugPriorityDto'];
+export type NibrsPropertyCodeLists = components['schemas']['NibrsPropertyCodeListsDto'];
 
 export const nibrsKey = (incidentId: string) => [...incidentKeys.detail(incidentId), 'nibrs'] as const;
 
@@ -128,6 +135,28 @@ export const removeOffender = (incidentId: string, offenderId: string) =>
 /** DE 2A: true, false, or null to clear the answer. */
 export const setCargoTheft = (incidentId: string, cargoTheft: boolean | null) =>
   unwrap(() => api.PUT('/api/v1/incidents/{id}/nibrs/cargo-theft', { ...path(incidentId), body: { cargoTheft } }));
+
+/**
+ * An offense's property answer (DE 14, D8 and D16): 1 = None, 8 = Unknown, or null to clear it (with the drug types).
+ * `drugTypesNotSeized`, for a 35A answered None only, replaces the stored ones; null keeps none. Its own request, never
+ * part of the offense's save, so an editor that does not change it never clears it.
+ */
+export const setPropertyLoss = (
+  incidentId: string,
+  offenseId: string,
+  propertyLoss: string | null,
+  drugTypesNotSeized: string[] | null,
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/offenses/{offenseId}/property-loss', {
+      params: { path: { id: incidentId, offenseId } },
+      body: { propertyLoss, drugTypesNotSeized },
+    }),
+  );
+
+/** The drug types reported first past three seized drug entries (D7), in order; empty follows the agency's order. */
+export const setDrugPriority = (incidentId: string, drugTypes: string[]) =>
+  unwrap(() => api.PUT('/api/v1/incidents/{id}/nibrs/drug-priority', { ...path(incidentId), body: { drugTypes } }));
 
 export interface ClearanceRequest {
   code: string;
