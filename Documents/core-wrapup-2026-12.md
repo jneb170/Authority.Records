@@ -1,5 +1,13 @@
 # Finishing the core (tier 1) features: plan and queue (4 December 2026, brought up to date 6 December)
 
+> **Index of owner rulings.** From 9 December 2026 (about 14:30 UTC) rulings are recorded per roadmap item in
+> `Documents/rulings/`, not in this file: new rulings go there, and every section below is kept as history.
+> Format and naming: [Documents/rulings/README.md](rulings/README.md).
+>
+> - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
+> - [1.12.md](rulings/1.12.md): location index
+> - [1.3R.md](rulings/1.3R.md): role editor and unit setup
+
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
 

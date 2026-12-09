@@ -24,6 +24,11 @@ names the specification sections, the files to create or change, the code to rea
 owner rulings and the tests, so you do not explore for them. Delete the packet in the PR that builds it
 (a packet that covers several PRs, in the last of them).
 
+**Owner rulings.** A ruling the owner gives on this PR's questions is recorded in the item's file in
+`Documents/rulings/` (`process.md` for the process; format in its `README.md`), plus one pointer line in the
+spec if the file is new. Never append to `Documents/core-wrapup-2026-12.md`: it is an index, and that one file
+used to make open PRs conflict.
+
 1. `CLAUDE.md` is already in your context: do not read it again. For cross-cutting work read
    the `ARCHITECTURE.md` sections the work touches, found through the index at its top (never
    the whole file). Load a domain skill in `.claude/skills/` only when its description matches
