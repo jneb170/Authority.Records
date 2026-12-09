@@ -59,7 +59,7 @@ File name: `<item>-pr<N>.md` (for example `1.15-pr4.md`, `1.11-pr3a.md`). Under 
 - `path/File.cs:40-75` (`Member`): what changes
 
 ## Owner rulings
-- <ruling, with its source: the specification's owner-decision section or the wrap-up's dated section>
+- <ruling, with its source: the specification's owner-decision section, the item's file in `Documents/rulings/`, or the wrap-up's dated section (before 9 December 2026 14:30 UTC)>
 
 ## Tests
 - <test project>: `path/NewTests.cs` (new), modelled on `path/ExistingTests.cs`; the cases to cover
@@ -150,11 +150,11 @@ Counts are packets whose "Files" list names the file.
 | Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal) |
 | `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #619, in flight |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 28 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a |
-| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 26 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
+| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 28 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b, 7; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
-| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 5 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7; 1.3R PR 3a |
-| `RecordAccess.cs` | 7 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.3R PR 5a; 1.8 PR 4a |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 4 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7 |
+| `RecordAccess.cs` | 6 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.8 PR 4a |
 | `AgencyScopeExtensions.cs` | 6 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 3, 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
 | Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |

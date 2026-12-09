@@ -6,7 +6,8 @@ means, so no session needs it explained again. `CLAUDE.md` points here.
 ## Run X/Y
 
 The conductor works through the current plan's queue (today `Documents/core-wrapup-2026-12.md`), one PR
-per child session, under these rules:
+per child session, under these rules. Owner rulings are recorded per roadmap item in `Documents/rulings/`
+(`README.md` there has the format), never in the plan file; a brief tells its session which file:
 
 1. **Sessions.** It runs at most **two Opus sessions at once**, and as many below-Opus (Sonnet)
    sessions as the queue has work for. Each item's model and effort come from the plan and the

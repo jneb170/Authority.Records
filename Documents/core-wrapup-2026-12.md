@@ -1,5 +1,14 @@
 # Finishing the core (tier 1) features: plan and queue (4 December 2026, brought up to date 6 December)
 
+> **Index of owner rulings.** From 9 December 2026 (about 14:30 UTC) rulings are recorded per roadmap item in
+> `Documents/rulings/`, not in this file: new rulings go there, and every section below is kept as history.
+> Format and naming: [Documents/rulings/README.md](rulings/README.md).
+>
+> - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
+> - [1.10N.md](rulings/1.10N.md): NIBRS property segment
+> - [1.12.md](rulings/1.12.md): location index
+> - [1.3R.md](rulings/1.3R.md): role editor and unit setup
+
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
 
@@ -362,9 +371,22 @@ The owner answered "All as recommended" on 9 December (about 12:00 UTC, 06:00 CS
 
 On #631 (no reply in 15 minutes, taken as recommended under the owner's standing rule of 9 December): the two area maps (`Documents/area-maps/`) are accepted at about 16 KB each; a docs PR refreshes `Documents/core-files-digest.md`, fixes the 1.3R spec's `PermissionCatalog.Requires` sentence and adds `scripts/check-area-maps.py` to CI; a test-only Opus `xhigh` PR is queued for the two untested invariants (a failed restriction stamp fails the save; no `ReadToDecide` value reaches a DTO, page or file); `CLAUDE.md` is unchanged (the packets index and the review reference point at the maps).
 
-## Owner decisions (9 December, about 13:20 UTC)
+## Owner decisions (9 December, about 13:55 UTC)
 
-The owner answered "All as recommended" on 9 December (about 13:10 UTC, 07:10 CST) to #630's three questions (1.10N PR 7, the React incident editor), recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions") by 1.15 PR 4a: its four declined nits accepted as declined, #630 merged with `c7e01aa` and its docs-only conflict resolution unreviewed, and the property controls hidden (unsaved picks dropped) while an offense, victim or offender editor is open, revisited only if users report it.
+On #633 (no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 December):
+
+- The area maps at about 16 KB each are accepted.
+- A Sonnet test-only PR lists the places that write role rows outside `AgencyRoleWriter`.
+- The last-administrator rule is built in 1.3 PR 7, then 1.3R PR 5b.
+- A `Location` factory is added in 1.12 PR 2.
+- The browser Google geocoder, using the jurisdiction's own key, is kept per 1.12 D29 as a known exception to "configurable, with defaults".
+- 1.12 PR 10 is one migration with no schema change (the spec line is corrected when it is built). **Corrected: PR 10 adds `LegacyCoordinatesText`; see [rulings/1.12.md](rulings/1.12.md).**
+- 1.11 PR 3a writes the custody digest (D21).
+- No bulk refresh of the build packets.
+- This docs PR is built: it corrects the packet shared-files table, names the five maps in the review brief, and runs the area-map check on map-only PRs.
+- 1.3R PR 7 declares `AssignmentEndingNoticeDays`.
+
+On #632 (the area-map checker): its known gaps (what it does not check) are accepted, and #632 merged with its round-2 fixes unreviewed.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
