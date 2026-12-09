@@ -1,0 +1,126 @@
+# Area map: NIBRS and state submission
+
+**Checked at `1ad552ef755fb9b2eff4cc26806bc9d87fee4aed` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+
+## What it covers
+
+Roadmap 1.2 (segments, check, report status; done), 1.10N (Property Segment, Texas drug seizure; its two screen PRs open) and 1.15 (the monthly file: writer and `NibrsSubmission` aggregate built; nothing prepares, sends or serves one yet). Specifications, by heading: `Documents/specs/1.2-nibrs-completion.md`, `Documents/specs/1.10N-nibrs-property-segment.md`, `Documents/specs/1.15-nibrs-submission.md`. Reporting rules: the `nibrs-ucr-reporting` skill.
+
+Flow: record data → `NibrsCheckContext` → `NibrsIncidentCheck.Run` (findings) and `NibrsIncidentReport.Build` (projection) → `NibrsReportFingerprint.Of` → `NibrsReportState` (what the state accepted, kept current by `NibrsReportTracker`) → `INibrsSubmissionWriter` (file lines) → `NibrsSubmission` (a month's batch). The domain part is pure: no database, clock or setting.
+
+## Key types
+
+Under `Modules.Records.Domain/Common/Nibrs/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `NibrsIncidentReport.cs` | 13-36 | `ProjectionVersion` (24) | The version; its comment says when to raise it. |
+| `NibrsIncidentReport.cs` | 263-404 | `NibrsIncidentReport`, `WhyNotReported` (290), `Build` (315) | Group A: when an incident is a report; the build (Texas segments only in the branch at 381). Segment records 38-262; Group B 471-525. |
+| `NibrsReportFingerprint.cs` | 17-113 | `Of` (39), `Segments` (56), `ChangedSegments` (69), `SegmentOrder` (87) | SHA-256 of each segment group's canonical form, prefixed with the version. |
+| `NibrsReportFingerprint.cs` | 277-398 | `Canonical` (277), `NibrsReportJson`, `TryRead` (357) | Canonical writer; the stored JSON. |
+| `NibrsCheckContext.cs` | 20-96 | `NibrsCheckContext`, `Property` (50), `ForTests` (84) | The one input. `Property` null: not loaded, no Property Segment. |
+| `NibrsRules.cs` | 30-60 | `NibrsRule`, `All` (56) | Rule catalogue: number, severity, segment, source (`Get`, 279, throws on an unlisted number). |
+| `NibrsIncidentCheck.cs` | 12-157 | `NibrsFinding`, `Run` (111) | Entry and order; `texas` (117) switches the DPS rules. Segments 1, 2, 4, 5 at 158-640; 6 in `NibrsIncidentCheck.Arrestees.cs`. |
+| `NibrsIncidentCheck.Property.cs` | 123-1014 | `CheckProperty`, `CheckPropertyWarnings` (545), `CheckPropertyRms` (714), `CheckPropertyTexas` (941) | Segment 3: errors, warnings, RMS checks, DPS edits. |
+| `NibrsIncidentCheck.Texas.cs` | 19-269 | `CheckTexasSegments`, `CheckTexasFamilyViolence` (99), `CheckTexasSexualAssault` (128) | DPS rules; Segments 8, 9. |
+| `NibrsApprehensions.cs` | 154-272 | `Group` (162), `Classify` (180), `ArresteesOn` (253) | A person's arrests and citations of one day as one apprehension: Group A arrestee or Group B. |
+| `NibrsPropertySegments.cs` | 12-170 | `Build` (49), `DerivesNone` (121), `TexasDrugOverflow` (151) | Property entries to segments; drugs in `NibrsPropertyDrugs`. |
+
+Under `Modules.Records.Domain/Common/Nibrs/Submission/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `NibrsSubmissionWriter.cs` | 10-61 | `NibrsSubmissionFormat`, `INibrsSubmissionWriter` (24), `For` (56) | `For(StateProfile)` picks the writer from the state's format. |
+| `NibrsSubmissionWriter.cs` | 123-284 | `NibrsAcceptedReport` (140), `NibrsFileEntry` (158), `NibrsWriteRefusal` (217), `NibrsSubmissionFile` (257) | Entry per report, refusal with its rule, the file. |
+| `FbiFlatFileWriter.cs` | 29-161 | `Write`, `WriteZeroReport` (66), `WriteFile` (78) | One report; the whole file (order, one entry per number, line ranges). |
+| `FbiFlatFileWriter.cs` | 163-553 | `WriteIncident` (198), `PropertyLine` (339), `WriteGroupB` (405), `WriteDelete` (436), `CheckNumber` (524) | Levels 1 to 7 and the delete. |
+| `TexasDpsFlatFileWriter.cs` | 11-173 | `WriteStateSegments` (17), `SetDrugSeizure` (53), `WriteSegment9Lines` (120) | Texas Levels 8 and 9 over the FBI writer. |
+| `NibrsSegmentLayouts.cs` | 13-309 | `NibrsSegmentLayouts` | One position table per level. |
+| `NibrsFileReadings.cs` | 10-83 | `NibrsFileReadings`, `FileName` (77) | Readings the sources leave open, one constant each. |
+
+Under `Modules.Records.Domain/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Entities/Incident.Nibrs.cs` | 36-540 | `AddOffense`, `SetOffensePropertyLoss` (99), `MoveNibrsNameLinks` (347), `EnsureSegmentVersion` (533) | Owned segments; saves raise `IncidentNibrsSegmentChangedDomainEvent`. DE 2A, 4, 5: `Incident.NibrsAdministrative.cs`. |
+| `Entities/NibrsReportState.cs` | 17-370 | `RecordAcceptance` (104), `RecordDeletion` (245), `ApplyCurrent` (294), `WithoutArresteeDetail` (348) | One agency-owned row per accepted report; writes only itself. |
+| `Entities/NibrsSubmission.cs` | 26-590 | `AddItem` (149), `MarkPrepared` (186), `RecordSent` (285), `RecordOutcome` (429), `EnsureLinesFit` (533) | A month's batch; transitions in the comment at 11-25. |
+| `Entities/NibrsSubmission.cs` | 594-910 | `NibrsSubmissionItem`, `Held` (615), `HeldRules` (617), `NibrsSubmissionEntry` (883) | An item: written with lines, or held with reasons and no line. |
+| `Common/AgencyStates.cs` | 51-100 | `StateProfile`, `HasTexasNibrsAddendum` (85), `NibrsSubmissionFormat` (91), `DefaultNibrsDrugPriority` (99) | The state switch. Settings: `NibrsSettings`, keys in `ConfigurationKeys` (202-267), declared in `SettingsCatalog`. |
+
+Under `Modules.Records.Application/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Incidents/Nibrs/IncidentNibrsContext.cs` | 10-53 | `BuildAsync` (12) | Builds the context from `AgencyNibrsSettings`; property through `IncidentNibrsProperty`. |
+| `Incidents/Nibrs/Commands/IncidentTexasCommands.cs` | 18-42 | `TexasNibrsAvailability`, `EnsureAsync` (26) | **The Texas server gate**, called by every Texas handler (61, 150, 241, 254, 266). |
+| `Incidents/Nibrs/Queries/GetIncidentNibrsQuery.cs` | 185-410 | `GetIncidentNibrsHandler`, `Redact` (278), `HasTexasNibrsAddendum` (328), `OpensProperty` (353) | The view, gated per reader and per state. |
+| `Nibrs/Reports/NibrsReportTracker.cs` | 50-395 | `NibrsReportTracker`, `SettingsEveryReportFollows` (197), `TrackAsync` (246), `AffectedAsync` (337) | Event to report rows. Comment 16-49: idempotent, agency-pinned, another agency's share left to the outbox. |
+| `Nibrs/Reports/NibrsReportSources.cs` | 17-158 | `ForIncidentAsync` (36), `CurrentAsync` (75), `NibrsReportDisclosure` (154) | A report built as the agency's; what one reader is told. |
+| `Nibrs/Reports/NibrsReportCommands.cs` | 31-315 | `RecordNibrsAcceptanceCommand`, `OpensProperty` (232), `LoadReadableSourceAsync` (248) | Acceptance against the fingerprint shown; deletion. |
+| `Nibrs/Reports/RecheckNibrsReportsCommand.cs` | 33-146 | `RecheckNibrsReportsCommand`, `NibrsReportRecheck` (71), `ApplyAsync` (94) | **The agency re-check**: rebuilds accepted reports, 50 a page. |
+| `Nibrs/Reports/GetNibrsWorkQueueQuery.cs` | 26-101 | `GetNibrsWorkQueueQuery`, `GetAuditSubject` (46) | The queue: `WhereVisibleTo` and the `nibrs.report` scope. |
+| `Nibrs/Arrestees/NibrsArresteeLoader.cs` | 62-250 | `ForIncidentAsync` (65), `ForRecordAsync` (85) | Apprehensions loaded and classified inside one agency. |
+| `Nibrs/Arrestees/NibrsArresteeViews.cs` | 88-172 | `CanOpen` (91), `Redact` (126), `Neutral` (159) | An arrestee the reader may not open: sequence number only. |
+| `Abstractions/Permissions.cs` | 197-210 | `NibrsReport` (202), `NibrsSubmit` (210) | `nibrs.submit` is restricted access, agency-wide only. |
+
+Report rows are filtered by `Modules.Records.Application/Common/Extensions/AgencyScopeExtensions.cs:213-246` (`WhereVisibleTo`, `NibrsReportState`). Tables: `NibrsReportStateConfiguration.cs`, `NibrsSubmissionConfigurations.cs`.
+
+## Entry points
+
+- **MediatR.** Incident segments: `Modules.Records.Application/Incidents/Nibrs/Commands/` (`incident.write`; clearance `incident.clear`). Arrestees: `ArresteeCommands.cs` and `ArresteeQueries.cs` in `Modules.Records.Application/Nibrs/Arrestees/` (the arrest's or citation's own permissions). Reports: the table above (`nibrs.report`). No submission request exists yet (1.15 PRs 4 to 6).
+- **HTTP.** `Modules.Records.UI/Api/NibrsApiEndpoints.cs:61-163` (`MapNibrsApi`), `:165-231` (`MapSegments`), `:233-278` (`MapArrestee`), `:457-523` (`WriteAsync`, `SegmentWriteAsync`: writes under the record's lock and version). Routes: `/api/v1/incidents/{id}/nibrs` and below, `/api/v1/arrests/{id}/nibrs`, `/api/v1/citations/{id}/nibrs`, `GET /api/v1/nibrs/code-lists`, `GET /api/v1/nibrs/queue`, `POST /api/v1/nibrs/reports/recheck`. The Texas refusal is a 404 (`Modules.Records.UI/Api/ApiProblems.cs:255-256`).
+- **Classic pages.** `IncidentNibrsSection.razor`, `ArrestNibrsSection.razor`, `NibrsReportStatusPanel.razor` and the two Texas panels in `Modules.Records.UI/Components/`; `Modules.Records.UI/Services/IncidentNibrsService.cs` and its neighbours.
+- **React.** The work queue `web/src/features/nibrs/` (`/nibrs/queue`); the incident editor's section `web/src/features/incidents/nibrs/`.
+
+## Tests
+
+Under `Modules.Records.Domain.Tests/Nibrs/`:
+
+| File | Covers |
+|---|---|
+| `NibrsIncidentCheckTests.cs`, `NibrsPropertyCheckTests.cs`, `NibrsTexasCheckTests.cs` | One test per rule number, as the other `*CheckTests.cs` here. |
+| `NibrsPropertySegmentsTests.cs`, `NibrsPropertyDrugsTests.cs`, `NibrsApprehensionsTests.cs` | Segment building, drugs, grouping and classification. |
+| `NibrsReportProjectionTests.cs`, `NibrsReportStateTests.cs` | Projection, fingerprint (pinned bytes), acceptance, `ApplyCurrent`. |
+| `Submission/FlatFileWriterTests.cs`, `Submission/SubmissionFileTests.cs`, `Submission/NibrsSegmentLayoutsTests.cs`, `Submission/NibrsFileReadingsTests.cs` | The writer per report and per file; positions against the skill's layouts; open readings. |
+| `Submission/NibrsSubmissionTests.cs` | Every transition, hold and event of the aggregate. |
+
+Under `Infrastructure.IntegrationTests/`:
+
+| File | Covers |
+|---|---|
+| `Nibrs/IncidentNibrsFlowTests.cs`, `Nibrs/ArresteeFlowTests.cs` | Segments and arrestees through the pipeline. |
+| `Nibrs/NibrsReportStatusFlowTests.cs` | Tracker, queue, acceptance, agencies kept apart, outbox delivery. |
+| `Nibrs/NibrsPropertyFlowTests.cs`, `Nibrs/NibrsPropertyDoneTests.cs` | Property loader, tracker on property and settings, the re-check, 1.10N's done test. |
+| `Nibrs/TexasNibrsFlowTests.cs`, `Review/IncidentReviewNibrsFreezeTests.cs`, `Nibrs/NibrsSubmissionPersistenceTests.cs` | The Texas gate; the freeze under review; the submission's tables. |
+
+Elsewhere: `Modules.Records.Application.Tests/Nibrs/`, `Modules.Records.UI.Tests/Api/NibrsApiTests.cs` (every route), `Modules.Records.UI.Tests/Nibrs/` (classic components), `web/src/features/incidents/nibrs/NibrsSection.test.tsx`, `web/e2e/nibrs.spec.ts`.
+
+## Shared files
+
+Several open packets change these; whichever merges second re-applies or regenerates.
+
+- `NibrsApiEndpoints.cs`, `NibrsApiTests.cs`, `GetNibrsCodeListsQuery.cs`, `GetIncidentNibrsQuery.cs`: 1.15 PR 6, 1.13 PR 6.
+- `IncidentNibrsPropertyView.cs`, `web/src/features/incidents/nibrs/`, `NibrsReportStatusPanel.razor`: 1.10N PRs 6 and 7, 1.13 PR 6, 1.15 PR 8.
+- `Modules.Records.Application/Nibrs/Submissions/NibrsSubmissionFacts.cs`, `Modules.Records.UI/Program.cs` (the workers): 1.15 PRs 4 and 5.
+- `web/openapi/v1.json` (regenerate, never hand-merge), `RequestRolesBaseline.tsv`, the records migration snapshot, `CourtOrderStoreCatalog.cs`, `DemoNibrs.cs`, `ARCHITECTURE.md`, the item's specification, the skill's "Applying this in Authority.Records" table.
+
+## Review pack
+
+Read with the saved diff when it touches anything above. Each item names what enforces it.
+
+- [ ] **Every finding has a listed rule and a test named for its number.** A finding resolves its rule in `NibrsIncidentCheck.Add` (unlisted throws); numbers unique and well formed: `NibrsIncidentCheckTests.EveryRuleNumber_IsInTheRuleTable`; property rules: `NibrsPropertyCheckTests.Every_property_rule_has_tests_named_after_its_number`.
+- [ ] **Texas is gated on the server, through `StateProfile`.** Writes `TexasNibrsAvailability.EnsureAsync`, check `NibrsIncidentCheck.Run`, projection `NibrsIncidentReport.Build`, file `NibrsSubmissionWriters.For`. `TexasNibrsFlowTests.An_agency_outside_texas_is_refused_and_sees_no_texas_data`, `NibrsTexasCheckTests.AnotherState_GetsNoTexasRule`, `FlatFileWriterTests.The_state_profile_chooses_the_format_never_a_check_for_TX`. No `IsTexas` test where the rule is used.
+- [ ] **The fingerprint is stable.** `NibrsReportProjectionTests.The_fingerprint_does_not_depend_on_the_culture`, `NibrsReportProjectionTests.The_property_groups_canonical_form_is_pinned`. A changed pinned value changed every accepted report.
+- [ ] **Projection versioning.** Changing the canonical form of reports whose content did not change raises `ProjectionVersion`; a pure addition does not. `NibrsReportStateTests.A_report_accepted_under_another_projection_version_is_resubmitted_whole`. The PR says to run the re-check after deploy.
+- [ ] **Check and projection stay pure.** Nothing under `Modules.Records.Domain/Common/Nibrs/` reads a database, clock or setting; `IncidentNibrsContext.BuildAsync` supplies them.
+- [ ] **The tracker is idempotent and agency-pinned.** `NibrsReportStatusFlowTests.The_tracker_on_replay_leaves_the_same_result`, `NibrsReportStatusFlowTests.On_outbox_delivery_another_agencys_arrest_of_the_same_person_is_never_grouped_in`. A new event or setting the projection reads is handled there (`SettingsEveryReportFollows`; `NibrsPropertyFlowTests.Every_setting_the_projection_reads_but_the_ori_re_checks_the_agencys_reports`).
+- [ ] **Built as the agency's, shown as the reader's.** The stored status never depends on who asked; the view redacts: `NibrsArresteeViews.Redact`, `NibrsReportState.WithoutArresteeDetail`, `NibrsReportCommandSupport.OpensProperty`. `NibrsArresteeViewsTests.AFindingAboutAHiddenArrestee_KeepsNeitherItsRuleNorItsDetails`.
+- [ ] **Queue and re-check reach only what the reader may read.** `NibrsReportStatusFlowTests.The_queue_lists_and_counts_only_reports_whose_source_the_caller_may_read`, `NibrsApiTests.AnotherAgencysIncident_IsNotFoundOnEveryRoute`.
+- [ ] **Acceptance is against the report shown.** `NibrsReportStatusFlowTests.Acceptance_against_a_stale_fingerprint_is_refused_and_records_nothing`.
+- [ ] **Held reports.** A held item has reasons and no line; what the writer refuses waits for the next file; a sent submission never changes. `NibrsSubmissionTests.A_held_report_has_no_line_and_keeps_its_reasons_and_twenty_rules_with_the_count`, `SubmissionFileTests.Of_two_entries_naming_one_number_the_one_carrying_its_delete_is_written_whatever_the_order`.
+- [ ] **File layout and open readings.** Positions only from `NibrsSegmentLayouts` (`NibrsSegmentLayoutsTests.Each_layout_has_the_skill_s_level_length_and_field_positions`); an open reading is a constant in `NibrsFileReadings` with its test.
+- [ ] **Events and stored reasons carry no report value.** `NibrsSubmissionTests.No_submission_event_carries_a_value_from_a_report`; a stored or audited reason is `NibrsNotReported.Neutral`.
+- [ ] **Frozen with the report under review**, the Texas addendum included. `IncidentReviewNibrsFreezeTests.A_pending_reports_texas_addendum_is_frozen` and its neighbours.
+- [ ] **Permissions and settings.** `NibrsSubmissionSettingsAndPermissionTests.Nibrs_submit_is_held_agency_wide_only_because_it_acts_on_the_whole_submission`; a setting is declared in `SettingsCatalog`; every request carries `RequiresPermission` and `Audited` and names its record ([audit and access](audit-access.md)).
+- [ ] **The demo still passes the rules.** `DemoPropertyNibrsTests`.
