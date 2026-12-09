@@ -321,6 +321,24 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     private static readonly string[] RestrictionTables = ["RestrictedRecords", "RecordAccessGrants", "RecordRestrictionLedger", "RecordAccessListEntries"];
 
     /// <summary>
+    /// True for two acts on one evidence item saved at once (roadmap 1.11, D9): the second's custody event takes a sequence number
+    /// the first has just taken. Depending on the order of the statements it shows as this collision or as the item's stale row
+    /// version; either is a conflict to read again and retry.
+    /// </summary>
+    internal static bool IsCustodySequenceRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == CustodySequenceIndex,
+            Microsoft.Data.Sqlite.SqliteException lite =>
+                lite.Message.Contains("EvidenceCustodyEvents.EvidenceItemId, EvidenceCustodyEvents.Sequence", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string CustodySequenceIndex = "IX_EvidenceCustodyEvents_EvidenceItemId_Sequence";
+
+    /// <summary>
     /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
     /// message), or when the provider does not say which table, as before.
     /// </summary>
@@ -665,6 +683,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             }
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsCustodySequenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else recorded an act on this evidence item at the same moment. Read it again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {

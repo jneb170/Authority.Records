@@ -1,0 +1,430 @@
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.Postgres;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Evidence;
+
+/// <summary>
+/// Roadmap 1.11 PR 3a, D6 and D9 on SQLite and on a real PostgreSQL: an item and its chain read back exactly as written (the
+/// state replayed from the events read back equals the item's columns read back, so amounts, weights, dates and times survive
+/// either database); the context refuses, in every save, a changed or deleted custody event and a deleted, soft deleted or
+/// rewritten item; two acts on one item at once give one conflict and no gap or duplicate in the sequence; a location holding an
+/// item is neither moved nor deactivated; tag numbers skip a used tag; the change rows name tags and kinds and hold no name or
+/// typed text. The PostgreSQL triggers come with PR 3a's second part. The scenarios run as the tests of
+/// <see cref="SqliteEvidenceAppendOnlyTests"/> and <see cref="PostgresEvidenceAppendOnlyTests"/>.
+/// </summary>
+public abstract class EvidenceAppendOnlyScenarios
+{
+    protected static readonly Guid Jurisdiction = Guid.NewGuid();
+    protected static readonly Guid Agency = Guid.NewGuid();
+    protected readonly TestTenantProvider Tenant = new(Jurisdiction, Agency);
+
+    private static readonly EvidencePerson Officer = new(Guid.NewGuid(), "Officer Quill", "QL-9");
+    private static readonly EvidencePerson Custodian = new(Guid.NewGuid(), "Tech Marsh", "TM-3");
+    private static readonly EvidencePerson Detective = new(Guid.NewGuid(), "Det. Vance", null);
+    private static readonly DateTime Start = new(2026, 11, 30, 15, 0, 0, DateTimeKind.Utc);
+
+    protected abstract AppDbContext CreateContext();
+
+    private async Task<EvidenceStorageLocation> LocationAsync(string code, bool temporary = false, Guid? parentId = null)
+    {
+        await using var db = CreateContext();
+        var id = await new CreateEvidenceLocationHandler(db, Tenant).Handle(
+            new CreateEvidenceLocationCommand(code, code + " place", EvidenceLocationKind.Shelf, temporary, null, 0, parentId), CancellationToken.None);
+        return await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == id);
+    }
+
+    private static EvidencePlace Place(EvidenceStorageLocation location) =>
+        new(location.Id, $"{location.Code} {location.Name}", location.IsTemporary, location.IsActive);
+
+    /// <summary>An item of class Currency taken in and accepted with a counted amount, saved; returns its id.</summary>
+    private async Task<(Guid ItemId, EvidenceStorageLocation Shelf)> TakenInAndAcceptedAsync(string tag = "EV-2026-000001")
+    {
+        var locker = await LocationAsync("DROP-" + tag[^2..], temporary: true);
+        var shelf = await LocationAsync("SHELF-" + tag[^2..]);
+        await using var db = CreateContext();
+        var property = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "20",
+            SerialNumberState = PropertySerialStates.None,
+            Description = "Cash in an envelope",
+        });
+        db.PropertyItems.Add(property);
+        await db.SaveChangesAsync();
+
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+            ReportPropertySnapshot.Of(property, Officer.UserId),
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, EvidenceRetentionClasses.Currency, null, null),
+            new EvidenceStateRules([], false, false),
+            new EvidencePackage(1, "ENVELOPE", "S-1", 1250.5m, null, null),
+            "Counted twice");
+        var (item, submitted) = EvidenceItem.TakeIn(intake, EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
+        var accepted = item.Accept(Place(shelf), item.Package with { CurrencyAmount = 1250.25m }, sealIntact: true,
+            new EvidenceAct(Custodian, Start.AddMinutes(3).AddTicks(12_345)));
+        db.EvidenceItems.Add(item);
+        db.EvidenceCustodyEvents.AddRange(submitted, accepted);
+        await db.SaveChangesAsync();
+        return (item.Id, shelf);
+    }
+
+    private async Task<(EvidenceItem Item, List<EvidenceCustodyEvent> Chain)> ReadAsync(Guid itemId)
+    {
+        await using var db = CreateContext();
+        var item = await db.EvidenceItems.AsNoTracking().SingleAsync(i => i.Id == itemId);
+        var chain = await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.EvidenceItemId == itemId).OrderBy(e => e.Sequence).ToListAsync();
+        return (item, chain);
+    }
+
+    public async Task An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns()
+    {
+        var (itemId, shelf) = await TakenInAndAcceptedAsync();
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var checkout = item.CheckOut(Detective, "COURT", new DateOnly(2026, 12, 15), new EvidenceAct(Custodian, Start.AddMinutes(10)));
+            db.EvidenceCustodyEvents.Add(checkout);
+            await db.SaveChangesAsync();
+        }
+
+        var (read, chain) = await ReadAsync(itemId);
+        var replay = EvidenceChainReplay.Replay(chain);
+        Assert.True(replay.Succeeded, replay.Message);
+        Assert.Equal(read.State, replay.State);
+
+        Assert.Equal((EvidenceStatus.InTransit, (decimal?)1250.25m, (DateOnly?)new DateOnly(2026, 12, 15), 3),
+            (read.Status, read.CurrencyAmount, read.DueOn, read.LastSequence));
+        Assert.Equal(("Cash in an envelope", "EV-2026-000001", "Counted twice"), (read.IntakeCopy.Description, read.TagNumber, read.Notes));
+        var accepted = chain[1];
+        Assert.Equal(((decimal?)1250.5m, (decimal?)1250.25m, (Guid?)shelf.Id, "Tech Marsh", "TM-3"),
+            (accepted.OldCurrencyAmount, accepted.NewCurrencyAmount, accepted.ToLocationId, accepted.RecordedByName, accepted.RecordedByNumber));
+        // Recorded to the millisecond: the 1.2345 ms past the minute is kept as 1 ms.
+        Assert.Equal(Start.AddMinutes(3).AddMilliseconds(1), accepted.RecordedAtUtc);
+        Assert.Equal(DateTimeKind.Utc, accepted.RecordedAtUtc.Kind);
+    }
+
+    public async Task The_context_refuses_a_changed_or_deleted_custody_event_and_writes_nothing()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+
+        await using (var db = CreateContext())
+        {
+            var e = await db.EvidenceCustodyEvents.SingleAsync(x => x.EvidenceItemId == itemId && x.Sequence == 2);
+            db.Entry(e).Property(nameof(EvidenceCustodyEvent.ToLocationId)).CurrentValue = Guid.NewGuid();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        }
+        await using (var db = CreateContext())
+        {
+            var e = await db.EvidenceCustodyEvents.SingleAsync(x => x.EvidenceItemId == itemId && x.Sequence == 2);
+            db.EvidenceCustodyEvents.Remove(e);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        }
+
+        var (_, chain) = await ReadAsync(itemId);
+        Assert.Equal(2, chain.Count);
+        Assert.NotNull(chain[1].ToLocationId);
+    }
+
+    public async Task The_context_refuses_a_deleted_soft_deleted_or_rewritten_item()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+
+        await AssertRefusedAsync(db => db.EvidenceItems.Remove(db.EvidenceItems.Local.Single()));
+        await AssertRefusedAsync(db => db.Entry(db.EvidenceItems.Local.Single()).Property(nameof(EvidenceItem.IsDeleted)).CurrentValue = true);
+        await AssertRefusedAsync(db => db.Entry(db.EvidenceItems.Local.Single()).Property(nameof(EvidenceItem.TagNumber)).CurrentValue = "EV-2026-999999");
+        await AssertRefusedAsync(db => db.Entry(db.EvidenceItems.Local.Single()).Property(nameof(EvidenceItem.OwnerId)).CurrentValue = Guid.NewGuid());
+        await AssertRefusedAsync(db =>
+        {
+            var copy = db.Entry(db.EvidenceItems.Local.Single()).Reference(i => i.IntakeCopy).TargetEntry!;
+            copy.Property(nameof(ReportPropertySnapshot.Description)).CurrentValue = "Edited later";
+        });
+
+        var (read, _) = await ReadAsync(itemId);
+        Assert.Equal(("EV-2026-000001", false, "Cash in an envelope"), (read.TagNumber, read.IsDeleted, read.IntakeCopy.Description));
+
+        // Its state columns move with an event, and its notes change on their own.
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            item.UpdateNotes("Recounted by the sergeant");
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("Recounted by the sergeant", (await ReadAsync(itemId)).Item.Notes);
+
+        async Task AssertRefusedAsync(Action<AppDbContext> change)
+        {
+            await using var db = CreateContext();
+            await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            change(db);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        }
+    }
+
+    public async Task Two_acts_on_one_item_at_once_conflict_and_leave_no_gap_or_duplicate_in_the_sequence()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        var shelfB = await LocationAsync("SHELF-B");
+        var shelfC = await LocationAsync("SHELF-C");
+
+        await using (var first = CreateContext())
+        await using (var second = CreateContext())
+        {
+            var a = await first.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var b = await second.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            first.EvidenceCustodyEvents.Add(a.Move(Place(shelfB), new EvidenceAct(Custodian, Start.AddMinutes(20))));
+            await first.SaveChangesAsync();
+
+            // The second act was built on the same state: its item row's version is stale (D9).
+            second.EvidenceCustodyEvents.Add(b.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(20))));
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        }
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal([1, 2, 3], chain.Select(e => e.Sequence));
+        Assert.Equal(shelfB.Id, read.LocationId);
+
+        // Even with the item rows left out of the saves, one sequence number of an item is taken once.
+        await using (var third = CreateContext())
+        await using (var fourth = CreateContext())
+        {
+            var c = await third.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var d = await fourth.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var one = c.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
+            var two = d.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
+            third.Entry(c).State = EntityState.Unchanged;
+            fourth.Entry(d).State = EntityState.Unchanged;
+            third.EvidenceCustodyEvents.Add(one);
+            await third.SaveChangesAsync();
+            fourth.EvidenceCustodyEvents.Add(two);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => fourth.SaveChangesAsync());
+        }
+        Assert.Equal([1, 2, 3, 4], (await ReadAsync(itemId)).Chain.Select(e => e.Sequence));
+    }
+
+    public async Task A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it()
+    {
+        var room = await LocationAsync("ROOM");
+        var shelf = await LocationAsync("SHELF", parentId: room.Id);
+        var other = await LocationAsync("OTHER");
+        var (itemId, accepted) = await TakenInAndAcceptedAsync();
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.Move(Place(shelf), new EvidenceAct(Custodian, Start.AddMinutes(30))));
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var location in new[] { room, shelf })
+        {
+            await using var db = CreateContext();
+            var version = (await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == location.Id)).Version;
+            var move = await Assert.ThrowsAsync<DomainException>(() => new MoveEvidenceLocationHandler(db, Tenant)
+                .Handle(new MoveEvidenceLocationCommand(location.Id, other.Id, version), CancellationToken.None));
+            Assert.Equal(EvidenceStorageLocation.HoldsItemsCode, move.Code);
+        }
+        await using (var db = CreateContext())
+        {
+            var refusal = await Assert.ThrowsAsync<DomainException>(() => new DeactivateEvidenceLocationHandler(db, Tenant)
+                .Handle(new DeactivateEvidenceLocationCommand(shelf.Id), CancellationToken.None));
+            Assert.Equal(EvidenceStorageLocation.HoldsItemsCode, refusal.Code);
+        }
+
+        // Checked out, it is in no location: the shelf, and the shelf it was accepted into, may go.
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.CheckOut(Custodian, "COURT", new DateOnly(2026, 12, 15), new EvidenceAct(Custodian, Start.AddMinutes(31))));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = CreateContext())
+            await new DeactivateEvidenceLocationHandler(db, Tenant).Handle(new DeactivateEvidenceLocationCommand(shelf.Id), CancellationToken.None);
+        await using (var db = CreateContext())
+            await new DeactivateEvidenceLocationHandler(db, Tenant).Handle(new DeactivateEvidenceLocationCommand(accepted.Id), CancellationToken.None);
+    }
+
+    public async Task Another_agency_sees_neither_the_item_nor_its_chain()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        await using (var own = CreateContext(new SignedIn(Jurisdiction, Agency)))
+        {
+            Assert.True(await own.EvidenceItems.AnyAsync(i => i.Id == itemId));
+            Assert.True(await own.EvidenceCustodyEvents.AnyAsync(e => e.EvidenceItemId == itemId));
+        }
+        await using var db = CreateContext(new SignedIn(Jurisdiction, Guid.NewGuid()));
+        Assert.False(await db.EvidenceItems.AnyAsync(i => i.Id == itemId));
+        Assert.False(await db.EvidenceCustodyEvents.AnyAsync(e => e.EvidenceItemId == itemId));
+    }
+
+    public async Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        await using var db = CreateContext();
+        var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.AggregateId == itemId).OrderBy(r => r.AggregateVersion).ToListAsync();
+
+        Assert.Equal(["TakenIn", "Submitted", "Accepted"], rows.Select(r => r.ActionType));
+        Assert.All(rows, r =>
+        {
+            Assert.Equal(("EvidenceItem", (Guid?)Agency), (r.RecordType, r.AgencyId));
+            Assert.Contains("EV-2026-000001", r.Message);
+            foreach (var text in new[] { "Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "ENVELOPE", "S-1", "place" })
+            {
+                Assert.DoesNotContain(text, r.Message ?? "", StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(text, r.Payload ?? "", StringComparison.OrdinalIgnoreCase);
+            }
+        });
+    }
+
+    public async Task Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused()
+    {
+        await TakenInAndAcceptedAsync("EV-2026-000001");
+        var chicago = new FixedZone(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago"));
+        var now = new DateTime(2026, 12, 9, 18, 0, 0, DateTimeKind.Utc);
+
+        await using (var db = CreateContext())
+        {
+            // The pre-printed bag took the first number this year's counter would give.
+            Assert.Equal("EV-2026-000002", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, null, now, CancellationToken.None));
+            Assert.Equal("EV-2026-000003", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, " EV-yyyy-xxxxxx ", now, CancellationToken.None));
+            Assert.Equal("B-20261209-04", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, "B-yyyymmdd-xx", now, CancellationToken.None));
+        }
+        await using (var db = CreateContext())
+        {
+            Assert.Equal("EV-77", await EvidenceTagNumbers.CheckPrePrintedAsync(db, Agency, " ev-77 ", CancellationToken.None));
+            Assert.Equal("evidence.tag-used", (await Assert.ThrowsAsync<DomainException>(() =>
+                EvidenceTagNumbers.CheckPrePrintedAsync(db, Agency, "ev-2026-000001", CancellationToken.None))).Code);
+            Assert.Equal("evidence.tag", (await Assert.ThrowsAsync<DomainException>(() =>
+                EvidenceTagNumbers.CheckPrePrintedAsync(db, Agency, "LOC:SHELF", CancellationToken.None))).Code);
+        }
+    }
+
+    public async Task The_tag_and_the_active_item_are_unique_in_the_agency()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync("EV-2026-000011");
+        var (read, _) = await ReadAsync(itemId);
+        var locker = await LocationAsync("DROP-X", temporary: true);
+
+        // A second active item of the same property item (D1), then another item with the same tag (D3).
+        await AssertRefusedAsync(read.PropertyItemId, "EV-2026-000012");
+        Guid otherProperty;
+        await using (var db = CreateContext())
+        {
+            var property = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "20",
+                SerialNumberState = PropertySerialStates.None,
+            });
+            db.PropertyItems.Add(property);
+            await db.SaveChangesAsync();
+            otherProperty = property.Id;
+        }
+        await AssertRefusedAsync(otherProperty, "EV-2026-000011");
+
+        async Task AssertRefusedAsync(Guid propertyItemId, string tag)
+        {
+            await using var db = CreateContext();
+            var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Arrest,
+                    Guid.NewGuid(), 1, read.IntakeCopy, read.Classification, new EvidenceStateRules([], false, false), read.Package, null),
+                EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
+            db.EvidenceItems.Add(second.Item);
+            db.EvidenceCustodyEvents.Add(second.Submitted);
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+    }
+
+    protected abstract AppDbContext CreateContext(ITenantProvider tenant);
+
+    /// <summary>A signed-in user of <paramref name="agency"/>: the agency filter applies only to a save or read with one.</summary>
+    private sealed class SignedIn(Guid jurisdiction, Guid agency) : ITenantProvider
+    {
+        private readonly Guid _user = Guid.NewGuid();
+        public Guid GetJurisdictionId() => jurisdiction;
+        public Guid GetAgencyId() => agency;
+        public Guid GetUserId() => _user;
+        public void SetJurisdictionId(Guid jurisdictionId) => throw new NotSupportedException();
+    }
+
+    private sealed class FixedZone(TimeZoneInfo zone) : IAgencyTimeZoneProvider
+    {
+        public TimeZoneInfo GetTimeZone(Guid agencyId) => zone;
+    }
+}
+
+public sealed class SqliteEvidenceAppendOnlyTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly Scenarios _scenarios;
+
+    public SqliteEvidenceAppendOnlyTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _scenarios = new Scenarios(new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options);
+        using var context = _scenarios.Context();
+        context.Database.EnsureCreated();
+    }
+
+    [Fact] public Task An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns() => _scenarios.An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns();
+    [Fact] public Task The_context_refuses_a_changed_or_deleted_custody_event_and_writes_nothing() => _scenarios.The_context_refuses_a_changed_or_deleted_custody_event_and_writes_nothing();
+    [Fact] public Task The_context_refuses_a_deleted_soft_deleted_or_rewritten_item() => _scenarios.The_context_refuses_a_deleted_soft_deleted_or_rewritten_item();
+    [Fact] public Task Two_acts_on_one_item_at_once_conflict_and_leave_no_gap_or_duplicate_in_the_sequence() => _scenarios.Two_acts_on_one_item_at_once_conflict_and_leave_no_gap_or_duplicate_in_the_sequence();
+    [Fact] public Task A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it() => _scenarios.A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it();
+    [Fact] public Task Another_agency_sees_neither_the_item_nor_its_chain() => _scenarios.Another_agency_sees_neither_the_item_nor_its_chain();
+    [Fact] public Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text() => _scenarios.Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text();
+    [Fact] public Task Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused() => _scenarios.Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused();
+    [Fact] public Task The_tag_and_the_active_item_are_unique_in_the_agency() => _scenarios.The_tag_and_the_active_item_are_unique_in_the_agency();
+
+    public void Dispose() => _connection.Dispose();
+
+    private sealed class Scenarios(DbContextOptions<SqliteTestAppDbContext> options) : EvidenceAppendOnlyScenarios
+    {
+        public AppDbContext Context() => CreateContext();
+        protected override AppDbContext CreateContext() => CreateContext(Tenant);
+        protected override AppDbContext CreateContext(ITenantProvider tenant) => new SqliteTestAppDbContext(options, tenant, new TestDomainEventDispatcher());
+    }
+}
+
+/// <summary>The same on a real PostgreSQL: numeric and date columns, the filtered unique index and the token as PostgreSQL runs them.</summary>
+public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
+{
+    private readonly PostgresTestDatabase? _database;
+    private readonly Scenarios? _scenarios;
+
+    public PostgresEvidenceAppendOnlyTests()
+    {
+        if (PostgresTestServer.ConnectionString is null)
+            return;
+        _database = new PostgresTestDatabase();
+        _scenarios = new Scenarios(_database);
+        using var context = _scenarios.Context();
+        context.Database.EnsureCreated();
+    }
+
+    [PostgresFact] public Task An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns() => _scenarios!.An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns();
+    [PostgresFact] public Task The_context_refuses_a_changed_or_deleted_custody_event_and_writes_nothing() => _scenarios!.The_context_refuses_a_changed_or_deleted_custody_event_and_writes_nothing();
+    [PostgresFact] public Task The_context_refuses_a_deleted_soft_deleted_or_rewritten_item() => _scenarios!.The_context_refuses_a_deleted_soft_deleted_or_rewritten_item();
+    [PostgresFact] public Task Two_acts_on_one_item_at_once_conflict_and_leave_no_gap_or_duplicate_in_the_sequence() => _scenarios!.Two_acts_on_one_item_at_once_conflict_and_leave_no_gap_or_duplicate_in_the_sequence();
+    [PostgresFact] public Task A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it() => _scenarios!.A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it();
+    [PostgresFact] public Task Another_agency_sees_neither_the_item_nor_its_chain() => _scenarios!.Another_agency_sees_neither_the_item_nor_its_chain();
+    [PostgresFact] public Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text() => _scenarios!.Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text();
+    [PostgresFact] public Task Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused() => _scenarios!.Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused();
+    [PostgresFact] public Task The_tag_and_the_active_item_are_unique_in_the_agency() => _scenarios!.The_tag_and_the_active_item_are_unique_in_the_agency();
+
+    public void Dispose() => _database?.Dispose();
+
+    private sealed class Scenarios(PostgresTestDatabase database) : EvidenceAppendOnlyScenarios
+    {
+        public AppDbContext Context() => CreateContext();
+        protected override AppDbContext CreateContext() => CreateContext(Tenant);
+        protected override AppDbContext CreateContext(ITenantProvider tenant) =>
+            new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options, tenant, new TestDomainEventDispatcher());
+    }
+}
