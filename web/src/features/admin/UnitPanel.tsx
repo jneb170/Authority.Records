@@ -163,6 +163,16 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
         </p>
       </section>
     );
+  if (!current && held.length === 0)
+    return (
+      <section className={styles.subsection} aria-labelledby={headingId}>
+        <h3 id={headingId}>Default restriction</h3>
+        <p className={styles.note}>
+          Its records carry no restriction from their creation. Setting one needs the permission for Sensitive or
+          Internal records as well.
+        </p>
+      </section>
+    );
 
   const options = [
     { id: NONE, label: 'No restriction' },

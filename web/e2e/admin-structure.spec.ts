@@ -54,7 +54,7 @@ test('the administrator adds a unit under another, moves it, and deactivates bot
   await addUnit(page, squad);
   const forceItem = topLevel(page).filter({ has: page.getByRole('link', { name: force, exact: true }) });
   await expect(forceItem.getByRole('list').getByRole('link', { name: squad, exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: squad, exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('link', { name: squad, exact: true })).toHaveAttribute('aria-current', 'page');
 
   // Moved to the top, then back under the task force.
   await moveUnder(page, squad, 'The top of the structure');

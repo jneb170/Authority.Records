@@ -148,7 +148,7 @@ function UnitItem({ node, selected }: { node: UnitNode; selected: string | undef
         <Link
           to="/admin/units"
           search={{ unit: u.id }}
-          aria-current={isSelected ? 'true' : undefined}
+          aria-current={isSelected ? 'page' : undefined}
           className={u.isActive ? styles.treeLink : `${styles.treeLink} ${styles.inactive}`}
         >
           {u.name}

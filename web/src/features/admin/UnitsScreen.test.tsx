@@ -37,7 +37,7 @@ vi.mock('@tanstack/react-router', () => ({
     children: ReactNode;
     search: { unit: string };
     className?: string;
-    'aria-current'?: 'true';
+    'aria-current'?: 'page';
   }) => (
     <a href={`/app/admin/units?unit=${search.unit}`} aria-current={current} className={className}>
       {children}
@@ -156,7 +156,7 @@ describe('the units screen', () => {
     vi.setSystemTime(Date.UTC(2026, 11, 10, 3, 0));
     const { container } = show('north');
     expect(await screen.findByRole('heading', { level: 2, name: 'North' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'North' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('link', { name: 'North' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Patrol' })).not.toHaveAttribute('aria-current');
     const members = await screen.findByRole('list', { name: 'Members on Dec 9, 2026' });
     expect(members).toHaveTextContent('Sam Ortiz');
@@ -282,6 +282,14 @@ describe('the units screen', () => {
     show('ia');
     const section = (await screen.findByRole('heading', { name: 'Default restriction' })).closest('section') as HTMLElement;
     expect(section).toHaveTextContent('Only a holder of the permission for Internal records can change or clear that.');
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('offers a holder of record.restrict alone no restriction to set', async () => {
+    mock.permissions = ['admin.org', 'config.read', 'record.restrict'];
+    show('north');
+    const section = (await screen.findByRole('heading', { name: 'Default restriction' })).closest('section') as HTMLElement;
+    expect(section).toHaveTextContent('Setting one needs the permission for Sensitive or Internal records as well.');
     expect(within(section).queryByRole('button')).toBeNull();
   });
 
