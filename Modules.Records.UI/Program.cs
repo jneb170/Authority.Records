@@ -97,6 +97,12 @@ builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOption
     builder.Configuration.GetSection(Shared.Infrastructure.Reports.ReportFactsWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Reports.ReportFactsWorker>();
 
+// NIBRS submissions (roadmap 1.15, D18): builds each month's submission an agency asks for, in system mode, one scope per
+// submission. Here, in the one deployed host, so two processes never build one submission at once.
+builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsSubmissionWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Nibrs.NibrsSubmissionWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsSubmissionWorker>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));

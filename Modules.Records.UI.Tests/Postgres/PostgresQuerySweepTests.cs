@@ -37,6 +37,8 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Nibrs.Submissions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
@@ -561,6 +563,16 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             await SendAsync(AdminEmail, new GetNibrsWorkQueueQuery(status));
             runs++;
         }
+
+        // A month's due counts (roadmap 1.15 PR 4): the incidents' coalesced date range, the report rows not held by the
+        // state and the items awaiting an outcome (owned rows read across submissions), filtered as the queue is. The
+        // demo has no start month, so only the stored statuses count; then one is set, so every count runs.
+        var month = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-1);
+        await SendAsync(AdminEmail, new GetNibrsDueCountsQuery(month.Year, month.Month));
+        await SendAsync(AdminEmail, new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsSubmissionStartMonth,
+            NibrsSettings.StartMonth(new DateOnly(month.Year - 1, 1, 1))));
+        await SendAsync(AdminEmail, new GetNibrsDueCountsQuery(month.Year, month.Month));
+        runs += 2;
 
         foreach (var status in ConstantsOf(typeof(NameDuplicateStatuses)))
         {

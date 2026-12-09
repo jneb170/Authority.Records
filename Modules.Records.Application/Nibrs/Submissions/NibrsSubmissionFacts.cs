@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Nibrs.Submissions;
 
@@ -18,4 +19,22 @@ public static class NibrsSubmissionFacts
             .AnyAsync(s => s.AgencyId == agencyId && s.ReportsCargoTheft
                            && (s.SentAtUtc != null || s.Status == NibrsSubmissionStatus.Preparing || s.Status == NibrsSubmissionStatus.Prepared),
                 cancellationToken);
+
+    /// <summary>
+    /// The agency's reports at the state awaiting their outcome (D16): the written items of a prepared or sent submission
+    /// with no outcome yet. Such a report is left out of later preparations, and 1.2's manual acceptance and deletion refuse
+    /// it (PR 5), until the response or the clerk's outcome on the item decides. A held item was never sent, and a withdrawn
+    /// submission's items are due again. Read with no tracking (an item is an owned row).
+    /// </summary>
+    public static IQueryable<NibrsSubmissionItem> AwaitingOutcome(IApplicationDbContext db, Guid agencyId) =>
+        db.NibrsSubmissions.AsNoTracking()
+            .Where(s => s.AgencyId == agencyId && (s.Status == NibrsSubmissionStatus.Prepared || s.Status == NibrsSubmissionStatus.Sent))
+            .SelectMany(s => s.Items)
+            .Where(i => !i.Held && i.SourceId != null
+                        && (i.Outcome == NibrsSubmissionOutcome.None || i.Outcome == NibrsSubmissionOutcome.Pending));
+
+    /// <summary>Whether the report kept under <paramref name="kind"/> and <paramref name="sourceId"/> awaits its outcome at the state (D16).</summary>
+    public static Task<bool> AwaitsOutcomeAsync(
+        IApplicationDbContext db, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, CancellationToken cancellationToken) =>
+        AwaitingOutcome(db, agencyId).AnyAsync(i => i.SourceKind == kind && i.SourceId == sourceId, cancellationToken);
 }

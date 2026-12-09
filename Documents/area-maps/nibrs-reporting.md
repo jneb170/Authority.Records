@@ -4,7 +4,7 @@
 
 ## What it covers
 
-Roadmap 1.2 (segments, check, report status; done), 1.10N (Property Segment, Texas drug seizure; its two screen PRs not built) and 1.15 (the monthly file: writer and `NibrsSubmission` aggregate built; nothing prepares, sends or serves one yet). Specifications, by heading: `Documents/specs/1.2-nibrs-completion.md`, `Documents/specs/1.10N-nibrs-property-segment.md`, `Documents/specs/1.15-nibrs-submission.md`. Reporting rules: the `nibrs-ucr-reporting` skill.
+Roadmap 1.2 (segments, check, report status; done), 1.10N (Property Segment, Texas drug seizure; its two screen PRs not built) and 1.15 (the monthly file: writer, `NibrsSubmission` aggregate and the month's preparation in the background built; nothing sends or serves one yet, and no command asks for one: PR 4b). Specifications, by heading: `Documents/specs/1.2-nibrs-completion.md`, `Documents/specs/1.10N-nibrs-property-segment.md`, `Documents/specs/1.15-nibrs-submission.md`. Reporting rules: the `nibrs-ucr-reporting` skill.
 
 Flow: record data → `NibrsCheckContext` → `NibrsIncidentCheck.Run` (findings) and `NibrsIncidentReport.Build` (projection) → `NibrsReportFingerprint.Of` → `NibrsReportState` (what the state accepted, kept current by `NibrsReportTracker`) → `INibrsSubmissionWriter` (file lines) → `NibrsSubmission` (a month's batch). The domain part is pure: no database, clock or setting.
 
@@ -61,7 +61,11 @@ Under `Modules.Records.Application/`:
 | `Nibrs/Reports/NibrsReportCommands.cs` | 31-315 | `RecordNibrsAcceptanceCommand`, `OpensProperty` (232), `LoadReadableSourceAsync` (248) | Acceptance against the fingerprint shown; deletion. |
 | `Nibrs/Reports/RecheckNibrsReportsCommand.cs` | 33-146 | `RecheckNibrsReportsCommand`, `NibrsReportRecheck` (71), `ApplyAsync` (94) | **The agency re-check**: rebuilds accepted reports, 50 a page. |
 | `Nibrs/Reports/GetNibrsWorkQueueQuery.cs` | 26-101 | `GetNibrsWorkQueueQuery`, `GetAuditSubject` (46) | The queue: `WhereVisibleTo` and the `nibrs.report` scope. |
-| `Nibrs/Arrestees/NibrsArresteeLoader.cs` | 62-250 | `ForIncidentAsync` (65), `ForRecordAsync` (85) | Apprehensions loaded and classified inside one agency. |
+| `Nibrs/Arrestees/NibrsArresteeLoader.cs` | 62-300 | `ForIncidentAsync` (65), `ForRecordAsync` (85), `ForWindowAsync` (99), `ClassifyAsync` (154) | Apprehensions loaded and classified inside one agency; `ForWindowAsync` every one of a date window, classified without the number checks (1.15 D3 (b)). |
+| `Nibrs/Submissions/NibrsSubmissionPreparation.cs` | 76-730 | `RunAsync` (82), `Run` (237), `FindDueAsync` (249), `Decide` (420), `WriteAsync` (537), `NibrsHoldReasons` (705) | **A month's build** (1.15 PR 4a): D19 re-check, what is due, each report built and held, the file, one save. System mode, pinned to the agency. |
+| `Nibrs/Submissions/NibrsDueReports.cs` | 16-260 | `NibrsDueWindow` (16), `ReportableIncidents` (52), `LatestSentItemsAsync` (141), `ZeroReportConflictAtStateAsync` (185) | D3 as queries, shared by the build and the due counts; D20 over what the state holds. |
+| `Nibrs/Submissions/NibrsSubmissionFacts.cs` | 9-40 | `CargoTheftLockedAsync` (17), `AwaitingOutcome` (29) | D8's lock; D16's reports at the state awaiting an outcome. |
+| `Nibrs/Submissions/GetNibrsDueCountsQuery.cs` | 28-150 | `GetNibrsDueCountsQuery`, `CountGroupBAsync` (105) | Counts before preparing, by query, filtered to the reader as the queue is. |
 | `Nibrs/Arrestees/NibrsArresteeViews.cs` | 88-172 | `CanOpen` (91), `Redact` (126), `Neutral` (159) | An arrestee the reader may not open: sequence number only. |
 | `Abstractions/Permissions.cs` | 197-210 | `NibrsReport` (202), `NibrsSubmit` (210) | `nibrs.submit` is restricted access, agency-wide only. |
 
@@ -69,7 +73,7 @@ Report rows are filtered by `Modules.Records.Application/Common/Extensions/Agenc
 
 ## Entry points
 
-- **MediatR.** Incident segments: `Modules.Records.Application/Incidents/Nibrs/Commands/` (`incident.write`; clearance `incident.clear`). Arrestees: `ArresteeCommands.cs` and `ArresteeQueries.cs` in `Modules.Records.Application/Nibrs/Arrestees/` (the arrest's or citation's own permissions). Reports: the table above (`nibrs.report`). No submission request exists yet (1.15 PRs 4 to 6).
+- **MediatR.** Incident segments: `Modules.Records.Application/Incidents/Nibrs/Commands/` (`incident.write`; clearance `incident.clear`). Arrestees: `ArresteeCommands.cs` and `ArresteeQueries.cs` in `Modules.Records.Application/Nibrs/Arrestees/` (the arrest's or citation's own permissions). Reports: the table above (`nibrs.report`). Submissions: `GetNibrsDueCountsQuery` (`nibrs.report`); the commands come with 1.15 PRs 4b and 5. Background: `Shared.Infrastructure/Nibrs/NibrsSubmissionWorker.cs:34-200` (`NibrsSubmissionWorker`, `RunOnceAsync`), registered in `Modules.Records.UI/Program.cs` beside `ReportFactsWorker`.
 - **HTTP.** `Modules.Records.UI/Api/NibrsApiEndpoints.cs:61-163` (`MapNibrsApi`), `:165-231` (`MapSegments`), `:233-278` (`MapArrestee`), `:457-523` (`WriteAsync`, `SegmentWriteAsync`: writes under the record's lock and version). Routes: `/api/v1/incidents/{id}/nibrs` and below, `/api/v1/arrests/{id}/nibrs`, `/api/v1/citations/{id}/nibrs`, `GET /api/v1/nibrs/code-lists`, `GET /api/v1/nibrs/queue`, `POST /api/v1/nibrs/reports/recheck`. The Texas refusal is a 404 (`Modules.Records.UI/Api/ApiProblems.cs:255-256`).
 - **Classic pages.** `IncidentNibrsSection.razor`, `ArrestNibrsSection.razor`, `NibrsReportStatusPanel.razor` and the two Texas panels in `Modules.Records.UI/Components/`; `Modules.Records.UI/Services/IncidentNibrsService.cs` and its neighbours.
 - **React.** The work queue `web/src/features/nibrs/` (`/nibrs/queue`); the incident editor's section `web/src/features/incidents/nibrs/`.
@@ -92,6 +96,7 @@ Under `Infrastructure.IntegrationTests/`:
 | `Nibrs/NibrsReportStatusFlowTests.cs` | Tracker, queue, acceptance, agencies kept apart, outbox delivery. |
 | `Nibrs/NibrsPropertyFlowTests.cs`, `Nibrs/NibrsPropertyDoneTests.cs` | Property loader, tracker on property and settings, the re-check, 1.10N's done test. |
 | `Nibrs/TexasNibrsFlowTests.cs`, `Review/IncidentReviewNibrsFreezeTests.cs`, `Nibrs/NibrsSubmissionPersistenceTests.cs` | The Texas gate; the freeze under review; the submission's tables. |
+| `Nibrs/NibrsSubmissionPreparationTests.cs`, `Nibrs/NibrsSubmissionWorkerTests.cs` (over `Nibrs/NibrsSubmissionHarness.cs`), `Postgres/PostgresNibrsSubmissionTests.cs` | A month prepared: what is due, each hold, the listings, D16, D19, the zero report, the due counts; the worker with no user, agencies kept apart, a crash rebuilt; the volume test. |
 
 Elsewhere: `Modules.Records.Application.Tests/Nibrs/`, `Modules.Records.UI.Tests/Api/NibrsApiTests.cs` (every route), `Modules.Records.UI.Tests/Nibrs/` (classic components).
 
@@ -122,4 +127,5 @@ Read with the saved diff when it touches anything above. Each item names what en
 - [ ] **Events and stored reasons carry no report value.** `NibrsSubmissionTests.No_submission_event_carries_a_value_from_a_report`; a stored or audited reason is `NibrsNotReported.Neutral`.
 - [ ] **Frozen with the report under review**, the Texas addendum included. `IncidentReviewNibrsFreezeTests.A_pending_reports_texas_addendum_is_frozen` and its neighbours.
 - [ ] **Permissions and settings.** `NibrsSubmissionSettingsAndPermissionTests.Nibrs_submit_is_held_agency_wide_only_because_it_acts_on_the_whole_submission`; every request carries `RequiresPermission` and `Audited` and names its record ([audit and access](audit-access.md)).
+- [ ] **A month's preparation is complete, the agency's, and names nothing it holds back.** It reads every record in system mode, pinned to the submission's agency: `NibrsSubmissionWorkerTests.The_worker_builds_with_no_user_and_carries_restricted_juvenile_and_sealed_records`, `NibrsSubmissionWorkerTests.Another_agencys_records_never_enter_a_submission`. A report at the state is never sent again before its outcome (D16): `NibrsSubmissionPreparationTests.A_report_at_the_state_waits_for_its_outcome_and_a_rejected_unchanged_one_is_listed_until_added`. The approval hold follows the agency's policy and never holds a voided incident's delete: `NibrsSubmissionPreparationTests.Approval_holds_a_report_while_the_agency_requires_it_and_never_a_voided_incidents_delete`. Dates are the agency's days: `NibrsSubmissionPreparationTests.The_month_and_the_start_month_are_the_agencys_days_not_utcs`. A stored hold reason or failure is a fixed text (`NibrsHoldReasons`, `NibrsSubmissionWorker.FailedReason`) or the writer's refusal, never a value.
 - [ ] **The demo still passes the rules.** `DemoPropertyNibrsTests`.

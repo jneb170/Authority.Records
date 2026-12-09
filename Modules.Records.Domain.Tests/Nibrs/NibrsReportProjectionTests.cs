@@ -449,6 +449,23 @@ public sealed class NibrsReportProjectionTests
         Assert.Null(NibrsReportJson.TryRead("not json"));
     }
 
+    [Fact]
+    public void A_report_kept_under_another_projection_version_is_read_only_by_the_any_version_reader()
+    {
+        var (incident, context) = Assault();
+        var json = NibrsReportJson.Serialize(NibrsIncidentReport.Build(incident, context));
+        var at = json.IndexOf($"\"Version\":{NibrsReportProjection.ProjectionVersion}", StringComparison.Ordinal);
+        var older = json[..at] + "\"Version\":0" + json[(at + $"\"Version\":{NibrsReportProjection.ProjectionVersion}".Length)..];
+
+        // Never compared as this version's (D13: "resubmit it whole"), but its shape is read for what a version leaves alone.
+        Assert.Equal(0, NibrsReportJson.VersionOf(older));
+        Assert.Null(NibrsReportJson.TryRead(older));
+        var read = Assert.IsType<NibrsIncidentReport>(NibrsReportJson.TryReadAnyVersion(older));
+        Assert.Equal(incident.Offenses.Count, read.Offenses.Count);
+        Assert.Null(NibrsReportJson.TryReadAnyVersion(""));
+        Assert.Null(NibrsReportJson.TryReadAnyVersion("not json"));
+    }
+
     // ---------------------------------------------------------------------
     // The Property Segment (roadmap 1.10N, D11 and D13)
     // ---------------------------------------------------------------------
