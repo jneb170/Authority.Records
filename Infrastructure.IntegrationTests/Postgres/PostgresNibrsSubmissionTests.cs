@@ -131,6 +131,59 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task On_PostgreSQL_two_prepares_at_once_leave_one_and_a_prepared_one_is_replaced_until_its_file_is_downloaded()
+    {
+        await SettingsAsync();
+        await RobberyAsync("26-PG0101", Month.AddDays(2));
+
+        // D20 up front: the month has an incident, so no zero report; refused whole, nothing saved.
+        Assert.Equal((null, "nibrs.submission.zero-report-not-allowed"), await TryPrepareAsync(zeroReport: true));
+
+        // Two at once: the filtered unique index (or the agency's running number) refuses the second, as in progress.
+        var both = await Task.WhenAll(TryPrepareAsync(), TryPrepareAsync());
+        var first = Assert.Single(both, r => r.Id is not null).Id!.Value;
+        Assert.Equal("nibrs.submission.in-progress", Assert.Single(both, r => r.Id is null).Refusal);
+        await using (var db = Database.CreateAppContext())
+        {
+            var result = await NibrsSubmissionPreparation.RunAsync(db, Database.TenantId, first, NullLogger.Instance, CancellationToken.None);
+            Assert.Equal(NibrsPreparationOutcome.Prepared, result.Outcome);
+        }
+
+        // D17: prepared and never downloaded, it is replaced in one save (the discard ordered before the insert the index
+        // would otherwise refuse).
+        var second = (await TryPrepareAsync()).Id!.Value;
+        await using (var db = Database.CreateAppContext())
+        {
+            var statuses = await db.NibrsSubmissions.AsNoTracking().OrderBy(s => s.Sequence).Select(s => s.Status).ToListAsync();
+            Assert.Equal([NibrsSubmissionStatus.Discarded, NibrsSubmissionStatus.Preparing], statuses);
+            Assert.Equal(NibrsPreparationOutcome.Prepared,
+                (await NibrsSubmissionPreparation.RunAsync(db, Database.TenantId, second, NullLogger.Instance, CancellationToken.None)).Outcome);
+        }
+        await using (var db = Database.CreateAppContext())
+        {
+            (await db.NibrsSubmissions.SingleAsync(s => s.Id == second)).RecordFileDownloaded(DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((null, "nibrs.submission.unsent-file-downloaded"), await TryPrepareAsync());
+    }
+
+    /// <summary>Prepare's handler, as the pipeline would call it for the agency's records clerk: its id, or its refusal's code.</summary>
+    private async Task<(Guid? Id, string? Refusal)> TryPrepareAsync(bool zeroReport = false)
+    {
+        await using var db = Database.CreateAppContext();
+        var handler = new PrepareNibrsSubmissionHandler(
+            db, new Common.TestTenantProvider(Database.TenantId, Database.AgencyId), new UserModificationContext(_user));
+        try
+        {
+            return (await handler.Handle(new PrepareNibrsSubmissionCommand(Month.Year, Month.Month, zeroReport), CancellationToken.None), null);
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException refused)
+        {
+            return (null, refused.Code);
+        }
+    }
+
+    [PostgresFact]
     public async Task On_PostgreSQL_a_month_of_five_thousand_incidents_is_prepared_within_its_budget()
     {
         await SettingsAsync();
