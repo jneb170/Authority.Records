@@ -357,6 +357,8 @@ Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contr
 | [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 2 to 9 |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 
+Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.12 packet does.
+
 ### 1.13 Organization index
 
 Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` and the location screen with 1.12: run one of the two items at a time, or accept the re-applies the packets name.
