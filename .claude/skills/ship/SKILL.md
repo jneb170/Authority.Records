@@ -61,7 +61,8 @@ be installed, say so in the PR description and rely on CI, but do not claim test
 changed, runs only the test projects and classes filed under those files, and adds the
 PostgreSQL tests (through `scripts/test-postgres.sh`) when persistence, migrations or
 entity configurations changed. `--dry-run` prints its plan; `--postgres` adds the
-PostgreSQL tests when a query changed. It selects by name, so it is not proof. Run the
+PostgreSQL tests when a query changed. A filter that selects no test fails the run. It
+selects by name, so it is not proof. Run the
 full suite, with PostgreSQL (`scripts/test-affected.py --full`), once before the push that
 opens or readies the PR, and again only if a later fix touches more than one project.
 

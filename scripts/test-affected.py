@@ -23,16 +23,21 @@ How a changed file is mapped:
   project's helper (no [Fact], [Theory] or attribute named like them in it) runs that whole
   project, and so does any test project that compiles the file as a link.
 * A source file gives areas: the folders under its project that name one, deepest first
-  (Incidents/Nibrs gives Nibrs, then Incident), then the areas its file name holds
+  (Incidents/Nibrs gives Nibrs, then Incident), then every area its file name holds
   (IncidentClosedEvent, ArrestConfiguration). Each test project that builds on the file's project
   runs the tests whose name holds the first of those it has tests filed under. A file that names
-  no area (AppDbContext, a pipeline behavior) runs those projects whole.
+  no area (AppDbContext), and anything every request passes through (a pipeline behavior, a
+  middleware), runs those projects whole.
 * RecordsApi.cs, where each area registers its routes, is read by its changed lines: when every
-  one names an area (api.MapAuditApi();) those areas run, with the OpenAPI snapshot test.
+  one is a registration (api.MapAuditApi();) those areas run, with the OpenAPI snapshot test;
+  any other changed line runs the UI tests whole.
 * A change under Shared.Infrastructure/Persistence (the contexts, entity configurations,
-  migrations), or to anything named for PostgreSQL, also runs the Postgres test folders, and the
-  run goes through scripts/test-postgres.sh so they are not skipped. --postgres forces that (a
-  changed query), --no-postgres leaves it out.
+  migrations), or to anything named for PostgreSQL, also runs the Postgres test folders, the
+  PostgreSQL tests filed elsewhere and the integration tests' Persistence folder (the migration
+  set against the model), and the run goes through scripts/test-postgres.sh so they are not
+  skipped. --postgres forces that (a changed query), --no-postgres leaves it out.
+* A data file outside the projects (Documents/charges.tx.json, a .tsv, a spreadsheet) runs the
+  projects whose code or tests name it, whole.
 * A project file, or a file of a source project that is not code (a code table, seed data, a
   setting), runs the test projects that build on it whole; the solution, global.json or a
   Directory.*.props runs everything.
@@ -76,6 +81,18 @@ DEPENDENTS = {
 # The test projects with a Postgres folder (tests that need a real PostgreSQL).
 POSTGRES_PROJECTS = [INTEGRATION_TESTS, UI_TESTS]
 POSTGRES_FILTER = ".Postgres."
+# With a persistence change: the tests of the model and its migration set, which run on SQLite too.
+PERSISTENCE_FILTER = (INTEGRATION_TESTS, ".Persistence.")
+POSTGRES_ATTRIBUTE = re.compile(r"\[\s*Postgres(?:Fact|Theory)\b")
+
+# Files outside the projects that code or tests may read: looked up by name in the .cs and .csproj files.
+DATA_EXTENSIONS = {".json", ".tsv", ".csv", ".xls", ".xlsx", ".xml", ".png", ".jpg", ".pdf", ".sql"}
+
+# Folders whose files every request passes through: never narrowed to an area their name happens to hold.
+CROSS_CUTTING_FOLDERS = {"behaviors", "middleware"}
+
+# A registry line that is one area's own: api.MapAuditApi();
+REGISTRATION = re.compile(r"^\w+\.Map(\w+)\(\);$")
 
 SOURCE_EXTENSIONS = {".cs", ".razor", ".cshtml"}
 
@@ -153,6 +170,8 @@ class Plan:
     full_reason: str = ""
     postgres: bool = False
     postgres_reason: str = ""
+    # The filter terms added only because PostgreSQL is in the run, by project, so --no-postgres can take them out.
+    postgres_terms: dict[str, list[str]] = field(default_factory=dict)
     selections: dict[str, Selection] = field(default_factory=dict)
     script_tests: bool = False
     left_out: list[str] = field(default_factory=list)
@@ -222,6 +241,28 @@ class Repository:
                     names.add(singular(child.name))
         return {n for n in names if len(n) >= MIN_AREA_LENGTH}
 
+    def postgres_classes(self, project: str) -> list[str]:
+        """The classes with PostgreSQL tests that are not in a Postgres folder (the folder is selected by its name)."""
+        found: list[str] = []
+        for name in self._test_files.get(project, []):
+            if "Postgres/" in name:
+                continue
+            try:
+                text = (self.root / project / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if POSTGRES_ATTRIBUTE.search(text):
+                found += [c for c in CLASS_DECLARATION.findall(text) if c not in found]
+        return found
+
+    def readers(self, relative_path: str) -> list[str]:
+        """The projects with a .cs or .csproj file that names this file (a seed file, a code table, a shared fixture)."""
+        name = PurePosixPath(relative_path).name
+        done = subprocess.run(["git", "grep", "-l", "-F", name, "--", "*.cs", "*.csproj"],
+                              cwd=self.root, capture_output=True, text=True, check=False)
+        tops = {line.split("/", 1)[0] for line in done.stdout.splitlines() if "/" in line}
+        return sorted(t for t in tops if t in DEPENDENTS or t in TEST_PROJECTS)
+
     def holds(self, project: str, term: str) -> bool:
         """True when a test file's path in the project holds the term (a folder or a class named for it)."""
         return any(term in path for path in self._test_files.get(project, []))
@@ -242,28 +283,42 @@ class Repository:
 
 def areas_in(text: str, areas: set[str]) -> list[str]:
     """The areas a name or a line holds, longest first, without those that are only part of a longer one it holds."""
-    held = sorted((a for a in areas if a in text), key=len, reverse=True)
+    # Sorted by name as well as length: a set's own order changes from one run to the next.
+    held = sorted((a for a in areas if a in text), key=lambda a: (-len(a), a))
     return [a for i, a in enumerate(held) if not any(a in longer for longer in held[:i])]
 
 
-def areas_of(path: PurePosixPath, areas: set[str]) -> list[str]:
-    """The areas a source file may belong to, most specific first: its folders from the deepest up, then its own name."""
-    found: list[str] = []
-    for folder in reversed(path.parts[1:-1]):
+def area_groups(path: PurePosixPath, areas: set[str]) -> list[list[str]]:
+    """
+    The areas a source file may belong to, most specific first: each folder that names one, from the deepest up, then
+    together every area its own name holds (EvidenceStorageLocation is Evidence's and Location's). Empty for a file every
+    request passes through.
+    """
+    folders = path.parts[1:-1]
+    if any(folder.lower() in CROSS_CUTTING_FOLDERS for folder in folders):
+        return []
+    groups: list[list[str]] = []
+    for folder in reversed(folders):
         name = singular(folder)
-        if folder.lower() not in GENERIC_FOLDERS and len(name) >= MIN_AREA_LENGTH and name not in found:
-            found.append(name)
-    found += [a for a in areas_in(path.name.rsplit(".", 1)[0], areas) if a not in found]
-    return found
+        if folder.lower() not in GENERIC_FOLDERS and len(name) >= MIN_AREA_LENGTH and [name] not in groups:
+            groups.append([name])
+    named = areas_in(path.name.rsplit(".", 1)[0], areas)
+    if named:
+        groups.append(named)
+    return groups
 
 
 def registry_areas(changed_lines: list[str] | None, areas: set[str]) -> list[str] | None:
-    """The areas a registry's changed lines name, or None when a line names none (the change is not one area's)."""
+    """
+    The areas a registry's changed lines register, or None when a line is anything but one area's registration
+    (wiring that every route shares, a comment): the change is then not one area's.
+    """
     if not changed_lines:
         return None
     found: list[str] = []
     for line in changed_lines:
-        named = areas_in(line, areas)
+        registration = REGISTRATION.match(line)
+        named = areas_in(registration.group(1), areas) if registration else []
         if not named:
             return None
         found += [a for a in named if a not in found]
@@ -330,10 +385,10 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
                 candidates = [named] if named else []
                 extra = REGISTRIES[raw]
             else:
-                candidates = [[a] for a in areas_of(path, repository.areas)] if path.suffix in SOURCE_EXTENSIONS else []
+                candidates = area_groups(path, repository.areas) if path.suffix in SOURCE_EXTENSIONS else []
                 extra = []
             for project in DEPENDENTS[top]:
-                # The most specific area the project has tests filed under; for a registry, every area its lines name.
+                # The most specific areas the project has tests filed under; for a registry, every area its lines name.
                 chosen = next((held for group in candidates if (held := [a for a in group if repository.holds(project, a)])), None)
                 if chosen:
                     for term in [*chosen, *extra]:
@@ -342,7 +397,7 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
                     plan.selection(project).run_whole(
                         f"{raw} (a file the code or the tests read)" if path.suffix not in SOURCE_EXTENSIONS
                         else f"{raw} (no test there is filed under its area)" if candidates
-                        else f"{raw} (names no area the tests are filed under)")
+                        else f"{raw} (names no one area: every test may depend on it)")
             continue
 
         if raw == "web/openapi/v1.json":
@@ -351,14 +406,30 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
         if raw.startswith("scripts/ci/") or raw == "scripts/test-affected.py":
             plan.script_tests = True
             continue
-        plan.left_out.append(raw)
+        readers = repository.readers(raw) if path.suffix.lower() in DATA_EXTENSIONS else []
+        for reader in readers:
+            for project in DEPENDENTS.get(reader, [reader]):
+                plan.selection(project).run_whole(f"{raw} (read by {reader})")
+        if not readers:
+            plan.left_out.append(raw)
 
     if plan.full:
         plan.postgres, plan.postgres_reason = True, plan.postgres_reason or plan.full_reason
     if plan.postgres:
-        for project in POSTGRES_PROJECTS:
-            plan.selection(project).add_term(POSTGRES_FILTER)
+        add_postgres(plan, repository)
     return plan
+
+
+def add_postgres(plan: Plan, repository: Repository) -> None:
+    """Adds what a persistence change runs beyond its areas: the Postgres folders, PostgreSQL tests filed elsewhere, the model's own tests."""
+    for project in POSTGRES_PROJECTS:
+        terms = [POSTGRES_FILTER, *(f".{name}" for name in repository.postgres_classes(project))]
+        if project == PERSISTENCE_FILTER[0]:
+            terms.append(PERSISTENCE_FILTER[1])
+        for term in terms:
+            if term not in plan.selection(project).terms:
+                plan.selection(project).add_term(term)
+                plan.postgres_terms.setdefault(project, []).append(term)
 
 
 def git(*args: str) -> str:
@@ -466,19 +537,18 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     changed = changed_files(args.base, args.head)
-    plan = build_plan(changed, Repository(ROOT), lambda path: changed_lines(args.base, args.head, path))
+    repository = Repository(ROOT)
+    plan = build_plan(changed, repository, lambda path: changed_lines(args.base, args.head, path))
     if args.full:
         plan.full, plan.full_reason, plan.postgres = True, "--full", True
         plan.postgres_reason = plan.postgres_reason or "--full"
     if args.postgres and not plan.postgres:
         plan.postgres, plan.postgres_reason = True, "--postgres"
-        for project in POSTGRES_PROJECTS:
-            plan.selection(project).add_term(POSTGRES_FILTER)
+        add_postgres(plan, repository)
     if args.no_postgres:
         plan.postgres = False
-        for selection in plan.selections.values():
-            if POSTGRES_FILTER in selection.terms:
-                selection.terms.remove(POSTGRES_FILTER)
+        for project, terms in plan.postgres_terms.items():
+            plan.selections[project].terms = [t for t in plan.selections[project].terms if t not in terms]
 
     print(describe(plan, changed))
     runs = commands(plan, args.dotnet_args)

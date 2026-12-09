@@ -36,7 +36,7 @@ namespace Authority.Records.Testing;
 /// teach this class their shape. Numbers are matched as written, so a fragment spelt as
 /// <c>1.234e3</c> is not caught.
 /// </para>
-/// <para>Also compiled into Modules.Records.Domain.Tests (a linked file).</para>
+/// <para>Also compiled into Modules.Records.Domain.Tests and Modules.Records.UI.Tests (a linked file in each).</para>
 /// </summary>
 public static class IdentifierLeakAssert
 {

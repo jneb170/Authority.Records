@@ -53,6 +53,13 @@ class Repo(ta.Repository):
         path = pathlib.PurePosixPath(relative_path)
         return self.CLASSES.get(path.name, [ta.class_name(path)])
 
+    def postgres_classes(self, project: str) -> list[str]:
+        return ["NibrsSubmissionPersistenceTests"] if project == ta.INTEGRATION_TESTS else []
+
+    def readers(self, relative_path: str) -> list[str]:
+        return {"Documents/charges.tx.json": [ta.INTEGRATION_TESTS, "Modules.Records.UI"],
+                "web/src/features/release/spanMergeCases.json": [ta.DOMAIN_TESTS]}.get(relative_path, [])
+
 
 def plan(*paths, lines=None, status="M"):
     return ta.build_plan([(status, p) for p in paths], Repo(), lambda path: (lines or {}).get(path))
@@ -104,7 +111,7 @@ class TestFilesTests(unittest.TestCase):
     def test_a_postgres_test_runs_with_postgresql(self):
         p = plan("Infrastructure.IntegrationTests/Postgres/PostgresBehaviorTests.cs")
         self.assertTrue(p.postgres)
-        self.assertEqual("FullyQualifiedName~.PostgresBehaviorTests|FullyQualifiedName~.Postgres.", filters(p)[ta.INTEGRATION_TESTS])
+        self.assertEqual("FullyQualifiedName~.PostgresBehaviorTests|FullyQualifiedName~.Postgres.|FullyQualifiedName~.NibrsSubmissionPersistenceTests|FullyQualifiedName~.Persistence.", filters(p)[ta.INTEGRATION_TESTS])
         self.assertEqual("FullyQualifiedName~.Postgres.", filters(p)[ta.UI_TESTS])
 
 
@@ -131,9 +138,26 @@ class SourceFilesTests(unittest.TestCase):
         p = plan("Modules.Records.Domain/DomainEvents/IncidentClosedEvent.cs",
                  "Shared.Infrastructure/Persistence/Configurations/ArrestConfiguration.cs")
         self.assertEqual("FullyQualifiedName~Incident", filters(p)[ta.DOMAIN_TESTS])
-        self.assertEqual("FullyQualifiedName~Incident|FullyQualifiedName~Arrest|FullyQualifiedName~.Postgres.",
+        self.assertEqual("FullyQualifiedName~Incident|FullyQualifiedName~Arrest|FullyQualifiedName~.Postgres.|FullyQualifiedName~.NibrsSubmissionPersistenceTests|FullyQualifiedName~.Persistence.",
                          filters(p)[ta.INTEGRATION_TESTS])
+        self.assertIsNone(filters(p)[ta.UI_TESTS])  # nothing there is filed under Arrest: whole
         self.assertTrue(p.postgres)
+
+    def test_a_name_that_holds_two_areas_runs_both_whatever_order_a_set_gives_them(self):
+        areas = {"Evidence", "Location", "Incident", "Arrest"}
+        self.assertEqual(["Evidence", "Location"], ta.areas_in("EvidenceStorageLocation", areas))
+        self.assertEqual(["Incident", "Arrest"], ta.areas_in("IncidentArrestLink", areas))
+        self.assertEqual([["Incident", "Arrest"]],
+                         ta.area_groups(pathlib.PurePosixPath("Modules.Records.Domain/Entities/IncidentArrestLink.cs"), areas))
+        p = plan("Modules.Records.Domain/Entities/IncidentArrestLink.cs")
+        self.assertEqual("FullyQualifiedName~Incident|FullyQualifiedName~Arrest", filters(p)[ta.INTEGRATION_TESTS])
+
+    def test_what_every_request_passes_through_is_never_narrowed_to_an_area_in_its_name(self):
+        for path in ["Modules.Records.Application/Common/Behaviors/AuditBehavior.cs",
+                     "Modules.Records.UI/Middleware/DemoRateLimitMiddleware.cs"]:
+            self.assertTrue(all(s.whole for s in plan(path).selections.values()), path)
+        self.assertEqual({ta.API_TESTS: None, ta.APPLICATION_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None},
+                         filters(plan("Modules.Records.Application/Common/Behaviors/AuditBehavior.cs")))
 
     def test_a_folder_named_as_a_plural_selects_the_singular(self):
         self.assertEqual("Incident", ta.singular("Incidents"))
@@ -169,9 +193,12 @@ class SourceFilesTests(unittest.TestCase):
         runs = ta.commands(p, [])
         self.assertTrue(all(run[0] == "scripts/test-postgres.sh" for run in runs))
 
-    def test_a_migration_is_persistence(self):
+    def test_a_migration_is_persistence_and_runs_the_models_own_tests(self):
         p = plan("Shared.Infrastructure/Persistence/Migrations/Postgres/20261209_AddDrugSeizure.cs")
         self.assertTrue(p.postgres)
+        chosen = filters(p)[ta.INTEGRATION_TESTS]
+        for term in [".Persistence.", ".Postgres.", ".NibrsSubmissionPersistenceTests"]:
+            self.assertIn(f"FullyQualifiedName~{term}", chosen)
 
     def test_a_source_project_file_runs_what_builds_on_it(self):
         p = plan("Shared.Infrastructure/Shared.Infrastructure.csproj")
@@ -190,9 +217,13 @@ class RegistryTests(unittest.TestCase):
         p = plan(self.REGISTRY, lines={self.REGISTRY: ["api.MapAuditApi();"]})
         self.assertEqual({ta.UI_TESTS: "FullyQualifiedName~Audit|FullyQualifiedName~OpenApi"}, filters(p))
 
-    def test_a_registry_line_that_names_no_area_runs_the_project_whole(self):
-        p = plan(self.REGISTRY, lines={self.REGISTRY: ["api.MapAuditApi();", "services.AddScoped<ITenantProvider>();"]})
-        self.assertEqual({ta.UI_TESTS: None}, filters(p))
+    def test_a_registry_line_that_is_not_a_registration_runs_the_project_whole(self):
+        # Each holds an area's name (Name, Audit, Incident) without being that area's registration.
+        for line in ["services.AddScoped<ITenantProvider>();", "services.AddScoped<IUserNameLookup>(sp => IsApi(sp));",
+                     "// MapAuditApi comes after the status routes", "var incidents = api.MapGroup(\"/incidents\");",
+                     "api.MapHealthChecks();"]:
+            p = plan(self.REGISTRY, lines={self.REGISTRY: ["api.MapAuditApi();", line]})
+            self.assertEqual({ta.UI_TESTS: None}, filters(p), line)
 
     def test_a_registry_with_no_lines_read_runs_the_project_whole(self):
         self.assertEqual({ta.UI_TESTS: None}, filters(plan(self.REGISTRY)))
@@ -205,6 +236,14 @@ class OtherFilesTests(unittest.TestCase):
         self.assertEqual([], ta.commands(p, []))
         self.assertEqual(4, len(p.left_out))
         self.assertIn("web/ changed", ta.describe(p, []))
+
+    def test_a_data_file_outside_the_projects_runs_the_projects_that_name_it(self):
+        p = plan("Documents/charges.tx.json")
+        self.assertEqual({ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))  # the tests, and what builds on the UI
+        self.assertEqual([], p.left_out)
+        self.assertEqual({ta.DOMAIN_TESTS: None}, filters(plan("web/src/features/release/spanMergeCases.json")))
+        unread = plan("web/package.json")
+        self.assertEqual(({}, ["web/package.json"]), (filters(unread), unread.left_out))
 
     def test_the_openapi_snapshot_runs_its_test(self):
         self.assertEqual({ta.UI_TESTS: "FullyQualifiedName~OpenApi"}, filters(plan("web/openapi/v1.json")))
@@ -290,6 +329,17 @@ class RealTreeTests(unittest.TestCase):
         self.assertEqual(set().union(*built_on.values()) - set(ta.TEST_PROJECTS), set(ta.DEPENDENTS))
 
 
+class RealDataFileTests(unittest.TestCase):
+    def test_the_texas_charge_seed_is_read_by_the_integration_tests_and_the_ui(self):
+        readers = ta.Repository(ROOT).readers("Documents/charges.tx.json")
+        self.assertIn(ta.INTEGRATION_TESTS, readers)
+        self.assertIn("Modules.Records.UI", readers)
+
+    def test_postgresql_tests_outside_a_postgres_folder_are_found(self):
+        self.assertIn("NibrsSubmissionPersistenceTests", ta.Repository(ROOT).postgres_classes(ta.INTEGRATION_TESTS))
+        self.assertNotIn("PostgresBehaviorTests", ta.Repository(ROOT).postgres_classes(ta.INTEGRATION_TESTS))
+
+
 class GitTests(unittest.TestCase):
     """changed_files and changed_lines against a repository made for the test."""
 
@@ -345,6 +395,34 @@ class GitTests(unittest.TestCase):
         self.commit("on master")
         self.git("checkout", "-q", "work")
         self.assertNotIn("elsewhere.cs", [name for _, name in ta.changed_files("master", None)])
+
+    def plan_printed(self, *flags):
+        printed, before = __import__("io").StringIO(), sys.stdout
+        sys.stdout = printed
+        try:
+            code = ta.main(["--dry-run", "--base", "master", *flags])
+        finally:
+            sys.stdout = before
+        return code, printed.getvalue()
+
+    def test_the_postgres_flags_add_and_remove_the_postgresql_run(self):
+        code, plain = self.plan_printed()
+        self.assertEqual((0, False), (code, "test-postgres.sh" in plain))
+        _, forced = self.plan_printed("--postgres")
+        self.assertIn("scripts/test-postgres.sh ./Infrastructure.IntegrationTests", forced)
+        self.assertIn("FullyQualifiedName~.Postgres.", forced)
+
+        (self.root / "Shared.Infrastructure/Persistence").mkdir(parents=True)
+        self.write("Shared.Infrastructure/Persistence/AppDbContext.cs", "x\n")
+        _, persistence = self.plan_printed()
+        self.assertIn("scripts/test-postgres.sh ./Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj --no-build", persistence)
+        _, without = self.plan_printed("--no-postgres")
+        self.assertNotIn("test-postgres.sh", without)
+        self.assertIn("dotnet test ./Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj --no-build", without)
+
+    def test_full_runs_the_solution_through_postgresql_and_passes_arguments_on(self):
+        _, printed = self.plan_printed("--full", "--", "--logger", "trx")
+        self.assertIn("$ scripts/test-postgres.sh ./Authority.Records.sln --no-build -c Release --logger trx", printed)
 
     def test_a_files_changed_lines_leave_out_blank_ones_and_headers(self):
         self.assertEqual(["api.MapAuditApi();"], ta.changed_lines("master", None, "registry.cs"))
