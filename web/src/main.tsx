@@ -56,6 +56,12 @@ sessionEvents.connect({
     queryClient.clear();
     window.location.assign('/app/');
   },
+  onAgencyChanged: () => {
+    // Likewise for the agency left (classic B0, D16): its records, settings, time zone and permissions all go. /app/, not
+    // the current address, because the record on screen belongs to the agency left.
+    queryClient.clear();
+    window.location.assign('/app/');
+  },
 });
 
 // A page restored from the back/forward cache may show records from before a sign-out: clear and re-check.

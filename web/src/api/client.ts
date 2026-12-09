@@ -1,6 +1,7 @@
 // The one HTTP client for /api/v1, typed from the committed OpenAPI snapshot (web/openapi/v1.json → schema.gen.ts).
 // Same origin, the Identity cookie (HttpOnly) does the authentication; this file adds the antiforgery header on
-// unsafe methods and turns every error into an ApiProblem. Session-wide reactions (expired session, second factor
+// unsafe methods, states on every request the agency the page loaded for (X-Active-Agency), and turns every error into
+// an ApiProblem. Session-wide reactions (expired session, second factor
 // required) are in auth/sessionEvents.ts; lock refusals go to locks/lockEvents.ts, for the lock a screen edits under.
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.gen';
@@ -40,11 +41,27 @@ export async function antiforgeryToken(): Promise<{ header: string; token: strin
   return pending;
 }
 
+/** The header the page's agency travels in (Modules.Records.UI/Api/ApiActiveAgencyFilter.cs). */
+export const activeAgencyHeader = 'X-Active-Agency';
+
+/**
+ * The agency this page loaded for, stated on every request (classic B0, D12): an assertion the server checks against the
+ * session, never a choice. A request sent after another tab moved the session elsewhere is refused (409
+ * `agency-changed`) rather than run in an agency the screen does not show. Empty until /auth/me has answered, and for a
+ * user in no agency. For the requests that bypass the client too (the lock release while the page unloads).
+ */
+export function activeAgencyHeaders(): Record<string, string> {
+  const agencyId = sessionEvents.currentAgencyId;
+  return agencyId ? { [activeAgencyHeader]: agencyId } : {};
+}
+
 /** True for a record's lock route (`/api/v1/{records}/{id}/lock`), not its renew or take-over sub-routes. */
 const isLockRoute = (url: string) => new URL(url, window.location.origin).pathname.endsWith('/lock');
 
 const middleware: Middleware = {
   async onRequest({ request }) {
+    // Read when the request is built, so the replay after an `antiforgery` refusal still states the page's agency.
+    for (const [name, value] of Object.entries(activeAgencyHeaders())) request.headers.set(name, value);
     if (unsafeMethods.has(request.method)) {
       // Not sent on a record lock that has been taken over (locks/lockEvents.ts): throws the lock's refusal instead.
       await lockEvents.confirmBeforeWrite(request.url);

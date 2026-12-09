@@ -14,8 +14,9 @@ export const sessionQuery = queryOptions({
   queryFn: async (): Promise<CurrentUser | null> => {
     try {
       const me = await unwrap(() => api.GET('/api/v1/auth/me'));
-      // A different user than this page loaded for: the page restarts (sessionEvents), so keep nothing of theirs here.
-      if (!sessionEvents.setUser(me.userId)) return null;
+      // A different user, or another agency, than this page loaded for: the page restarts (sessionEvents), so keep
+      // nothing of theirs here.
+      if (!sessionEvents.setUser(me.userId, me.agencyId ?? null)) return null;
       return me;
     } catch (error) {
       if (error instanceof ApiProblem && error.status === 401) {
@@ -65,7 +66,7 @@ function startSession(queryClient: QueryClient, user: CurrentUser) {
   forgetAntiforgeryToken();
   queryClient.clear();
   queryClient.setQueryData(sessionQuery.queryKey, user);
-  sessionEvents.announceSignedIn(user.userId);
+  sessionEvents.announceSignedIn(user.userId, user.agencyId ?? null);
 }
 
 export async function signIn(queryClient: QueryClient, email: string, password: string): Promise<SignInStep> {
