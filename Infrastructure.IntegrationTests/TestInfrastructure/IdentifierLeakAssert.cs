@@ -17,7 +17,8 @@ namespace Authority.Records.Testing;
 /// out, because no identifier can be one. GUIDs (dashed or compact, such as the one in a mugshot
 /// URL) and timestamps inside a longer string are blanked before the rest of it is checked, when
 /// no letter or digit touches them; a string that holds JSON (an audit payload, an outbox message)
-/// is walked in turn.
+/// is walked in turn. A W3C trace id (<c>00-</c>, 32 hex digits, 16 more, a two-digit flag: the <c>traceId</c> of a
+/// problem-details answer) is left out and blanked the same way, since its span id is random hex of no other shape here.
 /// </para>
 /// <para>
 /// A string that is wholly an audit identifier token (roadmap 1.4 PR 5b: <c>idt-</c>, eight letters naming its key, a
@@ -43,14 +44,19 @@ public static class IdentifierLeakAssert
     private const string GuidPattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{32}";
     private const string TimestampPattern = @"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?";
 
+    // Activity.Id in the W3C format, which ApiProblems writes as a problem's traceId. Before the GUID pattern in the
+    // alternation below, so the whole of it is blanked and not only its 32-digit trace id.
+    private const string TraceIdPattern = "00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}";
+
     private static readonly Regex WholeTimestamp = new($"^{TimestampPattern}$", RegexOptions.CultureInvariant);
+    private static readonly Regex WholeTraceId = new($@"^{TraceIdPattern}\z", RegexOptions.CultureInvariant);
 
     // Kept here rather than read from AuditIdentifierTokens: this file is linked into a test project that does not
     // reference the Application layer. AuditIdentifierTokenTests checks the two agree.
     private static readonly Regex WholeIdentifierToken = new(
         @"^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}\z", RegexOptions.CultureInvariant);
     private static readonly Regex EmbeddedIdOrTimestamp = new(
-        $@"(?<![0-9A-Za-z])(?:{GuidPattern}|{TimestampPattern})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
+        $@"(?<![0-9A-Za-z])(?:{TraceIdPattern}|{GuidPattern}|{TimestampPattern})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The forms a Social Security number can leak in: as written, its nine digits, its last four
@@ -155,6 +161,7 @@ public static class IdentifierLeakAssert
 
     private static bool IsWholeGuidOrTimestamp(string value) =>
         WholeIdentifierToken.IsMatch(value) ||
+        WholeTraceId.IsMatch(value) ||
         Guid.TryParseExact(value, "D", out _) ||
         Guid.TryParseExact(value, "N", out _) ||
         IsBase64OfSixteenBytes(value) ||

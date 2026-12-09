@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -211,7 +212,8 @@ public sealed class AccessAuditFlowTests : IDisposable
         Assert.All(reads, r => Assert.Contains(managerSees.Items, item => item.Id == r.Id));
         Assert.Contains(nameof(AuditKind.AuditRead), managerSees.AvailableActionTypes);
         // Free text typed into the log's search is never kept.
-        Assert.All(reads, r => Assert.DoesNotContain("6789", r.Payload));
+        // Not a bare DoesNotContain: the criteria hold the user id searched for, a random GUID (it failed on "…5d-6789-4f…").
+        Assert.All(reads, r => IdentifierLeakAssert.NotInJson(r.Payload, "6789"));
     }
 
     [Fact]

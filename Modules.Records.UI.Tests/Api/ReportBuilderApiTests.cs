@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -157,7 +158,8 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
             var read = await reader.GetAsync($"/api/v1/reports/saved/{byOfficer}");
             var text = await read.Content.ReadAsStringAsync();
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
-            Assert.DoesNotContain("4471", text);
+            // Not a bare DoesNotContain: the report's timestamps, ids and row version hold four given digits now and then.
+            IdentifierLeakAssert.NotInJson(text, "4471");
             var filters = JsonDocument.Parse(text).RootElement.GetProperty("definition").GetProperty("filters").EnumerateArray().ToList();
             Assert.Empty(filters.Single(f => f.GetProperty("field").GetString() == "officer").GetProperty("values").EnumerateArray());
             Assert.Equal(["8"], filters.Single(f => f.GetProperty("field").GetString() == "hour").GetProperty("values").EnumerateArray().Select(v => v.GetString()));
@@ -174,7 +176,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         // Its run is refused, naming the permission and none of the values.
         var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/reports/saved/{byOfficer}/run", ThisYear), HttpStatusCode.Forbidden);
         Assert.Equal(Permissions.ReportsOfficer, refused.GetProperty("permission").GetString());
-        Assert.DoesNotContain("4471", refused.GetRawText());
+        IdentifierLeakAssert.NotInJson(refused.GetRawText(), "4471"); // its traceId is random hex
 
         // The supervisor holds reports.officer: the values, nothing withheld, and a run whose captions name no officer.
         var own = await JsonAsync(await supervisor.GetAsync($"/api/v1/reports/saved/{byOfficer}"));
@@ -395,7 +397,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         var refused = await Problem.ReadAsync(await officer.GetAsync("/api/v1/reports/officers"), HttpStatusCode.Forbidden);
         Assert.Equal("report-needs-permission", Problem.Code(refused));
         Assert.Equal(Permissions.ReportsOfficer, refused.GetProperty("permission").GetString());
-        Assert.DoesNotContain("4471", refused.ToString());
+        IdentifierLeakAssert.NotInJson(refused.GetRawText(), "4471"); // its traceId is random hex
         var denied = Assert.Single(await host.AuditRowsForAsync(officerAccount.UserId), r => r.RequestName == "GetReportOfficersQuery");
         Assert.NotEqual(AuditOutcomes.Succeeded, denied.Outcome);
         Assert.Empty(await NamedAsync(denied));

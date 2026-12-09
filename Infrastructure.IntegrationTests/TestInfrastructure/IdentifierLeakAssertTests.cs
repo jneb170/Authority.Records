@@ -31,6 +31,8 @@ public sealed class IdentifierLeakAssertTests
               "PhotoUrl": "/mugshots/00001234000040008000212551234000",
               "StorageKey": "a1b2c3d4000040008000000000000212/00001234000040008000212551234000.jpg",
               "RowVersion": "AAAA212AAAA1234AAAAAAA==",
+              "traceId": "00-12340212551234000000000000001234-2125512340001234-00",
+              "Detail": "Not found (trace 00-00001234000040008000212551234000-0212123400001234-01).",
               "Score": 60
             }
             """;
@@ -38,6 +40,8 @@ public sealed class IdentifierLeakAssertTests
         IdentifierLeakAssert.NotInJson(json, Ssn);
         IdentifierLeakAssert.NotInText(
             "Event { Id = 00001234-0212-4000-8000-212551234000, At = 2026-11-26T21:21:12.1234567Z }", Ssn);
+        IdentifierLeakAssert.NotInText(
+            """{"title":"Not found","status":404,"traceId":"00-12340212551234000000000000001234-2125512340001234-00"}""", Ssn);
     }
 
     /// <summary>
@@ -84,6 +88,8 @@ public sealed class IdentifierLeakAssertTests
     [InlineData("""{ "ByNumber": { "212551234": true } }""")] // a property name
     [InlineData("""[{ "Evidence": [{ "Description": "x" }, { "Description": "ends 1234" }] }]""")] // deep in an array
     [InlineData("""{ "Payload": "{ not json 1234" }""")] // a string that only looks like JSON
+    [InlineData("""{ "traceId": "00-1234" }""")] // not the shape of a trace id
+    [InlineData("""{ "traceId": "00-12340212551234000000000000001234-2125512340001234-00-1234" }""")] // one with more after it
     public void APlantedSsnOrFragment_IsCaught(string json) =>
         Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson(json, Ssn));
 

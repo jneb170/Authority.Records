@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Text.Json;
@@ -1380,7 +1381,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.True(property.GetProperty("withheld").GetBoolean());
         Assert.Equal(JsonValueKind.Null, property.GetProperty("segments").ValueKind);
         Assert.Equal(JsonValueKind.Null, property.GetProperty("drugPriority").ValueKind);
-        Assert.DoesNotContain("1200", text);
+        IdentifierLeakAssert.NotInJson(text, "1200"); // not a bare DoesNotContain: the view's ids and timestamps are random
         // The officer's answer is incident data, not withheld.
         var answer = Assert.Single((await NibrsAsync(analyst, id)).GetProperty("offenses").EnumerateArray());
         Assert.Equal("8", answer.GetProperty("propertyLoss").GetString());

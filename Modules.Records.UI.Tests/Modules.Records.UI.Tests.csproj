@@ -27,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One leak check for every test project that asserts an identifier is absent. -->
+    <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\IdentifierLeakAssert.cs" Link="TestInfrastructure\IdentifierLeakAssert.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="Authorization/PageRolesBaseline.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
