@@ -73,6 +73,9 @@
     {
         if (!_rendered) return;
         if (_failedAt is { } failed && _shownView == IsSuperView && Time.GetUtcNow() - failed < RetryAfterFailure) return;
+        // Nothing held for this view and agency (the reader switched agency): the count shown was another agency's.
+        if (Status.Current(IsSuperView) is null)
+            _alerts = 0;
         AuditStatusView? status;
         try
         {

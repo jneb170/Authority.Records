@@ -327,7 +327,8 @@
 
     private async Task OnDetailsToggledAsync()
     {
-        if (!ShowsSettings || _settingsRequested) return;
+        if (!ShowsSettings || _settingsRequested && _settingsError is null) return;
+        // Once, or again after a read that failed (the section closed and opened again).
         _settingsRequested = true;
         await LoadSettingsAsync();
     }

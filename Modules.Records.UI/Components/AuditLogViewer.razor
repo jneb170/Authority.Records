@@ -158,7 +158,7 @@
             <div class="row g-2 mt-1">
                 <div class="col-sm-6 col-lg-2">
                     <label for="@($"{_uid}-outcome")" class="form-label mb-1">Outcome</label>
-                    <select id="@($"{_uid}-outcome")" class="form-select form-select-sm" @bind="_outcome">
+                    <select id="@($"{_uid}-outcome")" class="form-select form-select-sm" @bind="_outcome" @bind:after="OnOutcomeChanged">
                         <option value="">All</option>
                         @foreach (var outcome in AuditLogSearchRequestValidator.Outcomes)
                         {
@@ -449,7 +449,8 @@ else if (_result is not null)
                         <dd class="col-sm-9">@entry.AggregateId</dd>
                     </dl>
 
-                    @if (!string.IsNullOrEmpty(entry.Payload))
+                    @* The query empties these already; the page does not rely on it. *@
+                    @if (!string.IsNullOrEmpty(entry.Payload) && !entry.RecordRestricted && !entry.VictimPseudonymWithheld)
                     {
                         <h4 class="h6">@PayloadLabel(entry.Category)</h4>
                         <pre class="small mb-0 audit-log-modal-payload" tabindex="0">@Indented(entry.Payload)</pre>
@@ -589,6 +590,17 @@ else if (_result is not null)
     {
         _identifier = string.Empty;
         if (!string.IsNullOrEmpty(_identifierKind) && _category == AuditLogCategoryFilters.Changes)
+        {
+            _category = string.Empty;
+            OnCategoryChanged();
+        }
+    }
+
+    // A change row records a change that was saved, so it always succeeded; a refused or failed attempt is an access entry
+    // (a refused change is a Command entry). Any other outcome shows every kind unless another is chosen.
+    private void OnOutcomeChanged()
+    {
+        if (!string.IsNullOrEmpty(_outcome) && _outcome != AuditOutcomes.Succeeded && _category == AuditLogCategoryFilters.Changes)
         {
             _category = string.Empty;
             OnCategoryChanged();

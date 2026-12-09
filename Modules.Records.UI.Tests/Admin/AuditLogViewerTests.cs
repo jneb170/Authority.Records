@@ -114,6 +114,21 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void Choosing_an_outcome_a_change_never_has_shows_every_kind_of_entry()
+    {
+        var viewer = Render();
+
+        viewer.Find("select[id$='-outcome']").Change(AuditOutcomes.Succeeded);
+        Assert.Equal(AuditLogCategoryFilters.Changes, viewer.Find("select[id$='-category']").GetAttribute("value"));
+
+        viewer.Find("select[id$='-outcome']").Change(AuditOutcomes.Denied);
+        viewer.FindAll("button").First(b => b.TextContent == "Search").Click();
+
+        Assert.Null(LastSearch().Category);
+        Assert.Equal(AuditOutcomes.Denied, LastSearch().Outcome);
+    }
+
+    [Fact]
     public void A_request_id_that_is_not_one_is_refused_on_the_page()
     {
         var viewer = Render();
@@ -160,7 +175,8 @@ public sealed class AuditLogViewerTests : IDisposable
     [Fact]
     public void The_detail_of_a_restricted_entry_shows_no_payload()
     {
-        _entries = [Entry(restricted: true)];
+        // The query empties it; were one sent anyway, the page still would not show it.
+        _entries = [Entry(restricted: true) with { Payload = """{"VictimName":"Alma"}""" }];
         var viewer = Render();
 
         viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
@@ -495,6 +511,27 @@ public sealed class AuditLogViewerTests : IDisposable
         viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
 
         Assert.Single(_sender.SentOf<GetAuditSettingsQuery>());
+    }
+
+    [Fact]
+    public void A_settings_read_that_failed_is_tried_again_when_the_section_opens_again()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        var fail = true;
+        _commands = request => request is GetAuditSettingsQuery
+            ? fail ? throw new AuditUnavailableException(new InvalidOperationException("audit store down")) : Settings()
+            : throw new NotSupportedException(request.GetType().Name);
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-details")));
+
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+        Assert.Contains("The audit settings could not be read.", viewer.Markup);
+
+        fail = false;
+        viewer.Find(".audit-integrity-details").TriggerEvent("ontoggle", new EventArgs());
+
+        viewer.WaitForAssertion(() => Assert.NotEmpty(viewer.FindAll(".audit-integrity-settings")));
+        Assert.Equal(2, _sender.SentOf<GetAuditSettingsQuery>().Count());
     }
 
     [Fact]
