@@ -329,6 +329,97 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
+    /// <summary>Test arrangement only: makes <paramref name="userId"/> a member of <paramref name="agencyId"/> as well.</summary>
+    public async Task AddMembershipAsync(Guid userId, Guid agencyId)
+    {
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        accounts.UserAgencies.Add(ApplicationUserAgency.Create(userId.ToString(), agencyId));
+        await accounts.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Test arrangement only: takes <paramref name="agencyId"/> from <paramref name="userId"/>'s memberships straight in the
+    /// database, without the security stamp the user administration rotates, so the session lives on and only the
+    /// request's own check of its agencies can notice (classic B0, D4, D5).
+    /// </summary>
+    public async Task RemoveMembershipAsync(Guid userId, Guid agencyId)
+    {
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        var user = userId.ToString();
+        await accounts.UserAgencies.Where(m => m.UserId == user && m.AgencyId == agencyId).ExecuteDeleteAsync();
+    }
+
+    /// <summary>Test arrangement only: deactivates or reactivates an agency, as the Super pages do.</summary>
+    public async Task SetAgencyActiveAsync(Guid agencyId, bool active)
+    {
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        var agency = await accounts.Agencies.SingleAsync(a => a.Id == agencyId);
+        agency.SetActive(active);
+        await accounts.SaveChangesAsync();
+    }
+
+    /// <summary>Test check only: <paramref name="userId"/>'s session rows, oldest first.</summary>
+    public async Task<List<UserSession>> SessionsOfAsync(Guid userId)
+    {
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        var user = userId.ToString();
+        return await accounts.UserSessions.AsNoTracking().Where(s => s.UserId == user).OrderBy(s => s.SignedInUtc).ToListAsync();
+    }
+
+    /// <summary>
+    /// Test arrangement only: writes a session's stored agency straight to the database (classic B0, D5), then drops this
+    /// process's copy of the session, as any write through the store does, so the next request reads the row.
+    /// </summary>
+    public async Task SetStoredActiveAgencyAsync(string sessionId, Guid? agencyId)
+    {
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        await accounts.UserSessions.Where(s => s.Id == sessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, agencyId));
+        await ForgetCachedSessionAsync(sessionId);
+    }
+
+    /// <summary>
+    /// Test arrangement only: drops this process's cached copy of a session (<see cref="SessionStore.CacheLifetime"/>), by a
+    /// write through the store that changes nothing (a reset of an agency no row holds).
+    /// </summary>
+    public async Task ForgetCachedSessionAsync(string sessionId)
+    {
+        var store = Services.GetRequiredService<ISessionStore>();
+        Assert.False(await store.ClearActiveAgencyAsync(sessionId, "nobody", Guid.NewGuid()));
+    }
+
+    /// <summary>Test check only: every audit row about <paramref name="userId"/>'s doings, any agency or none, oldest first.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsOfAsync(Guid userId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
+                .Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
+    }
+
+    /// <summary>Test check only: the agency that owns a record, read past every filter; null when there is no such row.</summary>
+    public async Task<Guid?> RecordAgencyAsync(string table, Guid id)
+    {
+        Assert.Contains(table, new[] { "Incidents", "Arrests", "Citations", "Cases" });
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT AgencyId FROM {table} WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        return await command.ExecuteScalarAsync() is string agency ? Guid.Parse(agency) : null;
+    }
+
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
     {
@@ -921,6 +1012,17 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     public Task<HttpResponseMessage> PutAsync(string url, object body) => SendAsync(HttpMethod.Put, url, body);
 
     public Task<HttpResponseMessage> DeleteAsync(string url) => SendAsync(HttpMethod.Delete, url, null);
+
+    /// <summary>
+    /// Has every later request state <paramref name="agencyId"/> in <c>X-Active-Agency</c> (classic B0, D12), as the React
+    /// app states the agency its page loaded for; null states none, as before.
+    /// </summary>
+    public void StateAgency(Guid? agencyId)
+    {
+        Http.DefaultRequestHeaders.Remove(Modules.Records.UI.Api.ApiActiveAgencyFilter.HeaderName);
+        if (agencyId is { } agency)
+            Http.DefaultRequestHeaders.Add(Modules.Records.UI.Api.ApiActiveAgencyFilter.HeaderName, agency.ToString());
+    }
 
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, object? body, bool withToken = true)
     {

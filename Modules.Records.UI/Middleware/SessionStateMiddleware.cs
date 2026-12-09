@@ -39,7 +39,7 @@ public sealed class SessionStateMiddleware(RequestDelegate next)
             }
             else if (await agencies.ResolveAsync(context.User, session, "SessionState") is { } active)
             {
-                context.Features.Set(active);
+                context.Features.Set<ActiveAgencyFeature>(active);
             }
         }
 

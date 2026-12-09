@@ -498,6 +498,127 @@ public sealed class UserSessionTests : IDisposable
         Assert.Empty(await RowsAsync());
     }
 
+    [Fact]
+    public async Task A_sessions_agency_is_stored_only_on_its_own_open_row_and_the_stores_copy_follows_at_once()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        var other = await CreateUserAsync("clerk@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var sid = SessionOf(Cookie())!;
+        var agency = Guid.Parse("3f1e2d4c-5b6a-4987-a6b5-c4d3e2f1a0b9");
+        Assert.Null((await _store.FindAsync(sid))!.ActiveAgencyId); // now in this process's copy
+
+        // Classic B0, D6: one conditional update of the open row of that user, and the cached copy goes with it.
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency));
+        Assert.Equal(agency, (await _store.FindAsync(sid))!.ActiveAgencyId);
+        Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
+
+        // Another account's session id moves nothing (D7, case 7), nor does an empty agency.
+        Assert.False(await _store.SetActiveAgencyAsync(sid, other.Id, Guid.NewGuid()));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.Empty));
+        Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
+
+        // A reset (D5) happens once, and only while the row still holds the stale value.
+        Assert.False(await _store.ClearActiveAgencyAsync(sid, user.Id, Guid.NewGuid()));
+        Assert.False(await _store.ClearActiveAgencyAsync(sid, other.Id, agency));
+        Assert.True(await _store.ClearActiveAgencyAsync(sid, user.Id, agency));
+        Assert.False(await _store.ClearActiveAgencyAsync(sid, user.Id, agency));
+        Assert.Null((await _store.FindAsync(sid))!.ActiveAgencyId);
+
+        // An ended session cannot be switched or reset.
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency));
+        Assert.True(await _store.EndAsync(sid, SessionEndReasons.SignOut));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.NewGuid()));
+        Assert.False(await _store.ClearActiveAgencyAsync(sid, user.Id, agency));
+        Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
+    }
+
+    [Fact]
+    public async Task A_new_session_starts_in_no_chosen_agency_and_the_state_says_where_it_may_work()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        var inactive = Guid.NewGuid();
+        var elsewhere = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        await AddAgenciesAsync(user,
+            (user.AgencyId, user.JurisdictionId, "home Police", true),
+            (member, user.JurisdictionId, "Bay Police", true),
+            (inactive, user.JurisdictionId, "Aspen Police", false),
+            (elsewhere, Guid.NewGuid(), "Apex Police", true));
+        await PasswordSignInAsync("officer@example.com");
+
+        var state = (await _store.FindAsync(SessionOf(Cookie())!))!;
+        Assert.Null(state.ActiveAgencyId);
+        Assert.Equal(user.AgencyId, state.HomeAgencyId);
+        // Active and in the account's jurisdiction, by name ignoring case; the timer still counts every agency (1.5 D8).
+        Assert.Equal([member, user.AgencyId], state.UsableAgencies.Select(a => a.Id));
+        Assert.Equal(new[] { user.AgencyId, member, inactive, elsewhere }.Order(), state.AgencyIds.Order());
+        Assert.Equal(user.AgencyId, ActiveAgency.Resolve(state));
+    }
+
+    [Fact]
+    public async Task A_switch_that_cannot_be_recorded_in_both_agencies_leaves_the_session_where_it_was()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        var other = Guid.NewGuid();
+        await AddAgenciesAsync(user, (user.AgencyId, user.JurisdictionId, "Home Police", true), (other, user.JurisdictionId, "Bay Police", true));
+        await PasswordSignInAsync("officer@example.com");
+        var principal = Cookie()!;
+        var sid = SessionOf(principal)!;
+        using var scope = CreateRequestScope(principal);
+        var switcher = scope.ServiceProvider.GetRequiredService<ActiveAgencySwitcher>();
+        var current = await switcher.ResolveAsync(principal, (await _store.FindAsync(sid))!, "Test");
+        Assert.Equal(user.AgencyId, current!.AgencyId);
+        _audit.Clear();
+
+        // The row in the agency entered fails after the one in the agency left was written: nothing moves (D8).
+        _audit.Fail = e => e.ActionType == AuthenticationActions.ActiveAgencyChanged && e.AgencyId == other
+            ? new InvalidOperationException("database is locked")
+            : null;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => switcher.SwitchAsync(principal, current, other, CancellationToken.None));
+        Assert.Null((await RowAsync(sid)).ActiveAgencyId);
+
+        _audit.Fail = null;
+        _audit.Clear();
+        var result = await switcher.SwitchAsync(principal, current, other, CancellationToken.None);
+        Assert.Equal(ActiveAgencySwitchOutcome.Switched, result.Outcome);
+        Assert.Equal(other, (await RowAsync(sid)).ActiveAgencyId);
+        Assert.Equal(new[] { user.AgencyId, other }.Order(), _audit.Entries.Select(e => e.AgencyId!.Value).Order());
+        Assert.All(_audit.Entries, e => Assert.Equal(sid, e.SessionId));
+
+        // Ending the session's membership of the agency it is in sends the next request home, with one row (D5).
+        _audit.Clear();
+        using (var accounts = _provider.CreateScope())
+        {
+            var db = accounts.ServiceProvider.GetRequiredService<AuthDbContext>();
+            await db.UserAgencies.Where(m => m.AgencyId == other).ExecuteDeleteAsync();
+        }
+        Assert.False(await _store.ClearActiveAgencyAsync(sid, user.Id, Guid.NewGuid())); // drops the cached copy
+        var state = (await _store.FindAsync(sid))!;
+        Assert.Equal(user.AgencyId, (await switcher.ResolveAsync(principal, state, "Test"))!.AgencyId);
+        Assert.Equal(user.AgencyId, (await switcher.ResolveAsync(principal, state, "Test"))!.AgencyId); // the same stale read again
+        Assert.Null((await RowAsync(sid)).ActiveAgencyId);
+        var reset = Assert.Single(_audit.Entries);
+        Assert.Equal(AuthenticationActions.ActiveAgencyReset, reset.ActionType);
+        Assert.Equal(user.AgencyId, reset.AgencyId);
+    }
+
+    /// <summary>The accounts database's agencies, and <paramref name="user"/>'s memberships of each but its own.</summary>
+    private async Task AddAgenciesAsync(ApplicationUser user, params (Guid Id, Guid Jurisdiction, string Name, bool Active)[] agencies)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        foreach (var (id, jurisdiction, name, active) in agencies)
+        {
+            var agency = Shared.Infrastructure.Identity.Agency.CreateWithId(id, jurisdiction, name, name[..3].ToUpperInvariant());
+            agency.SetActive(active);
+            db.Agencies.Add(agency);
+            if (id != user.AgencyId)
+                db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, id));
+        }
+        await db.SaveChangesAsync();
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     private static string? SessionOf(ClaimsPrincipal? principal) => principal?.FindFirst(AuditClaims.SessionId)?.Value;

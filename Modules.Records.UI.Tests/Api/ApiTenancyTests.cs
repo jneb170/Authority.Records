@@ -51,3 +51,77 @@ public sealed class ApiTenancyTests
         }
     }
 }
+
+/// <summary>
+/// Classic B0, case 12: every signed-in request, under /api or not, gets the agency its session works in
+/// (<see cref="ActiveAgencyFeature"/>) from <see cref="Modules.Records.UI.Middleware.SessionStateMiddleware"/>, the one place that answers it;
+/// a Super user's and an anonymous request get none, so the providers that need one throw rather than guess.
+/// </summary>
+public sealed class SessionAgencyOnEveryRequestTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Theory]
+    [InlineData("/api/v1/incidents")]
+    [InlineData("/api/v1/auth/me")]
+    [InlineData("/incidents/10000")]
+    [InlineData("/_blazor")]
+    [InlineData("/cases/filings/packet.pdf")]
+    public async Task Every_signed_in_request_carries_the_agency_its_session_works_in(string path)
+    {
+        var home = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        await host.EnsureAgencyAsync(home, name: "Harbor Police", code: "HAR");
+        await host.EnsureAgencyAsync(other, name: "Orchard Police", code: "ORC");
+        var account = await host.CreateUserAsync(Modules.Records.Application.Abstractions.RoleNames.Officer, home);
+        await host.AddMembershipAsync(account.UserId, other);
+        using var client = await host.SignedInAsync(account);
+        await ApiRecords.JsonAsync(await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = other }));
+
+        var seen = await FeatureSeenAsync(account, path);
+
+        Assert.NotNull(seen);
+        Assert.Equal(other, seen.AgencyId);
+        Assert.Equal(new[] { home, other }.Order(), seen.Agencies.Select(a => a.Id).Order());
+    }
+
+    [Fact]
+    public async Task A_super_users_request_and_an_anonymous_one_carry_none()
+    {
+        var super = await host.CreateUserAsync(Modules.Records.Application.Abstractions.RoleNames.Super, Guid.Empty);
+        using var client = await host.SignedInAsync(super);
+
+        Assert.Null(await FeatureSeenAsync(super, "/api/v1/auth/me"));
+        Assert.Null(await FeatureSeenAsync(null, "/api/v1/auth/me"));
+    }
+
+    /// <summary>
+    /// Runs the host's own session middleware on a request of <paramref name="account"/>'s latest session (its principal as
+    /// the cookie carries it), and answers the agency the rest of the pipeline would see.
+    /// </summary>
+    private async Task<ActiveAgencyFeature?> FeatureSeenAsync(TestAccount? account, string path)
+    {
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var http = new DefaultHttpContext { RequestServices = services };
+        http.Request.Path = path;
+        if (account is not null)
+        {
+            var users = services.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(account.UserId.ToString()))!;
+            var principal = await services.GetRequiredService<Microsoft.AspNetCore.Identity.IUserClaimsPrincipalFactory<ApplicationUser>>()
+                .CreateAsync(user);
+            var sessionId = (await host.SessionsOfAsync(account.UserId)).Last().Id;
+            ((System.Security.Claims.ClaimsIdentity)principal.Identity!).AddClaim(
+                new System.Security.Claims.Claim(Modules.Records.Application.Abstractions.Audit.AuditClaims.SessionId, sessionId));
+            http.User = principal;
+        }
+
+        ActiveAgencyFeature? seen = null;
+        var middleware = new Modules.Records.UI.Middleware.SessionStateMiddleware(context =>
+        {
+            seen = context.Features.Get<ActiveAgencyFeature>();
+            return Task.CompletedTask;
+        });
+        await middleware.InvokeAsync(http, services.GetRequiredService<SessionValidator>(), services.GetRequiredService<ActiveAgencySwitcher>());
+        return seen;
+    }
+}
