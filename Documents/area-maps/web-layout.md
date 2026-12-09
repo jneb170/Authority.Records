@@ -1,0 +1,129 @@
+# Area map: web layout
+
+**Checked at `153d1c8ed996377e580dbe67deada1f2c055675e` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen. The checker reads `.ts`, `.tsx`, `.js` and `.yml` rows; the stylesheet rows were checked by hand.
+
+## What it covers
+
+The parts of the React app (`web/`, served at `/app/`) that every screen shares, and the checks that run on them: the frame and navigation, the route tree, the shared components, the design tokens and density, the record-lock banner, the axe crawl and the Playwright setup. Roadmap 1.23 (field-usable layout on tablets and phones) changes exactly these; specification `Documents/specs/1.23-field-usable-layout.md`, whose `## Progress` ticks only PR 1, so **no 1.23 build PR is merged**: this is the shell before the item. Conventions: the `frontend-conventions` skill (`.claude/skills/frontend-conventions/SKILL.md`) and its reference `references/forms-locks-shortcuts.md`; the reasons behind them: `Documents/specs/frontend-shell.md`. Not here: a feature folder's own screens (each has its specification, `Documents/specs/web-incidents.md` and its siblings), server data and the API client, sign-in and the session.
+
+Flow: `web/src/main.tsx` → `router.tsx` → `signedInRoute` → `AppShell` → `AppFrame` (sidebar, header, `main`) → a feature's screen, built from `web/src/components/` and styled only with the tokens of `web/src/theme/tokens.css`.
+
+## Key types
+
+The frame, navigation and routes, under `web/src/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `layout/AppFrame.tsx` | 5-76 | `AppFrameProps` (5), `NavDrawer` (22), `useCloseNavDrawer` (25), `AppFrame` (27), `navOpen` (28) | Skip link, `nav` (the sidebar), header with the Menu button, banners, `main`. The drawer is the same `nav` shown by a class: **no focus move, no Escape, the page behind stays reachable**. |
+| `layout/AppFrame.tsx` | 78-103 | `focusMain` (79), `NavSectionList` (96) | The skip link focuses `main`; a titled list of navigation links. |
+| `layout/AppShell.tsx` | 18-120 | `AppShell` (18), `SignedInShell` (25), `CommandPalette` (87) | The signed-in layout: fills the frame's `nav` and `header`, the demo and maintenance banners. |
+| `layout/AppShell.tsx` | 122-168 | `AppNavLink` (122), `Preferences` (139), `setDensity` (164) | A navigation link that closes the drawer; the Theme and Density selects, inside the navigation. Density offers Standard, Touch (`comfortable`), Compact. |
+| `layout/navigation.tsx` | 43-226 | `NavEntry` (43), `navigation` (65), `isCurrentScreen` (203), `visibleNavigation` (211), `entryAllowed` (221) | Every menu entry with its permissions: `to` for a React route, `href` for a classic page. |
+| `layout/CommandPalette.tsx` | 15-152 | `CommandPalette` (15), `ModalOverlay` (43), `PaletteBody` (54) | Ctrl+K and the header's "Go to…" button; a modal dialog whose overlay scrolls. Choices: `layout/commandPalette.ts` (`PaletteItem`, `byNumberTypes`). |
+| `layout/shortcuts.ts` | 9-68 | `ShortcutAction` (9), `matchesBinding` (12), `leftToControl` (31), `useShortcuts` (39), `showBinding` (68) | The four hotkeys (New, Modify, Save, Release) from the agency's or the user's bindings. `layout/containHotkeys.ts` (`useContainHotkeys`) keeps them out of a subform. |
+| `layout/focusHeading.ts` | 8-45 | `requestHeadingFocus` (8), `takePendingHeadingFocus` (19), `claimFocus` (30), `focusHeadingAfterNavigation` (43) | Focus goes to the page's `h1` after a navigation; a screen that focuses something itself claims it. Used by `layout/useFocusOnNavigate.ts`. |
+| `routes/base.tsx` | 14-76 | `RouterContext` (14), `rootRoute` (18), `signInRoute` (32), `signedInRoute` (43) | Root, sign-in and the signed-in parent every area hangs from. |
+| `router.tsx` | 45-84 | `routeTree` (45), `incidentRoutes` (49) | One line per area; 17 areas. |
+
+Shared components, under `web/src/components/` (each with its `.module.css` beside it):
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `DataTable.tsx` | 9-44 | `DataColumn` (9), `phone` (22), `TableSort` (27), `DataTableProps` (32), `rowHref` (39) | A column: header, cell, sort key, and how it shows in the phone card (`title`, `badge`, `detail`, `hidden`). **No width.** |
+| `DataTable.tsx` | 46-145 | `DataTable` (46), `phoneSort` (67), `Table` (81), `Row` (121), `cellLabel` (133) | React Aria table; a "Sort by" select and a visible label per cell, both shown only by the stylesheet's 40 rem query. |
+| `fields.tsx` | 22-124 | `FieldChrome` (22), `FieldLabel` (34), `TextFieldProps` (50), `autoComplete` (61), `TextField` (73) | Label, description, error; `type` is text, search, date, datetime-local, email or password. **No `inputMode`, `enterKeyHint`, `autoCapitalize`.** |
+| `fields.tsx` | 126-237 | `SelectFieldProps` (126), `SelectField` (135), `CheckboxFieldProps` (181), `CheckboxField` (202) | React Aria select (with its hidden native select, clipped to 1 px) and checkbox. |
+| `form.tsx` | 19-153 | `fieldId` (19), `applyServerErrors` (26), `ErrorSummary` (59), `focusTarget` (101), `FormTextField` (124), `Form` (147) | Server errors onto fields; the summary that links to each field and focuses it. |
+| `Button.tsx` | 5-23 | `ButtonVariant` (5), `ButtonProps` (7), `Button` (14) | The one button. Height from `--control-height`. |
+| `PageHeader.tsx` | 7-43 | `PageHeaderProps` (7), `eyebrow` (10), `PageHeader` (23) | The one `h1`, the breadcrumb above it (`eyebrow`), actions. |
+| `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |
+| `Tabs.tsx` | 9-67 | `TabItem` (9), `TabsProps` (21), `Tabs` (30) | A tab list over one panel; wraps. |
+| `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm. `FormDialog.tsx` (`FormDialog`) shares its stylesheet. **No maximum height, no scrolling body.** |
+| `SearchComboBox.tsx` | 15-143 | `SearchComboBoxProps` (15), `SearchComboBox` (51) | Search-as-you-type picker; under `LocationPicker.tsx`, `ChargePicker.tsx`. `NewLocationDialog.tsx` (`NewLocationDialog`) is the picker's create dialog. |
+| `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
+| `NarrativesSection.tsx` | 153-271 | `NarrativesSectionProps` (153), `NarrativesSection` (169) | The narratives of a report, arrest or citation: the largest shared component (1,065 lines), with its own editors and guard. |
+
+Locks, theme and the reference screen, under `web/src/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `locks/LockBanner.tsx` | 15-235 | `LockBannerProps` (15), `LockBanner` (73), `banner` (221), `actions` (229) | The lock state above the form. Edit mode is a `role="group"` named "Editing": the clock, Release, Save. **In the page flow, before the form, not sticky.** |
+| `locks/LockBanner.tsx` | 355-420 | `bar` (361), `TakenOverNotice` (394) | Read mode: who holds the lock, Modify. |
+| `locks/useRecordLock.ts` | 21-136 | `LockRoutes` (21), `LockMode` (46), `RecordLockState` (51), `isTransient` (105), `useRecordLock` (136) | Acquire, renew, release, lapse; a request that cannot reach the server leaves edit mode as it is. |
+| `theme/preferences.ts` | 5-71 | `ThemeChoice` (5), `DensityChoice` (6), `direction` (9), `applyPreferences` (37), `setDensity` (56), `usePreferences` (67) | Theme and density in `localStorage`, written to `data-theme` and `data-density` on the root; Standard removes `data-density`. |
+| `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
+| `features/incidents/IncidentScreen.tsx` | 117-135 | `IncidentScreen` (117), `IncidentEditor` (133) | The reference screen. |
+| `features/incidents/IncidentScreen.tsx` | 406-610 | `useShortcuts` (406), `LockBanner` (536), `ErrorSummary` (591), `layout` (599), `Form` (601) | Hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 602-870 | `card` (602), `cardTitle` (603), `anchorTarget` (700), `aside` (863) | Thirteen `h2` sections as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+
+Stylesheets (ranges by hand):
+
+| File | Lines | What it holds |
+|---|---|---|
+| `web/src/theme/tokens.css` | 18-45 | The root tokens: spacing, type sizes, `--sidebar-width` 15 rem, `--header-height` 3.5 rem, `--touch-target` 2.75 rem, `--control-height` 2.5 rem, `--row-height` 3 rem. |
+| `web/src/theme/tokens.css` | 49-78 | The Night shift direction (the one shipped): `--body-size` 0.875 rem, `--control-height` 2.25 rem, `--row-height` 2.5 rem. Its colours: 80-169. |
+| `web/src/theme/tokens.css` | 419-432 | Density: `comfortable` sets control, row and target to 3 rem; `compact` to 2 rem, 2.25 rem and 2 rem. After the directions, so it wins. |
+| `web/src/theme/global.css` | 1-94 | Base element styles, the focus ring (58), `.sr-only` (75), reduced motion (87). No scroll padding. |
+| `web/src/layout/AppFrame.module.css` | 1-35, 123-145, 238-287 | The grid, the sticky sidebar and header, the Menu button, `main`; the 52 rem query that turns the sidebar into the drawer (246). |
+| `web/src/components/DataTable.module.css` | 1-7, 79-87, 102-171 | The wrapper (`overflow: hidden`, 6), a cell at `--row-height`, and the 40 rem query that makes rows cards (102). |
+| `web/src/components/fields.module.css` | 22-31, 130-137 | A control: `--control-height`, type at `--body-size` (30). The checkbox: `--touch-target` (134). |
+| `web/src/components/Button.module.css` | 1-8 | `min-height: var(--control-height)`, `min-width: var(--touch-target)`. |
+| `web/src/components/ConfirmDialog.module.css` | 1-26 | A fixed overlay, a 28 rem modal, the dialog box. |
+| `web/src/locks/LockBanner.module.css` | 1-62 | Banner and bar; at 40 rem the actions take the full width and the key hints hide (50). |
+
+Media queries in `web/src` use three widths and no others: 40 rem (640 px), 52 rem (832 px), 64 rem (1,024 px); the feature stylesheets use 40 and 64. Nothing names them.
+
+## Entry points
+
+- **Routes.** `web/src/router.tsx:45-67` (`routeTree`): each area's `routes.tsx` under `web/src/features/`: incidents, locations, names, arrests, citations, property, vehicles, agencies, hotkeys, narrative-templates, cases, protection-orders, warrants, nibrs, reports (with `builder` and `public`), analytics, release; plus home and sign-in from `web/src/routes/base.tsx`. A screen is added by the checklist in the `frontend-conventions` skill.
+- **The axe crawl**, `scripts/demo-browser/a11y.js`: `ALL_VIEWPORTS` (40: desktop 1280×800, phone 390×844) and `VIEWPORTS` (41, from `A11Y_VIEWPORTS`); `DEFAULT_PAGES` (66-215), the classic pages first, then the `/app/` entries (95-214), each a route with optional `clicks`, `waitFor` and `as`; the drivers `gotoReady` (315), `enterModify` (379), `releaseReactLock` (415), `crawlTakeOver` (428); `runAxe` (459) and `recordAxe` (479); the loop over viewports and users (495); the baseline match and the stale list (569-583); the exit code (608). The browser comes from `scripts/demo-browser/lib.js:30-76` (`start`, `newContext`): a viewport, no touch. The baseline file beside it is empty.
+- **Playwright**, `web/playwright.config.ts:21-24` (`projects`): `desktop` runs every file of `web/e2e/`; `phone` (Pixel 7) runs `layout.spec.ts` only. Helpers: `web/e2e/helpers.ts:11-221` (`signInAsVisitor`, `watchForErrors`, `openFreeIncident`, `pressModify`, `signInAsAdmin`, `setAgencySetting`, `focusInView`); the fixture that prints a failure report: `web/e2e/test.ts:118-171` (`test`).
+- **CI**, `.github/workflows/a11y.yml`: `publish` (180) builds the app once; `a11y` (315-394) is a matrix over `viewport: [desktop, phone]` that runs the crawl with `A11Y_VIEWPORTS`; `e2e` (396-471) runs `npx playwright test`; `crawl` (473-490) is the required check and fails unless `publish`, `a11y` and `e2e` succeeded. A draft PR runs only `changes` (61). `.github/workflows/deploy.yml:505-545` (`front-end`): lint, typecheck, Vitest, audit, build.
+- **Locally:** `scripts/run-local-demo.sh --fresh`, then `node scripts/demo-browser/a11y.js` (a route as an argument checks one page) and, in `web/`, `npx playwright test --trace off`; `npm run lint && npm run typecheck && npm test && npm run build`.
+
+## Tests
+
+- Vitest beside the code, under `web/src/`: `components/shell.test.tsx` (`StatusMessage`, `DataTable`, `Pager`, server validation errors, `ErrorSummary`, with axe), `components/components.test.tsx`, `components/fields.test.tsx`, `components/SearchComboBox.test.tsx`, `locks/LockBanner.test.tsx`, `locks/AmendmentReasonDialog.test.tsx`, `locks/useRecordLock.test.ts`, `layout/AppShell.test.tsx`, `layout/commandPalette.test.ts`, `layout/shortcuts.test.ts`, `layout/useFocusOnNavigate.test.tsx`, `theme/tokens.test.ts`. The density preference and the dialogs' own layout have no test.
+- Playwright: `web/e2e/layout.spec.ts` (skip link, landmarks, focus; the drawer on a phone; headers), `web/e2e/command-palette.spec.ts`, `web/e2e/incidents.spec.ts` (the editor by keyboard), `web/e2e/lock-takeover.spec.ts`.
+- The crawl: every `/app/` page state at two viewports and two themes.
+- Nothing measures a size, an overflow or a sticky bar today.
+
+## Shared files
+
+See "Shared files" and "Order between items" in `Documents/build-packets/README.md`.
+
+- **Every React PR of every item** adds entries to `scripts/demo-browser/a11y.js` (the `/app/` list) and lines to `web/src/router.tsx` and `web/src/layout/navigation.tsx`. 1.23 PR 2 leaves the list where it is for that reason.
+- **Within 1.23**: `a11y.js` (PRs 2, 9), `web/playwright.config.ts` (2), `.github/workflows/a11y.yml` (2); `tokens.css`, `preferences.ts`, `fields.tsx` (3); `AppFrame.tsx` and its stylesheet (4, 6); the dialogs (4); `DataTable.tsx` (5); `LockBanner.tsx`, `CommandPalette.tsx`, `IncidentScreen.tsx` (6); the feature folders (7 to 9). PRs 3 to 6 change files every screen imports: one at a time.
+- **Other items' React screens** (1.11, 1.12 PRs 8 and 9, 1.13 PR 5, 1.14, 1.17, the citation screens) meet 1.23 in the feature folders and in the shared components they copy from.
+
+What the 1.23 packets add (`Documents/build-packets/1.23-*.md`):
+
+- **PR 2**: four touch profiles beside the desktop one; layout rules R1 to R5 run by the crawl after axe, with a debt list that may only shrink; a `Layout` job; `tablet` and `laptop` Playwright projects; static tests.
+- **PR 3**: an Automatic density that follows `any-pointer: coarse`; 44 px controls and 16 px field text there; standalone links at least 24 px; keyboard attributes on `TextField`.
+- **PR 4**: the drawer as a modal; dialogs that fit the viewport and are sheets on a phone; scroll padding under the header.
+- **PR 5**: `DataTable` chooses table or cards from its own width and its columns' widths; a scroll region for two-dimensional report tables.
+- **PR 6**: an action slot at the end of `main`, stuck to the bottom; the lock banner's edit group in it; a Sections menu, and sections in the command palette.
+- **PRs 7 to 9**: each feature folder brought under the rules, with three field tests on a tablet and a phone.
+
+## Review pack
+
+For a diff under `web/`, `scripts/demo-browser/` or the accessibility workflow. Items marked (1.23 PR n) are not enforced until that PR; until then the reviewer checks them by reading.
+
+- [ ] **Tokens only.** A stylesheet uses `var(--…)` for every colour, size and space; no raw value, no inline style but a computed one. A new colour pair is in `tokens.test.ts`.
+- [ ] **Three breakpoints.** A media query uses 40, 52 or 64 rem and no other width (static test: 1.23 PR 2). A component that depends on its own room measures itself or uses a container query, not the viewport.
+- [ ] **Nothing scrolls sideways or is cut off** at 1366, 1024, 768, 390 and 320 px (R1; the crawl: 1.23 PR 2). `overflow: hidden` on a box whose content can be wider than it is the bug `DataTable`'s wrapper has today.
+- [ ] **A list of records is a `DataTable`**, never a table in a scroll region; a scroll region is only for a two-dimensional report table and is labelled and focusable (1.23 PR 5).
+- [ ] **Targets.** A control takes `--control-height` or `--touch-target`, never a fixed height; a link that stands alone is at least 24 px, and 44 px where a touch screen is present (R2: 1.23 PR 2 and 3).
+- [ ] **Field text** comes from the control font token, 16 px where a touch screen is present (R3: 1.23 PR 3). A new field says what it holds to the on-screen keyboard (1.23 PR 3).
+- [ ] **Controls are the wrappers** in `web/src/components/`: no bare `input` or `button` in a screen.
+- [ ] **A dialog fits the viewport**, scrolls its body and keeps its buttons in view (R4: 1.23 PR 4). It is modal, labelled, and puts focus on the safe choice: `components/shell.test.tsx`.
+- [ ] **Save is in view while editing**, after the form in the tab order (1.23 PR 6), and does what the banner's button did. Nothing stuck covers the focused control (R6), and what is stuck takes at most a quarter of the height (R5).
+- [ ] **Keyboard paths kept.** The four hotkeys through `useShortcuts`, offered only for what the screen allows; a subform contains them (`useContainHotkeys`); Escape in a picker or dialog is left to it (`leftToControl`): `layout/shortcuts.test.ts`, `web/e2e/incidents.spec.ts`. No `order` or reversed flex direction, so tab order is reading order (static test: 1.23 PR 2).
+- [ ] **Focus after navigation** goes to the `h1`; a screen that focuses something itself uses `claimFocus`: `web/e2e/layout.spec.ts`.
+- [ ] **What a width hides is reachable another way at that width.** Hiding a control is never how a permission is applied: the server refuses, and the screen handles the 403.
+- [ ] **Nothing only on hover**, and no value only in a `title`.
+- [ ] **Online only.** No service worker, no manifest, nothing in browser storage but the theme and density preferences and the reload-once flag (static test: 1.23 PR 2). Roadmap decision D1 and item 3.10 are not this area's to decide.
+- [ ] **No polling while idle**, and no timer that keeps a session alive.
+- [ ] **A new screen is in the crawl** (its list, a record, the record in Modify, its dialogs), and from 1.23 PR 2 passes the layout rules at every profile or enters the debt list with the 1.23 PR that clears it.
+- [ ] **The debt list only shrinks**: a PR deletes or narrows entries and adds none for a screen that existed before it (1.23 PR 2).
+- [ ] **A workflow change** follows the `production-operations` skill's runbook, and the required check `Accessibility crawl` still fails when any job it needs fails.
