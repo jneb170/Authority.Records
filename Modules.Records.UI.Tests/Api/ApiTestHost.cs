@@ -94,6 +94,12 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 await roles.CreateAsync(new IdentityRole(role));
         }
 
+        // The test agencies' rows in the accounts database, as agency setup writes them: a session works only in an agency
+        // the database holds, active and in its account's jurisdiction (classic B0, D4).
+        await EnsureAgencyAsync(AgencyA, name: "Test Agency A", code: "TAA");
+        await EnsureAgencyAsync(AgencyB, name: "Test Agency B", code: "TAB");
+        await EnsureAgencyAsync(NewAgency, name: "Test New Agency", code: "TNA");
+
         // The test agencies open incident reports without review (roadmap 1.1); see SetAgencySettingAsync.
         foreach (var agency in new[] { AgencyA, AgencyB })
             await SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
@@ -108,6 +114,23 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>An agency with no stored roles: it holds the default role set of 1.3 PR 6, with its scopes.</summary>
     public static readonly Guid NewAgency = Guid.NewGuid();
+
+    /// <summary>
+    /// Test arrangement only: the accounts database's row for <paramref name="agencyId"/>, active and in
+    /// <paramref name="jurisdictionId"/> (the test jurisdiction unless named), as agency setup writes one, unless it has one.
+    /// A session works only in an agency the database holds (classic B0, D4), so every account's agency needs its row.
+    /// </summary>
+    public async Task EnsureAgencyAsync(Guid agencyId, Guid? jurisdictionId = null, string name = "Test agency", string code = "TST")
+    {
+        if (agencyId == Guid.Empty)
+            return;
+        using var scope = Services.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+        if (await accounts.Agencies.AnyAsync(a => a.Id == agencyId))
+            return;
+        accounts.Agencies.Add(Agency.CreateWithId(agencyId, jurisdictionId ?? JurisdictionId, name, code));
+        await accounts.SaveChangesAsync();
+    }
 
     /// <summary>Test arrangement only: keeps <paramref name="agencyId"/>'s eight older roles on their legacy basis (D26).</summary>
     public async Task KeepRolesOnLegacyBasisAsync(Guid agencyId)
@@ -143,6 +166,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true,
         Guid? jurisdictionId = null)
     {
+        await EnsureAgencyAsync(agencyId ?? AgencyA, jurisdictionId);
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
@@ -267,7 +291,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// no route sends yet (a NIBRS offense or an arrest's NIBRS fields, whose routes come with roadmap 1.2 PR 6b): in a
     /// request scope of its own whose HTTP context is an API request carrying the account's principal (from the app's
     /// claims factory), so the tenant, the user and the whole pipeline (permissions, validation, audit) are those of an
-    /// API request. The context is set before anything resolves the tenant provider, which is chosen per scope by path.
+    /// API request. The context is set before anything resolves the tenant provider, which is chosen per scope by path, and
+    /// carries the agency a new session of the account works in.
     /// </summary>
     public Task<T> SendAsAsync<T>(TestAccount account, MediatR.IRequest<T> request) => InApiScopeAsync(account, sender => sender.Send(request));
 
@@ -293,6 +318,9 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             var users = services.GetRequiredService<UserManager<ApplicationUser>>();
             var user = await users.FindByEmailAsync(account.Email) ?? throw new InvalidOperationException($"No account {account.Email}.");
             http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            // The agency a new session of the account works in (classic B0, D3, D4), as SessionStateMiddleware would put it.
+            if (await services.GetRequiredService<ActiveAgencySwitcher>().NewSessionAsync(user, http.User, CancellationToken.None) is { } active)
+                http.Features.Set(active);
             return await send(services.GetRequiredService<MediatR.ISender>());
         }
         finally
