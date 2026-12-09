@@ -18,6 +18,11 @@ this conversation count.
 
 ## 1. Understand and implement
 
+**Build packet first.** If the work is a PR of a core roadmap item, look for its packet in
+`Documents/build-packets/` (`README.md` there is the index) and read it before anything below: it
+names the specification sections, the files to create or change, the code to read by line range, the
+owner rulings and the tests, so you do not explore for them. Delete the packet in the PR that builds it.
+
 1. `CLAUDE.md` is already in your context: do not read it again. For cross-cutting work read
    the `ARCHITECTURE.md` sections the work touches, found through the index at its top (never
    the whole file). Load a domain skill in `.claude/skills/` only when its description matches
