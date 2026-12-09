@@ -198,7 +198,7 @@ public abstract class MasterIndexHarness : IDisposable
     private int _incidentNumbers;
 
     /// <summary>
-    /// An incident number no other in this test's database has: the prefix and a count of the numbers asked for so far,
+    /// A record number (incident, arrest or citation) no other in this test's database has: the prefix and a count of the numbers asked for so far,
     /// so it is the same on every run. For a test that wants a prefix of its own to look for.
     /// </summary>
     protected string NextIncidentNumber(string prefix) => $"{prefix}{++_incidentNumbers:D5}";

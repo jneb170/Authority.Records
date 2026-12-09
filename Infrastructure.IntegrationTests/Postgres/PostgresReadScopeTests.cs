@@ -133,7 +133,7 @@ public sealed class PostgresReadScopeTests : IDisposable
         {
             JurisdictionId = Database.TenantId,
             AgencyId = Database.AgencyId,
-            Details = new IncidentDetails { IncidentNum = "CS-" + Guid.NewGuid().ToString("N")[..8], LocalNum = "", Description = "Test", CFSNum = "" },
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("CS-"), LocalNum = "", Description = "Test", CFSNum = "" },
         });
         if (incidentUnit is { } owning)
             ((IUnitOwned)incident).StampOwningUnit(owning);
