@@ -52,6 +52,14 @@ public sealed class WriteRefusalSegmentTests
         { "a loss type too long", () => Refusal(Fbi, NibrsFileEntry.First(Assault() with { Property = [AnyPropertySegment() with { LossType = "77" }] }), Saying("Level 3")), NibrsSegments.Property },
         { "a Segment 8 marijuana field count too long", () => Refusal(Texas, NibrsFileEntry.First(Assault() with { TexasDrugSeizure = new([], 4, 12, [null, null, null, null, null, null], []) }), Saying("Number of Marijuana Fields")), NibrsSegments.Property },
 
+        // The report as a whole, and its ORI.
+        { "a Group A report under another ORI", () => Refusal(Fbi, NibrsFileEntry.First(Assault(ori: "TX0000001")), Saying("another ORI")), NibrsSegments.Administrative },
+        { "a Group B report under another ORI", () => Refusal(Fbi, NibrsFileEntry.First(GroupB(ori: "TX0000001")), Saying("another ORI")), NibrsSegments.GroupB },
+
+        // A standalone Segment 9 with a Segment 8: each part under what it is about.
+        { "a standalone Segment 9 with a family violence indicator", () => Refusal(Texas, NibrsFileEntry.First(StandaloneSegment9() with { TexasFamilyViolence = new("N") }), Saying("family violence indicator is sent only")), NibrsSegments.FamilyViolence },
+        { "a standalone Segment 9 with a drug seizure", () => Refusal(Texas, NibrsFileEntry.First(StandaloneSegment9() with { TexasDrugSeizure = new([], 4, 2, [null, null, null, null, null, null], []) }), Saying("drug seizure is sent only")), NibrsSegments.Property },
+
         // Texas Segments 8 and 9 otherwise.
         { "a Segment 8 family violence indicator too long", () => Refusal(Texas, NibrsFileEntry.First(TexasAssault(familyViolence: "YY") with { TexasSexualAssault = [] }), Saying("Family Violence Indicator")), NibrsSegments.FamilyViolence },
         { "a Segment 9 line without a Texas code (T-932)", () => Refusal(Texas, NibrsFileEntry.First(TexasAssault() with { TexasSexualAssault = [new TexasSexualAssaultSegment(1, 1, [], null, null, null)] }), Rule("T-932")), NibrsSegments.SexualAssault },
@@ -79,6 +87,24 @@ public sealed class WriteRefusalSegmentTests
             listed.Segment == refusal.Segment
             || (NibrsSegments.IsAboutArrestee(listed.Segment) && NibrsSegments.IsAboutArrestee(refusal.Segment)),
             $"{because}: rule {rule} is filed under {listed.Segment}, the refusal under {refusal.Segment}.");
+    }
+
+    [Fact]
+    public void A_refusal_over_the_whole_file_is_filed_under_what_it_is_about()
+    {
+        // Two reports naming one number: a Group A collision is DE 2's (Administrative), a Group B one DE 41's (Group B).
+        var incidents = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault()), NibrsFileEntry.First(Assault())], zeroReport: false, fileNumber: 1);
+        Assert.Contains(incidents.Items.SelectMany(i => i.Result.Refusals), r => r.Reason.Contains("(DE 2)", StringComparison.Ordinal) && r.Segment == NibrsSegments.Administrative);
+        var arrests = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(GroupB()), NibrsFileEntry.First(GroupB())], zeroReport: false, fileNumber: 1);
+        Assert.Contains(arrests.Items.SelectMany(i => i.Result.Refusals), r => r.Reason.Contains("(DE 41)", StringComparison.Ordinal) && r.Segment == NibrsSegments.GroupB);
+
+        // 088: a Group B number that is an incident number in the file.
+        var clash = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault("AR-26-000050")), NibrsFileEntry.First(GroupB("AR-26-000050"))], zeroReport: false, fileNumber: 1);
+        Assert.Equal(NibrsSegments.GroupB, Assert.Single(clash.Items.SelectMany(i => i.Result.Refusals), r => r.Rule == "088").Segment);
+
+        // The zero report beside a report of the month (028) is about the report as a whole.
+        var zero = Fbi.WriteFile(FileHeader(), [NibrsFileEntry.First(Assault())], zeroReport: true, fileNumber: 1);
+        Assert.Equal(NibrsSegments.Report, Assert.Single(zero.ZeroReport!.Result.Refusals).Segment);
     }
 
     [Fact]

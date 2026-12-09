@@ -101,8 +101,11 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
     {
         // DPS: a standalone Segment 9 is sent "without any NIBRS segments levels (1-7)", and Segment 8 only "as part of a
         // complete incident".
-        if (report.TexasFamilyViolence is not null || report.TexasDrugSeizure is not null)
-            refusals.Add(new(NibrsSegments.Report, null, "Texas Segment 8 is sent only with a complete incident, and a standalone Segment 9 has none."));
+        // One refusal for each part of Segment 8 present, filed under what it is about: the drug seizure is property.
+        if (report.TexasFamilyViolence is not null)
+            refusals.Add(new(NibrsSegments.FamilyViolence, null, "Texas Segment 8's family violence indicator is sent only with a complete incident, and a standalone Segment 9 has none."));
+        if (report.TexasDrugSeizure is not null)
+            refusals.Add(new(NibrsSegments.Property, null, "Texas Segment 8's drug seizure is sent only with a complete incident, and a standalone Segment 9 has none."));
         if (report.TexasSexualAssault.Any(l => l.ArrestTransactionNumber is not null || l.ArresteeSequenceNumber is not null))
             refusals.Add(new(NibrsSegments.Arrestee, "T-943", "A standalone Texas Segment 9 line carries no arrest transaction or arrestee sequence number."));
 
