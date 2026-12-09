@@ -394,18 +394,22 @@ public static class NibrsSubmissionPreparation
                 ? (kind == NibrsArrestSourceKind.Arrest ? [candidate.Id] : [])
                 : classified.Apprehension.Records.Where(r => r.Kind == NibrsArrestSourceKind.Arrest).Select(r => r.Id).ToList();
             var awaitsApproval = await ArrestAwaitsApprovalAsync(arrestIds, cancellationToken);
+            // The apprehension's other records, on every path: what holds the report (an arrest awaiting review) may be one of
+            // them, so a reader is told of it only where they may open them all (NibrsHeldDetail).
+            var contributing = classified is null
+                ? []
+                : classified.Apprehension.Records
+                    .Where(r => !(r.Kind == kind && r.Id == candidate.Id))
+                    .Select(r => new NibrsContributingRecord(NibrsReportSources.FromArrestKind(r.Kind), r.Id))
+                    .Distinct()
+                    .ToList();
             if (classified is null || current.Report is null)
-                return new BuiltReport(current, [], [], AwaitsApproval: awaitsApproval);
+                return new BuiltReport(current, [], contributing, AwaitsApproval: awaitsApproval);
 
             if (classified.Apprehension.Records.FirstOrDefault(r => r.Kind == kind && r.Id == candidate.Id) is { } own)
                 candidate.RecordNumber = own.RecordNumber;
             var errors = NibrsArrestCheck.Run(classified.Apprehension, classified.Report, new NibrsArrestCheckContext(settings.Ori, today))
                 .Where(f => f.Severity == NibrsFindingSeverity.Error)
-                .ToList();
-            var contributing = classified.Apprehension.Records
-                .Where(r => !(r.Kind == kind && r.Id == candidate.Id))
-                .Select(r => new NibrsContributingRecord(NibrsReportSources.FromArrestKind(r.Kind), r.Id))
-                .Distinct()
                 .ToList();
             return new BuiltReport(current, errors, contributing, AwaitsApproval: awaitsApproval);
         }

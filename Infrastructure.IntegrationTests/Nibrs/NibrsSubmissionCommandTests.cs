@@ -446,6 +446,43 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
         Assert.False(ItemOf(required, closedReturned).Held, ItemOf(required, closedReturned).HoldReasons);
     }
 
+    [Fact]
+    public async Task A_group_b_delete_held_for_another_arrests_review_tells_of_it_only_a_reader_who_may_open_that_arrest()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var person = await CreateNameAsync("Diaz", "Rosa", new DateTime(1990, 1, 1));
+        var accepted = await DisorderlyConductArrestAsync(At(Day(5)), "26-C0801", person);
+        await AcceptArrestAsync(accepted);
+
+        // An earlier arrest of the same person that day, its review pending: the apprehension's report is now that arrest's,
+        // so the accepted one's is deleted, and both wait for the review (every arrest behind the report, D5).
+        var earlier = await DisorderlyConductArrestAsync(At(Day(5)).AddHours(-3), "26-C0802", person);
+        await SetArrestReviewStatusAsync(earlier, ReviewStatuses.Pending);
+        var submission = await PrepareAsync();
+        var delete = ItemOf(submission, accepted);
+        Assert.Equal(NibrsSubmissionAction.Delete, delete.Action);
+        Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, delete.HoldReasons);
+        Assert.Equal([new NibrsContributingRecord(NibrsReportSourceKind.Arrest, earlier)], delete.ContributingRecordList);
+        Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, ItemOf(submission, earlier).HoldReasons);
+
+        // The pending arrest restricted (sensitive) by user A: user B, every read agency-wide, sees the delete held but not
+        // that an arrest they may not open waits for review.
+        ActWith(new HashSet<string> { Permissions.ArrestRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new Modules.Records.Application.Restrictions.RestrictRecordCommand(
+            RestrictableRecordTypes.Arrest, earlier, Modules.Records.Application.Restrictions.RestrictionCategories.Sensitive, "Informant."));
+        ActAs(UserB, AgencyA);
+        ActWith(new HashSet<string>
+        {
+            Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.PropertyRead,
+        });
+        var shown = Assert.Single((await Send(new GetNibrsSubmissionItemsQuery(submission.Id))).Items);
+        Assert.Equal(accepted, shown.SourceId);
+        Assert.True(shown.Held);
+        Assert.Equal([NibrsHeldDetail.ArresteeWithheld], shown.HoldReasons);
+        ActWith(null);
+        ActAs(UserA, AgencyA);
+    }
+
     private async Task SetArrestReviewStatusAsync(Guid arrestId, string status, RecordStatus? recordStatus = null)
     {
         await using var db = CreateDb();

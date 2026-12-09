@@ -105,6 +105,8 @@ public sealed class NibrsSubmissionCommandValidatorTests
     [InlineData("605", true)]   // Arrestee (Level 6), the writer's DE 42 after the month
     [InlineData("705", true)]   // Group B (Level 7)
     [InlineData("797", true)]   // the writer's accepted DE 42 unknown
+    [InlineData("615", true)]   // the writer's blank inside an arrestee's DE 41
+    [InlineData("715", true)]   // and a Group B report's
     [InlineData("T-943", true)] // a standalone Segment 9 line's arrest numbers
     [InlineData("101", false)]
     [InlineData("305", false)]

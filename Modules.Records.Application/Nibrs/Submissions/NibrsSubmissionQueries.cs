@@ -379,7 +379,7 @@ public static class NibrsHeldDetail
         "Something about this report's property holds it. Someone who may read property can see what.";
 
     /// <summary>Rules the writer gives that the check's catalogue does not list, by what they are about.</summary>
-    private static readonly HashSet<string> ArresteeWriterRules = ["797", "T-943"];
+    private static readonly HashSet<string> ArresteeWriterRules = ["615", "715", "797", "T-943"];
     private static readonly HashSet<string> PropertyWriterRules = ["T-840"];
 
     /// <summary>The preparation's fixed reasons, shown as they are (the arrest one is about an arrestee, so it is reduced).</summary>
