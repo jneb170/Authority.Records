@@ -36,7 +36,7 @@
 - `web/src/features/citations/CitationEditing.tsx:101-300` (`save`) and `:404-418` (`unsaved`): staged state, the fresh read of the links, the refusals, unsaved; return the two sections (the hook's `CitationEditing` interface, `:70-99`, `parts`).
 - `web/src/features/citations/citationForm.ts:550-630` (`toUpdateCitationRequest`): take the reconciled lists.
 - `web/src/features/citations/CitationScreen.tsx:484-485` (`ChargesSection`, `IncidentsSection`), `:521-526` (`asideNote`), `:1-9` (the file's header comment): the editing sections in place; the note keeps only what is still classic (removing the defendant, issue, print).
-- The header comments of `CitationEditing.tsx:1-13` (`PR 4`) and the spec's Progress line (ticked).
+- The header comments of `web/src/features/citations/CitationEditing.tsx:1-13` (`PR 4`) and the spec's Progress line (ticked).
 
 ## Owner rulings
 - Delete, issue and narratives are not in this PR (PR 7, PR 8). The issue checklist is re-read after every save ([Decisions taken](../specs/web-citations.md#decisions-taken): "Issue requirements").

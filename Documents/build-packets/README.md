@@ -14,7 +14,11 @@ specification disagree, the specification wins, and the packet is corrected in t
 3. Build what "Files" lists. `/ship` (`.claude/skills/ship/SKILL.md`) still applies in full; the packet's
    "Review" line says how many rounds its risk asks for.
 4. In the same PR: tick the specification's Progress line, and delete the packet (its work is done; the
-   index line below goes with it).
+   index line below goes with it). A packet that covers several PRs (a split, or #134's three releases) is
+   deleted by the last of them; the earlier parts strike their own lines in it.
+
+A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
+(the specification's Progress line for that PR lists the files "as built").
 
 **Line ranges drift.** Every range was checked against the commit named on the packet's `Base` line.
 Each range is followed by the member it holds; if the file changed since, `grep -n '<member>' <file>`
@@ -95,12 +99,13 @@ No unbuilt dependency at `b3c335b`:
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **When #619 merges:** 1.10N PR 5b and PR 6, then 1.15 PR 7 after 5b, and 1.13 PR 6.
+- **When #619 merges:** 1.10N PR 5b and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs #619 and 1.13
+  PR 2.
 
 ### Order between items
 
-- **1.3 PR 7 before most of 1.3R.** 1.3R PR 4 (its preview half), 5a, 5b, 5c, 6, 7 and 8a need its
-  separation catalogue and `SetUserRolesCommand`.
+- **1.3 PR 7 before most of 1.3R.** 1.3R PR 4 (its preview half) and 5a need its separation catalogue
+  and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
 - **1.10N PR 5a and 5b before 1.15 PR 7**, and PR 7 early: until it merges every report with a Property
   Segment is held out of a prepared file.
 - **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
@@ -115,6 +120,8 @@ No unbuilt dependency at `b3c335b`:
 - **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
   command, which covers 1.3R's new commands and screens whichever lands first.
 - **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
+- **1.25 cleanup B and 1.12 PR 10:** B makes `expectedVersion` required on `UpdateLocationDetailsCommand`,
+  which 1.12 PR 10 deletes; whichever lands second adjusts.
 - **1.8** is not needed by 1.11 PR 8 (a digital evidence reference is a link, not a file); 1.22 and
   3.2's attachments do wait for it.
 
@@ -143,7 +150,7 @@ Counts are packets whose "Files" list names the file.
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.4 PR 6b2; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
-| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 6 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7; 1.3R PR 2, 3a |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 5 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7; 1.3R PR 3a |
 | `RecordAccess.cs` | 7 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.3R PR 5a; 1.8 PR 4a |
 | `AgencyScopeExtensions.cs` | 6 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 3, 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
@@ -160,7 +167,7 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 
 ### Questions that hold a PR back
 
-79 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
+80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
 - **1.11 PR 4 (4b):** retention counts from when a report was last closed, but incidents, arrests and
@@ -206,7 +213,7 @@ Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PR 5a is in flight (#619
 
 ### 1.3 Permissions model
 
-Spec `Documents/specs/1.3-permissions-remaining.md`. The last PR; 1.3R PR 4, 5a, 5b, 6 and 7 wait for it, so it goes early.
+Spec `Documents/specs/1.3-permissions-remaining.md`. The last PR; 1.3R PR 4 and 5a wait for it directly, and 5b, 5c, 6, 7 and 8a through them, so it goes early.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
