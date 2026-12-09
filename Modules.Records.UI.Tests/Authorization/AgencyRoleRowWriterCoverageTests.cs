@@ -24,7 +24,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
         ["Shared.Infrastructure/Persistence/EditedAdminAuditManageGrant.cs"] = "Start-up step: adds the audit-management grant to an edited Admin role, as the system.",
         ["Shared.Infrastructure/Persistence/Migrations/EditedRoleGrant.cs"] = "Migration data step (raw SQL): grants a new permission to roles an agency already edited, with its change rows.",
         ["Shared.Infrastructure/Persistence/Migrations/RestrictedJuvenileGrant.cs"] = "Migration data step (raw SQL): grants the restricted-juvenile permissions to edited roles, with its change rows.",
-        ["Shared.Infrastructure/Persistence/Migrations/ArrestReviewData.cs"] = "Migration data step (raw SQL): grants the arrest-review permissions to edited roles.",
+        ["Shared.Infrastructure/Persistence/Migrations/ArrestReviewData.cs"] = "Migration data step (raw SQL): grants the arrest-review permissions to edited roles, with its change rows.",
         ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Demo seed: gives the demo Supervisor role the release permissions, at start-up.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Demo seed: gives the demo Supervisor role the public-output permissions, at start-up.",
     };
@@ -65,6 +65,10 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [InlineData("role.SetPermissions(grants, defaults);")]
     [InlineData("if (row.KeepOnLegacyBasis(kept)) { }")]
     [InlineData("db.Set<AgencyRole>().Add(row);")]
+    [InlineData("db.Set<AgencyRole>().Where(r => r.Open).ExecuteDeleteAsync(ct);")]
+    [InlineData("migrationBuilder.UpdateData(table: \"AgencyRoles\", keyColumn: \"Id\", keyValue: id, column: \"Permissions\", value: null);")]
+    [InlineData("var sql = \"update \\\"AgencyRoles\\\" set x = 1\";")]
+    [InlineData("var sql = \"UPDATE public.\\\"AgencyRoles\\\" SET x = 1\";")]
     [InlineData("public const string Grant = \"UPDATE \\\"AgencyRoles\\\" SET \\\"Permissions\\\" = NULL\";")]
     [InlineData("await db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"AgencyRoles\\\" SET \\\"Permissions\\\" = NULL\");")]
     public void The_scan_recognises_each_way_of_writing_a_role_row(string code) =>
@@ -123,15 +127,15 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     // that may span lines, ended by the statement's semicolon); a new row by its factory; either mutator of the entity;
     // or raw SQL that names the table.
     [GeneratedRegex(
-        @"\bAgencyRoles\s*\.\s*(Add|AddAsync|AddRange|AddRangeAsync|Remove|RemoveRange|Attach|AttachRange|Update|UpdateRange)\s*\("
-        + @"|\bSet\s*<\s*AgencyRole\s*>\s*\(\s*\)\s*\.\s*(Add|AddRange|Remove|RemoveRange|Attach|Update)\s*\("
-        + @"|\bAgencyRoles\b[^;{}]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
+        @"\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))\s*\.\s*(Add|AddAsync|AddRange|AddRangeAsync|Remove|RemoveRange|Attach|AttachRange|Update|UpdateRange)\s*\("
+        + @"|\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))[^;{}]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
         + @"|\bAgencyRole\s*\.\s*Create\s*\("
         + @"|\.\s*SetPermissions\s*\("
         + @"|\.\s*KeepOnLegacyBasis\s*\("
         + @"|\bExecuteSql\w*\s*\([^;]*\bAgencyRoles\b"
-        + @"|\b(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+(\\?""|\\\\""|"")?AgencyRoles\b",
-        RegexOptions.Singleline)]
+        + @"|\b(Insert|Update|Delete)Data\s*\([^;]*""AgencyRoles"""
+        + @"|\b(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+(\w+\s*\.\s*)?(\\?""|\\\\"")?AgencyRoles\b",
+        RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex RoleRowWrite();
 
     [GeneratedRegex(@"//[^\r\n]*")]
