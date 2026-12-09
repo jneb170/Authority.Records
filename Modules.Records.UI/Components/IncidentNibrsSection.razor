@@ -1163,13 +1163,12 @@
         await RunAsync(send);
         if (_error is { } error)
         {
-            // The save failed: show the stored answer again, not the choice.
+            // The save failed: show the stored answer again, not the choice. Drug types picked on another row and not
+            // saved yet are reset with it; a save that goes through leaves them as picked.
             await LoadAsync();
             _error = error;
+            _propertyRenderKey++;
         }
-
-        // Read again either way, so a choice not saved is not kept in a control.
-        _propertyRenderKey++;
     }
 
     private async Task OnCargoTheftChanged(ChangeEventArgs e)

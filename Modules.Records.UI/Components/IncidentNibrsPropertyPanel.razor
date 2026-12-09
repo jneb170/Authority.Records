@@ -96,7 +96,7 @@
                         <div>
                             <label class="form-label small mb-0" for="nibrs-drug-priority-first">Report first</label>
                             <select @key="(RenderKey, 1)" id="nibrs-drug-priority-first" class="form-select form-select-sm w-auto" disabled="@Busy"
-                                    value="@_first" @onchange="e => _first = Blank(e.Value as string)">
+                                    value="@_first" @onchange="OnFirstChanged">
                                 <option value="">The agency's order</option>
                                 @foreach (var (drug, label) in choices)
                                 {
@@ -106,7 +106,7 @@
                         </div>
                         <div>
                             <label class="form-label small mb-0" for="nibrs-drug-priority-second">Then</label>
-                            <select @key="(RenderKey, 2)" id="nibrs-drug-priority-second" class="form-select form-select-sm w-auto" disabled="@Busy"
+                            <select @key="(RenderKey, 2)" id="nibrs-drug-priority-second" class="form-select form-select-sm w-auto" disabled="@(Busy || _first is null)"
                                     value="@_second" @onchange="e => _second = Blank(e.Value as string)">
                                 <option value="">The agency's order</option>
                                 @foreach (var (drug, label) in choices)
@@ -165,9 +165,17 @@
         }
     }
 
+    private void OnFirstChanged(ChangeEventArgs e)
+    {
+        _first = Blank(e.Value as string);
+        // "Then" follows a first choice: without one it would be sent, and reported, first.
+        if (_first is null)
+            _second = null;
+    }
+
     private Task SaveChoiceAsync()
     {
-        var chosen = new[] { _first, _second }.Where(c => c is not null).Select(c => c!).ToList();
+        List<string> chosen = _first is null ? [] : _second is null ? [_first] : [_first, _second];
         return OnDrugPriority.InvokeAsync(chosen);
     }
 

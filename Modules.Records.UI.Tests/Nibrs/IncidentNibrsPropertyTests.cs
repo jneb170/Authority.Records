@@ -138,6 +138,20 @@ public sealed class IncidentNibrsPropertyTests : IDisposable
     }
 
     [Fact]
+    public void A_second_choice_without_a_first_is_never_sent_as_the_first()
+    {
+        var section = Render(Data(FourDrugs(), Offense("35A")), canModify: true);
+
+        Assert.True(section.Find("#nibrs-drug-priority-second").HasAttribute("disabled"));
+        section.Find("#nibrs-drug-priority-first").Change("C");
+        section.Find("#nibrs-drug-priority-second").Change("H");
+        section.Find("#nibrs-drug-priority-first").Change("");
+        section.Find("[data-testid=nibrs-drug-priority-save]").Click();
+
+        Assert.Empty(Assert.Single(_nibrs.DrugPriorities));
+    }
+
+    [Fact]
     public void A_chosen_order_says_so_and_can_go_back_to_the_agencys()
     {
         var section = Render(Data(FourDrugs(["E", "A"]), Offense("35A")), canModify: true);
@@ -169,10 +183,23 @@ public sealed class IncidentNibrsPropertyTests : IDisposable
     [Fact]
     public void Only_the_answers_the_code_lists_allow_for_the_saved_status_are_offered()
     {
+        // A completed 280 takes None only (error 081).
+        var section = Render(Data(new IncidentNibrsPropertyDto(false, [], null), Offense("280", "C")), canModify: true);
+
+        var offered = section.FindAll($"#nibrs-offense-property-{OffenseId:N} option").Select(o => o.GetAttribute("value")).Skip(1).ToList();
+        Assert.NotEmpty(offered);
+        Assert.Equal(NibrsOffenseFields.PropertyLossAnswers("280", "C").Select(a => a.Code), offered);
+    }
+
+    [Fact]
+    public void An_offense_whose_status_allows_no_answer_shows_no_control()
+    {
+        // A completed 23H reports its property, never None or Unknown.
+        Assert.Empty(NibrsOffenseFields.PropertyLossAnswers("23H", "C"));
         var section = Render(Data(new IncidentNibrsPropertyDto(false, [], null), Offense("23H", "C")), canModify: true);
 
-        var offered = section.FindAll($"#nibrs-offense-property-{OffenseId:N} option").Select(o => o.GetAttribute("value")).Skip(1);
-        Assert.Equal(NibrsOffenseFields.PropertyLossAnswers("23H", "C").Select(a => a.Code), offered);
+        Assert.Empty(section.FindAll("[data-testid=nibrs-offense-property] select"));
+        Assert.Contains("Not answered", Text(section, "nibrs-offense-property"));
     }
 
     [Fact]

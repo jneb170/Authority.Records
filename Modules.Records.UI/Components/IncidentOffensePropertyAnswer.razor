@@ -16,7 +16,7 @@
 else
 {
     <div class="small" data-testid="nibrs-offense-property">
-        @if (CanModify)
+        @if (CanModify && Answers.Count > 0)
         {
             <label class="visually-hidden" for="@SelectId">@($"Property involved in {Offense.OffenseCode}")</label>
             <select @key="RenderKey" id="@SelectId" class="form-select form-select-sm w-auto" disabled="@Busy"
@@ -45,7 +45,7 @@ else
             {
                 <div class="text-muted">The property on the report (below)</div>
             }
-            else if (!CanModify)
+            else if (!CanModify || Answers.Count == 0)
             {
                 <span class="text-muted">Not answered</span>
             }
