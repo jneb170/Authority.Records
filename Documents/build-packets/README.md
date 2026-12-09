@@ -138,7 +138,8 @@ No unbuilt dependency at `b3c335b`:
   screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest. 1.13 PR 3b's strong match compares
   location ids, so it is worth most once 1.12 PR 4 checks a new location for duplicates.
 - **1.13 PR 2 (2a) before 1.25 PR 14 (14b)**, which puts the picklist commands under `/api/v1`: 2a makes them
-  refuse a retired list. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
+  refuse a retired list. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
+  "name still referred to" check. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
   screen: whichever is second extends the first's ([1.13-attack-notes](1.13-attack-notes.md)).
 - **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
@@ -285,10 +286,11 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
   migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps. **Answered on #620 (9 December): start-up
   data steps** (`Documents/rulings/1.13.md`, `Documents/rulings/1.20.md`); the 1.13 specification's A1 carries it.
-- **1.13 PR 3a and PR 4 (4b):** two questions from the attack of 9 December ([1.13-attack-notes](1.13-attack-notes.md)):
-  whether an older configuration file may switch off the `Premises` address type (recommended: no, always on), and
-  whether a person's page lists their key-holder roles at a religious organization, an association or a school
-  (recommended: no). Neither holds PR 2.
+- **1.13 PR 3a and PR 4 (4b):** three questions from the attack of 9 December ([1.13-attack-notes](1.13-attack-notes.md)):
+  whether an older configuration file may switch off the `Premises` address type (recommended: no, always on);
+  whether a tax number that may be a Social Security number is accepted as an identifier (recommended: yes for now,
+  decided again in 1.6 PR 3); and whether a person's page should leave out their key-holder roles at a religious
+  organization, an association or a school (recommended: no, as specified). None holds PR 2.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
 - **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
