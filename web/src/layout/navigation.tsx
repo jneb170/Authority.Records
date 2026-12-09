@@ -9,6 +9,7 @@ import {
   BarChart3,
   BookOpen,
   ClipboardCheck,
+  Clock,
   Briefcase,
   Building,
   Building2,
@@ -25,6 +26,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Network,
   Newspaper,
   Package,
   ScrollText,
@@ -158,6 +160,9 @@ export const navigation: NavSection[] = [
       { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
+      // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
+      { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
+      { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       {

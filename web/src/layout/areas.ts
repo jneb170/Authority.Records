@@ -52,7 +52,16 @@ export const isWithheldArea = (data: unknown): data is WithheldArea =>
  * off for the agency, the page says that instead. The server still refuses every request on its own.
  */
 export function requireRead(user: CurrentUser | null | undefined, permission: string, module?: string): void {
-  if (hasPermission(user, permission)) return;
+  requireAnyOf(user, [permission], module);
+}
+
+/**
+ * `requireRead` for a route several permissions open, any one of them enough (the person screen of 1.3R: unit
+ * assignments to `admin.org`, role assignments to `admin.users`, read-only views to `audit.read`). The screen then shows
+ * each part to its own permission. With no permission listed, nobody is let in.
+ */
+export function requireAnyOf(user: CurrentUser | null | undefined, permissions: readonly string[], module?: string): void {
+  if (permissions.some((p) => hasPermission(user, p))) return;
   const switchedOff = module ? user?.switchedOffModules?.find((m) => m.key === module) : undefined;
   throw notFound(switchedOff ? { data: { switchedOff } satisfies WithheldArea } : undefined);
 }
