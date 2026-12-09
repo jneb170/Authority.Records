@@ -978,7 +978,8 @@ public static partial class NibrsIncidentCheck
         }
 
         // T-825: a duplicate (DU and NP of one drug type, or U twice) with at least one entry in Segment 8. One wholly in
-        // Segment 3 is 306's, so each duplicate gives one finding (open question 2 of the build, built as recommended).
+        // Segment 3 is 306's alone, so a pair gives one finding (open question 2 of the build, built as recommended); U in
+        // three entries split across the segments gives both, 306 for Segment 3's two and T-825 for the three.
         foreach (var duplicate in DrugDuplicates(carried).Where(d => d.Any(overflow.Contains)))
         {
             AddDrugDuplicate(findings, entries, "T-825", duplicate,
