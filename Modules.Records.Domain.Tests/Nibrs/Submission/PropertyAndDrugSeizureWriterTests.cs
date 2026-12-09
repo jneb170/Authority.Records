@@ -188,6 +188,41 @@ public sealed class PropertyAndDrugSeizureWriterTests
         Assert.Equal(["A", "E", "X"], Assert.Single(Level3(lines)).Each(Property.DrugTypes));
     }
 
+    /// <summary>A completed 35A answered None (1.10N D10), listing <paramref name="notSeized"/> as the drug types not seized.</summary>
+    private static Incident DrugsNotSeized(params string[] notSeized)
+    {
+        var incident = IncidentWith("35A");
+        incident.SetOffensePropertyLoss(incident.Offenses.Single().Id, "1", notSeized, NibrsTestIncident.Context);
+        return incident;
+    }
+
+    [Fact]
+    public void A_35A_answered_None_writes_its_drug_types_not_seized_with_no_quantity_or_measurement()
+    {
+        var report = Projected(DrugsNotSeized("A", "E", "F"), []);
+
+        var none = Assert.Single(Level3(Texas.Lines(NibrsFileEntry.First(report))));
+
+        Assert.Equal("1", none[Property.LossType]);
+        Assert.Empty(none.Each(Property.Descriptions));
+        Assert.Equal(["A", "E", "F"], none.Each(Property.DrugTypes));
+        Assert.Empty(none.Each(Property.DrugQuantities));
+        Assert.Empty(none.Each(Property.DrugMeasurements));
+    }
+
+    [Fact]
+    public void X_among_the_drug_types_not_seized_is_held_by_the_Texas_file_T_841_and_written_by_the_FBI_file()
+    {
+        // The projection puts X on the None segment, and Segment 8's overflow (seized drugs with quantities) has nothing to
+        // go with it: the Texas file holds the report, as the check's T-841 says on the record.
+        var texas = Projected(DrugsNotSeized("A", "E", "X"), []);
+        Assert.Null(texas.TexasDrugSeizure);
+        Assert.Contains(Texas.Refusals(NibrsFileEntry.First(texas)), r => r.Rule == "T-841");
+
+        var elsewhere = Projected(DrugsNotSeized("A", "E", "X"), [], state: StateProfile.FromConfigValue("OK"));
+        Assert.Equal(["A", "E", "X"], Assert.Single(Level3(Fbi.Lines(NibrsFileEntry.First(elsewhere)))).Each(Property.DrugTypes));
+    }
+
     // ---------------------------------------------------------------------
     // Segment 8: the family violence indicator, the drug part, or both
     // ---------------------------------------------------------------------
@@ -371,6 +406,16 @@ public sealed class PropertyAndDrugSeizureWriterTests
         Assert.NotEmpty(Texas.Refusals(NibrsFileEntry.First(Assault() with { Property = [x], TexasDrugSeizure = Greenhouses with { Drugs = fifteen } })));
         var sevenPrecursors = Enumerable.Range(1, 7).Select(i => new TexasPrecursorChemical(i, "GM")).ToList();
         Assert.NotEmpty(Texas.Refusals(NibrsFileEntry.First(Assault() with { TexasDrugSeizure = Greenhouses with { Precursors = sevenPrecursors } })));
+    }
+
+    [Fact]
+    public void A_negative_value_or_vehicle_count_is_refused()
+    {
+        var negativeValue = new NibrsPropertySegment(Stolen, [new NibrsPropertyDescription("13", -1, null)], null, null, []);
+        var negativeCount = new NibrsPropertySegment(Stolen, [new NibrsPropertyDescription("03", 5_000, null)], -1, null, []);
+
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault() with { Property = [negativeValue] })), r => r.Reason.Contains("Value of Property (DE 16) #1 is negative", StringComparison.Ordinal));
+        Assert.Contains(Fbi.Refusals(NibrsFileEntry.First(Assault() with { Property = [negativeCount] })), r => r.Reason.Contains("(DE 18) is negative", StringComparison.Ordinal));
     }
 
     [Fact]
