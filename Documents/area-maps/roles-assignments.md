@@ -71,7 +71,7 @@ Under `Modules.Records.UI/`:
 |---|---|---|---|
 | `Services/UserManagementService.cs` | 130-623 | `RoleGrantRefusalAsync` (130), `AccountTakeoverRefusalAsync` (206), `AuditRestrictedAccessGivenAsync` (263), `CreateAsync` (330), `UpdateAsync` (384), `DeleteAsync` (583) | **The user-admin path** (`IUserManagementService.cs`): Identity writes under the rule. |
 | `Pages/Admin/Users.razor` | 345-393 | `ToggleRole` (345), `SaveUserAsync` (347) | `/admin/users`. |
-| `Api/AuthApiEndpoints.cs` | 191-221 | `DescribeAsync` (191) | `GET /api/v1/auth/me`: permissions, not role names. |
+| `Api/AuthApiEndpoints.cs` | 191-221 | `DescribeAsync` (191) | `GET /api/v1/auth/me`: role names (claims) and permissions. |
 | `Pages/Admin/Roles.razor`, `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | `/admin/roles`; the caller on pages; page policies. |
 
 ## Entry points
@@ -122,7 +122,7 @@ See `Documents/build-packets/README.md` and "Collides with" in each packet (`1.3
 
 For a diff touching a role, a unit, an assignment or user administration. The pack in `audit-access.md` applies too.
 
-- [ ] **Nobody grants what they do not hold, nor wider**, on every path that writes a role: `AgencyRoleWriter.WriteAsync`, and the import (`ConfigurationImportPlan.Sections.cs:29-130`, `PlanRoles`). `AgencyRolePermissionsTests.Nobody_grants_a_permission_they_do_not_hold_but_anyone_may_take_one_away`, `ConfigurationImportPlanTests.A_role_never_gains_a_permission_the_importer_lacks`.
+- [ ] **Nobody grants what they do not hold**, on every path that writes a role: `AgencyRoleWriter.WriteAsync`, and the import (`ConfigurationImportPlan.Sections.cs:29-130`, `PlanRoles`). `AgencyRolePermissionsTests.Nobody_grants_a_permission_they_do_not_hold_but_anyone_may_take_one_away`, `ConfigurationImportPlanTests.A_role_never_gains_a_permission_the_importer_lacks`. Nor wider: "Stricter, never looser" in `audit-access.md`.
 - [ ] **Every writer of role rows drops the cache**: the writer, the import (`ImportAgencyConfigurationCommand.cs:99-158`, `ApplyRolesAsync`), start-up steps, the demo seed. `AgencyRolePermissionsTests.Giving_a_role_a_permission_takes_effect_at_once`. No test lists the writers: grep `AgencyRoles.Add` and `SetPermissions(`.
 - [ ] **Locked permissions stay; requirements hold.** `AgencyRolePermissionsTests.The_administrator_role_keeps_user_and_role_management` and `A_permission_is_held_only_with_what_it_requires_and_a_role_is_saved_only_with_it`.
 - [ ] **Super is kept out**, and a jurisdiction admin is managed by Super only. `AgencyRolePermissionsTests.Only_agency_roles_and_agency_permissions_can_be_set`, `UserRoleAssignmentTests.A_user_with_no_home_agency_is_managed_by_Super_users_only`.

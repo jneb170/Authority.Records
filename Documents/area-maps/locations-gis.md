@@ -32,7 +32,7 @@ Under `Modules.Records.Application/`:
 | `Locations/LocationAddressFormatter.cs` | 14-89 | `StreetLine` (17), `ShortAddress` (40), `FullAddress` (43), `ToDtosAsync` (55) | The one way an address is written. |
 | `Locations/DomainEventHandlers/LocationReadModelSync.cs` | 14-55 | `SyncAsync` (16) | The row copied from the record as it stands; none for a deleted one. |
 | `ReadModels/LocationReadModel.cs` | 6-89 | `ContentVersion` (39), `From` (47), `Refresh` (58), `ToDto` (85) | The one mapping, to `LocationDto.cs`. The read-model rebuild skips locations. |
-| `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (exact number, street, city, unit, ZIP); else constructs a `Location` (65). |
+| `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (number, street, directions, type, unit, city, 5-digit ZIP; case ignored); else constructs a `Location` (65). |
 | `Common/Queries/GetMapMarkers/MarkerCoordinates.cs` | 9-25 | `TryParse` (11) | Splits the text on its first comma, **no range check**. |
 | `Reports/Facts/ReportFactBuilder.cs` | 777-811 | `FactPlace` (777), `ReadAsync` (781) | A report's ZIP, city, hundred block; `Version` (47) is 3. |
 | `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
@@ -67,12 +67,12 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
 ## Shared files
 
-See "Shared files" and "Order between items" in `Documents/build-packets/README.md`. Whichever merges second re-applies or regenerates.
+See "Shared files" and "Order between items" in `Documents/build-packets/README.md`.
 
 - **Within 1.12**: `Location.cs`, both configurations, `LocationReadModel.cs` (PRs 2, 3, 4, 10; `Location.cs` also 7); `ApiContracts.cs` (2 to 7, 10); `LocationApiEndpoints.cs` (2, 4, 5, 7, 10); `DemoDataset.cs` (3, 5, 7, 8); `Modules.Records.UI/Program.cs` (3, 5); `ReportFactBuilder.cs` `Version` (2, 6); `router.tsx`, `navigation.tsx`, `permissions.ts`, `a11y.js` (8, 9).
 - **1.13** also changes `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location screen (PR 8 against 1.13 PR 5): one item at a time.
 - **1.14 PR 2** hand-writes `lower()` indexes on `LocationReadModels`; a migration regenerated after it keeps them.
-- **1.17 PR 4a and PR 6**: whichever lands second stamps areas on field contacts (D19).
+- **PR 6 and 1.17 PR 4a**: whichever lands second stamps areas on field contacts (D19).
 - **1.25 cleanup B and PR 10**: B makes `expectedVersion` required on `UpdateLocationDetailsCommand`, which PR 10 deletes.
 - **PR 11 only after PR 10 has deployed.**
 - Every server PR: the records migration snapshot, `CourtOrderStoreCatalog.cs`, `RequestRolesBaseline.tsv`, `web/openapi/v1.json`, `ARCHITECTURE.md`. Also `SettingsCatalog.cs`, `ConfigurationKeys.cs` (2, 4, 6, 7), the three permission files (5), `AppDbContext.cs` (2, 5, 6, 7).
@@ -101,9 +101,9 @@ The Review pack of [audit and access](audit-access.md) also applies; its items a
 - [ ] **Edits under the lock and the version read.** `LocationTests.UpdateDetails_WhenLockedByOtherUser_Throws`, `LocationApiTests.WhileAnotherUserHoldsTheLock_SaveAndReleaseReturn409NamingTheHolder`, `RecordVersionApiTests.TheVersion_MovesWithASave_NotWithTheLock_AndAStaleSaveIsRefused`.
 - [ ] **One way to write an address; nothing is standardised on save.** `LocationAddressFormatterTests.StreetLine_DoesNotRepeatAStreetTypeAlreadyInTheName`. Stored match keys: PR 4 (D31). Create and save share their field rules: `UpdateLocationDetailsCommandValidatorTests.CreateAndUpdate_RefuseTheSameOverlongValues`.
 - [ ] **The projection writes the record as it stands.** `ProjectionReplayTests.A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content`, `LocationSoftDeleteProjectionTests.Restore_RebuildsLocationReadModel`. A backfill writes the read model itself (D11).
-- [ ] **Duplicates.** Only the licence scan's exact rule: `DriversLicenseScanFlowTests.LicenceAddress_AlreadyInTheIndex_IsReused`. Create checks nothing (PR 4); no merge exists.
+- [ ] **Duplicates.** Only the licence scan's rule: `DriversLicenseScanFlowTests.LicenceAddress_AlreadyInTheIndex_IsReused`. Create checks nothing (PR 4); no merge exists.
 - [ ] **Search ignores case.** The list: `LocationListPagingFlowTests.LocationsPage_FiltersIgnoringCase_AndSortsByCity`. `SearchLocationsHandler` does not on PostgreSQL; no test says so (PR 4).
-- [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`, `SortField`).
+- [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`; `SortField` is kept) and `SearchLocationsQuery`. `RequestAuditCoverageTests.Every_text_of_a_search_is_masked_or_kept_on_purpose`.
 - [ ] **Coordinates are valid.** Not enforced: validators check length, `MarkerCoordinates.TryParse` no range (`GetMapMarkersHandlerTests.Handle_ExcludesRecordsWithoutParseableCoordinates`). Ranges, both or neither: PR 3.
 - [ ] **The geocoder** is Google's, in the browser, with the jurisdiction's key (`ScreenSupportApiTests.MapSettings_GiveEachJurisdictionItsOwnKey`); the server geocodes nothing (D29). Not a per-agency setting; no packet makes it one.
 - [ ] **No Texas assumption.** State is a picklist id; a new location defaults to the agency's state. No test enforces it.
