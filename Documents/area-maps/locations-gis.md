@@ -1,0 +1,112 @@
+# Area map: locations and GIS
+
+**Checked at `edcd79b18c0d717230c2d6012752ba4fb783d1ce` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+
+## What it covers
+
+Roadmap 1.12: the Location master index, structured addresses, coordinates, geocoding, areas (beats, districts). Specification `Documents/specs/1.12-location-index.md`; its `## Progress` ticks only PR 1 (the specification), so **no 1.12 build PR is merged**: this is the index before the item. Unbuilt: kinds and intersections (PR 2), numeric coordinates (PR 3), server-side matching (PR 4), the geofile and areas (PR 5), areas on reports (PR 6), hazard notes, verification and the review queue (PR 7). No code names a beat or a district. Not in 1.12: merging locations, server-side geocoding (D29). No field contacts yet (1.17). React screens: `Documents/specs/web-locations.md`. Skills: `rms-data-entry`, `rms-interfaces`, `police-analytics`.
+
+Flow: page or `/api/v1/locations` → `CreateLocationCommand` or `UpdateLocationDetailsCommand` → `Location` → event → `LocationReadModelSync` → reads from `LocationReadModels`. A report holds a `LocationId`; 1.21's facts copy its ZIP, city and hundred block.
+
+## Key types
+
+Under `Modules.Records.Domain/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Entities/Location.cs` | 14-89 | `Location`, `JurisdictionId` (17), `RecordNumber` (20), `StreetAddress` (31), `Coordinates` (54), `CommonPlaceName` (57), `Address` (62), `LockedByAgencyId` (77) | Lockable aggregate of a jurisdiction, not an agency. Directions, street type, state, country: picklist ids. `Coordinates`: free text. |
+| `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field and check only the lock. |
+| `DomainEvents/LocationDetailsUpdatedDomainEvent.cs` | 5-20 | `LocationDetailsUpdatedDomainEvent` | Every field; `LocationCreatedDomainEvent.cs` beside it. |
+| `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
+| `Entities/Incident.cs` | 46-264 | `LocationId` (47), `SetLocation` (256) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
+| `Entities/Name.cs` | 94-351 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (346) | A person's addresses; dated ones in `NameAddress.cs`. |
+
+Under `Modules.Records.Application/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Locations/Commands/CreateLocation/CreateLocationHandler.cs` | 19-42 | `Handle` (19) | Creates what `CreateLocationCommand.cs` sends: **no duplicate check**. |
+| `Locations/Commands/UpdateLocationDetails/UpdateLocationDetailsHandler.cs` | 24-54 | `Handle` (24), `EnsureVersion` (51) | The only save: every field replaced, under the lock, then the version (null: not checked). |
+| `Locations/Validators/CreateLocationCommandValidator.cs` | 6-45 | `CreateLocationCommandValidator` | Street and city required, lengths; `UpdateLocationDetailsCommandValidator.cs` copies it. **No coordinate format or range.** |
+| `Locations/Queries/GetLocationsPage/GetLocationsPageHandler.cs` | 22-86 | `Handle` (22), `Sort` (67) | The list: lower-cased contains on street, "number street", place, city; ZIP prefix. |
+| `Locations/Queries/SearchLocations/SearchLocationsHandler.cs` | 22-56 | `Handle` (22) | Classic modal: plain `Contains`, **case-sensitive on PostgreSQL**; 100 rows. |
+| `Locations/LocationAddressFormatter.cs` | 14-89 | `StreetLine` (17), `ShortAddress` (40), `FullAddress` (43), `ToDtosAsync` (55) | The one way an address is written. `StreetParser.cs` splits a route string. |
+| `Locations/DomainEventHandlers/LocationReadModelSync.cs` | 14-55 | `SyncAsync` (16) | The row copied from the record as it stands; none for a deleted one. |
+| `ReadModels/LocationReadModel.cs` | 6-89 | `ContentVersion` (39), `From` (47), `Refresh` (58), `ToDto` (85) | The one mapping, to `LocationDto.cs`. The read-model rebuild skips locations. |
+| `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (exact number, street, city, unit, ZIP); else constructs a `Location` (65). |
+| `Common/Queries/GetMapMarkers/MarkerCoordinates.cs` | 9-25 | `TryParse` (11) | Splits the text on its first comma, **no range check**. |
+| `Reports/Facts/ReportFactBuilder.cs` | 777-811 | `FactPlace` (777), `ReadAsync` (781) | A report's ZIP, city, hundred block; `Version` (47) is 3. |
+| `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
+
+Under it too: coordinate text is parsed per request in `Common/Queries/GetMapMarkers/GetMapMarkersHandler.cs:38-43` (and its count), `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:63-65` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+
+Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
+| `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72, then thin handlers: one request each, writes under the lock. |
+| `Api/ApiContracts.cs` | 303-354 | `LocationRequest` (303), `UpdateLocationRequest` (332), `ToCommand` (349) | The bodies. |
+| `Demo/DemoDataset.cs` | 439-530 | `Places` (439), `RelocateLegacyPlacesAsync` (511) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (951). |
+
+`GoogleMapsPlacesClient.cs`: the server's only call to Google, for test data.
+
+## Entry points
+
+- **MediatR** (`Modules.Records.Application/Locations/`). `location.write`: `CreateLocationCommand`, `UpdateLocationDetailsCommand`, `AcquireLocationLockCommand` and its `Renew`, `Release` and `TakeOver` siblings. `location.delete`: `SoftDeleteLocationCommand`, `RestoreLocationCommand`. `location.read`: `GetLocationByIdQuery`, `GetLocationByRecordNumberQuery`, `GetLocationsPageQuery`, `GetLocationsByJurisdictionQuery`, `SearchLocationsQuery`, `GetLocationMapSettingsQuery`. Elsewhere: `ExportLocationListCommand`, `LinkLocationInvolvementCommand`.
+- **HTTP**, registered at `Modules.Records.UI/Api/RecordsApi.cs:227` (`MapLocationApi`): `GET` and `POST /api/v1/locations`; `POST /api/v1/locations/search` (the list, filters in the body: an address is never in a URL); `GET /api/v1/locations/map-settings`; `GET /api/v1/locations/by-number/{recordNumber}`; `GET`, `PUT`, `DELETE /api/v1/locations/{id}`; `POST /api/v1/locations/{id}/restore`; `/api/v1/locations/{id}/lock` and, below it, `renew` and `take-over`. `POST /api/v1/locations/export`: `OutputApiEndpoints.cs`.
+- **Classic pages** (`Modules.Records.UI/Pages/Locations/`): `/locations`, `/locations/create`, `/locations/{RecordNumber}` and its `/relationships`; `LocationSearchModal.razor` (search and inline create on the report and name pages). Through `LocationService.cs`; the map is `IGoogleMapsInterop` over `googleMaps.js`.
+- **React** (`web/src/features/locations/`, `routes.tsx`): `/app/locations` (`LocationListScreen.tsx`), `/app/locations/new` (`LocationNewScreen.tsx`), `/app/locations/$locationId` (`LocationScreen.tsx`). Form: `locationForm.ts:15-116` (`locationFormSchema`, `toLocationRequest`, `parseCoordinates`). Map and **geocoding, in the browser by Google's Geocoder**: `map/LocationMap.tsx:58-69` (`fromGeocoder`), `map/placeFields.ts:31-71` (`formatCoordinates`, `placeFields`). `PossibleMatches.tsx`: an advisory check over the list, in the client. On other screens: `LocationPicker.tsx`, `NewLocationDialog.tsx`. No geofile, area, note or review screen.
+
+## Tests
+
+- `Modules.Records.Domain.Tests/`: `Entities/LocationTests.cs`; the hundred block in `Common/ReportClassificationTests.cs`.
+- `Modules.Records.Application.Tests/Locations/`; `Modules.Records.Application.Tests/Common/Queries/GetMapMarkers/`; `Reports/PublicOutputRulesTests.cs`.
+- `Infrastructure.IntegrationTests/`: `MasterIndices/LocationListPagingFlowTests.cs`, `MasterIndices/DriversLicenseScanFlowTests.cs`, `Projections/SoftDeleteRestoreProjectionTests.cs`, `Projections/ProjectionReplayTests.cs`, `AgencyIsolation/ParentIdQueryGuardTests.cs`, `Reports/PublicOutputTests.cs`.
+- `Modules.Records.UI.Tests/`: `Api/LocationApiTests.cs`, `Api/IndexRecordLifecycleApiTests.cs`, `Api/ScreenSupportApiTests.cs` (map settings), `Postgres/PostgresQuerySweepTests.cs`.
+- Web: a test beside each file of the feature; `web/e2e/locations.spec.ts`.
+
+## Shared files
+
+See "Shared files" and "Order between items" in `Documents/build-packets/README.md`. Whichever merges second re-applies or regenerates.
+
+- **Within 1.12**: `Location.cs`, both configurations, `LocationReadModel.cs`, `LocationDto.cs`, `ApiContracts.cs`, `LocationApiEndpoints.cs` (PRs 2 to 7, 10); `DemoDataset.cs` (3, 5, 7, 8); `Modules.Records.UI/Program.cs` (3, 5); `ReportFactBuilder.cs` `Version` (2, 6); `router.tsx`, `navigation.tsx`, `permissions.ts`, `a11y.js` (8, 9).
+- **1.13** also changes `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location screen (PR 8 against 1.13 PR 5): one item at a time.
+- **1.14 PR 2** hand-writes `lower()` indexes on `LocationReadModels`; a migration regenerated after it keeps them.
+- **1.17 PR 4a and PR 6**: whichever lands second stamps areas on field contacts (D19).
+- **1.25 cleanup B and PR 10**: B makes `expectedVersion` required on `UpdateLocationDetailsCommand`, which PR 10 deletes.
+- **PR 11 only after PR 10 has deployed.**
+- Every server PR: the records migration snapshot, `CourtOrderStoreCatalog.cs`, `RequestRolesBaseline.tsv`, `web/openapi/v1.json` (regenerate), `ARCHITECTURE.md`. Also `SettingsCatalog.cs`, `ConfigurationKeys.cs` (2, 4, 6, 7), the three permission files (5), `AppDbContext.cs` (2, 5, 6, 7).
+
+What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR):
+
+- **PR 2**: kinds, cross street, unit type, county, place-name rows, premise type, verification fields; a second save command, chosen by `kind` on `PUT`; a required-fields setting. Changes the aggregate, events, formatter, `HundredBlock.Mask`, the fact version.
+- **PR 3**: latitude and longitude as numbers with a source; the text kept in step; a start-up backfill; the four map readers read numbers.
+- **PR 4**: stored match keys, a matcher, a match query, a duplicate-on-create setting; list filters by kind, block range, alias, distance; the classic search ignores case; the licence scan uses the matcher.
+- **PR 5**: area layers, dated versions, GeoJSON and address-range import (no PostGIS), per-agency assignments, a worker, the `admin.geofile` permission, its routes.
+- **PR 6**: area stamps on incidents, arrests and citations inside their save (`AppDbContext.SaveChangesAsync`), re-derive; 1.21's area dimension, a public area layer setting.
+- **PR 7**: agency-owned hazard notes, a verify command, the review queue, three settings.
+- **PR 8**: the React form by kind, numbers with a source, the server's matches, areas, notes, the review screen.
+- **PR 9**: the React geofile screens; area filters on the React reports and analytics screens.
+- **PR 10**: the coordinate text and `UpdateLocationDetailsCommand` leave the model, the contract and the classic edit page; the columns stay.
+- **PR 11**: one migration drops the two `Coordinates` columns.
+
+## Review pack
+
+The Review pack of [audit and access](audit-access.md) also applies; its items are not repeated.
+
+- [ ] **One way in.** No factory: `new Location(` is in `CreateLocationHandler.Handle` and `AddLicenseAddressToNameHandler.Handle` only; no test fails on a third. A rule on create (PR 2's kinds, PR 4's keys) covers both.
+- [ ] **Shared in the jurisdiction, never beyond.** `LocationApiTests.Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction`. An agency's own data (areas, hazard notes: D8, D17, D18) stays off the shared record: nothing enforces it yet (PRs 5, 7).
+- [ ] **Parent-id guard.** `ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing` finds a query by its `LocationId` suffix.
+- [ ] **Records at a location are filtered as themselves**: `GetRecordRelationshipsHandler.LoadLocationAsync`; `RestrictedRecordSurfaceTests.The_map_shows_a_juvenile_reports_marker_only_to_those_who_qualify`. An area stamp is read only through its report (D20): no code yet (PR 6).
+- [ ] **Edits under the lock and the version read.** `LocationTests.UpdateDetails_WhenLockedByOtherUser_Throws`, `LocationApiTests.WhileAnotherUserHoldsTheLock_SaveAndReleaseReturn409NamingTheHolder`. No server test of a stale `expectedVersion` on a location (the e2e file has one).
+- [ ] **Create and save refuse the same input**: `UpdateLocationDetailsCommandValidatorTests.CreateAndUpdate_RefuseTheSameOverlongValues`. Per kind: PR 2.
+- [ ] **The projection writes the record as it stands.** `ProjectionReplayTests.A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content`, `LocationSoftDeleteProjectionTests.Restore_RebuildsLocationReadModel`. A backfill writes the read model itself (D11).
+- [ ] **Duplicates.** Only the licence scan's exact rule: `DriversLicenseScanFlowTests.LicenceAddress_AlreadyInTheIndex_IsReused`. Create checks nothing (PR 4); no merge exists.
+- [ ] **Search ignores case.** The list: `LocationListPagingFlowTests.LocationsPage_FiltersIgnoringCase_AndSortsByCity`. `SearchLocationsHandler` does not on PostgreSQL; no test says so (PR 4).
+- [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`, `SortField`); a typed address goes by `POST /api/v1/locations/search`.
+- [ ] **Coordinates are valid.** Not enforced: validators check length, `MarkerCoordinates.TryParse` no range (`GetMapMarkersHandlerTests.Handle_ExcludesRecordsWithoutParseableCoordinates`). Ranges, both or neither: PR 3.
+- [ ] **The geocoder** is Google's, in the browser, with the jurisdiction's key (`ScreenSupportApiTests.MapSettings_GiveEachJurisdictionItsOwnKey`); the server sends it no address (D29). Not a per-agency setting; no packet makes it one.
+- [ ] **No Texas assumption.** State is a picklist id; a new location defaults to the agency's state. No test enforces it.
+- [ ] **Public output gives a hundred block or an area**, never a unit, place name or coordinates (1.21 D42). `ReportClassificationTests.A_location_is_masked_to_its_hundred_block`, `PublicOutputRulesTests.A_location_is_masked_or_given_by_its_area`, `PublicOutputTests.A_blotter_prints_only_its_allow_list_with_locations_masked_and_names_no_one`. A change to `Mask` raises `ReportFactBuilder.Version`.
+- [ ] **A migration lets the previous image run**: expand only; a column is dropped a release after it stops being mapped (PR 10, then PR 11; D10; "Migrations", rules 1 to 3, in `.claude/skills/production-operations/references/runbook.md`). `MigrationSetModelTests.The_records_migrations_match_the_model`; the release gap is checked by a person.

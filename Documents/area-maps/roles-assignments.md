@@ -1,0 +1,137 @@
+# Area map: roles and assignments
+
+**Checked at `edcd79b18c0d717230c2d6012752ba4fb783d1ce` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+
+## What it covers
+
+- **Roadmap 1.3R** (role editor, units and shifts, personnel assignments, scopes, the access picker): `Documents/specs/1.3R-role-editor-and-units.md`. Its `## Progress` ticks PR 1 only (the specification): PRs 2 to 10 are unbuilt packets.
+- **Under it, 1.3** (`Documents/specs/1.3-permissions-remaining.md`): built up to PR 6 (modules, structure, restrictions, scopes, thirteen default roles); PR 7 is not.
+- **Today:** default roles only, grants and scopes editable per agency; units, shifts and dated unit assignments have routes, no screen; a user's roles are standing Identity roles, held in every agency they belong to, set on a Blazor page outside MediatR.
+- Background: the `agency-structure-and-permissions` skill (`references/authority-records-today.md`).
+- The shared pipeline (permissions, scopes, `RolePermissions`, `RecordAccess`, restrictions, the behaviors): `Documents/area-maps/audit-access.md`, "Access: key types". Not repeated here.
+
+## Key types
+
+Under `Modules.Records.Application/Abstractions/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `RoleNames.cs` | 14-107 | `Super` (16), `CaseHolders` (68), `All` (71), `Agency` (78), `DisplayName` (106) | Role keys, code constants: thirteen agency roles and Super. |
+| `PermissionCatalog.cs` | 4-205 | `AgencyPermissions` (13), `Requires` (146), `DescribeRole` (205) | **The catalogue**: each permission's area and text; what it requires (D34). |
+| `IAgencyRolePermissions.cs` | 12-127 | `For` (18), `GrantedBy` (43), `ScopesGrantedBy` (77), `Invalidate` (100), `IsGrantedToUser` (112) | What roles grant in an agency; the walks enumerate `RoleNames.All`. |
+| `IUserOrganization.cs` | 17-62 | `UserOrganization` (17), `For` (45), `TodayIn` (51), `ScopesByUnit` (59) | A user's units and subtrees on an agency-local date. |
+| `ICurrentUserContext.cs`, `IUserDirectory.cs`, `IUserRecordAccess.cs`, `RolePermissions.Legacy.cs` | The caller (`IsInRole`, no role list); the accounts database; the earlier role sets (D26). |
+
+Under `Modules.Records.Application/Roles/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `RoleGrants.cs` | 11-106 | `Defaults` (16), `Held` (60), `Widened` (78), `NotHeldBy` (89), `Stored` (104) | Default, legacy and held grants with scopes; what a change widens. |
+| `AgencyRolePermissions.cs` | 16-170 | `IsGranted` (81), `RolesGrant` (89), `Load` (98), `AgencyRoleCache` (138) | The cached resolver: roles, requirements, modules, unit limits. |
+| `Commands/AgencyRoleWriter.cs` | 15-89 | `WriteAsync` (25), `NotHeldBy` (51), `Invalidate` (85) | **The writer** of the three role commands: version, D37, save, cache dropped. |
+| `Commands/SetAgencyRoleGrants/SetAgencyRoleGrantsCommand.cs` | 16-95 | `SetAgencyRoleGrantsValidator` (26), `LockedFor` (64) | Agency roles and permissions only; locked ones kept. |
+| `UserRoleAssignmentRule.cs` | 26-159 | `UnknownRoles` (50), `Refusal` (61), `RestrictedAccessGiven` (83), `RefusesAccountTakeover` (104) | Who may give a role (D27, D37). |
+| `Commands/ResetAgencyRole/ResetAgencyRoleCommand.cs`, `Queries/GetAgencyRoles/GetAgencyRolesQuery.cs` | Reset; the list. `Commands/SetAgencyRolePermissions/`: the Blazor page's command. |
+
+Under `Modules.Records.Domain/Entities/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `AgencyRole.cs` | 19-166 | `Permissions` (53), `Basis` (61), `Create` (74), `IsCustomized` (87), `KeepOnLegacyBasis` (98), `SetPermissions` (136) | A row per changed role; none means the default. |
+| `Organization/OrgUnit.cs` | 10-281 | `OrgUnitKind` (10), `Path` (45), `MoveTo` (129), `Deactivate` (169) | The unit tree, a materialised path. |
+| `Organization/Personnel.cs` | 9-217 | `Assign` (60), `End` (97), `Cancel` (122), `UnitAssignment` (158), `IsCurrentOn` (199) | One per user and agency; dated assignments, one primary a day. |
+| `Organization/Shift.cs` | Shifts. Scope values: `Modules.Records.Domain/Common/OrganizationScopes.cs`. |
+
+Under `Modules.Records.Application/Organization/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `UserOrganizationResolver.cs` | 15-184 | `For` (28), `TodayIn` (55), `Load` (65), `SubtreeOf` (120), `AgencyOrganizationCache` (154) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
+| `Commands/OrgUnitCommands.cs` | 14-331 | `UpdateOrgUnitCommand` (24), `OrgUnitRules` (72), `NewlyReachingAsync` (128), `Defaults` (301) | Units; a move must not widen the mover's own reach. |
+| `Commands/AssignmentCommands.cs` | 16-179 | `AssignUserCommand` (18), `EndAssignmentCommand` (30), `CancelAssignmentCommand` (35), `EnsureNotSelf` (77) | Unit assignments. |
+| `Queries/OrganizationQueries.cs` | 16-239 | `PersonnelDto` (51), `GetPersonnelQuery` (76), `ShownName` (198) | Reads; emails and roles only with `admin.users`. |
+| `Commands/ShiftCommands.cs`, `Commands/RecordOwningUnitCommands.cs`, `OrganizationScopeChangedHandler.cs` | Shifts; a record's owning unit; the setting's cache drop. |
+
+The caller's units reach `RecordAccess` in `Modules.Records.Application/Common/CurrentRecordAccess.cs:12-43` (`Current`, `UnitsForScopes`); a module limited to units, `ModuleAccess/AgencyModules.cs:33-60` (`Allows`, `LimitedTo`).
+
+Under `Shared.Infrastructure/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Identity/UserRecordAccess.cs` | 13-54 | `ForAsync` (16) | Another user's access: their `UserRoles` and units. |
+| `Identity/RecordsUserClaimsPrincipalFactory.cs` | 8-39 | `GenerateClaimsAsync` (20) | Role claims from Identity; `agency` claim, none for Super. |
+| `Identity/CaseAssigneeDirectory.cs` | 24-110 | `GetAssigneesAsync` (30), `QueryAsync` (85) | Case holders, by `RoleNames.CaseHolders`. |
+| `Identity/AccountChangeReader.cs` | 302-308 | `RoleGranted`, `RoleRevoked` | Account audit rows of a role given or taken. |
+| `Audit/AuditLogEntryFactory.cs` | 548-652 | `AgencyRolePermissionsChangedDomainEvent` (548), `OrgUnitChangedDomainEvent` (601), `PersonnelAssignmentChangedDomainEvent` (629) | Change rows of roles and structure. |
+| `Identity/HttpCurrentUserContext.cs`, `Identity/UserDirectory.cs`, `Persistence/Configurations/OrganizationConfigurations.cs`, `Persistence/LegacyRoleBasis.cs` | The caller on `/api`; agency users with roles; tables; a start-up step writing role rows. |
+
+Under `Modules.Records.UI/`:
+
+| File | Lines | Members | What it is |
+|---|---|---|---|
+| `Services/UserManagementService.cs` | 130-623 | `RoleGrantRefusalAsync` (130), `AccountTakeoverRefusalAsync` (206), `AuditRestrictedAccessGivenAsync` (263), `CreateAsync` (330), `UpdateAsync` (384), `DeleteAsync` (583) | **The user-admin path** (`IUserManagementService.cs`): Identity writes under the rule. |
+| `Pages/Admin/Users.razor` | 345-393 | `ToggleRole` (345), `SaveUserAsync` (347) | `/admin/users`. |
+| `Api/AuthApiEndpoints.cs` | 191-221 | `DescribeAsync` (191) | `GET /api/v1/auth/me`: permissions, not role names. |
+| `Pages/Admin/Roles.razor`, `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | `/admin/roles`; the caller on pages; page policies. |
+
+## Entry points
+
+- **Roles** (`admin.roles`): `GetAgencyRolesQuery`, `SetAgencyRoleGrantsCommand`, `ResetAgencyRoleCommand`, `SetAgencyRolePermissionsCommand`. `Modules.Records.UI/Api/RoleApiEndpoints.cs:17-55` (`MapRoleApi`): `GET /api/v1/roles`, `PUT /api/v1/roles/{role}/grants`, `POST /api/v1/roles/{role}/reset`.
+- **Structure**: the requests above (`admin.org`; unit and shift lists `config.read`), `SetRecordOwningUnitCommand` (`records.route`), and `SetAgencyModuleCommand`, `SetAgencyModuleUnitsCommand`, `GetAgencyModulesQuery` (`admin.roles`). `OrganizationApiEndpoints.cs:26-143` (`MapOrganizationApi`): `/api/v1/units`, `/api/v1/units/{id}` (and `/deactivate`, `/reactivate`, `/members`), `/api/v1/units/defaults`; `/api/v1/shifts` likewise; `/api/v1/personnel`, `/api/v1/personnel/{userId}/assignments`, `/api/v1/assignments/{id}/end`, `DELETE /api/v1/assignments/{id}`; `/api/v1/modules/{key}/units`; `/api/v1/records/{type}/{id}/owning-unit`. `ModuleApiEndpoints.cs`: `/api/v1/modules/{key}`. Bodies: `ApiContracts.cs:477-531`.
+- **Users**: no request or route changes a user's roles; `UserApiEndpoints.cs` has only `/api/v1/users/display-names`.
+- **Blazor**: `/admin/roles`, `/admin/users`; no page for the structure.
+- **React**: none. `web/src/layout/navigation.tsx:159-160` links to the two Blazor pages; `web/src/auth/permissions.ts:76-79` has no `admin.org`.
+- **The access picker** (PR 10's restrictions panel, unbuilt) builds on `/api/v1/records/{type}/{id}/access-list`, `/api/v1/units` and `/api/v1/users/display-names` (ids already known). No route lists users to a `record.restrict` holder: open in `1.3R-pr10.md`.
+
+## Tests
+
+- `Modules.Records.Domain.Tests/Entities/`: `AgencyRoleTests`; `Organization/PersonnelTests.cs` and its neighbours.
+- `Modules.Records.Application.Tests/Authorization/`: `DefaultRoleSetTests`, `PermissionCatalogTests`, `AgencyRoleCacheTests`; elsewhere `CurrentRecordAccessTests`, `ConfigurationImportPlanTests`.
+- `Infrastructure.IntegrationTests/Identity/`: `AgencyRolePermissionsTests`, `UserRecordAccessTests`, `CaseAssigneeDirectoryTests`, `AccountAuditTests`.
+- `Infrastructure.IntegrationTests/Organization/`: `OrgUnitCommandsTests`, `ShiftCommandsTests`, `AssignmentCommandsTests`, `UserOrganizationTests`, `ModuleUnitLimitTests`, the scope tests. Data steps: `Postgres/DefaultRoleSetStepsTests.cs`.
+- `Modules.Records.UI.Tests/`: `Account/UserRoleAssignmentTests.cs`, `Account/UserRoleWriteCoverageTests.cs`, `Api/RoleApiTests.cs`, `Api/OrganizationApiTests.cs`, `Api/ModuleApiTests.cs`.
+
+## Shared files
+
+See `Documents/build-packets/README.md` and "Collides with" in each packet (`1.3R-pr<N>.md` there).
+
+- `web/openapi/v1.json` (regenerate): 1.3 PR 7 and every server PR (3a, 3b, 4, 5a, 5b, 5c, 9). `RequestRolesBaseline.tsv`: those adding a request.
+- `AgencyRoleWriter.cs`: 3a, 4, 5b, 6. `RoleApiEndpoints.cs`: 3a, 4, 5b. `GetAgencyRolesQuery.cs` or its handler: 3a, 4, 6. `UserRoleAssignmentRule.cs`: 5a, 5b.
+- `UserManagementService.cs`: 1.3 PR 7, 5a, 5b, 8a, and 1.5 (`Users.razor`: 1.3 PR 7, 8a). `CaseAssigneeDirectory.cs` and the import plan: 3b, then 5a.
+- `AuditLogEntryFactory.cs`: 3a, 4. `ApiProblems.cs`: 3a, 5b. `ApiContracts.cs`: 4, 5a. `SettingsCatalog.cs`: 1.3 PR 7, 3b.
+- Migration snapshots: records 3a; accounts 5b, 5c, 8b, never beside a 1.5 accounts PR. `AuthDbContext.cs`, `AccountChangeReader.cs`: 5b, 5c.
+- The React admin folder PR 2 creates, `web/src/router.tsx`, `navigation.tsx`, `permissions.ts`, `scripts/demo-browser/a11y.js`: between them 2, 6, 7, 10. `Modules.Records.UI/Demo/`: 3a, 5a, 8a.
+
+**What the remaining packets add.** 1.3 PR 7 comes before most of 1.3R; PRs 2, 3a and 10 can start now.
+
+- **1.3 PR 7** (`1.3-pr7.md`): the separation catalogue; `SetUserRolesCommand`, which takes over the rule and keeps the last holder of `admin.users` and `admin.roles`; the review reads.
+- **PR 2**: React units, shifts, personnel, modules. No server change.
+- **PR 3a**: `AgencyRole` gains kind, names, `BasedOn`, retired, `DefaultsSeen`; create, copy, rename, retire; restricted access confirmed; resolution over the agency's rows, not `RoleNames.All`.
+- **PR 3b** (after 3a): custom roles in `LockTakeoverRoles`, `PublicOutputPreparerRoles`, the configuration file; case holders by `case.work`, `CaseHolders` deleted.
+- **PR 4**: preview, comparison, pending defaults (after 3a and 1.3 PR 7); confirmation on the module and structure commands (after 2 and 3a).
+- **PR 5a** (after 3a and 1.3 PR 7): `IUserAgencyRoles.RolesOf`, every check moved onto it; nobody's access changes.
+- **PR 5b** (after 5a): `RoleAssignment` in the accounts database, with dates; the last administrator over time.
+- **PR 5c** (after 5a, in practice 5b): the agency or non-agency marker.
+- **PR 6** (after 2, 3a, 4): React roles screens; deletes `Roles.razor` and `SetAgencyRolePermissionsCommand`.
+- **PR 7** (after 2, 5b, 5c, 6): the person screen. No PR declares its `AssignmentEndingNoticeDays` setting (packet, "Open").
+- **PR 8a** (after 7): standing roles copied into assignments at start-up, then unread. **PR 8b** deletes them, only after 8a has **deployed**.
+- **PR 9** (after 3a; not beside 1.5 PR 9): roles and units in agency setup (`POST /api/v1/agencies`).
+- **PR 10**: the restrictions panel and its picker.
+
+## Review pack
+
+For a diff that touches a role, a unit, an assignment or user administration. The pack in `audit-access.md` applies too.
+
+- [ ] **Nobody grants what they do not hold, nor wider**, on every path that writes a role: `AgencyRoleWriter.WriteAsync`, and the import (`ConfigurationImportPlan.Sections.cs:29-130`, `PlanRoles`). `AgencyRolePermissionsTests.Nobody_grants_a_permission_they_do_not_hold_but_anyone_may_take_one_away`, `ConfigurationImportPlanTests.A_role_never_gains_a_permission_the_importer_lacks`.
+- [ ] **Every writer of role rows drops the cache**: the writer, the import (`ImportAgencyConfigurationCommand.cs:99-158`, `ApplyRolesAsync`), start-up steps, the demo seed. `AgencyRolePermissionsTests.Giving_a_role_a_permission_takes_effect_at_once`. No test lists the writers: grep `AgencyRoles.Add` and `SetPermissions(`.
+- [ ] **Locked permissions stay; requirements hold.** `AgencyRolePermissionsTests.The_administrator_role_keeps_user_and_role_management` and `A_permission_is_held_only_with_what_it_requires_and_a_role_is_saved_only_with_it`.
+- [ ] **Super is kept out**, and a jurisdiction admin is managed by Super only. `AgencyRolePermissionsTests.Only_agency_roles_and_agency_permissions_can_be_set`, `UserRoleAssignmentTests.A_user_with_no_home_agency_is_managed_by_Super_users_only`.
+- [ ] **Who may give a role** (`UserRoleAssignmentRule.Refusal`). `UserRoleAssignmentTests.A_role_granting_a_permission_the_assigner_lacks_in_the_agency_is_refused` and `A_role_that_reads_wider_than_the_assigner_is_refused`. Enforced in the service only, until 1.3 PR 7.
+- [ ] **Nobody changes their own roles or assignments.** `UserRoleAssignmentTests.Nobody_changes_their_own_roles_but_may_edit_the_rest_of_their_account`, `AssignmentCommandsTests.Nobody_changes_their_own_assignments`.
+- [ ] **No account takeover** by a reset; **a role change ends open sessions.** `UserRoleAssignmentTests.Resetting_the_sign_in_of_a_user_whose_roles_grant_more_than_the_caller_holds_is_refused` and `A_change_of_roles_or_agencies_ends_the_users_open_sessions`.
+- [ ] **Only user administration and seeding give users roles.** `UserRoleWriteCoverageTests.Only_user_administration_and_seeding_add_roles_to_users`.
+- [ ] **Assignments have dates; scope follows the current ones only**, at once. `PersonnelTests.Two_primary_assignments_never_cover_the_same_day`, `UserOrganizationTests.The_place_follows_the_date_end_dates_inclusive` and `The_structure_is_cached_and_the_commands_drop_the_cache`.
+- [ ] **A unit in use is not deactivated.** `OrgUnitCommandsTests.Deactivation_waits_for_the_units_beneath_and_for_current_and_future_assignments`.
+- [ ] **Role, unit and user-role changes are audited.** `AgencyRolePermissionsTests.A_change_is_audited_and_choosing_the_default_follows_it_again`, `OrgUnitCommandsTests.Every_change_is_audited_in_the_agency`, `AccountAuditTests.A_role_granted_and_revoked_are_named`.
+- [ ] **The last administrator.** No code or test keeps one today (only the Admin role's locked permissions). 1.3 PR 7 for standing roles, PR 5b over time (R14).
+- [ ] **Separation of duties** (1.3 PR 7), **restricted access confirmed** (PRs 3a, 4), **one answer to "which roles here"** (PR 5a): unbuilt, no test.
