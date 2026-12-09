@@ -1,6 +1,6 @@
 # Area map: audit and access
 
-**Checked at `1ad552ef755fb9b2eff4cc26806bc9d87fee4aed` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
+**Checked at `91d56fd69e6cd16d5bcd30c45eaccbc85b3e7afb` (master, 9 December 2026).** Line numbers drift; member names do not: `grep -n '<member>' <file>` and read about 60 lines from there. Update the ranges here in the PR that moves a member by more than a screen.
 
 ## What it covers
 
@@ -114,7 +114,7 @@ See "Shared files" in `Documents/build-packets/README.md`.
 
 For a diff that touches a request, a read of records, an audit row, a role or a setting. Check the reason of any new allow-list entry in these tests.
 
-- [ ] **Every request is audited and permissioned**, with a baseline line. `RequestAuditCoverageTests.Every_request_declares_how_it_is_audited`, `CommandAuthorizationCoverageTests.Every_command_requires_a_known_permission`, `RequestPermissionBaselineTests.A_new_request_is_added_to_the_baseline`.
+- [ ] **Every request is audited and permissioned**, with a baseline line. `RequestAuditCoverageTests.Every_request_declares_how_it_is_audited`, `CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out`, `RequestPermissionBaselineTests.A_new_request_is_added_to_the_baseline`.
 - [ ] **Subjects come from the request alone** (`RequestSubjects`), never a lookup. `AuditBehaviorTests.A_refused_change_names_the_record_it_asked_for_whatever_refused_it`.
 - [ ] **Refusals are recorded**: audit stays outermost; a page refusal goes through `PageRefusalAuditRecorder`. `RequestAuditCoverageTests.The_audit_behavior_runs_first`, `AccessAuditFlowTests.A_refused_request_is_recorded_as_denied`.
 - [ ] **A read is not shown without its row** (`AuditBehavior.TryWriteAsync`). `AuditBehaviorTests.A_read_is_refused_when_its_row_cannot_be_written`.
@@ -126,5 +126,6 @@ For a diff that touches a request, a read of records, an audit row, a role or a 
 - [ ] **Restrictions are stamped inside the save's transaction**; `SystemAccess.Begin` wraps system work only. `PostgresRestrictionStampRaceTests.Two_saves_restricting_one_record_at_once_each_keep_their_category_on_postgres`.
 - [ ] **Scope is enforced on commands**: `ITargetsRecords`, or one of the two attributes with why. `RecordScopeCoverageTests.Every_request_whose_permission_takes_a_narrower_scope_enforces_it`.
 - [ ] **The server decides, not the page**: endpoints and pages add no rules and take no context. `AuditApiTests.ARoleWithoutAuditRead_Is403_OnEveryRoute_AndSignedOut401`, `UiDataAccessArchitectureTests.No_other_source_file_names_a_database`.
+- [ ] **The chain holds**: every audit row is MACed and sealed, and every column is in the canonical form, so a changed or removed row is found. `AuditIntegrityTests.Every_column_of_an_audit_row_is_covered_by_the_canonical_form`, `AuditIntegrityTests.An_altered_column_is_found_at_its_entry`. A new column on an audit row joins `AuditCanonical`.
 - [ ] **The trail protects itself**: only retention deletes rows; audit reads are shown only to `audit.manage`. `AuditRetentionTests.Nothing_but_retention_removes_audit_entries`, `AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log`.
 - [ ] **Stricter, never looser**: a setting keeps its floor (`SettingDefinition.MinimumFor`); nobody grants what they do not hold. `AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default`, `RoleApiTests.Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it`.
