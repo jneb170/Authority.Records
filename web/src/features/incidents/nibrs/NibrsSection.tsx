@@ -4,9 +4,11 @@
 // draws what the server's view contains (GET /incidents/{id}/nibrs) over the server's code lists and field rules (GET
 // /nibrs/code-lists) and holds no NIBRS rule of its own: what is missing or wrong is the check's findings. The segments
 // change while the report is edited under the user's lock, each saved at once by itself, as on the classic page; the
-// exceptional clearance needs incident.clear and no lock. Arrestees, the Texas DPS segments and the report's status with
-// the state stay on the classic page for now.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+// exceptional clearance needs incident.clear and no lock. The property (roadmap 1.10N PR 7, D20) is here too: the
+// Property (Segment 3) panel with the choice of the drug types reported first, and each property offense's "Property
+// involved" with its answer None or Unknown, each sent by its own request (D16). Arrestees, the Texas DPS segments
+// (drug seizure included) and the report's status with the state stay on the classic page for now.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { AlertTriangle, ExternalLink, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
@@ -38,6 +40,8 @@ import {
   removeVictim,
   setCargoTheft,
   setClearance,
+  setDrugPriority,
+  setPropertyLoss,
   updateOffender,
   updateOffense,
   updateVictim,
@@ -47,6 +51,15 @@ import {
 } from './api';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
 import { ChangedMeanwhile } from './NibrsFields';
+import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
+import {
+  drugLabel,
+  expectsProperty,
+  lossMeaning,
+  propertyInvolvedText,
+  takesDrugsNotSeized,
+  usesProperty,
+} from './property';
 import {
   checkSummary,
   meaningOf,
@@ -121,6 +134,15 @@ export function NibrsSection({
   const [removal, setRemoval] = useState<Removal>();
   const [busy, setBusy] = useState(false);
   const [clearanceDraft, setClearanceDraft] = useState(false);
+  // The property controls saved by a button (the drug choice, a 35A's drug types not seized) that hold picks not saved.
+  const [propertyDrafts, setPropertyDrafts] = useState<readonly string[]>([]);
+  const onPropertyDraft = useCallback(
+    (key: string, hasInput: boolean) =>
+      setPropertyDrafts((d) =>
+        hasInput === d.includes(key) ? d : hasInput ? [...d, key] : d.filter((k) => k !== key),
+      ),
+    [],
+  );
   const doneRef = useRef<HTMLDivElement>(null);
   const problemRef = useRef<HTMLDivElement>(null);
   const say = (text: string) => setDone((d) => ({ text, n: (d?.n ?? 0) + 1 }));
@@ -128,9 +150,9 @@ export function NibrsSection({
 
   const dirty = open?.typed !== undefined && JSON.stringify(open.typed) !== JSON.stringify(open.form);
   useEffect(() => {
-    onDraft?.(dirty || clearanceDraft);
+    onDraft?.(dirty || clearanceDraft || propertyDrafts.length > 0);
     return () => onDraft?.(false);
-  }, [dirty, clearanceDraft, onDraft]);
+  }, [dirty, clearanceDraft, propertyDrafts, onDraft]);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
@@ -157,13 +179,23 @@ export function NibrsSection({
   /** A refusal while editing that concerns the lock is the lock banner's to show. */
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
 
-  const run = async (action: () => Promise<unknown>, message: (result: unknown) => string) => {
-    if (busy) return;
+  /**
+   * Sends a change and reads the view again; answers whether it was saved: false when refused, undefined when another
+   * change was still being sent and this one was not sent, so a caller keeps what was picked.
+   */
+  const run = async (
+    action: () => Promise<unknown>,
+    message: (result: unknown) => string,
+  ): Promise<boolean | undefined> => {
+    if (busy) return undefined;
     setBusy(true);
     setProblem(undefined);
     setDone(undefined);
+    // Saved once the action succeeds: a failed read afterwards is still shown, but the caller keeps what was sent.
+    let sent = false;
     try {
       const result = await action();
+      sent = true;
       await refresh();
       say(message(result));
     } catch (e) {
@@ -172,6 +204,7 @@ export function NibrsSection({
     } finally {
       setBusy(false);
     }
+    return sent;
   };
 
   const saved = async (text: string) => {
@@ -303,6 +336,17 @@ export function NibrsSection({
         canWrite={free}
         busy={busy}
         open={open}
+        onPropertyDraft={onPropertyDraft}
+        setPropertyAnswer={(o, loss, drugs) => {
+          const label = offenseLabel(codes, o.offenseCode);
+          return run(
+            () => setPropertyLoss(id, o.id, loss, drugs),
+            () =>
+              drugs !== null && loss === '1' && o.propertyLoss === '1'
+                ? `Drug types not seized saved for ${label}.`
+                : `Property involved in ${label}: ${loss ? lossMeaning(codes, loss) : 'not answered'}.`,
+          );
+        }}
         editor={(o, moved) => (
           <OffenseEditor
             key={o.key}
@@ -449,6 +493,31 @@ export function NibrsSection({
           onDraft={setClearanceDraft}
         />
       </section>
+
+      {showsPropertyPanel(nibrs.property, expectsProperty(nibrs, codes)) && (
+        <section className={styles.block} aria-labelledby="nibrs-property">
+          <h3 id="nibrs-property" tabIndex={-1} className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}>
+            Property (Segment 3)
+          </h3>
+          <PropertyPanel
+            property={nibrs.property}
+            lists={codes}
+            expected={expectsProperty(nibrs, codes)}
+            canWrite={free}
+            busy={busy}
+            onDraft={onPropertyDraft}
+            setDrugPriority={(drugTypes) =>
+              run(
+                () => setDrugPriority(id, drugTypes),
+                () =>
+                  drugTypes.length > 0
+                    ? `Reported first: ${drugTypes.map((c) => drugLabel(codes, c)).join(', then ')}.`
+                    : "The drug types reported first follow the agency's order.",
+              )
+            }
+          />
+        </section>
+      )}
 
       <FindingsBlock findings={nibrs.findings} hasOffenses={nibrs.offenses.length > 0} />
 
@@ -611,7 +680,18 @@ function OffensesBlock({
   onAdd,
   onEdit,
   onRemove,
-}: BlockProps<NibrsOffenseItem, OffenseForm>) {
+  setPropertyAnswer,
+  onPropertyDraft,
+}: BlockProps<NibrsOffenseItem, OffenseForm> & {
+  /** Whether a property control holds picks not saved (PropertyPanel's DraftReporter). */
+  onPropertyDraft: DraftReporter;
+  /** Sends an offense's property answer by its own request (D16); resolves false when refused. */
+  setPropertyAnswer: (
+    offense: NibrsOffenseItem,
+    loss: string | null,
+    drugs: string[] | null,
+  ) => Promise<boolean | undefined>;
+}) {
   const adding = open?.kind === 'offense' && open.key === 'new' ? open : undefined;
   return (
     <section className={styles.block} aria-label="NIBRS offenses">
@@ -673,7 +753,25 @@ function OffensesBlock({
                     <Fact term="Method of entry">{meaningOf(codes.methodOfEntry, d.methodOfEntry)}</Fact>
                   )}
                   {d.premisesEntered != null && <Fact term="Rooms or units entered">{d.premisesEntered}</Fact>}
+                  {usesProperty(codes, o.offenseCode) && (
+                    <Fact term="Property involved">{propertyInvolvedText(o, nibrs, codes)}</Fact>
+                  )}
+                  {!canWrite && takesDrugsNotSeized(o, codes) && (
+                    <Fact term="Drug types not seized">
+                      {(o.drugTypesNotSeized ?? []).map((c) => drugLabel(codes, c)).join(', ') || 'None given'}
+                    </Fact>
+                  )}
                 </dl>
+                {canWrite && (
+                  <OffensePropertyEditor
+                    offense={o}
+                    label={label}
+                    lists={codes}
+                    busy={busy}
+                    setAnswer={(loss, drugs) => setPropertyAnswer(o, loss, drugs)}
+                    onDraft={onPropertyDraft}
+                  />
+                )}
                 {canWrite && (
                   <EntryButtons label={label} busy={busy} onEdit={() => onEdit(o)} onRemove={() => onRemove(o)} />
                 )}

@@ -13,7 +13,7 @@ import type { CurrentUser } from '../../../auth/session';
 import type { Incident } from '../api';
 import type { IncidentNibrs, NibrsOffense } from './api';
 import { NibrsSection } from './NibrsSection';
-import { emptyNibrs, lists } from './testLists';
+import { emptyNibrs, lists, noDrugPriority } from './testLists';
 
 let view: IncidentNibrs = emptyNibrs();
 const calls = {
@@ -28,6 +28,8 @@ const calls = {
   setCargoTheft: vi.fn(),
   setClearance: vi.fn(),
   removeClearance: vi.fn(),
+  setPropertyLoss: vi.fn(),
+  setDrugPriority: vi.fn(),
 };
 
 vi.mock('@tanstack/react-router', () => ({
@@ -53,6 +55,8 @@ vi.mock('./api', async (original) => ({
   setCargoTheft: (...a: unknown[]) => calls.setCargoTheft(...a),
   setClearance: (...a: unknown[]) => calls.setClearance(...a),
   removeClearance: (...a: unknown[]) => calls.removeClearance(...a),
+  setPropertyLoss: (...a: unknown[]) => calls.setPropertyLoss(...a),
+  setDrugPriority: (...a: unknown[]) => calls.setDrugPriority(...a),
 }));
 // The name index search is the Arrests track's (tested there): here a choice is one button.
 vi.mock('../../arrests/ArresteePicker', () => ({
@@ -125,6 +129,26 @@ const lockLapsed = () =>
   new ApiProblem(409, { title: 'Not locked', status: 409, code: 'record.lock.notHeld', detail: 'Lock lapsed.' });
 const forbidden = () =>
   new ApiProblem(403, { title: 'Forbidden', status: 403, detail: 'You may not change this report.' });
+
+/** An attempted burglary: it uses property, and its DE 7 allows None and Unknown. */
+const burglary = (over: Partial<NibrsOffense> = {}): NibrsOffense => ({
+  id: 'off-2',
+  offenseCode: '220',
+  offenseName: 'Burglary/Breaking & Entering',
+  crimeAgainst: 'Property',
+  details: {
+    attemptedCompleted: 'A',
+    offenderSuspectedOfUsing: ['N'],
+    biasMotivations: ['88'],
+    locationType: '20',
+    methodOfEntry: 'F',
+    criminalActivities: [],
+  },
+  propertyLoss: null,
+  propertyLossDerived: null,
+  drugTypesNotSeized: [],
+  ...over,
+});
 
 /** Opens the editor of the assault and types a location the save will send. */
 async function editAssault() {
@@ -319,6 +343,227 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Cargo theft/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Yes' }));
     expect(calls.setCargoTheft).toHaveBeenCalledWith('inc-1', true);
+  });
+
+  it('answers property involved only where the offense takes an answer, each by its own request', async () => {
+    const robbery: NibrsOffense = {
+      ...burglary({ id: 'off-3', offenseCode: '120', offenseName: 'Robbery' }),
+      details: { ...burglary().details, attemptedCompleted: 'C' },
+    };
+    view = emptyNibrs({ offenses: [assault(), burglary(), robbery] });
+    show({ editing: true });
+    const entry = (name: string) => screen.getByRole('heading', { name }).closest('li') as HTMLElement;
+    await screen.findByRole('heading', { name: '220 Burglary/Breaking & Entering' });
+    // An assault uses no property; a completed robbery's DE 7 allows no answer (its property is the report's items).
+    expect(within(entry('13A Aggravated Assault')).queryByText('Property involved')).not.toBeInTheDocument();
+    expect(within(entry('120 Robbery')).getByText('Not answered')).toBeInTheDocument();
+    expect(within(entry('120 Robbery')).queryByRole('button', { name: /Property involved/ })).not.toBeInTheDocument();
+
+    await userEvent.click(
+      within(entry('220 Burglary/Breaking & Entering')).getByRole('button', { name: /Property involved/ }),
+    );
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Not answered', 'None', 'Unknown']);
+    await userEvent.click(screen.getByRole('option', { name: 'None' }));
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-2', '1', null);
+    expect(await screen.findByText('Property involved in 220 Burglary/Breaking & Entering: None.')).toBeInTheDocument();
+
+    // The offense's own save never sends the answer (D16).
+    await userEvent.click(screen.getByRole('button', { name: /Edit 220 Burglary/ }));
+    const editor = screen.getByRole('region', { name: /220 Burglary/ });
+    await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+    expect(JSON.stringify(calls.updateOffense.mock.calls[0])).not.toMatch(/propertyLoss/);
+    expect(calls.setPropertyLoss).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a refused answer with the focus on it, and the stored answer again', async () => {
+    view = emptyNibrs({ offenses: [burglary({ propertyLoss: '8' })] });
+    calls.setPropertyLoss.mockRejectedValue(forbidden());
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'None' }));
+    const refusal = await screen.findByText('You may not change this report.', { exact: false });
+    await waitFor(() => expect(refusal.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown');
+  });
+
+  it('offers no answer while not editing, and shows the derived None as derived', async () => {
+    view = emptyNibrs({
+      offenses: [burglary({ propertyLossDerived: '1' })],
+      property: {
+        withheld: false,
+        segments: [
+          {
+            lossType: '1',
+            lossTypeLabel: '1 = None',
+            descriptions: [],
+            stolenVehicles: null,
+            recoveredVehicles: null,
+            drugs: [],
+            derived: true,
+          },
+        ],
+        drugPriority: noDrugPriority,
+      },
+    });
+    show();
+    expect(
+      await screen.findByText('None (derived: every offense that uses property was attempted)'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Property involved/ })).not.toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: 'Property (Segment 3)' });
+    expect(within(panel).getByRole('heading', { name: '1 = None' })).toBeInTheDocument();
+  });
+
+  it('says the property is withheld, on the offense and in the panel, without property.read', async () => {
+    view = emptyNibrs({
+      offenses: [burglary()],
+      property: { withheld: true, segments: null, drugPriority: null },
+    });
+    show();
+    await screen.findByRole('heading', { name: '220 Burglary/Breaking & Entering' });
+    const entry = screen
+      .getByRole('heading', { name: '220 Burglary/Breaking & Entering' })
+      .closest('li') as HTMLElement;
+    expect(within(entry).getByText('Withheld')).toBeInTheDocument();
+    expect(screen.getByText(/Withheld: you do not have permission to see the incident's property/)).toBeInTheDocument();
+  });
+
+  it("names the report's items on an offense whose property is on the report", async () => {
+    view = emptyNibrs({
+      offenses: [burglary({ details: { ...burglary().details, attemptedCompleted: 'C' } })],
+      property: {
+        withheld: false,
+        segments: [
+          {
+            lossType: '7',
+            lossTypeLabel: '7 = Stolen/Etc.',
+            descriptions: [
+              {
+                code: '07',
+                label: '07 = Computer Hardware/Software',
+                value: 900,
+                dateRecovered: null,
+                itemNumbers: [2, 1],
+                valueFixed: false,
+              },
+            ],
+            stolenVehicles: null,
+            recoveredVehicles: null,
+            drugs: [],
+            derived: false,
+          },
+        ],
+        drugPriority: noDrugPriority,
+      },
+    });
+    show();
+    expect(await screen.findByText('The property on the report: items 1 and 2 (see Property)')).toBeInTheDocument();
+  });
+
+  it('takes the drug types not seized on a drug offense answered None', async () => {
+    view = emptyNibrs({
+      offenses: [
+        {
+          ...burglary({ id: 'off-4', offenseCode: '35A', offenseName: 'Drug/Narcotic Violations', propertyLoss: '1' }),
+          crimeAgainst: 'Society',
+          details: { ...burglary().details, attemptedCompleted: 'C', methodOfEntry: null, criminalActivities: ['P'] },
+        },
+      ],
+    });
+    const { setEditing, onDraft } = show();
+    expect(await screen.findByText('None given')).toBeInTheDocument();
+    setEditing(true);
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 1/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'E = Marijuana' }));
+    // Picked and not saved: leaving the report asks first.
+    expect(onDraft).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 2/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
+    expect(calls.setPropertyLoss).toHaveBeenCalledWith('inc-1', 'off-4', '1', ['E', 'A']);
+    expect(
+      await screen.findByText('Drug types not seized saved for 35A Drug/Narcotic Violations.'),
+    ).toBeInTheDocument();
+  });
+
+  it('clears the drug types not seized with any other answer, keeps them with None, and shows them again after a refusal', async () => {
+    const drugCase = {
+      ...burglary({
+        id: 'off-4',
+        offenseCode: '35A',
+        offenseName: 'Drug/Narcotic Violations',
+        propertyLoss: '1',
+        drugTypesNotSeized: ['E'],
+      }),
+      crimeAgainst: 'Society',
+      details: { ...burglary().details, attemptedCompleted: 'A', methodOfEntry: null, criminalActivities: ['P'] },
+    };
+    view = emptyNibrs({ offenses: [drugCase] });
+    show({ editing: true });
+    // The view the section reads after each save: what the server then holds.
+    view = emptyNibrs({ offenses: [{ ...drugCase, propertyLoss: '8' }] });
+    await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'Unknown' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown'));
+
+    // Unknown cleared them on the server; a drug type stored meanwhile is kept by None.
+    view = emptyNibrs({ offenses: [drugCase] });
+    await userEvent.click(screen.getByRole('button', { name: /Property involved/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'None' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E']);
+
+    // A refused save of the drug types shows the stored ones again, not the pick.
+    calls.setPropertyLoss.mockRejectedValue(forbidden());
+    await userEvent.click(await screen.findByRole('button', { name: /Drug type not seized 1/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A']);
+    expect(await screen.findByText('You may not change this report.', { exact: false })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Drug type not seized 1/ })).toHaveTextContent('E = Marijuana'),
+    );
+  });
+
+  it('sends the drug types reported first through the section, and offers no choice while an editor is open', async () => {
+    const entry = (drugType: string, label: string) => ({
+      drugType,
+      drugTypeLabel: `${drugType} = ${label}`,
+      quantity: 1,
+      measurement: 'KG',
+      measurementLabel: 'KG = Kilogram',
+    });
+    view = emptyNibrs({
+      offenses: [burglary()],
+      property: {
+        withheld: false,
+        segments: [],
+        drugPriority: {
+          ...noDrugPriority,
+          seizedEntries: [
+            entry('A', 'Crack Cocaine'),
+            entry('E', 'Marijuana'),
+            entry('F', 'Morphine'),
+            entry('P', 'Other Depressants'),
+          ],
+          reportedFirst: [entry('A', 'Crack Cocaine'), entry('E', 'Marijuana')],
+        },
+      },
+    });
+    show({ editing: true });
+    const panel = await screen.findByRole('region', { name: 'Property (Segment 3)' });
+    await userEvent.click(within(panel).getByRole('button', { name: /Report first/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'F = Morphine' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save the choice' }));
+    expect(calls.setDrugPriority).toHaveBeenCalledWith('inc-1', ['F']);
+    expect(await screen.findByText('Reported first: F = Morphine.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Edit 220 Burglary/ }));
+    expect(within(panel).queryByRole('button', { name: 'Save the choice' })).not.toBeInTheDocument();
   });
 
   it('does not ask about cargo theft where no offense uses it, or where the agency does not report it', async () => {

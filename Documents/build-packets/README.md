@@ -95,7 +95,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
+- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
@@ -192,11 +192,7 @@ builder takes the recommendation and notes it in the PR. These should be answere
 
 ### 1.10N NIBRS property segment
 
-Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a and 5b are merged (#619, #624); PR 6 is #627. PR 7 can start now.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.10N-pr7](1.10N-pr7.md) | the React incident editor | M | Opus `high` |  | nothing unmerged |
+Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are merged (#619, #624, #627); PR 7 is #630, which deleted its packet. No 1.10N packet is left.
 
 ### 1.3 Permissions model
 

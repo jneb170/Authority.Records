@@ -57,6 +57,11 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         PropertyDescriptionCode = "20", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None,
     };
 
+    private static PropertyItemDetailsInput CreditCard() => new()
+    {
+        PropertyDescriptionCode = "09", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None,
+    };
+
     private static PropertyItemDetailsInput Drugs() => new()
     {
         PropertyDescriptionCode = "10", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None,
@@ -607,6 +612,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         var burglary = await Send(new SaveIncidentOffenseCommand(incidentId, null, "220", Completed with { Weapons = [], MethodOfEntry = "F" }));
         await LinkAsync(incidentId, await ItemAsync(Laptop("C02XK0301")), "7", value: 1_200);
         await LinkAsync(incidentId, await ItemAsync(Laptop("C02XK0302")), "7", value: 300);
+        await LinkAsync(incidentId, await ItemAsync(CreditCard()), "7", value: 50);
         await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]));
         await AcceptAsync(incidentId);
 
@@ -615,9 +621,13 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.False(property.Withheld);
         Assert.Equal(["6", "7"], property.Segments!.Select(s => s.LossType));
         var stolen = Assert.Single(property.Segments!, s => s.LossType == "7");
-        var computers = Assert.Single(stolen.Descriptions);
-        Assert.Equal(("07", 1_500L), (computers.Code, computers.Value!.Value));
+        Assert.Equal(["07", "09"], stolen.Descriptions.Select(d => d.Code));
+        var computers = stolen.Descriptions[0];
+        Assert.Equal(("07", 1_500L, false), (computers.Code, computers.Value!.Value, computers.ValueFixed));
         Assert.Equal(2, computers.ItemNumbers.Count);
+        // D3: the FBI fixes $0 for 09 whatever was recorded, and the view says so (1.10N PR 7, for the React panel).
+        var card = stolen.Descriptions[1];
+        Assert.Equal((0L, true), (card.Value!.Value, card.ValueFixed));
         var seized = Assert.Single(property.Segments!, s => s.LossType == "6");
         Assert.Null(Assert.Single(seized.Descriptions).Value);
         Assert.Equal(["E", "P", "X"], seized.Drugs.Select(d => d.DrugType));
