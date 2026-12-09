@@ -50,11 +50,11 @@
                                     @ValueText(d)
                                     @if (d.DateRecovered is { } recovered)
                                     {
-                                        <span>· recovered @recovered.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
+                                        <span>&nbsp;· recovered @recovered.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
                                     }
                                     @if (d.ItemNumbers.Count > 0)
                                     {
-                                        <span class="text-muted">· @(d.ItemNumbers.Count == 1 ? "item" : "items") @string.Join(", ", d.ItemNumbers)</span>
+                                        <span class="text-muted">&nbsp;· @(d.ItemNumbers.Count == 1 ? "item" : "items") @string.Join(", ", d.ItemNumbers)</span>
                                     }
                                 </li>
                             }
