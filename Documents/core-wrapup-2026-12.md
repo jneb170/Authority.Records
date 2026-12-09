@@ -364,7 +364,7 @@ On #631 (no reply in 15 minutes, taken as recommended under the owner's standing
 
 ## Owner decisions (9 December, about 13:20 UTC)
 
-On #630 (1.10N PR 7, the React incident editor), taken as recommended and recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions") by 1.15 PR 4a: its four declined nits accepted as declined, #630 merged with `c7e01aa` and its docs-only conflict resolution unreviewed, and the property controls hidden (unsaved picks dropped) while an offense, victim or offender editor is open, revisited only if users report it.
+The owner answered "All as recommended" on 9 December (about 13:10 UTC, 07:10 CST) to #630's three questions (1.10N PR 7, the React incident editor), recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions") by 1.15 PR 4a: its four declined nits accepted as declined, #630 merged with `c7e01aa` and its docs-only conflict resolution unreviewed, and the property controls hidden (unsaved picks dropped) while an offense, victim or offender editor is open, revisited only if users report it.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
