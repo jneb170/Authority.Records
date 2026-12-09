@@ -46,7 +46,7 @@ Under `Shared.Infrastructure/`:
 | `Persistence/Configurations/EvidenceConfigurations.cs` | 8-30 | `EvidenceStorageLocationConfiguration` | Unique (agency, code); row version as concurrency token. |
 | `Persistence/EditedRoleEvidenceGrant.cs` | 37-83 | `Grants` (43), `KeptApart` (66), `RunAsync` (72) | Once at start-up (`Modules.Records.UI/Program.cs:305-307`): what edited roles could not be given. |
 | `Audit/AuditLogEntryFactory.cs` | 612-621 | `EvidenceLocationChangedDomainEvent` (614) | The change row's wording. |
-| `Persistence/AppDbContext.cs` | 163-164 | `EvidenceStorageLocations` | The set. Filters: `ApplyGlobalFilters`, `Documents/core-files-digest.md`. |
+| `Persistence/AppDbContext.cs` | 165-166 | `EvidenceStorageLocations` | The set. Filters: `ApplyGlobalFilters`, `Documents/core-files-digest.md`. |
 
 Migration: `Shared.Infrastructure/Persistence/Migrations/Postgres/20261208111439_AddEvidenceStorageLocations.cs`.
 

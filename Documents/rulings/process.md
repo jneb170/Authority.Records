@@ -88,3 +88,11 @@ Source: the conductor, on who writes the B0 specification
 - The B0 specification is written on Fable (the owner's answer), with its build packets, in one docs-only PR. Carried
   out in: `Documents/specs/classic-B0-active-agency.md`, `Documents/build-packets/classic-B0a.md` and
   `Documents/build-packets/classic-B0b.md`.
+
+## Owner decisions (9 December, about 19:45 UTC)
+
+Answered by: the owner
+Source: the conductor, on the build/review split trial
+
+- The build/review split trial is ended (three PRs: about $32, $27 and $45, against about $25 for a single-session PR):
+  builders run their own review rounds again, by the `ship` skill's "Rounds and reviewers by risk".
