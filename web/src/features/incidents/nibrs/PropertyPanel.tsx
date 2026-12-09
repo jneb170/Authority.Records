@@ -31,13 +31,16 @@ export interface PropertyPanelProps {
   canWrite: boolean;
   /** A change is being sent: the controls stay, disabled. */
   busy: boolean;
-  /** Saves the drug types reported first, in order; empty follows the agency's order. Resolves false when refused. */
-  setDrugPriority: (drugTypes: string[]) => Promise<boolean>;
+  /** Saves the drug types reported first, in order; empty follows the agency's order. Resolves false when refused, undefined when not sent. */
+  setDrugPriority: (drugTypes: string[]) => Promise<boolean | undefined>;
 }
 
-/** Whether the panel has anything to say: an offense that uses property, or segments reported anyway. */
+/**
+ * Whether the panel has anything to say: an offense that uses property, segments reported anyway (a weapon seized on an
+ * assault, D1), or the part withheld, which may hide such segments and so is always said (D15).
+ */
 export const showsPropertyPanel = (property: NibrsProperty | null | undefined, expected: boolean) =>
-  !!property && (expected || (property.segments?.length ?? 0) > 0);
+  !!property && (expected || property.withheld || (property.segments?.length ?? 0) > 0);
 
 export function PropertyPanel({ property, lists, expected, canWrite, busy, setDrugPriority }: PropertyPanelProps) {
   if (!property || !showsPropertyPanel(property, expected)) return null;
@@ -163,7 +166,7 @@ function DrugChoice({
   options: { id: string; label: string }[];
   max: number;
   busy: boolean;
-  save: (drugTypes: string[]) => Promise<boolean>;
+  save: (drugTypes: string[]) => Promise<boolean | undefined>;
 }) {
   const [choice, setChoice] = useState<string[]>(stored);
   const pick = (index: number, code: string) =>
@@ -174,7 +177,7 @@ function DrugChoice({
     });
   const send = (drugTypes: string[]) =>
     void save(drugTypes).then((ok) => {
-      if (!ok) setChoice(stored);
+      if (ok === false) setChoice(stored);
     });
   return (
     <div className={styles.choiceRow}>
@@ -223,7 +226,7 @@ export function OffensePropertyEditor({
   lists: NibrsCodeLists;
   busy: boolean;
   /** Sends the answer with the drug types not seized; resolves false when refused. */
-  setAnswer: (propertyLoss: string | null, drugTypesNotSeized: string[] | null) => Promise<boolean>;
+  setAnswer: (propertyLoss: string | null, drugTypesNotSeized: string[] | null) => Promise<boolean | undefined>;
 }) {
   const options = propertyAnswerOptions(offense, lists);
   const stored = offense.drugTypesNotSeized ?? [];
@@ -270,7 +273,7 @@ function DrugsNotSeized({
   stored: string[];
   lists: NibrsCodeLists;
   busy: boolean;
-  save: (drugs: string[]) => Promise<boolean>;
+  save: (drugs: string[]) => Promise<boolean | undefined>;
 }) {
   const [slots, setSlots] = useState<string[]>(stored);
   const property = lists.property;
@@ -304,7 +307,7 @@ function DrugsNotSeized({
           isDisabled={busy}
           onPress={() =>
             void save(slots.filter(Boolean)).then((ok) => {
-              if (!ok) setSlots(stored);
+              if (ok === false) setSlots(stored);
             })
           }
         >

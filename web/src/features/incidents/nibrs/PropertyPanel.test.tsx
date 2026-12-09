@@ -85,6 +85,11 @@ describe('the property panel', () => {
     expect(screen.queryByText(/No property is reported/)).not.toBeInTheDocument();
   });
 
+  it('says the property is withheld even where no offense uses property, since segments may still be reported', () => {
+    show({ withheld: true, segments: null, drugPriority: null }, { expected: false });
+    expect(screen.getByText(/Withheld: you do not have permission to see the incident's property/)).toBeInTheDocument();
+  });
+
   it('says when no property is reported on an incident whose offense uses it, and shows nothing otherwise', () => {
     const { unmount } = show({ withheld: false, segments: [], drugPriority: noDrugPriority });
     expect(screen.getByText(/No property is reported/)).toBeInTheDocument();
@@ -235,7 +240,7 @@ describe('the property panel', () => {
       { canWrite: true },
     );
     expect(screen.getByText(/This incident's choice of the drug types reported first/)).toHaveTextContent(
-      'A = Crack Cocaine',
+      '(E = Marijuana, A = Crack Cocaine)',
     );
     await userEvent.click(screen.getByRole('button', { name: "Follow the agency's order" }));
     expect(setDrugPriority).toHaveBeenCalledWith([]);

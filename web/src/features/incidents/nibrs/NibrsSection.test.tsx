@@ -487,6 +487,82 @@ describe('editing', () => {
     ).toBeInTheDocument();
   });
 
+  it('clears the drug types not seized with any other answer, keeps them with None, and shows them again after a refusal', async () => {
+    const drugCase = {
+      ...burglary({
+        id: 'off-4',
+        offenseCode: '35A',
+        offenseName: 'Drug/Narcotic Violations',
+        propertyLoss: '1',
+        drugTypesNotSeized: ['E'],
+      }),
+      crimeAgainst: 'Society',
+      details: { ...burglary().details, attemptedCompleted: 'A', methodOfEntry: null, criminalActivities: ['P'] },
+    };
+    view = emptyNibrs({ offenses: [drugCase] });
+    show({ editing: true });
+    // The view the section reads after each save: what the server then holds.
+    view = emptyNibrs({ offenses: [{ ...drugCase, propertyLoss: '8' }] });
+    await userEvent.click(await screen.findByRole('button', { name: /Property involved/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'Unknown' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '8', null);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Property involved/ })).toHaveTextContent('Unknown'));
+
+    // Unknown cleared them on the server; a drug type stored meanwhile is kept by None.
+    view = emptyNibrs({ offenses: [drugCase] });
+    await userEvent.click(screen.getByRole('button', { name: /Property involved/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'None' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['E']);
+
+    // A refused save of the drug types shows the stored ones again, not the pick.
+    calls.setPropertyLoss.mockRejectedValue(forbidden());
+    await userEvent.click(await screen.findByRole('button', { name: /Drug type not seized 1/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'A = Crack Cocaine' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the drug types' }));
+    expect(calls.setPropertyLoss).toHaveBeenLastCalledWith('inc-1', 'off-4', '1', ['A']);
+    expect(await screen.findByText('You may not change this report.', { exact: false })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Drug type not seized 1/ })).toHaveTextContent('E = Marijuana'),
+    );
+  });
+
+  it('sends the drug types reported first through the section, and offers no choice while an editor is open', async () => {
+    const entry = (drugType: string, label: string) => ({
+      drugType,
+      drugTypeLabel: `${drugType} = ${label}`,
+      quantity: 1,
+      measurement: 'KG',
+      measurementLabel: 'KG = Kilogram',
+    });
+    view = emptyNibrs({
+      offenses: [burglary()],
+      property: {
+        withheld: false,
+        segments: [],
+        drugPriority: {
+          ...noDrugPriority,
+          seizedEntries: [
+            entry('A', 'Crack Cocaine'),
+            entry('E', 'Marijuana'),
+            entry('F', 'Morphine'),
+            entry('P', 'Other Depressants'),
+          ],
+          reportedFirst: [entry('A', 'Crack Cocaine'), entry('E', 'Marijuana')],
+        },
+      },
+    });
+    show({ editing: true });
+    const panel = await screen.findByRole('region', { name: 'Property (Segment 3)' });
+    await userEvent.click(within(panel).getByRole('button', { name: /Report first/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'F = Morphine' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save the choice' }));
+    expect(calls.setDrugPriority).toHaveBeenCalledWith('inc-1', ['F']);
+    expect(await screen.findByText('Reported first: F = Morphine.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Edit 220 Burglary/ }));
+    expect(within(panel).queryByRole('button', { name: 'Save the choice' })).not.toBeInTheDocument();
+  });
+
   it('does not ask about cargo theft where no offense uses it, or where the agency does not report it', async () => {
     view = emptyNibrs({ offenses: [assault()] });
     const { unmount } = show({ editing: true });

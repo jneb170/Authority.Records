@@ -170,9 +170,15 @@ export function NibrsSection({
   /** A refusal while editing that concerns the lock is the lock banner's to show. */
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
 
-  /** Sends a change and reads the view again; answers whether it was saved (false when refused or already busy). */
-  const run = async (action: () => Promise<unknown>, message: (result: unknown) => string): Promise<boolean> => {
-    if (busy) return false;
+  /**
+   * Sends a change and reads the view again; answers whether it was saved: false when refused, undefined when another
+   * change was still being sent and this one was not sent, so a caller keeps what was picked.
+   */
+  const run = async (
+    action: () => Promise<unknown>,
+    message: (result: unknown) => string,
+  ): Promise<boolean | undefined> => {
+    if (busy) return undefined;
     setBusy(true);
     setProblem(undefined);
     setDone(undefined);
@@ -666,7 +672,11 @@ function OffensesBlock({
   setPropertyAnswer,
 }: BlockProps<NibrsOffenseItem, OffenseForm> & {
   /** Sends an offense's property answer by its own request (D16); resolves false when refused. */
-  setPropertyAnswer: (offense: NibrsOffenseItem, loss: string | null, drugs: string[] | null) => Promise<boolean>;
+  setPropertyAnswer: (
+    offense: NibrsOffenseItem,
+    loss: string | null,
+    drugs: string[] | null,
+  ) => Promise<boolean | undefined>;
 }) {
   const adding = open?.kind === 'offense' && open.key === 'new' ? open : undefined;
   return (
