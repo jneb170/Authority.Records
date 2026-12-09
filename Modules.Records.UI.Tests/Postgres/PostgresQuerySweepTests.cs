@@ -579,8 +579,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         // rows' nullable source and the listed reasons' text match. The submission is written prepared, held items only, so
         // the host's worker has nothing to build; it is discarded after.
         var admin = await UserAsync(AdminEmail);
-        var submissionId = await ReadAsync(async db =>
+        var submissionId = await InApiScopeAsync(AdminEmail, async services =>
         {
+            var db = services.GetRequiredService<AppDbContext>();
             var sequence = await db.NibrsSubmissions.IgnoreQueryFilters().CountAsync(s => s.AgencyId == admin.AgencyId) + 1;
             var submission = new Modules.Records.Domain.Factories.NibrsSubmissionFactory().Prepare(
                 admin.JurisdictionId, admin.AgencyId, month.Year, month.Month, sequence, Modules.Records.Domain.Common.Nibrs.Submission.NibrsSubmissionFormat.TexasDpsFlatFile,
@@ -608,8 +609,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
         await SendAsync(OfficerEmail, new GetNibrsSubmissionItemsQuery(submissionId));
         runs += 2;
-        await ReadAsync(async db =>
+        await InApiScopeAsync(AdminEmail, async services =>
         {
+            var db = services.GetRequiredService<AppDbContext>();
             (await db.NibrsSubmissions.IgnoreQueryFilters().SingleAsync(s => s.Id == submissionId)).Discard(admin.Id, confirmedNotUploaded: false, DateTime.UtcNow);
             return await db.SaveChangesAsync();
         });
