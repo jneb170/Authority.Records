@@ -104,6 +104,28 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>Test check only: every audit row <paramref name="userId"/> made, in any agency, read from the records database.</summary>
+    private async Task<List<(string? Request, string? Action, string? Category, string? Source, string? Outcome, string Text)>> RowsOfAsync(Guid userId)
+    {
+        var connectionString = host.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:SqliteAppConnection"];
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT RequestName, ActionType, Category, Source, Outcome, coalesce(Message, '') || ' ' || coalesce(Payload, '')
+            FROM AuditTrailEntries WHERE upper(UserId) = upper($user)
+            """;
+        command.Parameters.AddWithValue("$user", userId.ToString());
+        var rows = new List<(string?, string?, string?, string?, string?, string)>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            string? At(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+            rows.Add((At(0), At(1), At(2), At(3), At(4), reader.GetString(5)));
+        }
+        return rows;
+    }
+
     [Fact]
     public async Task ABreakFoundByAVerification_IsShownToEachReaderAsAllowed_AndAcknowledgedThroughItsAlert()
     {
@@ -288,8 +310,10 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, withSsn.StatusCode);
         Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
         Assert.Equal(0, await host.AuditRowsContainingAsync("078051120"));
-        // The reason is kept, in the acknowledgement's own entry, with the number as its token.
-        Assert.True(await host.AuditRowsContainingAsync("Called the subject, SSN [SSN") >= 1);
+        // The reason is kept, in the acknowledgement's own entry (not only the request's row), with the number as its token.
+        var entry = Assert.Single(await RowsOfAsync(admin.UserId), r => r.Action == IntegrityActions.AlertAcknowledged);
+        Assert.Equal(AuditCategories.Integrity, entry.Category);
+        Assert.Contains("Called the subject, SSN [SSN", entry.Text);
     }
 
     [Fact]
@@ -396,23 +420,31 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public async Task EachCall_IsAnAuditReadRow_FromTheApi()
+    public async Task EachCall_IsAnAuditReadRow_FromTheApi_AndARefusalIsRecordedToo()
     {
-        // AgencyA, whose rows the host's audit read model reads.
-        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: ApiTestHost.AgencyA);
-        using var client = await host.SignedInAsync(command);
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency));
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var adminClient = await host.SignedInAsync(admin);
+        using var commandClient = await host.SignedInAsync(command);
 
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/audit/status")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/audit/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync("/api/v1/audit/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PostAsync("/api/v1/audit/verifications")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsync(Acknowledgements(alertId), new { reason = GoodReason })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync("/api/v1/audit/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsync("/api/v1/audit/settings", new { recordReferenceReads = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await commandClient.GetAsync("/api/v1/audit/settings")).StatusCode);
 
-        var rows = await host.AuditRowsForAsync(command.UserId);
-        var read = Assert.Single(rows, r => r.RequestName == "GetAuditStatusQuery");
-        Assert.Equal(AuditCategories.AuditRead, read.Category);
-        Assert.Equal(AuditSources.Api, read.Source);
-        Assert.Equal(AuditOutcomes.Succeeded, read.Outcome);
-        var refused = Assert.Single(rows, r => r.RequestName == "GetAuditSettingsQuery");
-        Assert.Equal(AuditOutcomes.Denied, refused.Outcome);
-        Assert.Equal(AuditSources.Api, refused.Source);
+        var rows = await RowsOfAsync(admin.UserId);
+        foreach (var request in new[] { "GetAuditStatusQuery", "VerifyAuditIntegrityCommand", "AcknowledgeAuditAlertCommand", "GetAuditSettingsQuery", "SetAuditSettingsCommand" })
+        {
+            var row = Assert.Single(rows, r => r.Request == request);
+            Assert.Equal((AuditCategories.AuditRead, AuditSources.Api, AuditOutcomes.Succeeded), (row.Category, row.Source, row.Outcome));
+        }
+
+        var refused = Assert.Single(await RowsOfAsync(command.UserId), r => r.Request == "GetAuditSettingsQuery");
+        Assert.Equal((AuditCategories.AuditRead, AuditSources.Api, AuditOutcomes.Denied), (refused.Category, refused.Source, refused.Outcome));
     }
 
     [Fact]

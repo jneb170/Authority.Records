@@ -32,7 +32,8 @@ namespace Modules.Records.UI.Api;
 /// so is an acknowledgement whose own entry cannot be written, and nothing is acknowledged. A verification and a settings
 /// change are commands, as the pipeline classifies them: their row failing is logged, and they answer as they would.</para>
 /// <para><b>Contracts.</b> The bodies live here, as the other areas added since 1.18 keep theirs. The reason travels only in a
-/// body, and the audit trail keeps it with any identifier typed into it replaced by its token.</para>
+/// body, and it is kept (in the trail and the accounts database) with an SSN- or phone-shaped number typed into it replaced
+/// by its token; anything else typed into it is kept as typed.</para>
 /// </remarks>
 public static class AuditApiEndpoints
 {
@@ -63,14 +64,15 @@ public static class AuditApiEndpoints
         audit.MapPost("/alerts/{id:guid}/acknowledgements", AcknowledgeAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acknowledge an open alert on the agency's own access log, with the reason")
-            .WithDescription("Needs audit.manage. reason is 10 to 500 characters (errors.Reason); any identifier typed into it "
-                + "is kept only as its token. An alert about a break records the break as a known exception: the verifier keeps "
+            .WithDescription("Needs audit.manage. reason is 10 to 500 characters (errors.Reason); an SSN- or phone-shaped "
+                + "number typed into it is kept only as its token, anything else as typed, so name no one in it. An alert about a break records the break as a known exception: the verifier keeps "
                 + "checking every entry before and after it and reports it as acknowledged, and retention may remove the entries "
                 + "after it once they are past the cutoff; the break's record and its BreakDetected entry stay. An alert already "
                 + "acknowledged, or whose break's record does not check out, is a 400 under errors.AlertId. An alert that is not "
                 + "there, is another agency's, is on a log the agency shares, or whose own record does not check out (recordAltered "
                 + "in the status: only Super may close it) is a 404. The acknowledgement is written to the audit "
-                + "log first: when it cannot be, the call is a 503 audit-unavailable and nothing is acknowledged.");
+                + "log first: when it cannot be, the call is a 503 audit-unavailable and nothing is acknowledged. A verification "
+                + "recording the same break further at that moment makes it a 409 concurrency: read the status and try again.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))
             .WithSummary("The agency's audit settings, each with its range or choices, its default, the stored value and the value used")
