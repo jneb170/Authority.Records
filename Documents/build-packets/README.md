@@ -98,7 +98,7 @@ retirement plan; they are not an item's PRs, so their names do not follow `<item
 Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
 (`Documents/specs/classic-B0-active-agency.md`).
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
-Ten more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); five propose a split. An eleventh,
+Ten more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. An eleventh,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
