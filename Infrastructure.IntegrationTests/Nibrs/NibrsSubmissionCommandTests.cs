@@ -274,9 +274,16 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
         var arrest = await DisorderlyConductArrestAsync(At(Day(5)), "26-C0503");
 
         // An item held as the writer and the check hold one: the check's errors, the writer's refusals about the arrestee (605)
-        // and the property (305), with the arrest behind it; and one listed for the clerk to add.
-        const string arresteeRefusal = "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports.";
-        const string propertyRefusal = "DE 17 Date Recovered is after the month this submission reports.";
+        // and the property (305), each held with its segment, with the arrest behind it; and one listed for the clerk to add.
+        var arresteeRefusal = NibrsHoldReasons.Refused(new NibrsWriteRefusal(
+            NibrsSegments.Arrestee, "605", "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports."));
+        var propertyRefusal = NibrsHoldReasons.Refused(new NibrsWriteRefusal(
+            NibrsSegments.Property, "305", "DE 17 Date Recovered is after the month this submission reports."));
+        // One about a victim, shown to every reader whatever its words; and one held before refusals carried their segment,
+        // told only to a reader who may open the arrestees and read property (the owner's answer on #644, question 3).
+        var victimRefusal = NibrsHoldReasons.Refused(new NibrsWriteRefusal(
+            NibrsSegments.Victim, null, "Level 4 Victim (0141): the victim is related to 11 offenders; the segment holds 10."));
+        const string unlabelled = "DE 3 Incident Date is after the month this submission reports.";
         Guid id;
         await using (var db = CreateDb())
         {
@@ -287,7 +294,7 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
             {
                 Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Incident, SourceId = robbery, SourceRecordNumber = 1,
                 ContributingRecords = [new NibrsContributingRecord(NibrsReportSourceKind.Arrest, arrest)],
-                HoldReasons = [NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal],
+                HoldReasons = [NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal, victimRefusal, unlabelled],
                 HeldRules = ["101", "605", "305"],
             });
             submission.AddItem(new NibrsSubmissionEntry
@@ -306,22 +313,27 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
 
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.PropertyRead });
         var everything = await ItemAsync();
-        Assert.Equal([NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal], everything.HoldReasons);
+        Assert.Equal([NibrsHoldReasons.CheckErrors(3), arresteeRefusal, propertyRefusal, victimRefusal, unlabelled], everything.HoldReasons);
         Assert.Equal(["101", "605", "305"], everything.HeldRules);
         Assert.Equal(0, everything.HeldRulesNotShown);
 
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead });
         var noProperty = await ItemAsync();
-        Assert.Equal([NibrsHoldReasons.CheckErrors(3), arresteeRefusal, NibrsHeldDetail.PropertyWithheld], noProperty.HoldReasons);
+        Assert.Equal(
+            [NibrsHoldReasons.CheckErrors(3), arresteeRefusal, victimRefusal, NibrsHeldDetail.PropertyWithheld, NibrsHeldDetail.OtherWithheld],
+            noProperty.HoldReasons);
         Assert.Equal(["101", "605"], noProperty.HeldRules);
         Assert.Equal(1, noProperty.HeldRulesNotShown);
 
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead });
         var incidentOnly = await ItemAsync();
-        Assert.Equal([NibrsHoldReasons.CheckErrors(3), NibrsHeldDetail.ArresteeWithheld, NibrsHeldDetail.PropertyWithheld], incidentOnly.HoldReasons);
+        Assert.Equal(
+            [NibrsHoldReasons.CheckErrors(3), victimRefusal, NibrsHeldDetail.ArresteeWithheld, NibrsHeldDetail.PropertyWithheld, NibrsHeldDetail.OtherWithheld],
+            incidentOnly.HoldReasons);
         Assert.Equal(["101"], incidentOnly.HeldRules);
         Assert.Equal(2, incidentOnly.HeldRulesNotShown);
-        Assert.DoesNotContain(incidentOnly.HoldReasons, r => r.Contains("DE 42", StringComparison.Ordinal) || r.Contains("DE 17", StringComparison.Ordinal));
+        Assert.DoesNotContain(incidentOnly.HoldReasons, r => r.Contains("DE 42", StringComparison.Ordinal) || r.Contains("DE 17", StringComparison.Ordinal)
+            || r.Contains("DE 3 ", StringComparison.Ordinal));
 
         // The list the clerk adds from.
         var adds = await Send(new GetNibrsSubmissionItemsQuery(id, NibrsSubmissionItemFilter.Listed));
@@ -341,7 +353,8 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
 
         // Written by user A: the incident held by an arrestee rule, with the arrest behind it; the arrest's Group B report held
         // for its review.
-        const string arresteeRefusal = "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports.";
+        var arresteeRefusal = NibrsHoldReasons.Refused(new NibrsWriteRefusal(
+            NibrsSegments.Arrestee, "605", "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports."));
         Guid id;
         await using (var db = CreateDb())
         {

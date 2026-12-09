@@ -364,11 +364,14 @@ internal static class NibrsSubmissionQuerySupport
 /// <summary>
 /// What a reader is told of why an item is held (roadmap 1.15, "Report status and the work queue": "What a reader is told of
 /// the state's errors and the held rules"). The held rules and reasons are findings by another hand, reduced as the check's
-/// own are: a rule the check files under the arrestee (Level 6 or a Group B report's Level 7), a writer refusal about an
-/// arrestee field, and a Segment 9 line's arrest numbers (T-943) go to a reader who may open every arrest and citation behind
-/// the report, as <c>NibrsArresteeViews.Redact</c> gives the check's findings; a property rule (Level 3, Segment 8's drug
-/// part) and a writer refusal about property to a reader of property (1.10N D15). Anyone else gets one neutral line for each.
-/// The preparation's own reasons (<see cref="NibrsHoldReasons"/>) name no value and are shown as they are.
+/// own are: what is about an arrestee (a rule the check files under Level 6 or a Group B report's Level 7, a writer refusal
+/// about either or about a Segment 9 line's arrest numbers, an arrest awaiting review) goes to a reader who may open every
+/// arrest and citation behind the report, as <c>NibrsArresteeViews.Redact</c> gives the check's findings; what is about
+/// property (Level 3, Segment 8's drug part) to a reader of property (1.10N D15). Anyone else gets one neutral line for each.
+/// A writer refusal is held with the segment it is about (<see cref="NibrsHoldReasons.Refused"/>; the owner's answer on #644,
+/// question 3) and reduced by that segment, never by its wording; a refusal held before refusals carried one, or any other
+/// line this does not know, is told only to a reader who may open the arrestees and read property. The preparation's own
+/// reasons (<see cref="NibrsHoldReasons"/>) name no value and are shown as they are.
 /// </summary>
 public static class NibrsHeldDetail
 {
@@ -378,56 +381,38 @@ public static class NibrsHeldDetail
     public const string PropertyWithheld =
         "Something about this report's property holds it. Someone who may read property can see what.";
 
+    public const string OtherWithheld =
+        "Something in this report's file holds it. Someone who may open every arrest and citation behind it and read property can see what.";
+
     /// <summary>Rules the writer gives that the check's catalogue does not list, by what they are about.</summary>
     private static readonly HashSet<string> ArresteeWriterRules = ["615", "715", "797", "T-943"];
     private static readonly HashSet<string> PropertyWriterRules = ["T-840"];
 
-    /// <summary>The preparation's fixed reasons, shown as they are (the arrest one is about an arrestee, so it is reduced).</summary>
-    private static readonly HashSet<string> FixedReasons =
-    [
-        NibrsHoldReasons.AwaitsApproval, NibrsHoldReasons.BeforeStartMonth, NibrsHoldReasons.RejectedUnchanged,
-        NibrsHoldReasons.DeletedAtState, NibrsHoldReasons.StateCopyShapeUnknown, NibrsHoldReasons.AcceptedUnreadable,
-        NibrsHoldReasons.NotBuilt,
-    ];
-
     /// <summary>Whether a held rule is about an arrestee: filed under Level 6 or 7 by the check, or one of the writer's.</summary>
     public static bool IsArresteeRule(string rule) =>
-        ArresteeWriterRules.Contains(rule) || SegmentOf(rule) is "Arrestee" or "Group B";
+        ArresteeWriterRules.Contains(rule) || NibrsSegments.IsAboutArrestee(SegmentOf(rule));
 
     /// <summary>Whether a held rule is about property: filed under the Property Segment (Level 3, Segment 8's drug part) or one of the writer's.</summary>
-    public static bool IsPropertyRule(string rule) => PropertyWriterRules.Contains(rule) || SegmentOf(rule) == "Property";
+    public static bool IsPropertyRule(string rule) => PropertyWriterRules.Contains(rule) || NibrsSegments.IsAboutProperty(SegmentOf(rule));
 
-    /// <summary>
-    /// Whether a held reason is about an arrestee: the arrest awaiting approval, or a writer refusal on a Level 6 or 7 field
-    /// (its layout's name begins it) or naming an arrest or an arrestee (DE 41 or DE 42, a Segment 9 line's arrest numbers).
-    /// </summary>
-    public static bool IsArresteeReason(string reason) =>
-        reason == NibrsHoldReasons.ArrestAwaitsApproval
-        || (IsWriterRefusal(reason)
-            && (ArresteeLayouts.Any(l => reason.StartsWith(l, StringComparison.Ordinal))
-                || reason.Contains("arrest", StringComparison.OrdinalIgnoreCase)));
+    /// <summary>What a held reason is about, for the reader: by its segment for a writer refusal, the fixed reasons by name.</summary>
+    public static HeldReasonKind KindOf(string reason)
+    {
+        if (reason == NibrsHoldReasons.ArrestAwaitsApproval)
+            return HeldReasonKind.Arrestee;
+        if (NibrsHoldReasons.Fixed.Contains(reason) || reason.StartsWith(NibrsHoldReasons.CheckErrorsPrefix, StringComparison.Ordinal))
+            return HeldReasonKind.Shown;
+        return NibrsHoldReasons.RefusalSegment(reason) switch
+        {
+            null => HeldReasonKind.Unknown,
+            var segment when NibrsSegments.IsAboutArrestee(segment) => HeldReasonKind.Arrestee,
+            var segment when NibrsSegments.IsAboutProperty(segment) => HeldReasonKind.Property,
+            _ => HeldReasonKind.Shown,
+        };
+    }
 
-    /// <summary>
-    /// Whether a held reason is a writer refusal about property: on a Level 3 or Texas Segment 8 field (its layout's name
-    /// begins it, whatever the field), or naming property, a recovery or Segment 8's drug part.
-    /// </summary>
-    public static bool IsPropertyReason(string reason) =>
-        IsWriterRefusal(reason) && reason != NibrsHoldReasons.ArrestAwaitsApproval
-        && (PropertyLayouts.Any(l => reason.StartsWith(l, StringComparison.Ordinal))
-            || PropertyWords.Any(w => reason.Contains(w, StringComparison.OrdinalIgnoreCase)));
-
-    /// <summary>Not one of the preparation's own reasons, which name no value and are shown as they are.</summary>
-    private static bool IsWriterRefusal(string reason) =>
-        !FixedReasons.Contains(reason) && !reason.StartsWith(NibrsHoldReasons.CheckErrorsPrefix, StringComparison.Ordinal);
-
-    /// <summary>How the writers begin a refusal on a field of these segments (<c>"{layout}: {field} ..."</c>) or name them.</summary>
-    private static readonly string[] ArresteeLayouts =
-        [NibrsSegmentLayouts.Arrestee.Layout.Name, NibrsSegmentLayouts.GroupBArrest.Layout.Name, "Level 6", "Level 7"];
-
-    private static readonly string[] PropertyLayouts =
-        [NibrsSegmentLayouts.Property.Layout.Name, NibrsSegmentLayouts.TexasSegment8.Layout.Name, "Level 3", "Texas Segment 8", "Texas Segment Level 8"];
-
-    private static readonly string[] PropertyWords = ["property", "recovered", "drug", "precursor", "lab count", "seizure"];
+    /// <summary>What a held reason is about: shown to every reader, about an arrestee, about property, or not known (told only to a reader of everything).</summary>
+    public enum HeldReasonKind { Shown, Arrestee, Property, Unknown }
 
     private static string? SegmentOf(string rule) => NibrsRules.All.FirstOrDefault(r => r.Number == rule)?.Segment;
 
@@ -440,14 +425,24 @@ public static class NibrsHeldDetail
         var shownReasons = new List<string>();
         var arresteeWithheld = false;
         var propertyWithheld = false;
+        var otherWithheld = false;
         foreach (var reason in reasons)
         {
-            if (!opensArrestees && IsArresteeReason(reason))
-                arresteeWithheld = true;
-            else if (!readsProperty && IsPropertyReason(reason))
-                propertyWithheld = true;
-            else
-                shownReasons.Add(reason);
+            switch (KindOf(reason))
+            {
+                case HeldReasonKind.Arrestee when !opensArrestees:
+                    arresteeWithheld = true;
+                    break;
+                case HeldReasonKind.Property when !readsProperty:
+                    propertyWithheld = true;
+                    break;
+                case HeldReasonKind.Unknown when !(opensArrestees && readsProperty):
+                    otherWithheld = true;
+                    break;
+                default:
+                    shownReasons.Add(reason);
+                    break;
+            }
         }
 
         var shownRules = keptRules
@@ -459,6 +454,8 @@ public static class NibrsHeldDetail
             shownReasons.Add(ArresteeWithheld);
         if (propertyWithheld)
             shownReasons.Add(PropertyWithheld);
+        if (otherWithheld)
+            shownReasons.Add(OtherWithheld);
 
         return new NibrsSubmissionItemDto(
             row.SubmissionId, row.ItemId, row.SourceKind, row.SourceId, row.SourceRecordNumber, row.ReportType, row.Action, row.Held,
