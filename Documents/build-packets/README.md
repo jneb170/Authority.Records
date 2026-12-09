@@ -135,7 +135,11 @@ No unbuilt dependency at `b3c335b`:
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December). Neither waits for the other; whichever lands second wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
-  screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest.
+  screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest. 1.13 PR 3b's strong match compares
+  location ids, so it is worth most once 1.12 PR 4 checks a new location for duplicates.
+- **1.13 PR 2 (2a) before 1.25 PR 14 (14b)**, which puts the picklist commands under `/api/v1`: 2a makes them
+  refuse a retired list. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
+  screen: whichever is second extends the first's ([1.13-attack-notes](1.13-attack-notes.md)).
 - **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
   after the other, roles and units before the first administrator.
@@ -279,7 +283,12 @@ builder takes the recommendation and notes it in the PR. These should be answere
   the records database does not; each needs a rule so a reset does not undo an order or a revocation. For 1.20
   answered on #620 (the journal carries the epoch; how it is used: the 3.3 specification's amendment A4).
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
-  migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps.
+  migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps. **Answered on #620 (9 December): start-up
+  data steps** (`Documents/rulings/1.13.md`, `Documents/rulings/1.20.md`); the 1.13 specification's A1 carries it.
+- **1.13 PR 3a and PR 4 (4b):** two questions from the attack of 9 December ([1.13-attack-notes](1.13-attack-notes.md)):
+  whether an older configuration file may switch off the `Premises` address type (recommended: no, always on), and
+  whether a person's page lists their key-holder roles at a religious organization, an association or a school
+  (recommended: no). Neither holds PR 2.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
 - **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
@@ -480,6 +489,8 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
 | [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
 | [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
+
+Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.
 
 ### 1.14 Search across all indices
 
