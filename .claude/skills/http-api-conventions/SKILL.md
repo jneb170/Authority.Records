@@ -51,7 +51,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - records release and victim pseudonyms (1.19 PR 4: `/release-requests`, `/release-copies`, `/release/calendar`, `/incidents/{id}/pseudonyms`, `/involvements/{involvementId}/pseudonym`, `/pseudonyms`)
 - record restrictions applied by a person and access lists (1.3 PR 4c: `/records/{type}/{id}/restrictions`, its `{category}/lift`, `/records/{type}/{id}/access-list`, and a unit's default, `/units/{unitId}/default-restriction`)
 - evidence custody (1.11 PR 2: the storage locations, `/evidence-locations` with its `move`, `deactivate` and `reactivate`, and `POST /evidence-defaults`; the items and their chains come with its later PRs)
-- the audit trail's integrity and settings (1.4 PR 6a: `/audit/status`, `/audit/verifications`, `/audit/alerts/{id}/acknowledgements`, `/audit/settings`)
+- the audit log, its integrity and settings (1.4 PR 6a and 6b: `/audit/entries/search`, `/audit/status`, `/audit/verifications`, `/audit/alerts/{id}/acknowledgements`, `/audit/settings`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 
 ## Adding an endpoint: the checklist
