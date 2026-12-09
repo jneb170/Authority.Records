@@ -187,6 +187,29 @@ public sealed record NibrsArresteeSegment(
 public sealed record TexasFamilyViolenceSegment(string? FamilyViolence);
 
 /// <summary>
+/// Texas DPS Segment 8's drug seizure part (roadmap 1.10N, D17 and D19), present when the incident has a drug overflow or
+/// drug seizure data. Segment 8 is one record with the family violence indicator (1.15 writes them together); when only
+/// this part is present, the indicator (T2) is blank, as the report then has no <see cref="TexasFamilyViolenceSegment"/>
+/// (open question 5, built as recommended).
+/// </summary>
+/// <param name="Drugs">
+/// The drug overflow (D19): past three seized drug entries in a drug case, every entry after the two Segment 3 reports beside
+/// X, up to fourteen (drug types 4 to 17), picked by D7's order and written in code order. Each is a checked drug line's entry (D6), so T-822 to T-829,
+/// T-848 and T-884 hold by construction, and X is in Segment 3's seized drugs exactly when this has an entry (T-840, T-841; an
+/// X among a 35A's drug types not seized has none, the check's T-841).
+/// </param>
+/// <param name="MarijuanaFieldType">T4, 1 to 4; blank when no field or garden was seized.</param>
+/// <param name="MarijuanaFieldCount">T5, 1 to 9, with T4.</param>
+/// <param name="Labs">T6 for each T7 drug type, in the order of character spaces 259 to 264; blank where none were seized.</param>
+/// <param name="Precursors">T8 and T9, up to six, in the order of the T9 list.</param>
+public sealed record TexasDrugSeizureSegment(
+    IReadOnlyList<NibrsDrugEntry> Drugs,
+    int? MarijuanaFieldType,
+    int? MarijuanaFieldCount,
+    IReadOnlyList<int?> Labs,
+    IReadOnlyList<TexasPrecursorChemical> Precursors);
+
+/// <summary>
 /// One Texas DPS Segment 9 line, the sexual assault segment (T-930: one per victim and offender). Its incident number,
 /// date and hour are the Administrative Segment's (T-933, T-941, T-944).
 /// </summary>
@@ -233,6 +256,10 @@ public sealed record TexasSexualAssaultExtendedSegment(
 /// <param name="Ori">DE 1. Kept with the report and its keys, never in the fingerprint: an ORI change is an agency-level event the records staff resolve with the state program.</param>
 /// <param name="TexasFamilyViolence">Segment 8, when the agency's state has the addendum and the indicator applies.</param>
 /// <param name="TexasSexualAssault">Segment 9's lines, when the agency's state has the addendum.</param>
+/// <param name="TexasDrugSeizure">
+/// Segment 8's drug seizure part (roadmap 1.10N), when the agency's state has the addendum and the incident has a drug
+/// overflow or drug seizure data; null otherwise, which is also what a report accepted before it existed reads back as.
+/// </param>
 public sealed record NibrsIncidentReport(
     string? Ori,
     NibrsAdministrativeSegment Administrative,
@@ -242,7 +269,8 @@ public sealed record NibrsIncidentReport(
     IReadOnlyList<NibrsOffenderSegment> Offenders,
     IReadOnlyList<NibrsArresteeSegment> Arrestees,
     TexasFamilyViolenceSegment? TexasFamilyViolence,
-    IReadOnlyList<TexasSexualAssaultSegment> TexasSexualAssault) : INibrsReport
+    IReadOnlyList<TexasSexualAssaultSegment> TexasSexualAssault,
+    TexasDrugSeizureSegment? TexasDrugSeizure = null) : INibrsReport
 {
     public int Version { get; init; } = NibrsReportProjection.ProjectionVersion;
 
@@ -346,9 +374,10 @@ public sealed record NibrsIncidentReport(
             .ToList();
 
         // Segments 8 and 9 only where the state profile has the DPS addendum; data kept from before a change of state
-        // is not reported (specification section 3).
+        // is not reported (specification section 3; 1.10N, D17).
         TexasFamilyViolenceSegment? familyViolence = null;
         IReadOnlyList<TexasSexualAssaultSegment> sexualAssault = [];
+        TexasDrugSeizureSegment? drugSeizure = null;
         if (context.State.HasTexasNibrsAddendum)
         {
             var indicator = Nibrs.TexasFamilyViolence.Evaluate(incident);
@@ -359,11 +388,35 @@ public sealed record NibrsIncidentReport(
                 .OrderBy(l => l.VictimSequenceNumber).ThenBy(l => l.OffenderSequenceNumber)
                 .Select(l => SexualAssaultLine(l, incident, context))
                 .ToList();
+
+            drugSeizure = DrugSeizure(incident, context);
         }
 
         var property = context.Property is { } entries ? NibrsPropertySegments.Build(incident, entries, context.DrugPriorityList) : [];
 
-        return new NibrsIncidentReport(context.Ori, administrative, offenses, property, victims, offenders, arrestees, familyViolence, sexualAssault);
+        return new NibrsIncidentReport(context.Ori, administrative, offenses, property, victims, offenders, arrestees, familyViolence, sexualAssault, drugSeizure);
+    }
+
+    /// <summary>
+    /// Segment 8's drug seizure part (1.10N, D17 and D19): the drug overflow of the report's seized drugs, which needs the
+    /// property (none while <see cref="NibrsCheckContext.Property"/> is null, as the Property Segment), and the incident's
+    /// fields and gardens, labs and precursors. Null when there is none of them.
+    /// </summary>
+    private static TexasDrugSeizureSegment? DrugSeizure(Incident incident, NibrsCheckContext context)
+    {
+        var overflow = context.Property is { } entries
+            ? NibrsPropertySegments.TexasDrugOverflow(incident, entries, context.DrugPriorityList)
+            : [];
+        var seizure = incident.TexasDrugSeizure;
+        if (overflow.Count == 0 && seizure is null)
+            return null;
+
+        return new TexasDrugSeizureSegment(
+            overflow,
+            seizure?.MarijuanaFieldType,
+            seizure?.MarijuanaFieldCount,
+            seizure?.Labs ?? [null, null, null, null, null, null],
+            seizure?.Precursors ?? []);
     }
 
     private static TexasSexualAssaultSegment SexualAssaultLine(IncidentTexasSexOffense line, Incident incident, NibrsCheckContext context)

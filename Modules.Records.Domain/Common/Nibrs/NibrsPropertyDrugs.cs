@@ -82,7 +82,8 @@ public static class NibrsPropertyDrugs
     /// The entries in the order the projection reports them past three (D7): by their drug type's place in
     /// <paramref name="priority"/> (the incident's choice, then the agency's order:
     /// <see cref="NibrsDrugPriorities.Effective"/>), and a type's own entries in category order, so a chosen type with two
-    /// entries takes both places. Texas Segment 8 carries the ones after the first two (D19, 1.10N PR 5).
+    /// entries takes both places. The order picks entries; it never decides how they are written: the two reported first and
+    /// Texas Segment 8's overflow after them are each written in code order (D7, D19).
     /// </summary>
     public static IReadOnlyList<NibrsDrugEntry> Ranked(IReadOnlyList<NibrsDrugEntry> entries, IReadOnlyList<string> priority)
     {
@@ -118,6 +119,25 @@ public static class NibrsPropertyDrugs
             return entries;
 
         return [.. InCodeOrder(Ranked(entries, priority).Take(MaxReported - 1)), new NibrsDrugEntry(NibrsCodes.DrugOverThreeTypes, null, null)];
+    }
+
+    /// <summary>
+    /// The drug entries Texas Segment 8 carries (D19, DPS: "Up to an additional fourteen drug types can be captured in Segment
+    /// Level 8"; T-840, T-841): past three entries, every entry after the two <see cref="Reported"/> reports beside X, up to
+    /// <see cref="TexasOverflowMax"/> (more is RMS-017), written in code order; none with three or fewer, which Segment 3
+    /// reports whole. So X is in Segment 3's seized drugs exactly when the overflow has an entry (an X among a 35A's drug types
+    /// not seized has none, the check's T-841). As for the two reported first, the order of
+    /// <see cref="Ranked"/> picks the entries (past sixteen, also which are carried) and code order writes them, so a change of
+    /// the agency's order that leaves the same entries carried changes nothing reported (the owner's ruling of
+    /// 9 December 2026 on #619).
+    /// </summary>
+    public static IReadOnlyList<NibrsDrugEntry> TexasOverflow(IReadOnlyList<NibrsDrugEntry> entries, IReadOnlyList<string> priority)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(priority);
+        return entries.Count <= MaxReported
+            ? []
+            : InCodeOrder(Ranked(entries, priority).Skip(MaxReported - 1).Take(TexasOverflowMax));
     }
 
     /// <summary>

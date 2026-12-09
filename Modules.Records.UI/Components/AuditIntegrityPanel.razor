@@ -1,0 +1,534 @@
+@* The integrity and alerts panel of the Logs pages (roadmap 1.4 PR 6c; spec, "Reading the audit log (PR 6)" and "Alerting
+   (PR 5)"): the status GET /api/v1/audit/status answers, read through the same requests. An agency's page shows its own
+   access log in full and the logs it shares only as healthy or not; Super's shows every log. A break's or an alert's
+   detail, and who acknowledged a break and why, come only to those who manage the log (the query leaves them out for
+   audit.read alone, the owner's ruling of 8 December). "Verify now" is the agency's (VerifyAuditIntegrityCommand, at most
+   once a minute); "Acknowledge" with a reason is for audit.manage (Super: super.audit-manage) where the alert is the
+   reader's to close; the agency's audit settings are shown and changed here for audit.manage (the owner's ruling of 6
+   December). Every read is an audit-read row (D18): the status is read once the page is interactive, never while
+   prerendering, and shared with the layout's banner through AuditStatusState. *@
+@using Modules.Records.Application.Admin
+@using Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert
+@using Modules.Records.Application.Admin.Commands.SetAuditSettings
+@using Modules.Records.Application.Admin.Queries.GetAuditSettings
+@using Modules.Records.Application.Admin.Queries.GetAuditStatus
+@using Modules.Records.Application.Configurations.Settings
+@inject IAdminService AdminService
+@inject AuditStatusState StatusState
+@inject ICurrentUserContext CurrentUser
+@inject IAgencyClock Clock
+
+<section class="card mb-3 audit-integrity-panel" aria-labelledby="@($"{_uid}-title")">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <h3 id="@($"{_uid}-title")" class="h6 mb-0" tabindex="-1" @ref="_title"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i>Audit trail integrity</h3>
+        @if (_status is not null)
+        {
+            <span class="badge @(_status.Healthy ? "text-bg-success" : "text-bg-danger") audit-integrity-health">
+                @(_status.Healthy ? "Healthy" : "Needs attention")
+            </span>
+        }
+        @if (!IsSuperView)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="VerifyAsync" disabled="@_busy">
+                <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Verify now
+            </button>
+        }
+    </div>
+    <div class="card-body">
+        @if (_statusError is not null)
+        {
+            <div class="alert alert-danger mb-2" role="alert">@_statusError</div>
+        }
+        @* Always present, so a screen reader announces what is put in it. *@
+        <div role="status">
+            @if (_message is not null)
+            {
+                <div class="alert alert-info mb-2 audit-integrity-message">@_message</div>
+            }
+        </div>
+        @if (_status is null)
+        {
+            @if (_statusError is null)
+            {
+                <p class="text-muted small mb-0">Reading the audit trail's status…</p>
+            }
+        }
+        else
+        {
+            <p class="small text-muted mb-2">
+                Checked @Clock.Format(_status.CheckedUtc, Clock.DateTimePattern, withZone: true).
+                Last full verification:
+                @(_status.LastVerificationUtc is { } verified ? Clock.Format(verified, Clock.DateTimePattern, withZone: true) : "not yet").
+            </p>
+
+            @if (_status.Alerts.Count == 0)
+            {
+                <p class="mb-2">No open alerts.</p>
+            }
+            else
+            {
+                <h4 class="h6">Open alerts (@_status.Alerts.Count)</h4>
+                <ul class="list-unstyled audit-integrity-alerts">
+                    @foreach (var alert in _status.Alerts)
+                    {
+                        <li class="border rounded p-2 mb-2 audit-integrity-alert" @key="alert.Id">
+                            <div><strong>@alert.Description</strong> <span class="text-muted">(@alert.Log)</span></div>
+                            <div class="small text-muted">
+                                Opened @Clock.Format(alert.OpenedUtc, Clock.DateTimePattern, withZone: true);
+                                last seen @Clock.Format(alert.LastSeenUtc, Clock.DateTimePattern, withZone: true)
+                                @if (alert.Count > 1)
+                                {
+                                    <span>(@alert.Count times)</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(alert.Detail))
+                            {
+                                <div class="small">@alert.Detail</div>
+                            }
+                            @if (alert.RecordAltered)
+                            {
+                                <div class="small text-danger">Its record in the accounts database does not check out@(IsSuperView ? "." : ": only Super can close it.")</div>
+                            }
+                            @if (CanAcknowledge(alert))
+                            {
+                                @if (_acknowledging == alert.Id)
+                                {
+                                    <div class="mt-2">
+                                        <label for="@($"{_uid}-reason")" class="form-label mb-1">Reason for acknowledging it</label>
+                                        <textarea id="@($"{_uid}-reason")" class="form-control form-control-sm" rows="2"
+                                                  maxlength="@AuditAcknowledgementRules.MaximumReason"
+                                                  aria-describedby="@($"{_uid}-reason-help")"
+                                                  @bind="_reason" @bind:event="oninput" @ref="_reasonBox"></textarea>
+                                        <div id="@($"{_uid}-reason-help")" class="form-text">
+                                            @AuditAcknowledgementRules.MinimumReason to @AuditAcknowledgementRules.MaximumReason characters, recorded in the
+                                            audit log. Name no one in it.
+                                        </div>
+                                        @if (_acknowledgeError is not null)
+                                        {
+                                            <div class="text-danger small audit-integrity-acknowledge-error" role="alert">@_acknowledgeError</div>
+                                        }
+                                        <div class="d-flex gap-2 mt-1">
+                                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => AcknowledgeAsync(alert)" disabled="@_busy">Acknowledge</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelAcknowledge" disabled="@_busy">Cancel</button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary mt-2" @onclick="() => StartAcknowledge(alert)" disabled="@_busy"
+                                            aria-label="@($"Acknowledge the alert: {alert.Description}")" @ref="_acknowledgeButtons[alert.Id]">
+                                        Acknowledge…
+                                    </button>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        }
+
+        @if (_status is not null || ShowsSettings)
+        {
+            @* The settings are read only once this is opened: each read is an audit-read row (D18). *@
+            <details class="audit-integrity-details" @ontoggle="OnDetailsToggledAsync">
+                <summary>@DetailsLabel</summary>
+                @if (_status is not null)
+                {
+                @* Scrolls sideways on a phone: focusable, so the keyboard can scroll it (axe, scrollable-region-focusable). *@
+                <div class="table-responsive position-relative mt-2" tabindex="0" role="region" aria-labelledby="@($"{_uid}-logs-caption")">
+                    <table class="table table-sm align-middle mb-2">
+                        <caption id="@($"{_uid}-logs-caption")" class="visually-hidden">The audit logs shown in full</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Log</th>
+                                <th scope="col">State</th>
+                                <th scope="col">Sealed through</th>
+                                <th scope="col">Verified through</th>
+                                <th scope="col">Removed through</th>
+                                <th scope="col">Breaks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var log in _status.Logs)
+                            {
+                                <tr @key="log.ChainId">
+                                    <th scope="row" class="fw-normal">@Capitalized(log.Name)</th>
+                                    <td>@(log.Healthy ? "Healthy" : "Needs attention")</td>
+                                    <td>@Entry(log.SealedThrough, log.SealedUtc)</td>
+                                    <td>@Entry(log.VerifiedThrough, log.VerifiedUtc)</td>
+                                    <td>@(log.PurgedThrough?.ToString() ?? "none")</td>
+                                    <td>
+                                        @if (log.OpenBreaks.Count == 0 && log.AcknowledgedBreaks.Count == 0)
+                                        {
+                                            <span>None</span>
+                                        }
+                                        @foreach (var found in log.OpenBreaks)
+                                        {
+                                            <div class="small"><span class="text-danger">Open:</span> @Describe(found)</div>
+                                        }
+                                        @foreach (var known in log.AcknowledgedBreaks)
+                                        {
+                                            <div class="small">
+                                                <span>Acknowledged:</span> @Describe(known)
+                                                @if (known.AcknowledgedUtc is { } at)
+                                                {
+                                                    <span>on @Clock.Format(at, Clock.DateTimePattern, withZone: true)</span>
+                                                }
+                                                @if (known.AcknowledgedByUserId is { } by)
+                                                {
+                                                    <span>by @(UserName?.Invoke(by) ?? "a user")</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(known.AcknowledgedReason))
+                                                {
+                                                    <span>: @known.AcknowledgedReason</span>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (_status.SharedLogs.Count > 0)
+                {
+                    <h4 class="h6">Shared logs</h4>
+                    <p class="small text-muted mb-1">Logs your agency shares with others. Their alerts are Super's to review.</p>
+                    <ul class="mb-2">
+                        @foreach (var shared in _status.SharedLogs)
+                        {
+                            <li>@shared.Name: @(shared.Healthy ? "healthy" : "needs attention")</li>
+                        }
+                    </ul>
+                }
+
+                }
+
+                @if (ShowsSettings)
+                {
+                    <h4 class="h6 mt-3">Audit settings</h4>
+                    @if (_settingsError is not null)
+                    {
+                        <div class="alert alert-danger mb-2" role="alert">@_settingsError</div>
+                    }
+                    @if (_settings is null)
+                    {
+                        @if (_settingsError is null && _settingsRequested)
+                        {
+                            <p class="text-muted small">Reading the audit settings…</p>
+                        }
+                    }
+                    else
+                    {
+                        <div class="audit-integrity-settings">
+                            @foreach (var setting in _settings.Settings)
+                            {
+                                var id = $"{_uid}-setting-{setting.Key}";
+                                <div class="mb-3" @key="setting.Key">
+                                    <label for="@id" class="form-label mb-1">@setting.Title</label>
+                                    @if (setting.Kind == SettingKind.Choice)
+                                    {
+                                        <select id="@id" class="form-select form-select-sm" aria-describedby="@($"{id}-help")"
+                                                value="@Value(setting)" @onchange="e => _values[setting.Key] = e.Value?.ToString() ?? string.Empty">
+                                            @foreach (var choice in setting.AllowedValues)
+                                            {
+                                                <option value="@choice.Code">@choice.Label</option>
+                                            }
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <input id="@id" class="form-control form-control-sm audit-integrity-setting-number" type="number" step="1"
+                                               min="@setting.Minimum" max="@setting.Maximum" aria-describedby="@($"{id}-help")"
+                                               value="@Value(setting)" @onchange="e => _values[setting.Key] = e.Value?.ToString() ?? string.Empty" />
+                                    }
+                                    <div id="@($"{id}-help")" class="form-text">
+                                        @setting.Description
+                                        Default: @DefaultLabel(setting).
+                                        @if (setting.ChangedAtUtc is { } changed)
+                                        {
+                                            <span>Last changed @Clock.Format(changed, Clock.DateTimePattern, withZone: true).</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(setting.LegalBasis))
+                                        {
+                                            <span>@setting.LegalBasis</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="SaveSettingsAsync" disabled="@_busy">Save audit settings</button>
+                        </div>
+                    }
+                }
+            </details>
+        }
+    </div>
+</section>
+
+@code {
+    private readonly string _uid = ElementIds.New("audit-integrity");
+
+    /// <summary>Super's status (every log, every open alert), with no verification or settings, rather than the agency's.</summary>
+    [Parameter] public bool IsSuperView { get; set; }
+
+    /// <summary>The name to show for a user id (who acknowledged a break), from the users the page already lists.</summary>
+    [Parameter] public Func<Guid, string?>? UserName { get; set; }
+
+    private AuditStatusView? _status;
+    private string? _statusError;
+    private string? _message;
+    private bool _busy;
+    private Guid? _acknowledging;
+    private string _reason = string.Empty;
+    private string? _acknowledgeError;
+    private AuditSettingsView? _settings;
+    private string? _settingsError;
+    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private ElementReference _reasonBox;
+    private ElementReference _title;
+    private readonly Dictionary<Guid, ElementReference> _acknowledgeButtons = [];
+    private enum FocusTarget { Reason, Button, Title }
+    private FocusTarget? _focusNext;
+    private Guid? _focusAlert;
+    private bool _settingsRequested;
+
+    /// <summary>Whether the reader manages this log: sees the detail, acknowledges, and (the agency's) changes the settings.</summary>
+    private bool ManagesAudit => CurrentUser.HasPermission(IsSuperView ? Permissions.SuperAuditManage : Permissions.AuditManage);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Never while prerendering (OnAfterRender does not run then): that pass would write audit-read rows of its own.
+        // Keyboard focus follows what the reader did: into the reason box it opened, back to the button after Cancel, to the
+        // panel's title once an acknowledged alert has gone.
+        var focus = _focusNext;
+        _focusNext = null;
+        try
+        {
+            if (focus is FocusTarget.Reason)
+                await _reasonBox.FocusAsync();
+            else if (focus is FocusTarget.Title)
+                await _title.FocusAsync();
+            else if (focus is FocusTarget.Button && _focusAlert is { } id && _acknowledgeButtons.TryGetValue(id, out var button))
+                await button.FocusAsync();
+        }
+        catch (Exception)
+        {
+            // The circuit is gone or the element was removed meanwhile: nothing to focus.
+        }
+        if (!firstRender) return;
+        await LoadStatusAsync(AuditStatusState.PanelInterval);
+        StateHasChanged();
+    }
+
+    private bool ShowsSettings => ManagesAudit && !IsSuperView;
+
+    private string DetailsLabel => _status is null ? "Audit settings" : ShowsSettings ? "Logs and audit settings" : "Logs";
+
+    private async Task OnDetailsToggledAsync()
+    {
+        if (!ShowsSettings || _settingsRequested && _settingsError is null) return;
+        // Once, or again after a read that failed (the section closed and opened again).
+        _settingsRequested = true;
+        await LoadSettingsAsync();
+    }
+
+    private async Task LoadStatusAsync(TimeSpan maxAge)
+    {
+        try
+        {
+            var read = await StatusState.ReadAsync(IsSuperView, maxAge);
+            // A newer status published while this read was under way (a verification's) is the one to show.
+            _status = StatusState.Current(IsSuperView) ?? read;
+            _statusError = null;
+        }
+        catch (Exception ex)
+        {
+            _statusError = "The audit trail's status could not be read. " + UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        try
+        {
+            _settings = await AdminService.GetAuditSettingsAsync();
+            _settingsError = null;
+            _values.Clear();
+            foreach (var setting in _settings.Settings)
+                _values[setting.Key] = setting.EffectiveValue ?? setting.DefaultValue ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _settingsError = "The audit settings could not be read. " + UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            var result = await AdminService.VerifyAuditIntegrityAsync();
+            _status = result.Status;
+            _statusError = null;
+            StatusState.Publish(result.Status, IsSuperView);
+            _message = result.Verified
+                ? "Verified the entries added since the last verification. The status below is after it."
+                : $"Not verified now: the agency's logs were verified less than a minute ago, or a verification is running. You may verify again at {Clock.Format(result.NextAllowedUtc, Clock.DateTimePattern, withZone: true)}.";
+        }
+        catch (Exception ex)
+        {
+            _message = null;
+            _statusError = "The audit trail could not be verified. " + UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool CanAcknowledge(AuditAlertView alert) => alert.Acknowledgeable && ManagesAudit;
+
+    private void StartAcknowledge(AuditAlertView alert)
+    {
+        // The button that opened the box is gone: the keyboard goes on in the box (after this render).
+        _focusNext = FocusTarget.Reason;
+        _acknowledging = alert.Id;
+        _reason = string.Empty;
+        _acknowledgeError = null;
+        _message = null;
+    }
+
+    private void CancelAcknowledge()
+    {
+        _focusNext = FocusTarget.Button;
+        _focusAlert = _acknowledging;
+        _acknowledging = null;
+        _reason = string.Empty;
+        _acknowledgeError = null;
+    }
+
+    private async Task AcknowledgeAsync(AuditAlertView alert)
+    {
+        _busy = true;
+        _acknowledgeError = null;
+        try
+        {
+            if (IsSuperView)
+                await AdminService.AcknowledgeSuperAuditAlertAsync(alert.Id, _reason);
+            else
+                await AdminService.AcknowledgeAuditAlertAsync(alert.Id, _reason);
+            _acknowledging = null;
+            _reason = string.Empty;
+            _focusNext = FocusTarget.Title;
+            _message = $"Acknowledged: {alert.Description}. The acknowledgement and its reason are recorded in the audit log.";
+            // A new read, never one held: the banner takes it too.
+            await LoadStatusAsync(TimeSpan.Zero);
+            // The status could not be read again: the alert just acknowledged is no longer open, so it is not offered again.
+            // The banner is told the same.
+            if (_statusError is not null && _status is not null && _status.Alerts.Any(a => a.Id == alert.Id))
+            {
+                _status = _status with { Alerts = _status.Alerts.Where(a => a.Id != alert.Id).ToList() };
+                StatusState.Publish(_status, IsSuperView);
+            }
+        }
+        catch (Exception ex)
+        {
+            _acknowledgeError = DescribeAcknowledgement(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // As the API answers them: already acknowledged or a break record that does not check out (400), gone or not the
+    // reader's (404), a verification recording the same break at that moment (409).
+    private static string DescribeAcknowledgement(Exception ex) => ex switch
+    {
+        Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException =>
+            "A verification was recording this break at the same moment, so nothing was acknowledged. Try again.",
+        InvalidOperationException { Message: "Alert not found." } =>
+            "This alert is not open on a log you may acknowledge. Reload the page to see the status as it stands.",
+        _ => UiErrors.Describe(ex),
+    };
+
+    private async Task SaveSettingsAsync()
+    {
+        if (_settings is null) return;
+        _busy = true;
+        _settingsError = null;
+        _message = null;
+        try
+        {
+            int? WholeNumber(string key) => Changed(key) ? (int.TryParse(_values[key].Trim(), out var n) ? n : throw NotAWholeNumber(key)) : null;
+            bool? YesOrNo(string key) => Changed(key) ? _values[key] == AuditSettingValues.True : null;
+
+            var command = new SetAuditSettingsCommand(
+                AccessRetentionDays: WholeNumber(ConfigurationKeys.AuditAccessRetentionDays),
+                PurgeSuspended: YesOrNo(ConfigurationKeys.AuditPurgeSuspended),
+                RecordReferenceReads: YesOrNo(ConfigurationKeys.AuditRecordReferenceReads),
+                IdentifierLookupsPerHour: WholeNumber(ConfigurationKeys.AuditIdentifierLookupsPerHour));
+            if (command is { AccessRetentionDays: null, PurgeSuspended: null, RecordReferenceReads: null, IdentifierLookupsPerHour: null })
+            {
+                _message = "No audit setting was changed.";
+                return;
+            }
+
+            var before = _settings.Effective;
+            var saved = await AdminService.SetAuditSettingsAsync(command);
+            _message = saved.AccessRetentionDays < before.AccessRetentionDays || (before.PurgeSuspended && !saved.PurgeSuspended)
+                ? "Saved. A shorter retention period, or the end of a hold, applies 30 days after it is saved."
+                : "Saved.";
+            await LoadSettingsAsync();
+        }
+        catch (Exception ex)
+        {
+            _settingsError = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool Changed(string key) =>
+        _settings!.Settings.FirstOrDefault(s => s.Key == key) is { } setting
+        && _values.TryGetValue(key, out var value)
+        && !string.Equals(value.Trim(), setting.EffectiveValue ?? setting.DefaultValue ?? string.Empty, StringComparison.Ordinal);
+
+    private Exception NotAWholeNumber(string key) =>
+        new InvalidOperationException($"{_settings!.Settings.First(s => s.Key == key).Title}: give a whole number.");
+
+    private string Value(AuditSettingDto setting) => _values.GetValueOrDefault(setting.Key, string.Empty);
+
+    private static string DefaultLabel(AuditSettingDto setting) =>
+        setting.AllowedValues.FirstOrDefault(c => c.Code == setting.DefaultValue)?.Label ?? setting.DefaultValue ?? "none";
+
+    private string Entry(long? sequence, DateTime? at) =>
+        sequence is { } number
+            ? at is { } when ? $"{number} ({Clock.Format(when, Clock.DateTimePattern, withZone: true)})" : number.ToString()
+            : "none";
+
+    private string Describe(AuditBreakView found)
+    {
+        var where = found.ThroughSequence is { } through && through != found.Sequence
+            ? $"entries {found.Sequence} to {through}"
+            : $"entry {found.Sequence}";
+        var text = $"{Words(found.Kind)} at {where}, found {Clock.Format(found.DetectedUtc, Clock.DateTimePattern, withZone: true)}";
+        if (!string.IsNullOrWhiteSpace(found.Detail))
+            text += $" ({found.Detail})";
+        if (found.RecordAltered)
+            text += "; its record does not check out";
+        return text;
+    }
+
+    // "AlteredRow" as "Altered row".
+    private static string Words(string kind) =>
+        string.Concat(kind.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString()));
+
+    private static string Capitalized(string name) =>
+        string.IsNullOrEmpty(name) ? name : char.ToUpperInvariant(name[0]) + name[1..];
+}

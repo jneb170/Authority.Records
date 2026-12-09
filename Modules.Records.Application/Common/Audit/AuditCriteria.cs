@@ -243,15 +243,76 @@ public static partial class AuditCriteria
             if (propertyValue is null || propertyValue is string { Length: 0 })
                 continue;
 
+            // A kind a sibling's identifier is tokenized under (KindFrom): written as the kind it names, never as sent, so an
+            // identifier sent in its place (a licence or plate number, an e-mail address) never reaches the row in clear.
+            if (KindSourcesOf(type).Contains(property.Name))
+            {
+                result[property.Name] = KindName(propertyValue);
+                continue;
+            }
+
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
                 ?? (MaskedByName(property) ? UnmarkedIdentifier : null)
                 ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
+            if (redact is { KindFrom: { } kindFrom })
+                redact = ChosenKind(value, type, redact, kindFrom);
             result[property.Name] = redact is null
                 ? Walk(propertyValue, redactor, next, foreign)
                 : redactor(redact, propertyValue);
         }
 
         return result;
+    }
+
+    private static readonly ConcurrentDictionary<AuditIdentifier, AuditRedactAttribute> ChosenTokens = new();
+
+    private static readonly ConcurrentDictionary<Type, HashSet<string>> KindSources = new();
+
+    /// <summary>The properties of <paramref name="type"/> that another names as its kind (<see cref="AuditRedactAttribute.KindFrom"/>).</summary>
+    private static HashSet<string> KindSourcesOf(Type type) => KindSources.GetOrAdd(type, static t => PropertiesOf(t)
+        .Select(p => p.GetCustomAttribute<AuditRedactAttribute>(inherit: true)?.KindFrom)
+        .OfType<string>()
+        .ToHashSet(StringComparer.Ordinal));
+
+    /// <summary>
+    /// A chosen kind as the enumeration names it (<c>SocialSecurityNumber</c>, whatever its letter case as sent), or
+    /// "provided" when it names no kind: a number or anything else sent there is not kept.
+    /// </summary>
+    private static string KindName(object value) => value switch
+    {
+        AuditIdentifier identifier when Enum.IsDefined(identifier) => identifier.ToString(),
+        string name when Enum.GetNames<AuditIdentifier>()
+            .FirstOrDefault(n => string.Equals(n, name.Trim(), StringComparison.OrdinalIgnoreCase)) is { } named => named,
+        _ => Provided,
+    };
+
+    /// <summary>
+    /// The mask of a value whose kind the caller chose (<see cref="AuditRedactAttribute.KindFrom"/>, roadmap 1.4 PR 6b2): a
+    /// token under that kind when it is one the identifier lookup takes, "provided" otherwise. Read from the request as sent,
+    /// before validation, so a kind the validator will refuse never makes a token.
+    /// </summary>
+    private static AuditRedactAttribute ChosenKind(object owner, Type type, AuditRedactAttribute redact, string kindFrom)
+    {
+        if (redact.Mask != AuditMask.Token)
+            return redact;
+
+        object? chosen;
+        try
+        {
+            chosen = type.GetProperty(kindFrom, BindingFlags.Public | BindingFlags.Instance)?.GetValue(owner);
+        }
+        catch (TargetInvocationException)
+        {
+            chosen = null;
+        }
+
+        AuditIdentifier? kind = chosen switch
+        {
+            AuditIdentifier identifier when AuditIdentifierLookups.Kinds.Contains(identifier) => identifier,
+            string name when AuditIdentifierLookups.TryParseKind(name, out var named) => named,
+            _ => null,
+        };
+        return kind is { } k ? ChosenTokens.GetOrAdd(k, static k => new AuditRedactAttribute(AuditMask.Token, k)) : UnmarkedIdentifier;
     }
 
     /// <summary>

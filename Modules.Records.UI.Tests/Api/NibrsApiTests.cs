@@ -78,6 +78,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         yield return (HttpMethod.Put, $"{nibrs}/clearance", Clearance());
         yield return (HttpMethod.Post, $"{nibrs}/clearance/removal", new { reason = "Entered in error." });
         yield return (HttpMethod.Put, $"{nibrs}/texas/family-violence", new { @override = true });
+        yield return (HttpMethod.Put, $"{nibrs}/texas/drug-seizure", DrugSeizure());
         yield return (HttpMethod.Post, $"{nibrs}/texas/sexual-assault", Line());
         yield return (HttpMethod.Put, line, Line());
         yield return (HttpMethod.Delete, line, null);
@@ -283,6 +284,13 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                 TexasNibrsCodes.MaxExtendedBias),
             (texas.GetProperty("maxExtendedWeapons").GetInt32(), texas.GetProperty("maxExtendedInjuries").GetInt32(),
                 texas.GetProperty("maxExtendedSuspectedOfUsing").GetInt32(), texas.GetProperty("maxExtendedBias").GetInt32()));
+        // Segment 8's drug seizure codes (roadmap 1.10N PR 5a).
+        static IEnumerable<string?> Codes(JsonElement list) => list.GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString());
+        Assert.Equal(["1", "2", "3", "4"], Codes(texas.GetProperty("marijuanaFieldType")));
+        Assert.Equal(["1", "2", "3", "4", "5", "6"], Codes(texas.GetProperty("labDrugType")));
+        Assert.Equal(["GM", "KG", "OZ", "LB", "ML", "LT", "FO", "GL"], Codes(texas.GetProperty("precursorMeasurement")));
+        Assert.Equal((9, 6, 9_999_999), (texas.GetProperty("maxSeizureCount").GetInt32(), texas.GetProperty("maxPrecursors").GetInt32(),
+            texas.GetProperty("maxPrecursorQuantity").GetInt32()));
     }
 
     [Fact]
@@ -520,6 +528,46 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Empty((await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("sexualAssault").EnumerateArray());
     }
 
+    /// <summary>A Texas drug seizure (DPS Segment 8, roadmap 1.10N PR 5a) the validator passes.</summary>
+    private static object DrugSeizure() => new
+    {
+        marijuanaFieldType = 4, marijuanaFieldCount = 2, p2pLabs = 5,
+        precursors = new[] { new { quantity = 12, measurement = "LB" }, new { quantity = 500, measurement = "GM" } },
+    };
+
+    [Fact]
+    public async Task TheTexasDrugSeizure_IsWrittenAndShown_AndWhatSegment8CannotHoldIsAFieldError()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateIncidentAsync(officer);
+        var route = $"/api/v1/incidents/{id}/nibrs/texas/drug-seizure";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync(route, DrugSeizure())).StatusCode);
+        var view = await NibrsAsync(officer, id);
+        var seizure = view.GetProperty("texas").GetProperty("drugSeizure");
+        Assert.Equal((4, 2, 5), (seizure.GetProperty("marijuanaFieldType").GetInt32(), seizure.GetProperty("marijuanaFieldCount").GetInt32(),
+            seizure.GetProperty("p2pLabs").GetInt32()));
+        Assert.Equal(JsonValueKind.Null, seizure.GetProperty("methamphetamineLabs").ValueKind);
+        // In the order of DPS's T9 list, whatever order they were sent in.
+        Assert.Equal([("GM", 500), ("LB", 12)], seizure.GetProperty("precursors").EnumerateArray()
+            .Select(p => (p.GetProperty("measurement").GetString(), p.GetProperty("quantity").GetInt32())));
+        // No seized drug, so no overflow; the property part says so for a reader who may see it.
+        Assert.Empty(view.GetProperty("property").GetProperty("drugPriority").GetProperty("texasOverflow").EnumerateArray());
+
+        var invalid = await Problem.ReadAsync(await officer.PutAsync(route, new
+        {
+            marijuanaFieldType = 4, pcpLabs = 10,
+            precursors = new[] { new { quantity = 0, measurement = "GM" }, new { quantity = 5, measurement = "DU" } },
+        }), HttpStatusCode.BadRequest);
+        var errors = invalid.GetProperty("errors");
+        foreach (var field in new[] { "Seizure.MarijuanaFieldCount", "Seizure.PcpLabs", "Seizure.Precursors[0].Quantity", "Seizure.Precursors[1].Measurement" })
+            Assert.True(errors.TryGetProperty(field, out _), field + ": " + invalid.GetRawText());
+
+        // Nothing entered clears it.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync(route, new { precursors = Array.Empty<object>() })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("drugSeizure").ValueKind);
+    }
+
     [Fact]
     public async Task TheTexasRoutes_AreNotFound_ForAnAgencyOutsideTexas()
     {
@@ -532,6 +580,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         foreach (var response in new[]
                  {
                      await officer.PutAsync($"{texas}/family-violence", new { @override = true }),
+                     await officer.PutAsync($"{texas}/drug-seizure", DrugSeizure()),
                      await officer.PostAsync($"{texas}/sexual-assault", Line()),
                      await officer.PutAsync($"{texas}/sexual-assault/{Guid.NewGuid()}", Line()),
                      await officer.DeleteAsync($"{texas}/sexual-assault/{Guid.NewGuid()}"),

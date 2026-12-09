@@ -48,6 +48,8 @@ namespace Modules.Records.Application
             // The audit trail's integrity status, verification and alert acknowledgement (roadmap 1.4 PR 5e): the host's.
             services.TryAddScoped<Abstractions.Audit.IAuditIntegrity, Abstractions.Audit.NoAuditIntegrity>();
             services.TryAddSingleton<Admin.Commands.VerifyAuditIntegrity.AuditVerificationThrottle>();
+            // Each user's identifier lookups in the audit log this hour (AuditIdentifierLookupsPerHour, roadmap 1.4 PR 6b2).
+            services.TryAddSingleton<Admin.Queries.GetAuditLogs.AuditIdentifierLookupLimiter>();
             services.TryAddSingleton<Common.Audit.AuditReadCoalescer>(_ => new Common.Audit.AuditReadCoalescer());
             services.TryAddSingleton<Common.Audit.AuditDisplayNameCache>(_ => new Common.Audit.AuditDisplayNameCache());
             // Whether an agency records its successful reference reads (AuditRecordReferenceReads, roadmap 1.4 PR 5d).

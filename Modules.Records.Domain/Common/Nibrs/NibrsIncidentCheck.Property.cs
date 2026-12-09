@@ -6,7 +6,8 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// The Property Segment's offense tables and rules (roadmap 1.10N). The derivation of the segments
 /// (<see cref="NibrsPropertySegments"/>) and the entry screens (<see cref="NibrsOffenseFields"/>) read the tables; the rules
 /// check the segments the projection reports (PR 4a: 072, 073, 074, 076, 077, 078, 081, 084, 301, 356 and 382; PR 4b: 305,
-/// 306, 351, 358, 387, 390, 392 and the warnings 1302 to 1343; PR 4c: the RMS checks RMS-012 to RMS-020). A finding about a description names the loss type, the code
+/// 306, 351, 358, 387, 390, 392 and the warnings 1302 to 1343; PR 4c: the RMS checks RMS-012 to RMS-020; PR 5b: the Texas
+/// drug seizure edits T-825, T-842 and T-843). A finding about a description names the loss type, the code
 /// and the report's item numbers and carries the first item's involvement id (D18); one about an offense carries the
 /// offense. Every property finding is in segment <see cref="PropertySegment"/>, which the view reduces for a reader without
 /// <c>property.read</c> (D15).
@@ -153,6 +154,8 @@ public static partial class NibrsIncidentCheck
 
             // RMS-019 matters most here: the property may be on a linked arrest or citation. The other RMS checks need a segment.
             CheckPropertyRms(incident, context, segments, entries, findings);
+            // T-842 too: fields and gardens entered with no property at all carry no marijuana.
+            CheckPropertyTexas(incident, context, segments, entries, findings);
             return;
         }
 
@@ -325,6 +328,7 @@ public static partial class NibrsIncidentCheck
         CheckPropertyDetails(incident, context, segments, entries, findings);
         CheckPropertyWarnings(incident, segments, entries, findings);
         CheckPropertyRms(incident, context, segments, entries, findings);
+        CheckPropertyTexas(incident, context, segments, entries, findings);
     }
 
     // ---------------------------------------------------------------------
@@ -423,33 +427,16 @@ public static partial class NibrsIncidentCheck
         }
 
         // 306: among the drug entries reported (D6), a drug type twice in one measurement category (DU and NP of one drug,
-        // which only two items can hold), or U in more than one entry. Every other duplicate holds by construction.
+        // which only two items can hold), or U in more than one entry. Every other duplicate holds by construction. Only Segment
+        // 3's entries: a pair Texas Segment 8 carries an entry of is T-825's (CheckPropertyTexas).
         if (seized is not null)
         {
-            var duplicates = seized.Drugs
-                .Where(d => d.DrugType != NibrsCodes.DrugOverThreeTypes)
-                .GroupBy(d => d.DrugType == NibrsCodes.DrugUnknown ? d.DrugType : $"{d.DrugType} {NibrsCodes.MeasurementCategory(d.Measurement)}",
-                    StringComparer.Ordinal)
-                .Where(g => g.Count() > 1)
-                .Select(g => g.ToList());
-            foreach (var duplicate in duplicates)
+            foreach (var duplicate in DrugDuplicates(seized.Drugs))
             {
-                var drugType = duplicate[0].DrugType;
-                var unknown = drugType == NibrsCodes.DrugUnknown;
-                var measurements = duplicate.Select(d => d.Measurement).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                var items = entries
-                    .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs
-                                && e.DrugLineList.Any(l => l.DrugType == drugType && (unknown || measurements.Contains(l.Measurement))))
-                    .OrderBy(e => e.ItemNumber)
-                    .ToList();
-                Add(findings, "306", PropertySegment, items.FirstOrDefault()?.InvolvementId,
-                    $"{LossLabel(NibrsCodes.LossSeized)}, {DescriptionLabel(NibrsCodes.PropertyDrugs)}{ItemsSuffix(items)}",
-                    unknown
-                        ? $"{DrugLabel(drugType)} is reported in {duplicate.Count} entries ({string.Join(", ", measurements.Order(StringComparer.Ordinal))}), "
-                          + "and NIBRS takes U only once. Record the unknown drugs in one measurement, or record the drug types once the "
-                          + "lab has identified them."
-                        : $"{DrugLabel(drugType)} is reported in both dosage units (DU) and plants (NP), and NIBRS takes a drug type only once "
-                          + "in each measurement category. Record it in one of the two on the items' drug lines.");
+                AddDrugDuplicate(findings, entries, "306", duplicate,
+                    duplicate[0].DrugType == NibrsCodes.DrugUnknown
+                        ? "and NIBRS takes U only once"
+                        : "and NIBRS takes a drug type only once in each measurement category");
             }
         }
 
@@ -934,6 +921,138 @@ public static partial class NibrsIncidentCheck
                 + "offense; keep it only if the property belongs to another offense on the incident (a burglary where nothing was "
                 + "taken beside a theft from a car, for example).");
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // The Texas drug seizure rules (1.10N PR 5b)
+    // ---------------------------------------------------------------------
+
+    /// <summary>
+    /// The Texas DPS edits on the drug seizure (specification 1.10N, "Texas Segment 8: drug seizure"), on the drug entries the
+    /// report carries: Segment 3's seized drugs and Segment 8's overflow, from <see cref="NibrsPropertySegments.TexasDrugOverflow"/>
+    /// as the projection takes it, so the check and the report agree. T-842 and T-843 hold the incident's marijuana fields and
+    /// gardens (T4, T5) to the marijuana reported; T-825 is the duplicate 306 cannot see because Segment 8 carries an entry of
+    /// it (T-847 read as T-825, the owner's decision of 6 December 2026, open question 5); T-841 is X among a 35A's drug types
+    /// not seized, which Segment 8 cannot carry, so the Texas file holds the report (1.15 PR 7). Only where the state profile
+    /// has the Texas NIBRS addendum, and only once the loader has set the property (the caller's). In segment
+    /// <see cref="PropertySegment"/>, so a reader without <c>property.read</c> sees them reduced (D15). The other T-8xx rows
+    /// are the save's (T-830 to T-839, T-883), hold by how the overflow is built, or are 1.15's file rules.
+    /// </summary>
+    private static void CheckPropertyTexas(Incident incident, NibrsCheckContext context, IReadOnlyList<NibrsPropertySegment> segments,
+        IReadOnlyList<NibrsPropertyEntry> entries, List<NibrsFinding> findings)
+    {
+        if (!context.State.HasTexasNibrsAddendum)
+            return;
+
+        var seized = segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossSeized);
+        var overflow = NibrsPropertySegments.TexasDrugOverflow(incident, entries, context.DrugPriorityList);
+        var carried = (seized?.Drugs ?? []).Where(d => d.DrugType != NibrsCodes.DrugOverThreeTypes).Concat(overflow).ToList();
+        var seizure = incident.TexasDrugSeizure;
+        var fieldsEntered = seizure is not null && (seizure.MarijuanaFieldType is not null || seizure.MarijuanaFieldCount is not null);
+
+        // T-842: fields and gardens (T4) with no seized marijuana (E) in Segment 3 or Segment 8. Nothing to point at: the
+        // finding is about the incident's Texas data. Marijuana recorded but past the sixteen entries Texas reports (RMS-017)
+        // is not carried either, and the message says so rather than ask for it again.
+        if (fieldsEntered && !carried.Any(d => d.DrugType == NibrsCodes.DrugMarijuana))
+        {
+            var leftOut = NibrsPropertySegments.SeizedDrugEntries(incident, entries).Any(d => d.DrugType == NibrsCodes.DrugMarijuana);
+            Add(findings, "T-842", PropertySegment, null, "Marijuana fields and gardens",
+                $"Marijuana fields and gardens are entered (T4 and T5), but the report has no seized marijuana ({DrugLabel(NibrsCodes.DrugMarijuana)}), "
+                + "which DPS requires with them. "
+                + (leftOut
+                    ? $"The marijuana recorded is past the {TexasMaxDrugEntries} drug entries Texas reports (RMS-017): rank it among the "
+                      + "two reported first in the incident's drug choice, or check the drug lines."
+                    : "Record the marijuana on the drug lines of a seized Drugs/Narcotics item (the report carries seized drugs while a "
+                      + "completed 35A is on the incident), or clear the fields and gardens if none were seized."));
+        }
+
+        // T-843: marijuana in plants (E with NP) and no field type and count. The finding names the items holding those lines.
+        var plants = carried.FirstOrDefault(d => d.DrugType == NibrsCodes.DrugMarijuana && d.Measurement == NibrsCodes.MeasurementPlants);
+        if (plants is not null && seized?.Descriptions.FirstOrDefault(d => d.Code == NibrsCodes.PropertyDrugs) is { } drugs
+            && (seizure?.MarijuanaFieldType is null || seizure.MarijuanaFieldCount is null))
+        {
+            AddPropertyDescription(findings, entries, "T-843", seized, drugs,
+                $"{DrugLabel(NibrsCodes.DrugMarijuana)} is reported in plants (NP), and DPS then needs the type and number of the marijuana "
+                + "fields and gardens they were seized from (T4 and T5). Enter them with the incident's Texas drug seizure data, or "
+                + "correct the measurement on the drug lines if the marijuana was not counted in plants.",
+                DrugEntryItems(entries, [plants]));
+        }
+
+        // T-841: X in Level 3 needs Segment 8's drug overflow, whose entries are seized drugs with their quantities (T-826).
+        // Past three seized entries the projection writes both, so the only X without them is a 35A answered None listing
+        // X among the drug types not seized (D10), for which DPS has no entries: the Texas file holds the report (1.15 PR 7),
+        // and the finding says so on the record. Answered on the offense, so it points at it.
+        if (overflow.Count == 0
+            && segments.FirstOrDefault(s => s.LossType == NibrsCodes.LossNone) is { } none
+            && none.Drugs.Any(d => d.DrugType == NibrsCodes.DrugOverThreeTypes)
+            && incident.Offenses.FirstOrDefault(o => o.OffenseCode == NibrsPropertySegments.DrugViolations
+                                                     && o.PropertyLoss == NibrsCodes.LossNone) is { } notSeized)
+        {
+            Add(findings, "T-841", PropertySegment, notSeized.Id, OffenseLabel(notSeized),
+                $"{OffenseLabel(notSeized)} lists X (over 3 drug types) among the drug types not seized. DPS takes X only with the "
+                + "drug entries past the first two in Texas Segment 8, which carries seized drugs with their quantities, so it would "
+                + "reject the report. List the three drug types not seized instead of X.");
+        }
+
+        // T-825: a duplicate (DU and NP of one drug type, or U twice) with at least one entry in Segment 8. One wholly in
+        // Segment 3 is 306's alone, so a pair gives one finding (open question 2 of the build, built as recommended); U in
+        // three entries split across the segments gives both, 306 for Segment 3's two and T-825 for the three.
+        foreach (var duplicate in DrugDuplicates(carried).Where(d => d.Any(overflow.Contains)))
+        {
+            AddDrugDuplicate(findings, entries, "T-825", duplicate,
+                (duplicate[0].DrugType == NibrsCodes.DrugUnknown
+                    ? "and U is taken only once"
+                    : "and DPS takes a drug type only once in each measurement category")
+                + ", counting the drug entries Segment 8 carries past the two the Property Segment reports");
+        }
+    }
+
+    /// <summary>
+    /// The drug entries that repeat (errors 306 and T-825): a drug type twice in one measurement category, which only DU and NP
+    /// of one drug type from two items can make (D6 combines the rest), or U in more than one entry. X is not a drug entry.
+    /// Each group is in the order given.
+    /// </summary>
+    private static IEnumerable<IReadOnlyList<NibrsDrugEntry>> DrugDuplicates(IEnumerable<NibrsDrugEntry> drugs) =>
+        drugs
+            .Where(d => d.DrugType != NibrsCodes.DrugOverThreeTypes)
+            .GroupBy(d => d.DrugType == NibrsCodes.DrugUnknown ? d.DrugType : $"{d.DrugType} {NibrsCodes.MeasurementCategory(d.Measurement)}",
+                StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .Select(g => (IReadOnlyList<NibrsDrugEntry>)g.ToList());
+
+    /// <summary>
+    /// The seized Drugs/Narcotics items holding a line of <paramref name="drugEntries"/>, entries of one drug type: of that
+    /// type and, except for U, whose entries all count as one, in one of their measurements. In item order.
+    /// </summary>
+    private static IReadOnlyList<NibrsPropertyEntry> DrugEntryItems(IReadOnlyList<NibrsPropertyEntry> entries, IReadOnlyList<NibrsDrugEntry> drugEntries)
+    {
+        var drugType = drugEntries[0].DrugType;
+        var unknown = drugType == NibrsCodes.DrugUnknown;
+        var measurements = drugEntries.Select(d => d.Measurement).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return entries
+            .Where(e => e.LossType == NibrsCodes.LossSeized && e.DescriptionCode == NibrsCodes.PropertyDrugs
+                        && e.DrugLineList.Any(l => l.DrugType == drugType && (unknown || measurements.Contains(l.Measurement))))
+            .OrderBy(e => e.ItemNumber)
+            .ToList();
+    }
+
+    /// <summary>
+    /// A duplicate's finding (306, T-825): the seized drug items holding its lines, pointing at the first, and what to correct.
+    /// <paramref name="rule"/> says which rule refuses it, after "is reported in ...,".
+    /// </summary>
+    private static void AddDrugDuplicate(List<NibrsFinding> findings, IReadOnlyList<NibrsPropertyEntry> entries, string number,
+        IReadOnlyList<NibrsDrugEntry> duplicate, string rule)
+    {
+        var drugType = duplicate[0].DrugType;
+        var items = DrugEntryItems(entries, duplicate);
+        var measurements = duplicate.Select(d => d.Measurement).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        Add(findings, number, PropertySegment, items.FirstOrDefault()?.InvolvementId,
+            $"{LossLabel(NibrsCodes.LossSeized)}, {DescriptionLabel(NibrsCodes.PropertyDrugs)}{ItemsSuffix(items)}",
+            drugType == NibrsCodes.DrugUnknown
+                ? $"{DrugLabel(drugType)} is reported in {duplicate.Count} entries ({string.Join(", ", measurements)}), {rule}. Record the "
+                  + "unknown drugs in one measurement, or record the drug types once the lab has identified them."
+                : $"{DrugLabel(drugType)} is reported in both dosage units (DU) and plants (NP), {rule}. Record it in one of the two on "
+                  + "the items' drug lines.");
     }
 
     /// <summary>A value was recorded: not unknown, and present (D3 totals these).</summary>

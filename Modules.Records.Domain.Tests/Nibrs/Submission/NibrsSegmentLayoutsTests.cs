@@ -18,10 +18,13 @@ public sealed class NibrsSegmentLayoutsTests
 
     private static readonly (string Field, int Start, int End)[] CommonHeader = [.. HeaderThroughOri, ("Incident Number (DE 2)", 26, 37)];
 
-    /// <summary>A repeated field from the skill's first occurrence, stride and count, checked against its printed last occurrence.</summary>
-    private static (string Field, int Start, int End)[] Group(string name, int firstStart, int length, int count, int stride, int lastStart)
+    /// <summary>
+    /// A repeated field from the skill's first occurrence, stride and count, checked against its printed last occurrence;
+    /// numbered from <paramref name="first"/> (Segment 8's drugs are #4 to #17, after Level 3's three).
+    /// </summary>
+    private static (string Field, int Start, int End)[] Group(string name, int firstStart, int length, int count, int stride, int lastStart, int first = 1)
     {
-        var group = Enumerable.Range(0, count).Select(i => ($"{name} #{i + 1}", firstStart + (i * stride), firstStart + (i * stride) + length - 1)).ToArray();
+        var group = Enumerable.Range(0, count).Select(i => ($"{name} #{first + i}", firstStart + (i * stride), firstStart + (i * stride) + length - 1)).ToArray();
         Assert.Equal(lastStart, group[^1].Item2);
         return group;
     }
@@ -51,6 +54,18 @@ public sealed class NibrsSegmentLayoutsTests
             .. Group("Type Weapon/Force Involved (DE 13)", 53, 2, 3, 3, lastStart: 59),
             .. Group("Automatic Weapon Indicator (DE 13)", 55, 1, 3, 3, lastStart: 61),
             .. Group("Bias Motivation (DE 8A)", 62, 2, 5, 2, lastStart: 70),
+        ]),
+        ["Level 3"] = (Property.Layout, '3', 307,
+        [
+            .. CommonHeader,
+            ("Type Property Loss/Etc. (DE 14)", 38, 38),
+            .. Group("Property Description (DE 15)", 39, 2, 10, 19, lastStart: 210),
+            .. Group("Value of Property (DE 16)", 41, 9, 10, 19, lastStart: 212),
+            .. Group("Date Recovered (DE 17)", 50, 8, 10, 19, lastStart: 221),
+            ("Number of Stolen Motor Vehicles (DE 18)", 229, 230), ("Number of Recovered Motor Vehicles (DE 19)", 231, 232),
+            .. Group("Suspected Drug Type (DE 20)", 233, 1, 3, 15, lastStart: 263),
+            .. Group("Estimated Drug Quantity (DE 21)", 234, 12, 3, 15, lastStart: 264),
+            .. Group("Type Drug Measurement (DE 22)", 246, 2, 3, 15, lastStart: 276),
         ]),
         ["Level 4"] = (Victim.Layout, '4', 141,
         [
@@ -98,7 +113,19 @@ public sealed class NibrsSegmentLayoutsTests
             ("Disposition of Arrestee Under 18 (DE 52)", 66, 66),
         ]),
         ["Texas Level 8"] = (TexasSegment8.Layout, '8', 318,
-            [.. CommonHeader, ("Incident Date", 38, 45), ("Family Violence Indicator (T2)", 46, 46)]),
+        [
+            .. CommonHeader,
+            ("Incident Date", 38, 45), ("Family Violence Indicator (T2)", 46, 46),
+            .. Group("Suspected Drug Type", 47, 1, 14, 15, lastStart: 242, first: 4),
+            .. Group("Estimated Drug Quantity", 48, 9, 14, 15, lastStart: 243, first: 4),
+            .. Group("Estimated Drug Quantity Fraction", 57, 3, 14, 15, lastStart: 252, first: 4),
+            .. Group("Type Measurement", 60, 2, 14, 15, lastStart: 255, first: 4),
+            ("Type of Marijuana Field/Gardens (T4)", 257, 257), ("Number of Marijuana Fields/Gardens (T5)", 258, 258),
+            ("Number of Meth Labs", 259, 259), ("Number of Amphetamine Labs", 260, 260), ("Number of P2P Labs", 261, 261),
+            ("Number of PCP Labs", 262, 262), ("Number of Crack Labs", 263, 263), ("Number of Other Controlled Substance Labs", 264, 264),
+            .. Group("Quantity of Precursor Chemicals (T8)", 265, 7, 6, 9, lastStart: 310),
+            .. Group("Type Measurement for Precursor Chemicals (T9)", 272, 2, 6, 9, lastStart: 317),
+        ]),
         ["Texas Level 9"] = (TexasSegment9.Layout, '9', 127,
         [
             .. CommonHeader,
@@ -132,20 +159,20 @@ public sealed class NibrsSegmentLayoutsTests
     [Fact]
     public void Only_the_documented_blank_ranges_are_left_without_a_field()
     {
-        // Level 3 is PR 7's, and Segment 8's drug fields (47 to 318). Every other position belongs to a field.
+        // Level 3's 278 to 307, which its layout leaves blank. Every other position belongs to a field.
         static IEnumerable<int> Uncovered(NibrsSegmentLayout layout) =>
             Enumerable.Range(1, layout.Length).Where(p => !layout.Fields.Any(f => p >= f.Start && p <= f.End));
 
         foreach (var layout in new[]
                  {
                      ZeroReport.Layout, Administrative.Layout, Administrative.CargoTheftLayout, Offense.Layout, Victim.Layout,
-                     Offender.Layout, Arrestee.Layout, GroupBArrest.Layout, TexasSegment9.Layout,
+                     Offender.Layout, Arrestee.Layout, GroupBArrest.Layout, TexasSegment8.Layout, TexasSegment9.Layout,
                  })
         {
             Assert.Empty(Uncovered(layout));
         }
 
-        Assert.Equal(Enumerable.Range(47, 318 - 46), Uncovered(TexasSegment8.Layout));
+        Assert.Equal(Enumerable.Range(278, 307 - 277), Uncovered(Property.Layout));
     }
 
     [Fact]

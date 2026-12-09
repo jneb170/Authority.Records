@@ -73,4 +73,14 @@ public sealed class AuditRedactAttribute(AuditMask mask, AuditIdentifier identif
     public AuditMask Mask { get; } = mask;
 
     public AuditIdentifier Identifier { get; } = identifier;
+
+    /// <summary>
+    /// For a value whose kind the caller chooses (the audit log's identifier lookup, roadmap 1.4 PR 6b2): the name of a
+    /// property beside it, an <see cref="AuditIdentifier"/> or its name, that says which kind it is. With
+    /// <see cref="AuditMask.Token"/> the value is tokenized under that kind when it is one the lookup takes
+    /// (<see cref="AuditIdentifierLookups"/>), and recorded as "provided" when it is not (none given, a user name, a kind
+    /// that does not exist), so the row never holds the value in clear nor a token made under a kind the caller should not
+    /// reach. <see cref="Identifier"/> is not used then.
+    /// </summary>
+    public string? KindFrom { get; set; }
 }

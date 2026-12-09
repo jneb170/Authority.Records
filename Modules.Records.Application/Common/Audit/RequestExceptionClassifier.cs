@@ -24,7 +24,7 @@ public static partial class RequestExceptionClassifier
         DbUpdateConcurrencyException => AuditOutcomes.Conflict,
         ValidationException or DomainException or PossibleDuplicateNameException or PossibleDuplicatePropertyException
             or PossibleDuplicateVehicleException
-            or DemoLimitExceededException => AuditOutcomes.Rejected,
+            or DemoLimitExceededException or AuditLookupLimitExceededException => AuditOutcomes.Rejected,
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid.Message) => AuditOutcomes.NotFound,
         InvalidOperationException invalid when IsOurs(invalid) => AuditOutcomes.Rejected,
         _ => AuditOutcomes.Failed,

@@ -240,5 +240,28 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             t.Ignore(x => x.Label);
         });
         builder.Navigation(x => x.TexasSexOffenses).HasField("_texasSexOffenses").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Texas Segment 8's drug seizure data (roadmap 1.10N, D17): fields and gardens (T4, T5), the labs per drug type (T6
+        // for spaces 259 to 264) and the precursor chemicals (T8, T9), one row per measurement (T-883).
+        builder.Property(x => x.TexasMarijuanaFieldType);
+        builder.Property(x => x.TexasMarijuanaFieldCount);
+        builder.Property(x => x.TexasMethamphetamineLabs);
+        builder.Property(x => x.TexasAmphetamineLabs);
+        builder.Property(x => x.TexasP2pLabs);
+        builder.Property(x => x.TexasPcpLabs);
+        builder.Property(x => x.TexasCrackCocaineLabs);
+        builder.Property(x => x.TexasOtherLabs);
+        builder.Ignore(x => x.TexasDrugSeizure);
+        builder.OwnsMany(x => x.TexasPrecursors, t =>
+        {
+            t.ToTable("IncidentTexasPrecursors");
+            t.WithOwner().HasForeignKey(x => x.IncidentId);
+            t.HasKey(x => x.Id);
+            t.Property(x => x.Id).ValueGeneratedNever();
+            t.HasIndex(x => new { x.IncidentId, x.Measurement }).IsUnique();
+            t.Property(x => x.Measurement).HasMaxLength(2).IsRequired();
+            t.Ignore(x => x.Chemical);
+        });
+        builder.Navigation(x => x.TexasPrecursors).HasField("_texasPrecursors").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

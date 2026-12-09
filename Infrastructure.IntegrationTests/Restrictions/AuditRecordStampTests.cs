@@ -131,13 +131,16 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             Assert.DoesNotContain("Jones", r.Payload);
         });
 
-        // Its words find nothing for the administrator either, and read in full for a reader who may see the report.
-        As(Guid.NewGuid(), RoleNames.Admin);
-        Assert.DoesNotContain((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: "Jones", PageSize: 200)))).Items,
-            r => r.AggregateId == narrativeId);
+        // Its message finds nothing for the administrator either, and reads in full for a reader who may see the report (the
+        // search reads the message only since roadmap 1.4 PR 6b2).
         As(Guid.NewGuid(), RoleNames.Command);
-        Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: "Jones", PageSize: 200)))).Items,
-            r => r.AggregateId == narrativeId && !r.RecordRestricted);
+        var inFull = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .First(r => r.AggregateId == narrativeId && !r.RecordRestricted);
+        GetJurisdictionAuditLogsQuery ByMessage() => new(new AuditLogSearchRequest(
+            SearchText: inFull.Message, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200));
+        Assert.Contains((await Send(ByMessage())).Items, r => r.Id == inFull.Id);
+        As(Guid.NewGuid(), RoleNames.Admin);
+        Assert.DoesNotContain((await Send(ByMessage())).Items, r => r.AggregateId == narrativeId);
     }
 
     [Fact]

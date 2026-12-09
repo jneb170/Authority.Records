@@ -31,7 +31,13 @@ public static class AuditSettingValues
 /// <param name="AccessRetentionDays">How long the agency's access rows are kept, in days; never under a year.</param>
 /// <param name="PurgeSuspended">While true, none of the agency's access rows is purged.</param>
 /// <param name="RecordReferenceReads">Whether successful reference reads are recorded as well (CJIS AU-12 b).</param>
-public sealed record AuditSettings(int AccessRetentionDays, bool PurgeSuspended, bool RecordReferenceReads)
+/// <param name="IdentifierLookupsPerHour">How many different identifiers each user may look up in the audit log in an hour
+/// (roadmap 1.4 PR 6b2); 0 turns the lookup off.</param>
+public sealed record AuditSettings(
+    int AccessRetentionDays,
+    bool PurgeSuspended,
+    bool RecordReferenceReads,
+    int IdentifierLookupsPerHour = ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour)
 {
     /// <summary>The keys of the audit settings, in the order they are shown.</summary>
     public static readonly IReadOnlyList<string> Keys =
@@ -39,6 +45,7 @@ public sealed record AuditSettings(int AccessRetentionDays, bool PurgeSuspended,
         ConfigurationKeys.AuditAccessRetentionDays,
         ConfigurationKeys.AuditPurgeSuspended,
         ConfigurationKeys.AuditRecordReferenceReads,
+        ConfigurationKeys.AuditIdentifierLookupsPerHour,
     ];
 
     public static async Task<AuditSettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
@@ -47,5 +54,6 @@ public sealed record AuditSettings(int AccessRetentionDays, bool PurgeSuspended,
     public static AuditSettings From(AgencySettings settings) => new(
         settings.EffectiveInt(ConfigurationKeys.AuditAccessRetentionDays),
         settings.Effective(ConfigurationKeys.AuditPurgeSuspended) == AuditSettingValues.True,
-        settings.Effective(ConfigurationKeys.AuditRecordReferenceReads) == AuditSettingValues.True);
+        settings.Effective(ConfigurationKeys.AuditRecordReferenceReads) == AuditSettingValues.True,
+        settings.EffectiveInt(ConfigurationKeys.AuditIdentifierLookupsPerHour));
 }

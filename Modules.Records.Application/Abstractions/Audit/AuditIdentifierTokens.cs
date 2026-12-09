@@ -140,6 +140,33 @@ public static partial class AuditIdentifierTokens
 }
 
 /// <summary>
+/// The kinds of identifier an investigator may look up in the audit log (roadmap 1.4 PR 6b2): every kind the identifier key
+/// tokenizes, never <see cref="AuditIdentifier.None"/> nor <see cref="AuditIdentifier.UserName"/> (whose tokens are made with a
+/// key of their own, which no lookup holds). A kind is named as the enumeration names it (<c>SocialSecurityNumber</c>,
+/// <c>DateOfBirth</c>), in any letter case, never by its number.
+/// </summary>
+public static class AuditIdentifierLookups
+{
+    /// <summary>The kinds a lookup takes, in the order they are offered.</summary>
+    public static readonly IReadOnlyList<AuditIdentifier> Kinds =
+    [
+        AuditIdentifier.SocialSecurityNumber, AuditIdentifier.DriversLicenseNumber, AuditIdentifier.StateIdNumber,
+        AuditIdentifier.FbiNumber, AuditIdentifier.MiscellaneousNumber, AuditIdentifier.DateOfBirth, AuditIdentifier.Phone,
+        AuditIdentifier.Email, AuditIdentifier.PlateNumber, AuditIdentifier.SerialNumber, AuditIdentifier.CourtDocumentNumber,
+    ];
+
+    /// <summary>The longest identifier a lookup takes.</summary>
+    public const int MaxLength = 100;
+
+    private static readonly Dictionary<string, AuditIdentifier> ByName =
+        Kinds.ToDictionary(kind => kind.ToString(), kind => kind, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The kind <paramref name="name"/> names, when it is one a lookup takes.</summary>
+    public static bool TryParseKind(string? name, out AuditIdentifier kind) =>
+        ByName.TryGetValue(name?.Trim() ?? string.Empty, out kind);
+}
+
+/// <summary>
 /// What an investigator's search of the audit trail by an identifier uses (roadmap 1.4 PR 6, <c>IdentifierToken</c>): the
 /// identifier's token under every identifier key this host can read, so a row made with any of them is found. It holds the
 /// identifier key alone. A user name typed at sign-in is tokenized with a key of its own, which no lookup holds: such a

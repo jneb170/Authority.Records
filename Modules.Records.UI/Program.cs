@@ -162,6 +162,8 @@ builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();
 builder.Services.AddScoped<IGoogleMapsConfigService, GoogleMapsConfigService>();
 builder.Services.AddTransient<IGoogleMapsInterop, GoogleMapsInterop>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+// The audit status the layout's alert banner and the Logs page's integrity panel share in a circuit (roadmap 1.4 PR 6c).
+builder.Services.AddScoped<AuditStatusState>();
 // Behind recording proxies: they read and write AuthDbContext without MediatR, so every call is audited here (1.4, D15).
 builder.Services.AddAuditedAdminService<IJurisdictionManagementService, JurisdictionManagementService>();
 builder.Services.AddAuditedAdminService<IAgencyManagementService, AgencyManagementService>();

@@ -107,6 +107,7 @@ public static class CourtOrderStoreCatalog
         new("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents),
         new("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents),
         new("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents),
         // A record's restriction flags and who took part in it (roadmap 1.3): each row is one incident's, arrest's or
         // citation's, by RecordType and RecordId, and goes with it, so none is left saying that a user worked a record
         // that is gone, or that a removed record was a juvenile's.

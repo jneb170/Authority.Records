@@ -45,6 +45,7 @@ public static partial class NibrsCodes
         new HashSet<string>(["03", "05", "24", "28", "37"], StringComparer.Ordinal);
 
     // DE 20 and DE 22 codes with rules of their own.
+    public const string DrugMarijuana = "E";
     public const string DrugUnknown = "U";
     public const string DrugOverThreeTypes = "X";
     public const string MeasurementNotReported = "XX";

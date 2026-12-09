@@ -2049,6 +2049,191 @@
         ],
         "type": "object"
       },
+      "AuditLogEntryDto": {
+        "properties": {
+          "accessOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actionType": {
+            "type": "string"
+          },
+          "actorDisplayName": {
+            "type": "string"
+          },
+          "aggregateId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "aggregateVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "category": {
+            "default": "Change",
+            "type": "string"
+          },
+          "clientAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "jurisdictionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "navigationUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOnUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "outcome": {
+            "default": "Succeeded",
+            "type": "string"
+          },
+          "payload": {
+            "type": "string"
+          },
+          "recordDeleted": {
+            "default": false,
+            "type": "boolean"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordRestricted": {
+            "default": false,
+            "type": "boolean"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "type": "string"
+          },
+          "source": {
+            "default": "System",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimPseudonymWithheld": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "occurredOnUtc",
+          "severity",
+          "recordType",
+          "recordNumber",
+          "navigationUrl",
+          "actionType",
+          "eventType",
+          "jurisdictionId",
+          "aggregateId",
+          "aggregateVersion",
+          "userId",
+          "actorDisplayName",
+          "message",
+          "payload"
+        ],
+        "type": "object"
+      },
+      "AuditLogQueryResult": {
+        "properties": {
+          "availableActionTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "availableRecordTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "availableSeverities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLogEntryDto"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "availableSeverities",
+          "availableRecordTypes",
+          "availableActionTypes"
+        ],
+        "type": "object"
+      },
       "AuditLogStatus": {
         "properties": {
           "acknowledgedBreaks": {
@@ -2231,6 +2416,11 @@
       "AuditSettings": {
         "properties": {
           "accessRetentionDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "identifierLookupsPerHour": {
+            "default": 10,
             "format": "int32",
             "type": "integer"
           },
@@ -10544,6 +10734,12 @@
               "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
             },
             "type": "array"
+          },
+          "texasOverflow": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentNibrsDrugEntryDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -10551,7 +10747,8 @@
           "agencyOrder",
           "agencyOrderIsStateDefault",
           "seizedEntries",
-          "reportedFirst"
+          "reportedFirst",
+          "texasOverflow"
         ],
         "type": "object"
       },
@@ -10785,6 +10982,16 @@
       },
       "IncidentNibrsTexasDto": {
         "properties": {
+          "drugSeizure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TexasDrugSeizure"
+              }
+            ]
+          },
           "familyViolence": {
             "$ref": "#/components/schemas/TexasFamilyViolenceIndicator"
           },
@@ -17446,6 +17653,12 @@
             },
             "type": "array"
           },
+          "labDrugType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "marijuanaFieldType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
           "maxExtendedBias": {
             "format": "int32",
             "type": "integer"
@@ -17462,6 +17675,21 @@
             "format": "int32",
             "type": "integer"
           },
+          "maxPrecursorQuantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxPrecursors": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxSeizureCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "precursorMeasurement": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
           "sexOffense": {
             "$ref": "#/components/schemas/NibrsCodeListDto"
           }
@@ -17472,7 +17700,13 @@
           "maxExtendedWeapons",
           "maxExtendedInjuries",
           "maxExtendedSuspectedOfUsing",
-          "maxExtendedBias"
+          "maxExtendedBias",
+          "marijuanaFieldType",
+          "labDrugType",
+          "precursorMeasurement",
+          "maxSeizureCount",
+          "maxPrecursors",
+          "maxPrecursorQuantity"
         ],
         "type": "object"
       },
@@ -26816,6 +27050,144 @@
         ],
         "type": "object"
       },
+      "SearchAuditEntriesBody": {
+        "properties": {
+          "actionType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clientAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correlationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "from": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifierKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sessionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectRecordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SecondFactorRequest": {
         "properties": {
           "code": {
@@ -26951,6 +27323,13 @@
       "SetAuditSettingsBody": {
         "properties": {
           "accessRetentionDays": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "identifierLookupsPerHour": {
             "format": "int32",
             "type": [
               "null",
@@ -28032,6 +28411,73 @@
         ],
         "type": "object"
       },
+      "TexasDrugSeizure": {
+        "properties": {
+          "amphetamineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "crackCocaineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "marijuanaFieldCount": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "marijuanaFieldType": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "methamphetamineLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "otherLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "p2pLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pcpLabs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "precursors": {
+            "items": {
+              "$ref": "#/components/schemas/TexasPrecursorChemical"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "TexasFamilyViolenceIndicator": {
         "properties": {
           "applies": {
@@ -28067,6 +28513,22 @@
           "derived",
           "override",
           "reason"
+        ],
+        "type": "object"
+      },
+      "TexasPrecursorChemical": {
+        "properties": {
+          "measurement": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quantity",
+          "measurement"
         ],
         "type": "object"
       },
@@ -35351,6 +35813,37 @@
         ]
       }
     },
+    "/api/v1/audit/entries/search": {
+      "post": {
+        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds (and a Retry-After header), and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchAuditEntriesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogQueryResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search the agency's audit log",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
     "/api/v1/audit/settings": {
       "get": {
         "description": "Needs audit.manage: whether removing entries is suspended would tell someone being looked into that they are. effective holds the values saved, which the application uses, except that retention applies a shorter accessRetentionDays, or the end of a hold, only 30 days after it is saved; settings describes each as the agency settings view does (kind, minimum, maximum, allowedValues, legalBasis, defaultValue, storedValue, effectiveValue, changedAtUtc). These settings are changed only through PUT /audit/settings, never through /configuration/settings or an import. Audited as an audit read.",
@@ -35372,7 +35865,7 @@
         ]
       },
       "put": {
-        "description": "Needs audit.manage. A field left out or null is kept as it is; at least one must be given (errors.Settings). accessRetentionDays is a whole number of days from 365 (one year, the CJIS minimum) to 36500 (errors.AccessRetentionDays); a longer period applies at once, a shorter one at least 30 days after it is saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). recordReferenceReads also records successful reference reads. Each change is recorded in the audit log, shown only to audit managers.",
+        "description": "Needs audit.manage. A field left out or null is kept as it is; at least one must be given (errors.Settings). accessRetentionDays is a whole number of days from 365 (one year, the CJIS minimum) to 36500 (errors.AccessRetentionDays); a longer period applies at once, a shorter one at least 30 days after it is saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). recordReferenceReads also records successful reference reads. identifierLookupsPerHour is how many different identifiers each user may look up in an hour (POST /audit/entries/search with identifier), from 0 (the lookup is off) to 100 (errors.IdentifierLookupsPerHour), applied from the next lookup. Each change is recorded in the audit log, shown only to audit managers.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -41484,6 +41977,41 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/nibrs/texas/drug-seizure": {
+      "put": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply, and it is what the report says: refused while the report awaits review, and on an approved report it needs your open amendment. marijuanaFieldType (T4, 1 to 4) and marijuanaFieldCount (T5, 1 to 9) go together; each lab count (T6) is 1 to 9 or blank; precursors (T8 and T9) is a list of up to six, each a whole quantity 1 to 9,999,999 with a measurement GM, KG, OZ, LB, ML, LT, FO or GL, each measurement once (400 with field errors otherwise). An object with nothing entered clears it. The drug overflow past three seized drugs is not entered here: the view's property.drugPriority.texasOverflow shows it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TexasDrugSeizure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the incident's Texas drug seizure data (DPS Segment 8): marijuana fields and gardens, clandestine labs and precursor chemicals",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/nibrs/texas/family-violence": {
       "put": {
         "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply.",
@@ -46896,7 +47424,7 @@
     },
     "/api/v1/nibrs/code-lists": {
       "get": {
-        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
+        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
         "responses": {
           "200": {
             "content": {

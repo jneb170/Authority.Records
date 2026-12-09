@@ -189,7 +189,7 @@ public sealed class NibrsPropertyDrugsTests
     [InlineData("OK", "A E F P")]
     public void D7_the_entries_after_the_two_follow_the_agencys_order(string state, string expected)
     {
-        // Texas Segment 8 carries the entries after the first two in this order (D19, PR 5).
+        // Texas Segment 8 carries the entries after the first two, picked in this order and written in code order (D19, PR 5).
         var priority = NibrsDrugPriorities.Effective(["A", "E"], new StateProfile(state).DefaultNibrsDrugPriority);
 
         var ranked = NibrsPropertyDrugs.Ranked(NibrsPropertyDrugs.Entries(FourDrugSeizure().SelectMany(e => e.DrugLineList)), priority);

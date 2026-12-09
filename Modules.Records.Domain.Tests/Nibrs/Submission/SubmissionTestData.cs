@@ -85,10 +85,7 @@ internal static class SubmissionTestData
     public static NibrsAcceptedReport AcceptedGroupB(string number = "AR-26-000050", DateOnly? date = null, string? ori = Ori) =>
         new(NibrsReportType.GroupBArrest, new NibrsReportKeys(ori, number, date ?? MayDate), StandaloneSegment9: false);
 
-    /// <summary>
-    /// A Property Segment as 1.10N derives it: a stolen firearm at $400. The writer only counts property segments until
-    /// 1.15 PR 7 writes them.
-    /// </summary>
+    /// <summary>A Property Segment as 1.10N derives it: a stolen firearm at $400.</summary>
     public static NibrsPropertySegment AnyPropertySegment() =>
         new(NibrsCodes.LossStolen, [new NibrsPropertyDescription(NibrsCodes.PropertyFirearms, 400, null)], null, null, []);
 
@@ -116,6 +113,7 @@ internal static class SubmissionTestData
         ('1', "0088") => NibrsSegmentLayouts.Administrative.CargoTheftLayout,
         ('1', _) => NibrsSegmentLayouts.Administrative.Layout,
         ('2', _) => NibrsSegmentLayouts.Offense.Layout,
+        ('3', _) => NibrsSegmentLayouts.Property.Layout,
         ('4', _) => NibrsSegmentLayouts.Victim.Layout,
         ('5', _) => NibrsSegmentLayouts.Offender.Layout,
         ('6', _) => NibrsSegmentLayouts.Arrestee.Layout,

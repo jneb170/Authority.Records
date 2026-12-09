@@ -1,11 +1,12 @@
+using System.Globalization;
 using static Modules.Records.Domain.Common.Nibrs.Submission.NibrsSegmentLayouts;
 
 namespace Modules.Records.Domain.Common.Nibrs.Submission;
 
 /// <summary>
-/// The FBI's flat file (roadmap 1.15, D7): Levels 0, 1, 2, 4, 5, 6 and 7 as the position tables place them
-/// (<see cref="NibrsSegmentLayouts"/>), in the order the FBI requires (D11), never a Texas segment. Level 3 is PR 7's: until
-/// then a report with a Property Segment is refused (D25). <see cref="TexasDpsFlatFileWriter"/> adds DPS's Levels 8 and 9.
+/// The FBI's flat file (roadmap 1.15, D7): Levels 0 to 7 as the position tables place them (<see cref="NibrsSegmentLayouts"/>),
+/// in the order the FBI requires (D11), never a Texas segment. Level 3 is written from 1.10N's Property Segments (D25, PR 7).
+/// <see cref="TexasDpsFlatFileWriter"/> adds DPS's Levels 8 and 9.
 /// </summary>
 public class FbiFlatFileWriter : INibrsSubmissionWriter
 {
@@ -161,7 +162,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     /// </summary>
     private protected virtual void WriteStateSegments(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
-        if (report.TexasFamilyViolence is not null || report.TexasSexualAssault.Count > 0)
+        if (report.TexasFamilyViolence is not null || report.TexasDrugSeizure is not null || report.TexasSexualAssault.Count > 0)
             refusals.Add(TexasSegmentsNotInFormat);
     }
 
@@ -221,11 +222,6 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
         if (report.Offenses.Count == 0 || report.Victims.Count == 0 || report.Offenders.Count == 0)
             refusals.Add(new("075", "A Group A incident needs an Offense, a Victim and an Offender Segment."));
-        if (report.Property.Count > 0)
-        {
-            // D25: Level 3 comes with 1.15 PR 7, from 1.10N's Property Segments.
-            refusals.Add(new(null, "The file can't carry Property Segments (Level 3) yet, so a report with property is held until it can."));
-        }
 
         var level1 = Line(Administrative.For(header.ReportsCargoTheft), IncidentReport, header, refusals)
             .Set(Header.IncidentNumber, number)
@@ -254,6 +250,10 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             SetWeapons(line, Offense.Weapons, Offense.AutomaticWeapons, offense.Weapons);
             lines.Add(line.SetEach(Offense.BiasMotivations, offense.BiasMotivations).Build());
         }
+
+        // Level 3 (D25): one per loss type, in the order the projection builds them.
+        foreach (var property in report.Property)
+            lines.Add(PropertyLine(header, number, property, refusals));
 
         foreach (var victim in report.Victims)
         {
@@ -330,6 +330,76 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         }
 
         WriteStateSegments(header, report, lines, refusals);
+    }
+
+    /// <summary>
+    /// A Property Segment (Level 3): DE 14; DE 15 to DE 17 in description order, each value beside its own code; DE 18 and
+    /// DE 19; and DE 20 to DE 22 in entry order, X with its quantity and measurement blank as the projection gives it.
+    /// </summary>
+    private static string PropertyLine(NibrsSubmissionHeader header, string number, NibrsPropertySegment property, List<NibrsWriteRefusal> refusals)
+    {
+        var line = Line(Property.Layout, IncidentReport, header, refusals)
+            .Set(Header.IncidentNumber, number)
+            .Set(Property.LossType, property.LossType);
+
+        // Error 305: no recovery dated after the month the submission reports (as 170 for DE 3 and 605 for DE 42).
+        if (property.Descriptions.Any(d => d.DateRecovered > header.SubmissionMonthEnd))
+            refusals.Add(new("305", "DE 17 Date Recovered is after the month this submission reports."));
+
+        if (property.Descriptions.Count > Property.Descriptions.Count)
+        {
+            refusals.Add(new(null, $"{Property.Layout.Name}: the segment has {property.Descriptions.Count} property descriptions; it holds {Property.Descriptions.Count}."));
+        }
+        else
+        {
+            for (var i = 0; i < property.Descriptions.Count; i++)
+            {
+                var description = property.Descriptions[i];
+                line.Set(Property.Descriptions[i], description.Code)
+                    .Set(Property.Values[i], description.Value)
+                    .Set(Property.DatesRecovered[i], description.DateRecovered);
+            }
+        }
+
+        line.Set(Property.StolenVehicles, property.StolenVehicles)
+            .Set(Property.RecoveredVehicles, property.RecoveredVehicles);
+
+        if (property.Drugs.Count > Property.DrugTypes.Count)
+        {
+            refusals.Add(new(null, $"{Property.Layout.Name}: the segment has {property.Drugs.Count} drug entries; it holds {Property.DrugTypes.Count}."));
+        }
+        else
+        {
+            for (var i = 0; i < property.Drugs.Count; i++)
+            {
+                var drug = property.Drugs[i];
+                line.Set(Property.DrugTypes[i], drug.DrugType)
+                    .Set(Property.DrugQuantities[i], DrugQuantity(drug.Quantity, Property.Layout, refusals))
+                    .Set(Property.DrugMeasurements[i], drug.Measurement);
+            }
+        }
+
+        return line.Build();
+    }
+
+    /// <summary>
+    /// DE 21 as the file holds it (T-827, error 384): twelve digits, nine of whole units and three of thousandths, so 1 is
+    /// <c>000000001000</c>; null when there is no quantity. A quantity the twelve digits cannot hold exactly (negative, more
+    /// than three decimals, or a billion or more) is refused rather than rounded.
+    /// </summary>
+    private protected static string? DrugQuantity(decimal? quantity, NibrsSegmentLayout layout, List<NibrsWriteRefusal> refusals)
+    {
+        if (quantity is not { } value)
+            return null;
+
+        var thousandths = value * 1000m;
+        if (value < 0 || thousandths != decimal.Truncate(thousandths) || thousandths > 999_999_999_999m)
+        {
+            refusals.Add(new(null, $"{layout.Name}: an Estimated Drug Quantity is not 0 to 999,999,999.999 in thousandths."));
+            return null;
+        }
+
+        return ((long)thousandths).ToString("000000000000", CultureInfo.InvariantCulture);
     }
 
     private static void WriteGroupB(NibrsSubmissionHeader header, NibrsGroupBArrestReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
@@ -416,7 +486,8 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     /// <summary>
     /// The zero report says nothing happened in the reporting month, so it is refused beside any report the file was given
     /// that is dated in that month, written or refused (errors 028 and 029; D20: nothing due with a DE 3 or DE 42 in the
-    /// month). A report the writer refused is still due, so the month is not empty. A delete does not count.
+    /// month), and beside one that recovered property in that month (D20: no DE 17 in the month), whatever its DE 3. A
+    /// report the writer refused is still due, so the month is not empty. A delete does not count.
     /// </summary>
     private static NibrsWriteRefusal? ZeroReportConflict(NibrsSubmissionHeader header, IReadOnlyList<NibrsFileEntry> entries)
     {
@@ -427,6 +498,8 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             return new("028", "A zero report can't go with a Group A incident dated in the same month.");
         if (reports.OfType<NibrsGroupBArrestReport>().Any(r => InMonth(r.Arrestee.ArrestDate)))
             return new("029", "A zero report can't go with a Group B arrest dated in the same month.");
+        if (reports.OfType<NibrsIncidentReport>().Any(r => r.Property.Any(p => p.Descriptions.Any(d => InMonth(d.DateRecovered)))))
+            return new(null, "A zero report can't go with property recovered in the same month (DE 17): it says nothing was recovered.");
         return null;
     }
 

@@ -149,6 +149,16 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal("Changed since the state accepted it: Property.", state.ChangeSummary);
     }
 
+    /// <summary>
+    /// Past three seized drugs in Texas the drug order also decides what Segment 8's drug overflow carries (D19, 1.10N
+    /// PR 5a), so a change of it, or of the state, marks that group changed beside Property.
+    /// </summary>
+    private static void AssertChangedInPropertyAndDrugOverflow(NibrsReportState state)
+    {
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, state.Status);
+        Assert.Equal("Changed since the state accepted it: Property, Texas drug seizure (Segment 8).", state.ChangeSummary);
+    }
+
     // ---------------------------------------------------------------------
     // The loader (D12)
     // ---------------------------------------------------------------------
@@ -354,7 +364,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
 
         // Texas ranks P third: P and A are reported first. Choosing E first reports E and P.
         await Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]));
-        AssertChangedInProperty(await StoredAsync(incidentId));
+        AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
         await Send(new SetIncidentDrugPriorityCommand(incidentId, []));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
 
@@ -391,7 +401,7 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, order));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
         await DeliverOutboxAsync();
-        AssertChangedInProperty(await StoredAsync(incidentId));
+        AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
         await using (var db = CreateDb())
         {
             // The processor recorded the delivery: the re-check let go of only its own rows.
@@ -408,6 +418,35 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_change_of_the_agencys_drug_order_around_the_incidents_choice_keeps_its_texas_report_accepted()
+    {
+        // The owner's ruling of 9 December 2026 (on #619): Segment 8 writes its overflow in code order, as Segment 3 writes the
+        // two reported first, so with A and E chosen, moving F before P (the national order) re-checks the report and finds
+        // the same Segment 8: F and P, in that order, before and after.
+        var incidentId = await OpenDrugCaseAsync();
+        await SeizeFourDrugsAsync(incidentId);
+        await Send(new SetIncidentDrugPriorityCommand(incidentId, ["A", "E"]));
+        await AcceptAsync(incidentId);
+        var accepted = await StoredAsync(incidentId);
+        Assert.Equal(["F", "P"], (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!.TexasOverflow.Select(d => d.DrugType));
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, string.Join(',', NibrsDrugPriorities.National)));
+        await DeliverOutboxAsync();
+
+        await using (var db = CreateDb())
+        {
+            // The re-check ran: its delivery is recorded.
+            Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent))).ToListAsync(),
+                m => Assert.NotNull(m.ProcessedOnUtc));
+        }
+        var stored = await StoredAsync(incidentId);
+        Assert.Equal((NibrsReportStatus.Accepted, accepted.CurrentFingerprint), (stored.Status, stored.CurrentFingerprint));
+        var view = (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!;
+        Assert.False(view.AgencyOrderIsStateDefault);
+        Assert.Equal(["F", "P"], view.TexasOverflow.Select(d => d.DrugType));
+    }
+
+    [Fact]
     public async Task A_change_of_state_re_evaluates_the_reports_of_an_agency_that_sets_no_drug_order()
     {
         var incidentId = await OpenDrugCaseAsync();
@@ -417,7 +456,8 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         // Oklahoma's default ranks P fourteenth, so A and F are reported first instead of P and A.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
         await DeliverOutboxAsync();
-        AssertChangedInProperty(await StoredAsync(incidentId));
+        // Outside Texas the report has no Segment 8 at all, which names that group as well.
+        AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
         await DeliverOutboxAsync();

@@ -385,7 +385,10 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var view = await (await client.GetAsync("/api/v1/audit/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Equal(ConfigurationKeys.DefaultAuditAccessRetentionDays, view.GetProperty("effective").GetProperty("accessRetentionDays").GetInt32());
         var keys = view.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).ToList();
-        Assert.Equal([ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.AuditPurgeSuspended, ConfigurationKeys.AuditRecordReferenceReads], keys);
+        Assert.Equal([ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.AuditPurgeSuspended, ConfigurationKeys.AuditRecordReferenceReads,
+            ConfigurationKeys.AuditIdentifierLookupsPerHour], keys);
+        Assert.Equal(ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour,
+            view.GetProperty("effective").GetProperty("identifierLookupsPerHour").GetInt32());
         var retention = view.GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("key").GetString() == ConfigurationKeys.AuditAccessRetentionDays);
         Assert.Equal("WholeNumber", retention.GetProperty("kind").GetString());
         Assert.Equal(ConfigurationKeys.MinAuditAccessRetentionDays, retention.GetProperty("minimum").GetInt32());

@@ -317,6 +317,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AuditAccessRetentionDays, "364" }, { ConfigurationKeys.AuditAccessRetentionDays, "36501" }, { ConfigurationKeys.AuditAccessRetentionDays, "x" },
         { ConfigurationKeys.AuditPurgeSuspended, null }, { ConfigurationKeys.AuditPurgeSuspended, " True " }, { ConfigurationKeys.AuditPurgeSuspended, "yes" },
         { ConfigurationKeys.AuditRecordReferenceReads, null }, { ConfigurationKeys.AuditRecordReferenceReads, "TRUE" }, { ConfigurationKeys.AuditRecordReferenceReads, "1" },
+        // Roadmap 1.4 PR 6b2: the identifier lookups each user may make in an hour, 0 (off) to 100.
+        { ConfigurationKeys.AuditIdentifierLookupsPerHour, null }, { ConfigurationKeys.AuditIdentifierLookupsPerHour, " 05 " },
+        { ConfigurationKeys.AuditIdentifierLookupsPerHour, "0" }, { ConfigurationKeys.AuditIdentifierLookupsPerHour, "101" },
+        { ConfigurationKeys.AuditIdentifierLookupsPerHour, "-1" }, { ConfigurationKeys.AuditIdentifierLookupsPerHour, "x" },
         { ConfigurationKeys.PseudonymOnScreens, null }, { ConfigurationKeys.PseudonymOnScreens, " off " }, { ConfigurationKeys.PseudonymOnScreens, "x" },
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
@@ -515,6 +519,8 @@ public sealed class SettingsCatalogTests
                 return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).PurgeSuspended);
             case ConfigurationKeys.AuditRecordReferenceReads:
                 return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).RecordReferenceReads);
+            case ConfigurationKeys.AuditIdentifierLookupsPerHour:
+                return (await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).IdentifierLookupsPerHour.ToString();
             case ConfigurationKeys.PseudonymOnScreens:
                 return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
