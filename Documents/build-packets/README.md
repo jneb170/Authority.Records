@@ -283,6 +283,8 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2, 3a and 10 can start 
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
 | [1.3R-pr10](1.3R-pr10.md) | the restriction screens | M | Opus `xhigh` |  | nothing unmerged |
 
+Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
+
 ### 1.20 Sealing, nondisclosure and expunction
 
 Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is built to the 3.3 specification). One of the four hardest designs: one review round may be on Fable.
