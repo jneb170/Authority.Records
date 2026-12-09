@@ -98,7 +98,7 @@ retirement plan; they are not an item's PRs, so their names do not follow `<item
 Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
 (`Documents/specs/classic-B0-active-agency.md`).
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
-Ten more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. An eleventh,
+Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
@@ -172,7 +172,9 @@ No unbuilt dependency at `b3c335b`:
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
-  PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9. 1.6 PR 3 adds a once-only
+  PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
+  and PR 6 and is best merged before PR 9 builds staging. **1.6 PR 8 (8b) after the court-order journal has its S3
+  home** (1.20 PR 4 or 1.6I PR 4, whichever lands second). 1.6 PR 3 adds a once-only
   data step and a records migration: after 1.6I PR 2 the step goes in the prepare list. **1.6 PR 3 (3b) one deploy
   after 3a**, and its column drop one deploy after that. A PR of another item that adds a column holding a Social
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
@@ -195,12 +197,12 @@ Counts are packets whose "Files" list names the file.
 
 | Shared file | Packets | Which |
 |---|---|---|
-| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight |
-| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 8 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); classic B0a |
-| `web/openapi/v1.json` | 49 | every PR that adds or changes a route or contract (classic B0a among them). Also #619, in flight |
+| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
+| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 8 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); classic B0a; 1.6 PR 3 (the field key ring, if it needs a table) and PR 5 (the installation notice) |
+| `web/openapi/v1.json` | 49 | every PR that adds or changes a route or contract (classic B0a among them). Also #619, in flight. 1.6 PR 4 (4b) and PR 5 |
 | `Modules.Records.UI/Api/ApiContracts.cs` | 29 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a; classic B0a |
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 28 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b, 7; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
-| `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
+| `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it). 1.6 PR 4 (4b) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
 | `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 4 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7 |
 | `RecordAccess.cs` | 6 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.8 PR 4a |
@@ -211,6 +213,8 @@ Counts are packets whose "Files" list names the file.
 | `Dockerfile` | 4 | 1.8 PR 2 (the attachments path); 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 4 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); 1.20 PR 4 (4c, a readiness check); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
 | `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5. 1.6 PR 2 and PR 12 add a step beside the area-map check in the same file, not in the classifier |
+| `.github/workflows/infra.yml`, `infra/bootstrap/foundation.yml` (neither exists yet) | 6 | 1.6I PR 5 creates both, PR 7 changes them as the first build finds faults; 1.6 PR 7, 9 and 11 (the workflow's checks), PR 7 (the template). `.github/workflows/aws-release.yml`: 1.6 PR 7 (a stub), 9, 10 |
+| `Documents/cjis-evidence/controls.yml` (not yet) | 12 | 1.6 PR 2 creates it; every later 1.6 PR, and any PR of another item that closes a control (1.5 PR 3a to 8, 1.3 PR 7), changes rows. One row per control, so git usually merges it |
 | `Modules.Records.UI/Program.cs` (the start-up steps and the hosted services registered there) | 14 | 1.6I PR 2 moves the steps into a prepare list, PR 4 changes the Data Protection block; 1.6 PR 3 (the backfill step) and PR 4 (4c, a second listener); 1.12 PR 3, 5; 1.13 PR 2, 3a, 3b; 1.15 PR 5; 1.17 PR 2; 1.5 PR 5; 1.9 PR 7; 1.20 PR 4. Also 1.3R PR 8b if it takes the start-up-step recommendation |
 | `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 adds the layout rules around the list and leaves the list in place, PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
@@ -275,8 +279,8 @@ builder takes the recommendation and notes it in the PR. These should be answere
   malware scanner waits for 1.6) was taken as recommended when 1.6 was specified: the packet is `1.6-pr6`.
 - **1.6 PR 7:** where staging and production run (`Documents/specs/1.6-production-readiness.md`, question 1;
   recommended: AWS GovCloud, and the owner asks Texas DPS). It holds PR 7 and so PR 8 to 12. Questions 2 to 4 (key
-  custody, the recovery targets, protecting the SSN only) and 7 (the daily re-scan) have recommendations a builder
-  takes; question 6 (the audit tables' database rights) is a follow-up PR that is not packeted.
+  custody, the recovery targets, protecting the SSN only), 6 (the audit tables' database rights, PR 13) and 7 (the
+  daily re-scan) have recommendations a builder takes.
 
 ### 1.10N NIBRS property segment
 
@@ -515,7 +519,7 @@ PR 9 (the malware scanner) moved to 1.6 as its PR 6, as the specification's ques
 
 ### 1.6 Production readiness for real criminal justice information
 
-Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control, the owner's checklist of what no software provides, ten questions); the same reference and area map as 1.6I. PR 2 to 5 need no AWS and can start today. No packet edits `deploy/aws/` or the demo's workflows, and no session ever holds a staging or production credential: runs are approved by the owner one at a time (the specification's D7).
+Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control, the owner's checklist of what no software provides, eleven questions); the same reference and area map as 1.6I. PR 2 to 5 need no AWS and can start today. No packet edits `deploy/aws/` or the demo's workflows, and no session ever holds a staging or production credential: runs are approved by the owner one at a time (the specification's D7).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
@@ -529,7 +533,8 @@ Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control
 | [1.6-pr9](1.6-pr9.md) | the release workflow and the first staging build | L | Opus `xhigh` |  | 1.6I PR 7; 1.6 PR 5, 7, 8; the owner's step B |
 | [1.6-pr10](1.6-pr10.md) | the drills | L | Opus `xhigh` | proposed | 1.6 PR 8, 9; 1.6I PR 8 |
 | [1.6-pr11](1.6-pr11.md) | scheduled assurance | M | Opus `xhigh` |  | 1.6 PR 7, 9 |
-| [1.6-pr12](1.6-pr12.md) | production, and the evidence package complete | L | Opus `xhigh` |  | every earlier 1.6 PR; 1.6I PR 2 to 8; the owner's step C |
+| [1.6-pr13](1.6-pr13.md) | the database roles (built before PR 12) | L | Opus `xhigh` |  | 1.6I PR 2, 6 |
+| [1.6-pr12](1.6-pr12.md) | production, and the evidence package complete | L | Opus `xhigh` |  | every other 1.6 PR; 1.6I PR 2 to 8; the owner's step C |
 
 ### Classic retirement: the first PRs
 

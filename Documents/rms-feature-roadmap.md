@@ -623,9 +623,9 @@ month in which it was destroyed between sessions is under about $10.
 Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.6-production-readiness.md`); today a single Lightsail instance, PostgreSQL in a container beside the app (1.6D), daily snapshots, no monitoring · Depends on: builds on 1.6I; before go-live, #133 (closed)
 
 **Specification.** `Documents/specs/1.6-production-readiness.md` has the gap list by CJIS Security Policy control
-(each met, partly met or not met, with the PR, owner action or agency duty that closes it), the decisions, twelve
+(each met, partly met or not met, with the PR, owner action or agency duty that closes it), the decisions, thirteen
 pull requests in order, the owner's checklist of what no software provides (the Security Addendum, fingerprint-based
-checks, training, the written plans, the state's approval) and ten open questions. It recommends AWS GovCloud for
+checks, training, the written plans, the state's approval) and eleven open questions. It recommends AWS GovCloud for
 staging and production (its question 1), which the hosting table above already assumes. Four of its PRs need no AWS
 and no pilot: the control matrix, field protection for Social Security numbers, the operational events and incident
 hooks, and the installation notice with the vulnerability reporting channel.
