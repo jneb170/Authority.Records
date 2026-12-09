@@ -15,7 +15,9 @@ one file and needed an extra merge-and-CI round. Two PRs about different items n
 - A ruling about how the work is done (conductor runs, CI, tests, review, documentation) goes in `process.md`.
 - An item's specification keeps its existing "Owner decisions" text and gains one line pointing at its rulings
   file. Do not move or rewrite the earlier text.
-- A file is created by the first ruling that needs it.
+- A file is created by the first ruling that needs it: the PR that records an item's first ruling creates `<item>.md`
+  and **never edits the wrap-up index**. The index already lists every core item, the 1G items and the classic
+  retirement, with a link to a file that may not exist yet.
 
 ## Entry format
 
