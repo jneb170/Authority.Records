@@ -362,6 +362,10 @@ The owner answered "All as recommended" on 9 December (about 12:00 UTC, 06:00 CS
 
 On #631 (no reply in 15 minutes, taken as recommended under the owner's standing rule of 9 December): the two area maps (`Documents/area-maps/`) are accepted at about 16 KB each; a docs PR refreshes `Documents/core-files-digest.md`, fixes the 1.3R spec's `PermissionCatalog.Requires` sentence and adds `scripts/check-area-maps.py` to CI; a test-only Opus `xhigh` PR is queued for the two untested invariants (a failed restriction stamp fails the save; no `ReadToDecide` value reaches a DTO, page or file); `CLAUDE.md` is unchanged (the packets index and the review reference point at the maps).
 
+## Owner decisions (9 December, about 13:20 UTC)
+
+On #630 (1.10N PR 7, the React incident editor), taken as recommended and recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions") by 1.15 PR 4a: its four declined nits accepted as declined, #630 merged with `c7e01aa` and its docs-only conflict resolution unreviewed, and the property controls hidden (unsaved picks dropped) while an offense, victim or offender editor is open, revisited only if users report it.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
