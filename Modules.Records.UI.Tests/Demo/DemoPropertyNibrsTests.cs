@@ -49,6 +49,11 @@ public sealed class DemoPropertyNibrsTests(DemoDatasetSeedTests.SeededHost host)
 
         Assert.True(found.Count == 0, string.Join("\n", found));
 
+        // The burglary passes every rule, not only the property ones. The others keep findings outside this item: the
+        // robbery is left unfinished on purpose, and the drug case's and shoplifting's arrestees miss DE 45 and DE 46 (601).
+        var burglary = incidents.Single(i => i.IncidentNum == "26-004512").Id;
+        Assert.Empty((await JsonAsync(await clerk.GetAsync($"/api/v1/incidents/{burglary}/nibrs"))).GetProperty("findings").EnumerateArray());
+
         // Each of them reports property: the check above would pass a report that had none to check.
         foreach (var (number, expected) in PropertyOffenses)
         {
