@@ -2,10 +2,11 @@
 // reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change
 // first, a page at a time (GET /api/v1/nibrs/queue). The tab is in the URL (listSearch.ts). The server lists, and counts,
 // only reports whose record this reader may read, and for a reader who cannot open every arrest and citation it does
-// not say that an Arrestee segment changed; the screen shows what it is given. Nothing is recorded here: each row opens
-// its record's classic page, whose NIBRS section shows the report and records the state's acceptance or deletion.
+// not say that an Arrestee segment changed; the screen shows what it is given. No acceptance or deletion is recorded
+// here: each row opens its record's classic page, whose NIBRS section shows the report and records the state's answer.
 // "Check accepted reports again" re-evaluates the accepted reports this queue reaches (POST /nibrs/reports/recheck,
-// roadmap 1.10N, D14 and the owner's ruling of 8 December 2026), says what it found, and reads the queue again.
+// roadmap 1.10N, D14 and the owner's ruling of 8 December 2026), correcting their stored status and change summary on
+// the server, says what it found, and reads the queue again.
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
