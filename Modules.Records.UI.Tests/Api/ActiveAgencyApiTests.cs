@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Authority.Records.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,25 +93,33 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     public async Task Records_follow_the_session_and_another_agencys_records_are_not_found_on_any_route()
     {
         var f = await TwoAgencyAccountAsync();
+        // O numbers its reports its own way, so a report numbered by the wrong agency shows.
+        await host.SetAgencySettingAsync(f.Other, ConfigurationKeys.IncidentFormat, "ORC-yyyy-xxxxx");
         using var client = await host.SignedInAsync(f.Account);
         client.StateAgency(f.Home);
 
-        var homeIncident = await CreateIncidentAsync(client, "Harbor report 4417");
+        var homeIncident = await CreateIncidentAsync(client, "Harbor report");
         var homeArrest = await CreateArrestAsync(client);
-        var homeCitation = await CreateCitationAsync(client, "Harbor citation 4417");
+        var homeCitation = await CreateCitationAsync(client, "Harbor citation");
         var sharedName = await CreatePersonAsync(client);
         Assert.Equal(f.Home, await host.RecordAgencyAsync("Incidents", homeIncident));
 
         await SwitchAsync(client, f.Other);
-        var otherIncident = await CreateIncidentAsync(client, "Orchard report 5530");
+        var otherIncident = await CreateIncidentAsync(client, "Orchard report");
         var otherArrest = await CreateArrestAsync(client);
-        var otherCitation = await CreateCitationAsync(client, "Orchard citation 5530");
+        var otherCitation = await CreateCitationAsync(client, "Orchard citation");
         // Created where the session works now, whatever the account's home agency is.
         Assert.Equal(f.Other, await host.RecordAgencyAsync("Incidents", otherIncident));
         Assert.Equal(f.Other, await host.RecordAgencyAsync("Arrests", otherArrest));
         Assert.Equal(f.Other, await host.RecordAgencyAsync("Citations", otherCitation));
+        Assert.StartsWith("ORC-", (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{otherIncident}")))
+            .GetProperty("details").GetProperty("incidentNum").GetString());
 
-        foreach (var route in new[] { $"/api/v1/incidents/{homeIncident}", $"/api/v1/arrests/{homeArrest}", $"/api/v1/citations/{homeCitation}" })
+        foreach (var route in new[]
+                 {
+                     $"/api/v1/incidents/{homeIncident}", $"/api/v1/arrests/{homeArrest}", $"/api/v1/citations/{homeCitation}",
+                     $"/api/v1/arrests/{homeArrest}/mugshots",
+                 })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.GetAsync(route), HttpStatusCode.NotFound)));
         // Nor can the session write to, lock, delete or print them by id: the agency it left is out of its reach.
         foreach (var request in new (HttpMethod Method, string Route, object? Body)[]
@@ -130,22 +137,33 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         }
         // The lists hold only the agency's own; the home agency's reports are not among them.
         var incidents = await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync();
-        IdentifierLeakAssert.NotInJson(incidents, "4417");
-        Assert.Contains("Orchard report 5530", incidents);
+        // Letters only, and the whole id: a run of digits could be part of a record number by chance.
+        Assert.DoesNotContain("Harbor report", incidents);
+        Assert.DoesNotContain(homeIncident.ToString(), incidents, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Orchard report", incidents);
         var citations = await (await client.GetAsync("/api/v1/citations?pageSize=200")).Content.ReadAsStringAsync();
-        IdentifierLeakAssert.NotInJson(citations, "4417");
+        Assert.DoesNotContain("Harbor citation", citations);
+        Assert.DoesNotContain(homeCitation.ToString(), citations, StringComparison.OrdinalIgnoreCase);
+        // A list export is the agency's own list too.
+        var export = await client.PostAsync("/api/v1/incidents/export", new { });
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        var exported = await export.Content.ReadAsStringAsync();
+        Assert.Contains("Orchard report", exported);
+        Assert.DoesNotContain("Harbor report", exported);
         // A name is the jurisdiction's, so it is found from either agency.
         await JsonAsync(await client.GetAsync($"/api/v1/names/{sharedName}"));
 
         // And back: the other way round. The home agency's report is as it was: unlocked, not deleted, not rewritten.
         await SwitchAsync(client, f.Home);
         var unchanged = await JsonAsync(await client.GetAsync($"/api/v1/incidents/{homeIncident}"));
-        Assert.Equal("Harbor report 4417", unchanged.GetProperty("details").GetProperty("description").GetString());
+        Assert.Equal("Harbor report", unchanged.GetProperty("details").GetProperty("description").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{homeIncident}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{homeIncident}/lock")).StatusCode);
         foreach (var route in new[] { $"/api/v1/incidents/{otherIncident}", $"/api/v1/arrests/{otherArrest}", $"/api/v1/citations/{otherCitation}" })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.GetAsync(route), HttpStatusCode.NotFound)));
-        IdentifierLeakAssert.NotInJson(await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync(), "5530");
+        var homeList = await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Orchard report", homeList);
+        Assert.DoesNotContain(otherIncident.ToString(), homeList, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -214,7 +232,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var f = await TwoAgencyAccountAsync();
         using var client = await host.SignedInAsync(f.Account);
         await SwitchAsync(client, f.Other);
-        var otherIncident = await CreateIncidentAsync(client, "Orchard report 6642");
+        var otherIncident = await CreateIncidentAsync(client, "Orchard burglary");
         await SwitchAsync(client, f.Home);
         var rowsBefore = (await host.AuditRowsOfAsync(f.Account.UserId)).Count;
 
@@ -222,7 +240,12 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         client.StateAgency(f.Other);
         Assert.Equal("agency-changed", Problem.Code(await Problem.ReadAsync(await client.GetAsync($"/api/v1/incidents/{otherIncident}"), HttpStatusCode.Conflict)));
         Assert.Equal("agency-changed", Problem.Code(await Problem.ReadAsync(
-            await client.PostAsync("/api/v1/incidents", new { description = "Never saved 7781" }), HttpStatusCode.Conflict)));
+            await client.PostAsync("/api/v1/incidents", new { description = "Never saved" }), HttpStatusCode.Conflict)));
+        // The page's agency is judged before its token (D13): a stale page with no token is told the agency changed, which
+        // the client never replays, not that its token is missing, which it would answer by fetching one and sending again.
+        Assert.Equal("agency-changed", Problem.Code(await Problem.ReadAsync(
+            await client.SendAsync(HttpMethod.Post, "/api/v1/incidents", new { description = "Never saved" }, withToken: false),
+            HttpStatusCode.Conflict)));
         Assert.Equal(rowsBefore, (await host.AuditRowsOfAsync(f.Account.UserId)).Count);
 
         // Without the header the session is still where it was.
@@ -241,7 +264,9 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         client.Http.DefaultRequestHeaders.Add("Cookie", $"authority-records-active-agency={f.Other}");
         Assert.Equal(f.Home, await AgencyOfAsync(client));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/incidents/{otherIncident}")).StatusCode);
-        IdentifierLeakAssert.NotInJson(await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync(), "6642");
+        var list = await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Orchard burglary", list);
+        Assert.DoesNotContain("Never saved", list);
     }
 
     [Fact]

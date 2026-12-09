@@ -105,6 +105,25 @@ public sealed partial class ActiveAgencySourceTests
     [GeneratedRegex(@"\b(?:UserSession|UserSessions|SessionState)\b")]
     private static partial Regex SessionTypes();
 
+    /// <summary>Who may move or reset a session's stored agency through the store, and why.</summary>
+    private static readonly Dictionary<string, string> StoredChoiceWriters = new(StringComparer.Ordinal)
+    {
+        ["Shared.Infrastructure/Identity/SessionStore.cs"] = "Declares and implements the two conditional updates.",
+        ["Shared.Infrastructure/Identity/ActiveAgencySwitcher.cs"] = "The one way to move a session (D6 to D8: membership checked, rows in both agencies first) or reset it (D5).",
+    };
+
+    // The store's calls take the session, the user and an agency; the classic header's own SetActiveAgencyAsync(agencyId)
+    // takes one argument and is another thing (it moves onto the switcher in B0a2).
+    [GeneratedRegex(@"\bClearActiveAgencyAsync\s*\(|\bSetActiveAgencyAsync\s*\(\s*(?:string\s+)?[\w.!]+\s*,\s*(?:string\s+)?[\w.!]+\s*,")]
+    private static partial Regex StoredChoiceWrite();
+
+    [Fact]
+    public void Only_the_switcher_moves_or_resets_a_sessions_stored_agency()
+    {
+        // A caller of the store's updates outside the switcher would move a session with no membership check and no rows.
+        AssertExactly(StoredChoiceWriters, FilesMatching(StoredChoiceWrite()), "move or reset a session's stored agency through the store");
+    }
+
     private static void AssertExactly(Dictionary<string, string> allowed, IReadOnlyCollection<string> found, string what)
     {
         var unexpected = found.Where(path => !allowed.ContainsKey(path)).ToList();

@@ -90,7 +90,8 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
     /// switch made meanwhile (another tab, another process) makes this one fail with
     /// <see cref="ActiveAgencySwitchOutcome.ChangedMeanwhile"/> rather than overwrite it. A switch whose rows were written
     /// but which then does not happen (the second row fails, or the session ended or moved meanwhile) adds a row in each of
-    /// those agencies saying it did not take effect, so neither trail is left saying the session moved.
+    /// those agencies saying it did not take effect, so neither trail is left saying the session moved. A failure of the
+    /// accounts database at the update itself is told the same way before it is rethrown.
     /// </remarks>
     public async Task<ActiveAgencySwitchResult> SwitchAsync(ClaimsPrincipal principal, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -148,12 +149,24 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
         }
 
         // Not the request's token: the rows are written, so the move they record must not be left half done.
-        if (await sessions.SetActiveAgencyAsync(sessionId, userId, target.Id, session!.ActiveAgencyId, CancellationToken.None))
-            return new(ActiveAgencySwitchOutcome.Switched, after);
+        SessionState? now;
+        try
+        {
+            if (await sessions.SetActiveAgencyAsync(sessionId, userId, target.Id, session!.ActiveAgencyId, CancellationToken.None))
+                return new(ActiveAgencySwitchOutcome.Switched, after);
 
-        // The session ended, or another request moved it, between the read and the update. This request's rows did not
-        // take effect, and each agency it wrote to is told so; where the session is now decides the answer.
-        var now = await sessions.ReadAsync(sessionId, CancellationToken.None);
+            // The session ended, or another request moved it, between the read and the update. This request's rows did
+            // not take effect, and each agency it wrote to is told so; where the session is now decides the answer.
+            now = await sessions.ReadAsync(sessionId, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The accounts database failed between the rows and the move: whether the row moved is unknown here, so the
+            // agencies are told the switch may not have taken effect, and the request fails as the failure says.
+            await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session could not be updated");
+            throw;
+        }
+
         if (now is null || now.Ended || !string.Equals(now.UserId, userId, StringComparison.Ordinal))
         {
             await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session ended meanwhile");

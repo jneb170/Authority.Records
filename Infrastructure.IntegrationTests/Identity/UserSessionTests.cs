@@ -588,7 +588,17 @@ public sealed class UserSessionTests : IDisposable
             _audit.Entries.Select(e => (e.ActionType, e.AgencyId!.Value)));
         Assert.StartsWith("The switch of agency did not take effect", _audit.Entries[1].Message);
 
+        // The accounts database fails at the update, after both rows: both agencies are told it may not have happened.
         _audit.Fail = null;
+        _audit.Clear();
+        _store.FailSetActiveAgency = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => switcher.SwitchAsync(principal, other, CancellationToken.None));
+        _store.FailSetActiveAgency = false;
+        Assert.Null((await RowAsync(sid)).ActiveAgencyId);
+        Assert.Equal(new[] { user.AgencyId, other }.Order(), _audit.Entries
+            .Where(e => e.Message == "The switch of agency did not take effect: the session could not be updated.")
+            .Select(e => e.AgencyId!.Value).Order());
+
         _audit.Clear();
         var result = await switcher.SwitchAsync(principal, other, CancellationToken.None);
         Assert.Equal(ActiveAgencySwitchOutcome.Switched, result.Outcome);
@@ -822,9 +832,13 @@ public sealed class UserSessionTests : IDisposable
         public Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default) =>
             inner.ReadAsync(sessionId, cancellationToken);
 
+        public bool FailSetActiveAgency { get; set; }
+
         public Task<bool> SetActiveAgencyAsync(
             string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default) =>
-            inner.SetActiveAgencyAsync(sessionId, userId, agencyId, expected, cancellationToken);
+            FailSetActiveAgency
+                ? throw new InvalidOperationException("database is locked")
+                : inner.SetActiveAgencyAsync(sessionId, userId, agencyId, expected, cancellationToken);
 
         public Task<bool> ClearActiveAgencyAsync(string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default) =>
             inner.ClearActiveAgencyAsync(sessionId, userId, stale, cancellationToken);
