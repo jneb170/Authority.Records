@@ -185,7 +185,7 @@ applies. A value marked `(guard)` is asserted by `tests/dev_cost.tftest.hcl`.
 | Database | `db.t4g.micro`, single zone, 20 GB, 1 day of backups, no final snapshot `(guard)` | Multi-AZ, point-in-time recovery, deletion protection, final snapshot | D15 |
 | KMS keys | One customer key for everything `(guard)` | One per store (database, files, key store, logs, secrets) | D15, D22, D23 |
 | Buckets | `force_destroy`, noncurrent versions expire in 7 days | No `force_destroy`; expiry per the agency's retention ruling | D22, D23 |
-| Secrets | Deleted at once on destroy (recovery window 0) | 30-day recovery window | D25 |
+| Secrets | Two of the application's and RDS's own; deleted at once on destroy (recovery window 0) | 30-day recovery window | D25 |
 | Logs | 7 days `(guard)` | 365 days | D26 |
 | Security services | None `(guard)`; the foundation's trail only | GuardDuty, Config, Security Hub | D26 |
 | Scanner container | Off | On | D31 |
@@ -201,11 +201,18 @@ backups while stopped **[docs: same page]**.
 
 - **The master secret** is RDS's. Only the `prepare` task definition references it, as
   `Database__Admin__Username` and `Database__Admin__Password`; `Database__Admin__Host` is a plain entry (D19).
-- **The application secret**, `authority/<env>/app`, is one JSON object whose keys are environment variable names.
-  ECS injects a single JSON key with `valueFrom = "<secret arn>:<key>::"` **[unverified]**. Terraform writes the
-  generated keys (the two connection strings, `Audit__IntegrityKey`, `Audit__IdentifierKey`); the owner adds optional
-  ones in the console (`Bootstrap__SuperUserPassword`, `Demo__AdminPassword`), and the values file lists every key
-  name to inject. A key name is not a secret; a value never appears in a values file, a plan or a log.
+- **Two application secrets**, each one JSON object whose keys are environment variable names (D25).
+  `authority/<env>/generated` is written by Terraform once, through the write-only argument, and never by hand: the
+  two connection strings, `Audit__IntegrityKey`, `Audit__IdentifierKey`. Its version number changes only on a
+  deliberate rotation, because a later apply that rewrote it would replace the audit keys, and a configured audit
+  key is stored nowhere else **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, the summary of
+  `AuditKeyRingBase`]**. `authority/<env>/operator` is created holding `{}` and edited only by the owner in the
+  console (`Bootstrap__SuperUserPassword`, `Demo__AdminPassword`); Terraform ignores its value. Mixing the two in one
+  object would let an apply erase what the owner typed.
+- ECS injects a single JSON key with `valueFrom = "<secret arn>:<key>::"` **[unverified]**. The values file lists
+  every key name to inject from each secret; a key the task definition names must exist in the secret or the task
+  does not start **[unverified]**, so an optional key is listed only once the owner has set it. A key name is not a
+  secret; a value never appears in a values file, a plan or a log.
 - **Which audit keys have a host setting**: `Audit:IntegrityKey` and `Audit:IdentifierKey`
   **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, `AuditIdentifierTokenizer.cs`]**. Any other key
   of the ring stays wrapped by Data Protection, which is why the key store and the accounts database share a
