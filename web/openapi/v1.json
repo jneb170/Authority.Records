@@ -1,6 +1,20 @@
 {
   "components": {
     "schemas": {
+      "AcknowledgeAuditAlertBody": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ActiveWarrantMarkerDto": {
         "properties": {
           "activeCount": {
@@ -1897,6 +1911,440 @@
       },
       "AssignmentPosition": {
         "type": "integer"
+      },
+      "AuditAlertView": {
+        "properties": {
+          "acknowledgeable": {
+            "type": "boolean"
+          },
+          "breakId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chainId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lastSeenUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "log": {
+            "type": "string"
+          },
+          "openedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordAltered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "description",
+          "chainId",
+          "log",
+          "breakId",
+          "detail",
+          "openedUtc",
+          "lastSeenUtc",
+          "count",
+          "acknowledgeable",
+          "recordAltered"
+        ],
+        "type": "object"
+      },
+      "AuditBreakView": {
+        "properties": {
+          "acknowledgedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acknowledgedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acknowledgedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detectedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recordAltered": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "throughSequence": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "sequence",
+          "throughSequence",
+          "detectedUtc",
+          "detail",
+          "acknowledgedUtc",
+          "acknowledgedByUserId",
+          "acknowledgedReason",
+          "recordAltered"
+        ],
+        "type": "object"
+      },
+      "AuditLogStatus": {
+        "properties": {
+          "acknowledgedBreaks": {
+            "items": {
+              "$ref": "#/components/schemas/AuditBreakView"
+            },
+            "type": "array"
+          },
+          "agencyId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chainId": {
+            "type": "string"
+          },
+          "fullVerifiedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "jurisdictionId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openBreaks": {
+            "items": {
+              "$ref": "#/components/schemas/AuditBreakView"
+            },
+            "type": "array"
+          },
+          "purgedThrough": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sealedThrough": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sealedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verifiedThrough": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "verifiedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "chainId",
+          "name",
+          "jurisdictionId",
+          "agencyId",
+          "healthy",
+          "sealedThrough",
+          "sealedUtc",
+          "verifiedThrough",
+          "verifiedUtc",
+          "fullVerifiedUtc",
+          "purgedThrough",
+          "openBreaks",
+          "acknowledgedBreaks"
+        ],
+        "type": "object"
+      },
+      "AuditSettingDto": {
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "effectiveValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "storedValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "kind",
+          "minimum",
+          "maximum",
+          "allowedValues",
+          "legalBasis",
+          "defaultValue",
+          "storedValue",
+          "effectiveValue",
+          "changedAtUtc"
+        ],
+        "type": "object"
+      },
+      "AuditSettings": {
+        "properties": {
+          "accessRetentionDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "purgeSuspended": {
+            "type": "boolean"
+          },
+          "recordReferenceReads": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accessRetentionDays",
+          "purgeSuspended",
+          "recordReferenceReads"
+        ],
+        "type": "object"
+      },
+      "AuditSettingsView": {
+        "properties": {
+          "effective": {
+            "$ref": "#/components/schemas/AuditSettings"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/AuditSettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "effective",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AuditSharedLogStatus": {
+        "properties": {
+          "healthy": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "healthy"
+        ],
+        "type": "object"
+      },
+      "AuditStatusView": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AuditAlertView"
+            },
+            "type": "array"
+          },
+          "checkedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "lastVerificationUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/AuditLogStatus"
+            },
+            "type": "array"
+          },
+          "sharedLogs": {
+            "items": {
+              "$ref": "#/components/schemas/AuditSharedLogStatus"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "healthy",
+          "checkedUtc",
+          "lastVerificationUtc",
+          "logs",
+          "sharedLogs",
+          "alerts"
+        ],
+        "type": "object"
+      },
+      "AuditVerificationView": {
+        "properties": {
+          "nextAllowedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AuditStatusView"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified",
+          "nextAllowedUtc",
+          "status"
+        ],
+        "type": "object"
       },
       "BlotterHeldPerson": {
         "properties": {
@@ -26500,6 +26948,30 @@
         ],
         "type": "object"
       },
+      "SetAuditSettingsBody": {
+        "properties": {
+          "accessRetentionDays": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "purgeSuspended": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "recordReferenceReads": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SetCargoTheftRequest": {
         "properties": {
           "cargoTheft": {
@@ -34841,6 +35313,133 @@
         "summary": "End an assignment on a date, its last day",
         "tags": [
           "Organization"
+        ]
+      }
+    },
+    "/api/v1/audit/alerts/{id}/acknowledgements": {
+      "post": {
+        "description": "Needs audit.manage. reason is 10 to 500 characters (errors.Reason); an SSN- or phone-shaped number typed into it is kept only as its token, anything else as typed, so name no one in it. An alert about a break records the break as a known exception: the verifier keeps checking every entry before and after it and reports it as acknowledged, and retention may remove the entries after it once they are past the cutoff; the break's record and its BreakDetected entry stay. An alert already acknowledged, or whose break's record does not check out, is a 400 under errors.AlertId. An alert that is not there, is another agency's, is on a log the agency shares, or whose own record does not check out (recordAltered in the status: only Super may close it) is a 404. The acknowledgement is written to the audit log first: when it cannot be, the call is a 503 audit-unavailable and nothing is acknowledged. A verification recording the same break further at that moment makes it a 409 concurrency: nothing is acknowledged, though its entry stays in the audit log (written first), so read the status and try again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeAuditAlertBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acknowledge an open alert on the agency's own access log, with the reason",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
+    "/api/v1/audit/settings": {
+      "get": {
+        "description": "Needs audit.manage: whether removing entries is suspended would tell someone being looked into that they are. effective holds the values saved, which the application uses, except that retention applies a shorter accessRetentionDays, or the end of a hold, only 30 days after it is saved; settings describes each as the agency settings view does (kind, minimum, maximum, allowedValues, legalBasis, defaultValue, storedValue, effectiveValue, changedAtUtc). These settings are changed only through PUT /audit/settings, never through /configuration/settings or an import. Audited as an audit read.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's audit settings, each with its range or choices, its default, the stored value and the value used",
+        "tags": [
+          "Audit"
+        ]
+      },
+      "put": {
+        "description": "Needs audit.manage. A field left out or null is kept as it is; at least one must be given (errors.Settings). accessRetentionDays is a whole number of days from 365 (one year, the CJIS minimum) to 36500 (errors.AccessRetentionDays); a longer period applies at once, a shorter one at least 30 days after it is saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). recordReferenceReads also records successful reference reads. Each change is recorded in the audit log, shown only to audit managers.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAuditSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSettings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the agency's audit settings; answers the values saved",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
+    "/api/v1/audit/status": {
+      "get": {
+        "description": "Needs audit.read. logs holds the agency's own access log in full: how far it is sealed, verified and trimmed by retention, its open and acknowledged breaks. sharedLogs names each log the agency shares with others (its jurisdiction's change log, the system's change and access logs, the integrity records, the audit trail as a whole) and says only whether it is healthy. alerts lists the open alerts on the agency's own access log, newest first; acknowledgeable says the alert is the agency's to acknowledge, which needs audit.manage (POST /audit/alerts/{id}/acknowledgements), and recordAltered that its record in the accounts database does not check out, so only Super may close it. A break's or an alert's detail, and who acknowledged a break and why, are null unless the caller holds audit.manage. healthy is false while any log shown has an open break or alert. Audited as an audit read.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditStatusView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The audit trail's integrity as the agency's audit readers see it, with its open alerts",
+        "tags": [
+          "Audit"
+        ]
+      }
+    },
+    "/api/v1/audit/verifications": {
+      "post": {
+        "description": "Needs audit.read. Checks the entries added since the last trusted verification to the agency's access log and its jurisdiction's change log, as the daily run would; the weekly check of every entry stays the scheduled run's. At most once a minute for each agency: verified is false when the minute has not passed, or another verification is running, and nextAllowedUtc says when to try again. status is the same answer as GET /audit/status, after the verification. No body. Audited as an audit read.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditVerificationView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Verify the agency's audit logs now, then read the status",
+        "tags": [
+          "Audit"
         ]
       }
     },
@@ -53015,6 +53614,9 @@
     },
     {
       "name": "Court orders"
+    },
+    {
+      "name": "Audit"
     }
   ]
 }
