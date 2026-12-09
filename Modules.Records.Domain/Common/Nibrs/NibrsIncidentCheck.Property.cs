@@ -950,13 +950,19 @@ public static partial class NibrsIncidentCheck
         var fieldsEntered = seizure is not null && (seizure.MarijuanaFieldType is not null || seizure.MarijuanaFieldCount is not null);
 
         // T-842: fields and gardens (T4) with no seized marijuana (E) in Segment 3 or Segment 8. Nothing to point at: the
-        // finding is about the incident's Texas data.
+        // finding is about the incident's Texas data. Marijuana recorded but past the sixteen entries Texas reports (RMS-017)
+        // is not carried either, and the message says so rather than ask for it again.
         if (fieldsEntered && !carried.Any(d => d.DrugType == NibrsCodes.DrugMarijuana))
         {
+            var leftOut = NibrsPropertySegments.SeizedDrugEntries(incident, entries).Any(d => d.DrugType == NibrsCodes.DrugMarijuana);
             Add(findings, "T-842", PropertySegment, null, "Marijuana fields and gardens",
                 $"Marijuana fields and gardens are entered (T4 and T5), but the report has no seized marijuana ({DrugLabel(NibrsCodes.DrugMarijuana)}), "
-                + "which DPS requires with them. Record the marijuana on the drug lines of a seized Drugs/Narcotics item (the report "
-                + "carries seized drugs while a completed 35A is on the incident), or clear the fields and gardens if none were seized.");
+                + "which DPS requires with them. "
+                + (leftOut
+                    ? $"The marijuana recorded is past the {TexasMaxDrugEntries} drug entries Texas reports (RMS-017): rank it among the "
+                      + "two reported first in the incident's drug choice, or check the drug lines."
+                    : "Record the marijuana on the drug lines of a seized Drugs/Narcotics item (the report carries seized drugs while a "
+                      + "completed 35A is on the incident), or clear the fields and gardens if none were seized."));
         }
 
         // T-843: marijuana in plants (E with NP) and no field type and count. The finding names the items holding those lines.

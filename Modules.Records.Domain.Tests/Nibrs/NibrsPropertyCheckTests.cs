@@ -1225,6 +1225,20 @@ public sealed class NibrsPropertyCheckTests
     }
 
     [Fact]
+    public void TexasT842_marijuana_past_the_sixteen_entries_texas_reports_is_named_as_left_out()
+    {
+        // Seventeen drug types: Texas's order ranks E sixteenth and U seventeenth, so with U chosen first E is the one left out.
+        var drugCase = TexasDrugCase(Greenhouses);
+        drugCase.SetNibrsDrugPriority([NibrsCodes.DrugUnknown], Context);
+        var drugs = Entry(Seized, "10", drugs: [.. NibrsDrugPriorities.Texas.Select(code => new NibrsPropertyDrugLine(code, 1m, "GM"))]);
+
+        var findings = TexasFindings(drugCase, drugs);
+
+        Assert.Equal(["RMS-017", "T-842"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Contains("past the 16 drug entries Texas reports", Assert.Single(findings, f => f.ErrorNumber == "T-842").Message);
+    }
+
+    [Fact]
     public void TexasT843_marijuana_in_plants_needs_the_fields_and_gardens()
     {
         var plants = Entry(Seized, "10", drugs: [new("E", 40m, "NP")]);
@@ -1285,6 +1299,15 @@ public sealed class NibrsPropertyCheckTests
         Assert.Contains("U is taken only once", finding.Message);
 
         None(TexasFindings(TexasDrugCase(), first, powder, Entry(Seized, "10", drugs: [new("U", 2m, "GM")])));
+
+        // U in three entries with U chosen: two in Segment 3 (306) and the third in Segment 8, so T-825 names all three.
+        var liquid = Entry(Seized, "10", drugs: [new("U", 3m, "ML")]);
+        var chosen = TexasDrugCase();
+        chosen.SetNibrsDrugPriority([NibrsCodes.DrugUnknown], Context);
+        var findings = TexasFindings(chosen, first, powder, pills, liquid);
+        Assert.Equal(["306", "T-825"], findings.Select(f => f.ErrorNumber).Order(StringComparer.Ordinal));
+        Assert.Contains("in 3 entries (DU, GM, ML)", Assert.Single(findings, f => f.ErrorNumber == "T-825").Message);
+        Assert.Contains("in 2 entries (GM, ML)", Assert.Single(findings, f => f.ErrorNumber == "306").Message);
     }
 
     [Fact]
