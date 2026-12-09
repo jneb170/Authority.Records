@@ -38,7 +38,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `PageHeader.tsx` | 7-43 | `PageHeaderProps` (7), `eyebrow` (10), `PageHeader` (23) | The one `h1`, the breadcrumb above it (`eyebrow`), actions. |
 | `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |
 | `Tabs.tsx` | 9-67 | `TabItem` (9), `TabsProps` (21), `Tabs` (30) | A tab list over one panel; wraps. |
-| `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm; `ReturnReviewDialog.tsx` and `NewLocationDialog.tsx` use its stylesheet. `FormDialog.tsx` (`FormDialog`) has its own, and the lock dialogs (`locks/TakeOverDialog.tsx`, `locks/AmendmentReasonDialog.tsx`) a third. **None has a maximum height or a scrolling body.** |
+| `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm; `ReturnReviewDialog.tsx`, `NewLocationDialog.tsx` and the arrests' `NewNameDialog.tsx` use its stylesheet. `FormDialog.tsx` (`FormDialog`) has its own, and the lock dialogs (`locks/TakeOverDialog.tsx`, `locks/AmendmentReasonDialog.tsx`) a third. **None has a maximum height or a scrolling body.** |
 | `SearchComboBox.tsx` | 15-143 | `SearchComboBoxProps` (15), `SearchComboBox` (51) | Search-as-you-type picker; under `LocationPicker.tsx`, `ChargePicker.tsx`. `NewLocationDialog.tsx` (`NewLocationDialog`) is the picker's create dialog. |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
 | `NarrativesSection.tsx` | 153-271 | `NarrativesSectionProps` (153), `NarrativesSection` (169) | The narratives of a report, arrest or citation: the largest shared component (1,065 lines), with its own editors and guard. |
@@ -71,7 +71,7 @@ Stylesheets (ranges by hand):
 | `web/src/components/ConfirmDialog.module.css` | 1-26 | A fixed overlay, a 28 rem modal, the dialog box. |
 | `web/src/locks/LockBanner.module.css` | 1-62 | Banner and bar; at 40 rem the actions take the full width and the key hints hide (50). |
 
-Media queries in `web/src` use three widths and no others: 40 rem (640 px), 52 rem (832 px), 64 rem (1,024 px); the feature stylesheets use 40 and 64. Nothing names them.
+Media queries in `web/src` use three widths: 40 rem (640 px), 52 rem (832 px), 64 rem (1,024 px); the feature stylesheets use 40 and 64, and three of them 40.01 rem as the other side of 40. Nothing names them. Twelve files open a modal (`ModalOverlay`): the six shared dialogs, `layout/CommandPalette.tsx`, `layout/WhatsNewPanel.tsx`, and four in feature folders (`NewNameDialog.tsx`, `LifecycleBar.tsx`, two `HistoryActions.tsx`). Four files use browser storage, none for a record: `theme/preferences.ts`, `layout/releaseNotes.ts`, `layout/maintenanceNotice.ts` and `web/src/main.tsx`.
 
 ## Entry points
 
@@ -100,9 +100,9 @@ What the 1.23 packets add (`Documents/build-packets/1.23-*.md`):
 
 - **PR 2**: four touch profiles beside the desktop one; layout rules R1 to R5 run by the crawl after axe, with a debt list that may only shrink; a `Layout` job; `tablet` and `laptop` Playwright projects; static tests.
 - **PR 3**: an Automatic density that follows `any-pointer: coarse`; 44 px controls and 16 px field text there; standalone links at least 24 px; keyboard attributes on `TextField`.
-- **PR 4**: the drawer as a modal; dialogs that fit the viewport and are sheets on a phone; scroll padding under the header.
+- **PR 4**: the drawer as a modal with its own Close button; every modal fits the viewport and is a sheet on a phone; scroll padding under the header.
 - **PR 5**: `DataTable` chooses table or cards from its own width and its columns' widths; a scroll region for two-dimensional report tables.
-- **PR 6**: an action slot at the end of `main`, stuck to the bottom; the lock banner's edit group in it; a Sections menu, and sections in the command palette.
+- **PR 6**: an action slot at the end of `main`, stuck to the bottom; the lock banner's edit group, lapse warning and notices in it; a Sections menu, and sections in the command palette.
 - **PRs 7 to 9**: each feature folder brought under the rules, with three field tests on a tablet and a phone.
 
 ## Review pack
@@ -117,12 +117,12 @@ For a diff under `web/`, `scripts/demo-browser/` or the accessibility workflow. 
 - [ ] **Field text** comes from the control font token, 16 px where a touch screen is present (R3: 1.23 PR 3). A new field says what it holds to the on-screen keyboard (1.23 PR 3).
 - [ ] **Controls are the wrappers** in `web/src/components/`: no bare `input` or `button` in a screen.
 - [ ] **A dialog fits the viewport**, scrolls its body and keeps its buttons in view (R4: 1.23 PR 4). It is modal, labelled, and puts focus on the safe choice: `components/shell.test.tsx`.
-- [ ] **Save is in view while editing**, after the form in the tab order (1.23 PR 6), and does what the banner's button did. Nothing stuck covers the focused control (R6), and what is stuck takes at most a quarter of the height (R5).
+- [ ] **Save is in view while editing**, after the form in the tab order, with the lock's lapse warning beside it (1.23 PR 6), and does what the banner's button did. A form inside a dialog keeps its buttons in the dialog. Nothing stuck covers the focused control (R6), and what is stuck takes at most a quarter of the height (R5).
 - [ ] **Keyboard paths kept.** The four hotkeys through `useShortcuts`, offered only for what the screen allows; a subform contains them (`useContainHotkeys`); Escape in a picker or dialog is left to it (`leftToControl`): `layout/shortcuts.test.ts`, `web/e2e/incidents.spec.ts`. No `order` or reversed flex direction, so tab order is reading order (static test: 1.23 PR 2).
 - [ ] **Focus after navigation** goes to the `h1`; a screen that focuses something itself uses `claimFocus`: `web/e2e/layout.spec.ts`.
 - [ ] **What a width hides is reachable another way at that width.** Hiding a control is never how a permission is applied: the server refuses, and the screen handles the 403.
 - [ ] **Nothing only on hover**, and no value only in a `title`.
-- [ ] **Online only.** No service worker, no manifest, nothing in browser storage but the theme and density preferences and the reload-once flag (static test: 1.23 PR 2). Roadmap decision D1 and item 3.10 are not this area's to decide.
+- [ ] **Online only.** No service worker, no manifest, and no browser storage beyond the four files that use it today (static test: 1.23 PR 2). Roadmap decision D1 and item 3.10 are not this area's to decide.
 - [ ] **No polling while idle**, and no timer that keeps a session alive.
 - [ ] **A new screen is in the crawl** (its list, a record, the record in Modify, its dialogs), and from 1.23 PR 2 passes the layout rules at every profile or enters the debt list with the 1.23 PR that clears it.
 - [ ] **The debt list only shrinks**: a PR deletes or narrows entries and adds none for a screen that existed before it (1.23 PR 2).
