@@ -294,6 +294,26 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         public Task<Guid> AddTexasSexOffenseAsync(Guid incidentId, TexasSexOffenseLine line) => throw new NotSupportedException();
         public Task UpdateTexasSexOffenseAsync(Guid incidentId, Guid lineId, TexasSexOffenseLine line) => throw new NotSupportedException();
         public Task RemoveTexasSexOffenseAsync(Guid incidentId, Guid lineId) => throw new NotSupportedException();
+
+        /// <summary>The property answers sent (roadmap 1.10N PR 6).</summary>
+        public List<(Guid OffenseId, string? Loss, IReadOnlyList<string>? NotSeized)> PropertyLosses { get; } = [];
+
+        public Task SetOffensePropertyLossAsync(Guid incidentId, Guid offenseId, string? propertyLoss, IReadOnlyList<string>? drugTypesNotSeized)
+        {
+            PropertyLosses.Add((offenseId, propertyLoss, drugTypesNotSeized));
+            return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
+        }
+
+        /// <summary>The drug choices sent.</summary>
+        public List<IReadOnlyList<string>> DrugPriorities { get; } = [];
+
+        public Task SetDrugPriorityAsync(Guid incidentId, IReadOnlyList<string> drugTypes)
+        {
+            DrugPriorities.Add(drugTypes);
+            return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
+        }
+
+        public Task SetTexasDrugSeizureAsync(Guid incidentId, TexasDrugSeizure? seizure) => throw new NotSupportedException();
     }
 
     /// <summary>Only the agency's today is read by the section.</summary>

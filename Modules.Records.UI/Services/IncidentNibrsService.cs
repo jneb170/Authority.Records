@@ -54,4 +54,13 @@ public sealed class IncidentNibrsService(ISender sender) : IIncidentNibrsService
 
     public Task RemoveTexasSexOffenseAsync(Guid incidentId, Guid lineId) =>
         sender.Send(new RemoveTexasSexOffenseCommand(incidentId, lineId));
+
+    public Task SetOffensePropertyLossAsync(Guid incidentId, Guid offenseId, string? propertyLoss, IReadOnlyList<string>? drugTypesNotSeized) =>
+        sender.Send(new SetOffensePropertyLossCommand(incidentId, offenseId, propertyLoss, drugTypesNotSeized));
+
+    public Task SetDrugPriorityAsync(Guid incidentId, IReadOnlyList<string> drugTypes) =>
+        sender.Send(new SetIncidentDrugPriorityCommand(incidentId, drugTypes));
+
+    public Task SetTexasDrugSeizureAsync(Guid incidentId, TexasDrugSeizure? seizure) =>
+        sender.Send(new SetTexasDrugSeizureCommand(incidentId, seizure));
 }

@@ -101,7 +101,7 @@ No unbuilt dependency at `b3c335b`:
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **Since #624 merged:** 1.10N PR 6; 1.15 PR 7 is #625. 1.13 PR 6 needs 1.13 PR 2.
+- **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 
 ### Order between items
 
@@ -192,11 +192,7 @@ builder takes the recommendation and notes it in the PR. These should be answere
 
 ### 1.10N NIBRS property segment
 
-Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a and 5b are merged (#619, #624); PR 7 is #630, which deleted its packet.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.10N-pr6](1.10N-pr6.md) | the classic incident page | M | Opus `high` |  | nothing unmerged (PR 5a merged as #619); not 5b |
+Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are merged (#619, #624, #627); PR 7 is #630, which deleted its packet. No 1.10N packet is left.
 
 ### 1.3 Permissions model
 

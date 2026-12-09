@@ -1,0 +1,164 @@
+@using Modules.Records.Application.Incidents.Nibrs.Queries
+@using Modules.Records.Domain.Common.Nibrs
+
+@*
+    An offense's "Property involved" (roadmap 1.10N PR 6, D8 to D10), in the offense's row of the NIBRS section: the
+    incident's property items when the report has some, or the officer's answer, 1 = None or 8 = Unknown, offered only
+    where the code lists allow it for the offense's saved DE 7 (NibrsOffenseFields.PropertyLossAnswers); a None the
+    incident reports without being asked (every property offense attempted, D9) is shown as derived and can still be
+    answered. On a 35A answered None, the drug types that were not seized (D10). Each change is saved at once through
+    the section, as cargo theft is; after a refusal the stored answer shows again. The server holds every rule.
+*@
+@if (!NibrsOffenseFields.UsesProperty(Offense.OffenseCode))
+{
+    <span class="text-muted">—</span>
+}
+else
+{
+    <div class="small" data-testid="nibrs-offense-property">
+        @if (CanModify && Answers.Count > 0)
+        {
+            <label class="visually-hidden" for="@SelectId">@($"Property involved in {Offense.OffenseCode}")</label>
+            <select @key="RenderKey" id="@SelectId" class="form-select form-select-sm w-auto" disabled="@Busy"
+                    value="@(Offense.PropertyLoss ?? "")" @onchange="OnAnswerChangedAsync">
+                <option value="">Not answered</option>
+                @foreach (var answer in Answers)
+                {
+                    <option value="@answer.Code">@answer.Code = @answer.Meaning</option>
+                }
+            </select>
+        }
+        else if (Offense.PropertyLoss is { } loss)
+        {
+            <span>@NibrsCodes.PropertyLossType.Describe(loss)</span>
+        }
+
+        @if (Offense.PropertyLoss is null)
+        {
+            @if (Offense.PropertyLossDerived is { } derived)
+            {
+                <div class="text-muted" data-testid="nibrs-offense-property-derived">
+                    @NibrsCodes.PropertyLossType.Describe(derived) (derived: every offense that uses property was attempted)
+                </div>
+            }
+            else if (PropertyWithheld)
+            {
+                <div class="text-muted" data-testid="nibrs-offense-property-withheld">
+                    The report's property is withheld from you, so whether this offense reports items is not shown.
+                </div>
+            }
+            else if (ReportsItems)
+            {
+                <div class="text-muted">The property on the report (below)</div>
+            }
+            else if (!CanModify || Answers.Count == 0)
+            {
+                <span class="text-muted">Not answered</span>
+            }
+        }
+
+        @if (Offense.OffenseCode == NibrsPropertySegments.DrugViolations && Offense.PropertyLoss == NibrsCodes.LossNone)
+        {
+            <div class="mt-1" data-testid="nibrs-offense-not-seized">
+                @if (CanModify)
+                {
+                    <fieldset>
+                        <legend class="form-label small mb-0">Drug types not seized (DE 20, up to @NibrsPropertyDrugs.MaxReported)</legend>
+                        <div class="d-flex gap-1 flex-wrap align-items-center">
+                            @for (var i = 0; i < NibrsPropertyDrugs.MaxReported; i++)
+                            {
+                                var index = i;
+                                <select @key="(RenderKey, index)" aria-label="@($"Drug type not seized {index + 1}")" class="form-select form-select-sm w-auto"
+                                        disabled="@Busy" value="@(_notSeized[index] ?? "")" @onchange="e => _notSeized[index] = Blank(e.Value as string)">
+                                    <option value="">—</option>
+                                    @foreach (var c in NibrsCodes.DrugType.Codes)
+                                    {
+                                        <option value="@c.Code">@c.Code = @c.Meaning</option>
+                                    }
+                                </select>
+                            }
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@Busy" @onclick="SaveNotSeizedAsync"
+                                    data-testid="nibrs-offense-not-seized-save">Save drug types</button>
+                        </div>
+                    </fieldset>
+                }
+                else
+                {
+                    <span>Drug types not seized:
+                        @(Offense.DrugTypesNotSeized.Count == 0 ? "none given" : string.Join(", ", Offense.DrugTypesNotSeized.Select(NibrsCodes.DrugType.Describe)))</span>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The offense as the NIBRS view gives it.</summary>
+    [Parameter, EditorRequired] public IncidentOffenseDto Offense { get; set; } = null!;
+
+    /// <summary>The report carries property items (a segment other than None or Unknown); false when the property is withheld.</summary>
+    [Parameter] public bool ReportsItems { get; set; }
+
+    /// <summary>The reader does not hold property.read: the report's property, and a None derived from it, are not shown (D15).</summary>
+    [Parameter] public bool PropertyWithheld { get; set; }
+
+    /// <summary>The reader may edit the incident's NIBRS data now (modify mode, no other form open).</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>A save is in flight in the section.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Changes after a refused save, so the controls show the stored answer again rather than the choice.</summary>
+    [Parameter] public int RenderKey { get; set; }
+
+    /// <summary>The answer to save, as <c>SetOffensePropertyLossCommand</c> takes it.</summary>
+    [Parameter] public EventCallback<PropertyAnswer> OnAnswer { get; set; }
+
+    /// <summary>An offense's property answer and, for a 35A answered None, the drug types not seized.</summary>
+    public sealed record PropertyAnswer(Guid OffenseId, string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized);
+
+    private readonly string?[] _notSeized = new string?[NibrsPropertyDrugs.MaxReported];
+    private (Guid, string, int)? _syncedWith;
+
+    private string SelectId => $"nibrs-offense-property-{Offense.Id:N}";
+
+    /// <summary>The answers the offense's saved DE 7 allows, and the stored answer even where it no longer does.</summary>
+    private IReadOnlyList<NibrsCode> Answers
+    {
+        get
+        {
+            var allowed = NibrsOffenseFields.PropertyLossAnswers(Offense.OffenseCode, Offense.Details.AttemptedCompleted);
+            return Offense.PropertyLoss is { } stored && allowed.All(a => a.Code != stored)
+                ? NibrsCodes.PropertyLossType.Codes.Where(c => c.Code == stored || allowed.Contains(c)).ToList()
+                : allowed;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The stored drug types, read again after each save or refusal; what was picked but not saved is kept until then.
+        var key = (Offense.Id, string.Join(",", Offense.DrugTypesNotSeized), RenderKey);
+        if (_syncedWith != key)
+        {
+            for (var i = 0; i < _notSeized.Length; i++)
+                _notSeized[i] = i < Offense.DrugTypesNotSeized.Count ? Offense.DrugTypesNotSeized[i] : null;
+            _syncedWith = key;
+        }
+    }
+
+    private Task OnAnswerChangedAsync(ChangeEventArgs e)
+    {
+        var loss = Blank(e.Value as string);
+        // The command replaces both: a None keeps the drug types stored, any other answer clears them.
+        IReadOnlyList<string>? drugs = loss == NibrsCodes.LossNone && Offense.DrugTypesNotSeized.Count > 0 ? Offense.DrugTypesNotSeized : null;
+        return OnAnswer.InvokeAsync(new PropertyAnswer(Offense.Id, loss, drugs));
+    }
+
+    private Task SaveNotSeizedAsync()
+    {
+        var drugs = _notSeized.Where(c => c is not null).Select(c => c!).ToList();
+        return OnAnswer.InvokeAsync(new PropertyAnswer(Offense.Id, NibrsCodes.LossNone, drugs));
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrEmpty(value) ? null : value;
+}
