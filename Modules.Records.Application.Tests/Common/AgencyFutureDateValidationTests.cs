@@ -54,6 +54,7 @@ public sealed class AgencyFutureDateValidationTests
             ArrestNum: "AR-100"));
 
         Assert.Equal(valid, result.IsValid);
+        if (!valid) Assert.Contains(result.Errors, e => e.PropertyName == nameof(SaveArrestPageCommand.ArrestedAt));
     }
 
     [Theory]

@@ -280,12 +280,9 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Page(hidden.Id)));
         Assert.False(await ArrestLinkedAsync(arrestId, hidden.Id));
 
-        // The details save choosing the other report as the primary one (a report they cannot read is not found there
-        // either), then the first report unlinked.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: hidden.Id)));
-        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
-            PrimaryIncidentId: other.Id));
+        // The page save choosing the other report as the primary one links it, then the first report is unlinked.
+        await Send(Page(other.Id));
+        Assert.True(await ArrestLinkedAsync(arrestId, other.Id));
         Assert.Equal(other.Id, (await Send(new GetArrestByIdQuery(arrestId)))!.PrimaryIncidentId);
         await Send(new UnlinkArrestFromIncidentCommand(arrestId, report.Id));
         Assert.False(await ArrestLinkedAsync(arrestId, report.Id));
