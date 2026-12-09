@@ -5,7 +5,15 @@ using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
 
-/// <summary>A session as the checks read it: its row, and every agency its account belongs to now (for D8's strictest value).</summary>
+/// <summary>
+/// A session as the checks read it: its row, and every agency its account belongs to now (for D8's strictest value).
+/// </summary>
+/// <param name="ActiveAgencyId">The row's stored choice of agency (classic B0, D1); null means none was made.</param>
+/// <param name="HomeAgencyId">The account's own agency now; <see cref="Guid.Empty"/> for one with none.</param>
+/// <param name="UsableAgencies">
+/// The agencies among <paramref name="AgencyIds"/> the session may work in: active and in the account's jurisdiction, in
+/// the order <see cref="ActiveAgency.Resolve(SessionState)"/> picks from (classic B0, D4).
+/// </param>
 public sealed record SessionState(
     string Id,
     string UserId,
@@ -16,7 +24,10 @@ public sealed record SessionState(
     DateTime LastAuthenticatedUtc,
     DateTime? EndedUtc,
     string? EndReason,
-    IReadOnlyList<Guid> AgencyIds)
+    IReadOnlyList<Guid> AgencyIds,
+    Guid? ActiveAgencyId,
+    Guid HomeAgencyId,
+    IReadOnlyList<SessionAgency> UsableAgencies)
 {
     public bool Ended => EndedUtc is not null;
 }
@@ -45,6 +56,20 @@ public interface ISessionStore
     /// <paramref name="authenticatedUtc"/>. False when the session has no open row, so the caller issues no cookie for it.
     /// </summary>
     Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stores <paramref name="agencyId"/> as the open session's agency (classic B0, D1, D6), in one conditional update of the
+    /// row that is <paramref name="sessionId"/>'s, belongs to <paramref name="userId"/> and has not ended. False when there is
+    /// no such row. Checks nothing else: <see cref="ActiveAgencySwitcher"/> decides whether the agency may be chosen.
+    /// </summary>
+    Task<bool> SetActiveAgencyAsync(string sessionId, string userId, Guid agencyId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Puts the open session's choice of agency back to none (classic B0, D5), only while the row still holds
+    /// <paramref name="stale"/>. True only for the one call that changed it, across every process, so only that call writes
+    /// its row.
+    /// </summary>
+    Task<bool> ClearActiveAgencyAsync(string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Up to <paramref name="max"/> open sessions signed in before <paramref name="signedInBeforeUtc"/> (those the limit may
@@ -118,23 +143,23 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
     }
 
     /// <summary>
-    /// The sessions with their accounts' agencies now: each account's own and its memberships. A change to them rotates the
-    /// security stamp, which ends the session, so this cannot drift far from the agencies a session began with.
+    /// The sessions with their accounts' agencies now: each account's own and its memberships, and which of them it may work
+    /// in (<see cref="AccountAgencies"/>). A change to them rotates the security stamp, which ends the session, so this
+    /// cannot drift far from the agencies a session began with.
     /// </summary>
     private static async Task<List<SessionState>> WithAgenciesAsync(
         AuthDbContext db, IReadOnlyCollection<UserSession> rows, CancellationToken cancellationToken)
     {
-        var userIds = rows.Select(r => r.UserId).Distinct().ToList();
-        var own = await db.Users.Where(u => userIds.Contains(u.Id)).Select(u => new { u.Id, u.AgencyId }).ToListAsync(cancellationToken);
-        var memberships = await db.UserAgencies.Where(m => userIds.Contains(m.UserId))
-            .Select(m => new { m.UserId, m.AgencyId }).ToListAsync(cancellationToken);
-        var agenciesOf = own.Select(u => (UserId: u.Id, u.AgencyId))
-            .Concat(memberships.Select(m => (m.UserId, m.AgencyId)))
-            .ToLookup(a => a.UserId, a => a.AgencyId, StringComparer.Ordinal);
+        var accounts = await AccountAgencies.LoadAsync(db, rows.Select(r => r.UserId).ToList(), cancellationToken);
 
-        return rows.Select(row => new SessionState(row.Id, row.UserId, row.AgencyId, row.JurisdictionId, row.AuthenticationMethods,
-                row.SignedInUtc, row.LastAuthenticatedUtc, row.EndedUtc, row.EndReason,
-                agenciesOf[row.UserId].Append(row.AgencyId ?? Guid.Empty).Where(a => a != Guid.Empty).Distinct().ToList()))
+        return rows.Select(row =>
+            {
+                var account = accounts.GetValueOrDefault(row.UserId) ?? AccountAgencies.None;
+                return new SessionState(row.Id, row.UserId, row.AgencyId, row.JurisdictionId, row.AuthenticationMethods,
+                    row.SignedInUtc, row.LastAuthenticatedUtc, row.EndedUtc, row.EndReason,
+                    account.All.Append(row.AgencyId ?? Guid.Empty).Where(a => a != Guid.Empty).Distinct().ToList(),
+                    row.ActiveAgencyId, account.Home, account.Usable);
+            })
             .ToList();
     }
 
@@ -178,6 +203,34 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
             : await open.ExecuteUpdateAsync(s => s.SetProperty(x => x.AuthenticationMethods, methods), cancellationToken);
         Changed(sessionId);
         return updated == 1;
+    }
+
+    public async Task<bool> SetActiveAgencyAsync(
+        string sessionId, string userId, Guid agencyId, CancellationToken cancellationToken = default)
+    {
+        if (!IsSessionId(sessionId) || agencyId == Guid.Empty)
+            return false;
+
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var updated = await accounts.Context.UserSessions
+            .Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, agencyId), cancellationToken);
+        Changed(sessionId);
+        return updated == 1;
+    }
+
+    public async Task<bool> ClearActiveAgencyAsync(
+        string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default)
+    {
+        if (!IsSessionId(sessionId))
+            return false;
+
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var cleared = await accounts.Context.UserSessions
+            .Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null && s.ActiveAgencyId == stale)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, (Guid?)null), cancellationToken);
+        Changed(sessionId);
+        return cleared == 1;
     }
 
     public async Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(

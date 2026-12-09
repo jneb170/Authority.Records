@@ -42,7 +42,13 @@ public sealed class HttpTenantProvider : ITenantProvider
         _backgroundTenantId = jurisdictionId;
     }
 
-    public Guid GetAgencyId() => GetRequiredGuidClaim("agency");
+    /// <summary>
+    /// The agency the request works in (classic B0, D4): the answer <c>SessionStateMiddleware</c> put on it, never a claim
+    /// or anything the client sent. Throws for a request with none: anonymous, a Super user's, or background work.
+    /// </summary>
+    public Guid GetAgencyId() =>
+        _httpContextAccessor.HttpContext?.Features.Get<ActiveAgencyFeature>()?.AgencyId
+        ?? throw new InvalidOperationException("The request has no active agency: it is anonymous, a Super user's, or background work.");
 
     public Guid GetUserId() => GetRequiredGuidClaim(ClaimTypes.NameIdentifier);
 }

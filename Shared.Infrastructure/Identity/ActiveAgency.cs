@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>An agency a session may work in: one the account belongs to, active, and in the account's jurisdiction.</summary>
+public sealed record SessionAgency(Guid Id, Guid JurisdictionId, string Name, string Code);
+
+/// <summary>
+/// The agency a signed-in request works in (classic B0, D4): one answer, from the server's own record of the session and
+/// the account's agencies now. Nothing the client sends takes part.
+/// </summary>
+public static class ActiveAgency
+{
+    /// <summary>
+    /// The request's agency: the session's stored choice if the account may still work there; otherwise the home agency if
+    /// it may; otherwise the first agency it may work in by name; otherwise <see cref="Guid.Empty"/>, which owns no record.
+    /// </summary>
+    /// <param name="stored">The session's stored choice (<see cref="UserSession.ActiveAgencyId"/>); null when none.</param>
+    /// <param name="homeAgencyId">The account's own agency; <see cref="Guid.Empty"/> for a jurisdiction administrator.</param>
+    /// <param name="usable">The agencies the account may work in now, in <see cref="AccountAgencies"/>' order.</param>
+    public static Guid Resolve(Guid? stored, Guid homeAgencyId, IReadOnlyList<SessionAgency> usable)
+    {
+        if (stored is { } chosen && chosen != Guid.Empty && usable.Any(a => a.Id == chosen))
+            return chosen;
+        if (homeAgencyId != Guid.Empty && usable.Any(a => a.Id == homeAgencyId))
+            return homeAgencyId;
+        return usable.Count > 0 ? usable[0].Id : Guid.Empty;
+    }
+
+    /// <inheritdoc cref="Resolve(Guid?, Guid, IReadOnlyList{SessionAgency})"/>
+    public static Guid Resolve(SessionState session) =>
+        Resolve(session.ActiveAgencyId, session.HomeAgencyId, session.UsableAgencies);
+}
+
+/// <summary>
+/// The answer of <see cref="ActiveAgency.Resolve(SessionState)"/>, put on every signed-in request of an account that may
+/// belong to an agency (not Super) by <c>SessionStateMiddleware</c>, and read by <see cref="HttpTenantProvider"/>,
+/// <see cref="HttpCurrentUserContext"/>, the API's <c>X-Active-Agency</c> check and <c>GET /api/v1/auth/me</c>.
+/// </summary>
+/// <param name="AgencyId">The agency the request works in; <see cref="Guid.Empty"/> when the account may work in none.</param>
+/// <param name="Agencies">The agencies the session may switch to, the active one included.</param>
+public sealed record ActiveAgencyFeature(Guid AgencyId, IReadOnlyList<SessionAgency> Agencies);
+
+/// <summary>An account's agencies now, as the session checks and the switch read them (classic B0, D4).</summary>
+/// <param name="Home">The account's own agency (<see cref="ApplicationUser.AgencyId"/>); <see cref="Guid.Empty"/> when none.</param>
+/// <param name="Jurisdiction">The account's jurisdiction.</param>
+/// <param name="All">Every agency it belongs to, its own included, whatever their state (for 1.5 D8's strictest timer).</param>
+/// <param name="Usable">
+/// Those it may work in: active and in <paramref name="Jurisdiction"/>, by name (ordinal, ignoring case), then by code and
+/// id, so the first is the same on every read.
+/// </param>
+public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList<Guid> All, IReadOnlyList<SessionAgency> Usable)
+{
+    /// <summary>An account the database no longer holds: no agency at all.</summary>
+    public static readonly AccountAgencies None = new(Guid.Empty, Guid.Empty, [], []);
+
+    /// <summary>The agencies of each of <paramref name="userIds"/>, read in three queries. An unknown id is left out.</summary>
+    public static async Task<Dictionary<string, AccountAgencies>> LoadAsync(
+        AuthDbContext db, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken)
+    {
+        var ids = userIds.Distinct(StringComparer.Ordinal).ToList();
+        var own = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.AgencyId, u.JurisdictionId }).ToListAsync(cancellationToken);
+        var memberships = await db.UserAgencies.AsNoTracking().Where(m => ids.Contains(m.UserId))
+            .Select(m => new { m.UserId, m.AgencyId }).ToListAsync(cancellationToken);
+        var agenciesOf = own.Select(u => (UserId: u.Id, u.AgencyId))
+            .Concat(memberships.Select(m => (m.UserId, m.AgencyId)))
+            .Where(a => a.AgencyId != Guid.Empty)
+            .ToLookup(a => a.UserId, a => a.AgencyId, StringComparer.Ordinal);
+
+        var agencyIds = agenciesOf.SelectMany(g => g).Distinct().ToList();
+        var agencies = await db.Agencies.AsNoTracking().Where(a => agencyIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.JurisdictionId, a.IsActive, a.Name, a.Code }).ToListAsync(cancellationToken);
+
+        return own.ToDictionary(u => u.Id, u =>
+        {
+            var all = agenciesOf[u.Id].Distinct().ToList();
+            var usable = agencies
+                .Where(a => all.Contains(a.Id) && a.IsActive && a.JurisdictionId == u.JurisdictionId && u.JurisdictionId != Guid.Empty)
+                .Select(a => new SessionAgency(a.Id, a.JurisdictionId, a.Name, a.Code))
+                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Name, StringComparer.Ordinal)
+                .ThenBy(a => a.Code, StringComparer.Ordinal)
+                .ThenBy(a => a.Id)
+                .ToList();
+            return new AccountAgencies(u.AgencyId, u.JurisdictionId, all, usable);
+        }, StringComparer.Ordinal);
+    }
+}

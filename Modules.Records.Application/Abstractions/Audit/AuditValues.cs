@@ -152,4 +152,22 @@ public static class AuthenticationActions
 
     /// <summary>A new sign-in in the same browser took the session's place (roadmap 1.5, D21).</summary>
     public const string SessionReplaced = "SessionReplaced";
+
+    /// <summary>
+    /// The session moved from one agency to another at its user's request (classic B0, D8): one row in the agency left and
+    /// one in the agency entered, each naming the other, written before the session moves.
+    /// </summary>
+    public const string ActiveAgencyChanged = "ActiveAgencyChanged";
+
+    /// <summary>
+    /// A request to move the session to an agency it may not work in (not one of the account's, inactive, another
+    /// jurisdiction's, or no agency at all), recorded as refused in the agency the session is in (classic B0, D7, D8).
+    /// </summary>
+    public const string ActiveAgencyRefused = "ActiveAgencyRefused";
+
+    /// <summary>
+    /// The server put the session's chosen agency back because the account may no longer work there (classic B0, D5),
+    /// recorded in the agency the session then works in.
+    /// </summary>
+    public const string ActiveAgencyReset = "ActiveAgencyReset";
 }

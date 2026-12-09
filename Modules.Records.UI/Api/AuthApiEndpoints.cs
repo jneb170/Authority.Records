@@ -61,6 +61,15 @@ public static class AuthApiEndpoints
         auth.MapGet("/me", GetCurrentUser).Produces<CurrentUserResponse>()
             .WithSummary("Who is signed in, their agency, roles and permissions");
 
+        auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithSummary("Choose the agency this session works in")
+            .WithDescription("Moves the signed-in session, for every tab and both interfaces, to one of the agencies in agencies " +
+                "from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: 503 " +
+                "audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an " +
+                "agency the session may not work in. Choosing the agency already active changes nothing.");
+
         return auth;
     }
 
@@ -80,7 +89,8 @@ public static class AuthApiEndpoints
         UserManager<ApplicationUser> userManager,
         IOptions<SignInSecurityOptions> security,
         IConfiguration configuration,
-        SignInAuditRecorder audit)
+        SignInAuditRecorder audit,
+        ActiveAgencySwitcher agencies)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
         {
@@ -126,7 +136,7 @@ public static class AuthApiEndpoints
             return TypedResults.Ok(new SignInResponse(SignInResponse.SecondFactorRequired));
 
         if (result.Succeeded)
-            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration)));
+            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration, agencies)));
 
         return SignInFailed();
     }
@@ -137,7 +147,8 @@ public static class AuthApiEndpoints
         SignInManager<ApplicationUser> signInManager,
         IConfiguration configuration,
         ILoggerFactory loggers,
-        SignInAuditRecorder audit)
+        SignInAuditRecorder audit,
+        ActiveAgencySwitcher agencies)
     {
         var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
         if (user is null)
@@ -165,7 +176,7 @@ public static class AuthApiEndpoints
         {
             if (request.UseRecoveryCode)
                 logger.LogWarning("User {UserId} signed in to the API with a recovery code.", user.Id);
-            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration)));
+            return TypedResults.Ok(new SignInResponse(SignInResponse.SignedIn, await DescribeAsync(user, signInManager, configuration, agencies)));
         }
 
         if (result.IsLockedOut)
@@ -184,41 +195,82 @@ public static class AuthApiEndpoints
         return TypedResults.NoContent();
     }
 
-    private static IResult GetCurrentUser(ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyModules modules) =>
-        TypedResults.Ok(Describe(user, currentUser, modules));
+    private static IResult GetCurrentUser(
+        HttpContext http, ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyRolePermissions roles, IAgencyModules modules) =>
+        TypedResults.Ok(Describe(user, http.Features.Get<ActiveAgencyFeature>(), currentUser.IsDemoUser, roles, modules));
+
+    /// <summary>
+    /// Moves the session to another of the account's agencies (classic B0, D6 to D8) through
+    /// <see cref="ActiveAgencySwitcher"/>, which holds every rule: this only answers. Exempt from <c>X-Active-Agency</c>
+    /// (<see cref="ApiActiveAgencyFilter"/>), so a page loaded for another agency can still switch.
+    /// </summary>
+    private static async Task<IResult> SwitchAgencyAsync(
+        ActiveAgencyRequest request,
+        HttpContext http,
+        ClaimsPrincipal user,
+        ActiveAgencySwitcher agencies,
+        ICurrentUserContext currentUser,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules)
+    {
+        // Not the request's token: once the rows are being written, a client that goes away does not stop the move halfway.
+        var result = await agencies.SwitchAsync(user, http.Features.Get<ActiveAgencyFeature>(), request.AgencyId, CancellationToken.None);
+        return result.Outcome switch
+        {
+            ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
+                TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, modules)),
+            ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+            // One body for every reason (D7): not a member, inactive, another jurisdiction's, no agency, Super.
+            _ => ApiProblems.NotFound("agency", "account"),
+        };
+    }
 
     /// <summary>The principal the new session cookie carries, described as <c>/me</c> will describe it.</summary>
     private static async Task<CurrentUserResponse> DescribeAsync(
-        ApplicationUser user, SignInManager<ApplicationUser> signInManager, IConfiguration configuration)
+        ApplicationUser user, SignInManager<ApplicationUser> signInManager, IConfiguration configuration, ActiveAgencySwitcher agencies)
     {
         var principal = await signInManager.CreateUserPrincipalAsync(user);
-        var rolePermissions = signInManager.Context.RequestServices.GetRequiredService<IAgencyRolePermissions>();
-        var agencyId = GuidClaim(principal, "agency") ?? Guid.Empty;
-        var userId = Guid.TryParse(user.Id, out var id) ? id : Guid.Empty;
-        var permissions = Permissions.All.Where(p => rolePermissions.IsGrantedToUser(agencyId, agencyId, userId, p, principal.IsInRole)).ToArray();
-        var modules = signInManager.Context.RequestServices.GetRequiredService<IAgencyModules>();
-        return Describe(principal, permissions, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)), modules);
+        var services = signInManager.Context.RequestServices;
+        // A new session works in the home agency, or where the resolver sends it when it cannot (D3, D4).
+        var active = await agencies.NewSessionAsync(user, principal, signInManager.Context.RequestAborted);
+        return Describe(principal, active, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)),
+            services.GetRequiredService<IAgencyRolePermissions>(), services.GetRequiredService<IAgencyModules>());
     }
 
-    private static CurrentUserResponse Describe(ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyModules modules) =>
-        Describe(user, Permissions.All.Where(currentUser.HasPermission).ToArray(), currentUser.IsDemoUser, modules);
-
+    /// <summary>
+    /// The one description of a signed-in user, for <c>/me</c>, a sign-in and a switch: everything in the agency the session
+    /// works in (<paramref name="active"/>, classic B0, D10, D11), as <see cref="HttpCurrentUserContext"/> decides each
+    /// request's permissions; a jurisdiction-level permission by the user's own roles and home agency.
+    /// </summary>
     private static CurrentUserResponse Describe(
-        ClaimsPrincipal user, IReadOnlyList<string> permissions, bool isDemo, IAgencyModules modules) => new(
-        UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
-        Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
-        DisplayName: user.FindFirst(RecordsUserClaimsPrincipalFactory.FullNameClaimType)?.Value,
-        AgencyId: GuidClaim(user, "agency"),
-        JurisdictionId: GuidClaim(user, "jurisdiction"),
-        Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
-        Permissions: permissions,
-        IsDemoUser: isDemo,
-        SwitchedOffModules: SwitchedOffModules.Of(modules, GuidClaim(user, "agency") ?? Guid.Empty)
-            .Select(m => new SwitchedOffModuleResponse(
-                m.Module.Key, m.Module.Name,
-                m.Cause.Key == m.Module.Key ? null : m.Cause.Key,
-                m.Cause.Key == m.Module.Key ? null : m.Cause.Name))
-            .ToArray());
+        ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IAgencyModules modules)
+    {
+        var agencyId = active?.AgencyId;
+        var home = GuidClaim(user, "agency") is { } own && own != Guid.Empty ? own : (Guid?)null;
+        var userId = GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty;
+        return new(
+            UserId: userId,
+            Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
+            DisplayName: user.FindFirst(RecordsUserClaimsPrincipalFactory.FullNameClaimType)?.Value,
+            AgencyId: agencyId,
+            JurisdictionId: GuidClaim(user, "jurisdiction"),
+            Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
+            Permissions: Permissions.All
+                .Where(p => roles.IsGrantedToUser(agencyId ?? Guid.Empty, home ?? Guid.Empty, userId, p, user.IsInRole))
+                .ToArray(),
+            IsDemoUser: isDemo,
+            SwitchedOffModules: SwitchedOffModules.Of(modules, agencyId ?? Guid.Empty)
+                .Select(m => new SwitchedOffModuleResponse(
+                    m.Module.Key, m.Module.Name,
+                    m.Cause.Key == m.Module.Key ? null : m.Cause.Key,
+                    m.Cause.Key == m.Module.Key ? null : m.Cause.Name))
+                .ToArray(),
+            AgencyName: active?.Agencies.FirstOrDefault(a => a.Id == agencyId)?.Name,
+            HomeAgencyId: home,
+            Agencies: (active?.Agencies ?? [])
+                .Select(a => new AgencyChoiceResponse(a.Id, a.Name, a.Code, a.Id == home))
+                .ToArray());
+    }
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>
         Guid.TryParse(user.FindFirst(type)?.Value, out var id) ? id : null;

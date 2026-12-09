@@ -30,8 +30,9 @@ namespace Modules.Records.UI.Api;
 /// <remarks>
 /// <list type="table">
 /// <item><term>400</term><description>FluentValidation failure (<c>validation</c>, with <c>errors</c> keyed by the
-/// validator's property names, as the UI receives them), a body that is not valid JSON, or a missing antiforgery
-/// token (<c>antiforgery</c>).</description></item>
+/// validator's property names, as the UI receives them), a body that is not valid JSON, an unsafe request of an account
+/// in more than one agency without its <c>X-Active-Agency</c> (<c>bad-request</c>, classic B0, D12), or a missing
+/// antiforgery token (<c>antiforgery</c>).</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
 /// <item><term>403</term><description><see cref="ModuleSwitchedOffException"/> from <c>AuthorizationBehavior</c> when the
 /// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
@@ -54,8 +55,10 @@ namespace Modules.Records.UI.Api;
 /// item create stopped by the duplicate check (<c>property.possible-duplicate</c>, roadmap 1.10), with the
 /// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a vehicle create, VIN change or restore stopped by
 /// the duplicate check (<c>vehicle.possible-duplicate</c>, roadmap 1.9), with the <c>matches</c>, <c>blocked</c>,
-/// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, or a configuration
-/// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
+/// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a configuration
+/// import whose agency changed after its preview (<c>configuration-changed</c>), or a request whose
+/// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
+/// ran).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>A report over the fixed limits (roadmap 1.21, D34: <c>report-too-large</c>): more
@@ -93,6 +96,12 @@ public static class ApiProblems
     public const string MfaRequiredCode = "mfa-required";
     public const string NotFoundCode = "not-found";
     public const string ConcurrencyCode = "concurrency";
+
+    /// <summary>
+    /// 409 for a request whose <c>X-Active-Agency</c> names another agency than the one its session works in (classic B0,
+    /// D12): the page was loaded for an agency the session has since left, so nothing ran. Never retried by a client.
+    /// </summary>
+    public const string AgencyChangedCode = "agency-changed";
     public const string DemoLimitCode = "demo-limit";
     public const string RateLimitedCode = "rate-limited";
 

@@ -27,25 +27,37 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
         return user?.IsInRole(roleName) ?? false;
     }
 
-    /// <summary>Asks the user's agency's roles (roadmap 1.3), so an agency's changes to them apply.</summary>
+    /// <summary>
+    /// Asks the active agency's version of the user's roles (roadmap 1.3; classic B0, D10), so an agency's changes to them
+    /// apply and a role held in one agency is not held in another; a jurisdiction-level permission follows the user's own
+    /// roles and home agency instead (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), as on the pages.
+    /// </summary>
     public bool HasPermission(string permission)
     {
-        var user = _httpContextAccessor.HttpContext?.User;
+        var http = _httpContextAccessor.HttpContext;
+        var user = http?.User;
         return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGrantedToUser(AgencyOf(user), AgencyOf(user), UserIdOf(user), permission, user.IsInRole);
+            && _rolePermissions.IsGrantedToUser(ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole);
     }
 
-    /// <summary>The widest scope among the user's roles in their agency (roadmap 1.3, PR 5), as <see cref="HasPermission"/> decides.</summary>
+    /// <summary>The widest scope among the user's roles in the active agency (roadmap 1.3, PR 5), as <see cref="HasPermission"/> decides.</summary>
     public PermissionScope? ScopeOf(string permission)
     {
-        var user = _httpContextAccessor.HttpContext?.User;
+        var http = _httpContextAccessor.HttpContext;
+        var user = http?.User;
         return user?.Identity?.IsAuthenticated == true
-            ? _rolePermissions.ScopeOfForUser(AgencyOf(user), AgencyOf(user), UserIdOf(user), permission, user.IsInRole)
+            ? _rolePermissions.ScopeOfForUser(ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole)
             : null;
     }
 
-    // The agency claim, not HttpTenantProvider, which throws for a user without one (Super).
-    private static Guid AgencyOf(System.Security.Claims.ClaimsPrincipal user)
+    /// <summary>
+    /// The agency the request works in (<see cref="ActiveAgencyFeature"/>, classic B0, D4); <see cref="Guid.Empty"/>, which
+    /// holds no agency's roles, for a request with none (Super). Not <see cref="HttpTenantProvider"/>, which throws then.
+    /// </summary>
+    private static Guid ActiveAgencyOf(HttpContext http) => http.Features.Get<ActiveAgencyFeature>()?.AgencyId ?? Guid.Empty;
+
+    /// <summary>The user's own agency (their <c>agency</c> claim), for a jurisdiction-level permission; empty when none.</summary>
+    private static Guid HomeAgencyOf(System.Security.Claims.ClaimsPrincipal user)
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
 
     private static Guid UserIdOf(System.Security.Claims.ClaimsPrincipal user)

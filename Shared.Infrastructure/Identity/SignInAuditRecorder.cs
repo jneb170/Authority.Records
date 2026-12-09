@@ -71,7 +71,7 @@ public sealed partial class SignInAuditRecorder(
             ? (jurisdiction, agency)
             : ((Guid, Guid)?)null;
         var userId = Guid.TryParse(session.UserId, out var id) ? id : (Guid?)null;
-        return WriteAsync(Entry(action, step, message, userId, attribution, session.Id), issuesSession: false);
+        return WriteAsync(Entry(action, step, message, userId, attribution, session.Id), required: false);
     }
 
     /// <summary>Records a row about a signed-in principal (a sign-out), attributed to the agency its claims carry.</summary>
@@ -83,7 +83,26 @@ public sealed partial class SignInAuditRecorder(
         var attribution = agency is { } agencyId && agencyId != Guid.Empty && jurisdiction is { } jurisdictionId
             ? (jurisdictionId, agencyId)
             : ((Guid, Guid)?)null;
-        return WriteAsync(Entry(action, step, message, userId, attribution, principal.FindFirstValue(AuditClaims.SessionId)), issuesSession: false);
+        return WriteAsync(Entry(action, step, message, userId, attribution, principal.FindFirstValue(AuditClaims.SessionId)), required: false);
+    }
+
+    /// <summary>
+    /// Records a row about where <paramref name="principal"/>'s session works (classic B0, D5, D8), in the agency
+    /// <paramref name="attribution"/> names rather than the one its claims carry, with the agencies it is about as its
+    /// subjects. When <paramref name="required"/>, a row that cannot be written throws <see cref="AuditUnavailableException"/>,
+    /// so the caller changes nothing: a switch of agency with no record of it does not happen.
+    /// </summary>
+    public Task RecordSessionAgencyAsync(
+        string action, string step, ClaimsPrincipal principal, (Guid Jurisdiction, Guid Agency)? attribution, string message,
+        IReadOnlyList<AuditSubject> subjects, string payload, bool required)
+    {
+        var userId = Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+        var entry = Entry(action, step, message, userId, attribution, principal.FindFirstValue(AuditClaims.SessionId)) with
+        {
+            Subjects = subjects,
+            Payload = payload,
+        };
+        return WriteAsync(entry, required);
     }
 
     /// <summary>
@@ -103,7 +122,7 @@ public sealed partial class SignInAuditRecorder(
                 attemptedDomain = await KnownDomainAsync(name),
             });
         }
-        await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+        await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, required: false);
     }
 
     /// <summary>
@@ -160,7 +179,7 @@ public sealed partial class SignInAuditRecorder(
     {
         var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
             or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
-            or AuthenticationActions.SecondFactorNotEnrolled;
+            or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused;
         return new AuditAccessEntry
         {
             Category = AuditCategories.Authentication,
@@ -192,7 +211,11 @@ public sealed partial class SignInAuditRecorder(
         return await accounts.Users.IsInRoleAsync(user, RoleNames.Super) ? null : (user.JurisdictionId, user.AgencyId);
     }
 
-    private async Task WriteAsync(AuditAccessEntry entry, bool issuesSession)
+    /// <param name="required">
+    /// The row issues a session, or moves one to another agency: if it cannot be written, the caller must not go on, so this
+    /// throws <see cref="AuditUnavailableException"/>.
+    /// </param>
+    private async Task WriteAsync(AuditAccessEntry entry, bool required)
     {
         try
         {
@@ -200,9 +223,10 @@ public sealed partial class SignInAuditRecorder(
             using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
             await writer.WriteAsync(entry, timeout.Token);
         }
-        catch (Exception exception) when (issuesSession)
+        catch (Exception exception) when (required)
         {
-            logger.LogError(exception, "The audit row for {Action} could not be written, so no session was issued.", entry.ActionType);
+            logger.LogError(exception, "The audit row for {Action} could not be written, so the {Action} did not take effect.",
+                entry.ActionType, entry.ActionType);
             throw new AuditUnavailableException(exception);
         }
         catch (Exception exception)
