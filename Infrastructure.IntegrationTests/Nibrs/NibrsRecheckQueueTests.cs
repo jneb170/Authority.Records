@@ -155,6 +155,30 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_pass_reads_and_deletes_only_its_own_agencys_rows_and_the_other_agency_is_re_checked_in_its_own()
+    {
+        var ours = await AcceptedRobberyAsync();
+        await StopReportingCargoTheftAsync();
+        ActAs(UserB, AgencyB);
+        var theirs = await AcceptedRobberyAsync();
+        await StopReportingCargoTheftAsync();
+        ActAs(UserA, AgencyA);
+        Assert.Equal([AgencyA, AgencyB], (await QueueAsync()).Select(q => q.AgencyId).Order());
+
+        // Agency A's pass works A's row only: B's row stays, and B's report is not re-checked.
+        var pass = await PassAsync(DateTime.UtcNow);
+        Assert.Equal((1, 1), (pass.Rows, pass.Changed));
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(ours)).Status);
+        Assert.Equal(AgencyB, Assert.Single(await QueueAsync()).AgencyId);
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(theirs)).Status);
+
+        // The worker finds B's row and re-checks B in its own pass.
+        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
+        Assert.Empty(await QueueAsync());
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(theirs)).Status);
+    }
+
+    [Fact]
     public async Task A_second_change_while_queued_is_one_pass()
     {
         var incidentId = await AcceptedRobberyAsync();
