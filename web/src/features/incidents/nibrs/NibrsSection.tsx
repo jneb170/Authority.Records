@@ -176,18 +176,20 @@ export function NibrsSection({
     setBusy(true);
     setProblem(undefined);
     setDone(undefined);
+    // Saved once the action succeeds: a failed read afterwards is still shown, but the caller keeps what was sent.
+    let sent = false;
     try {
       const result = await action();
+      sent = true;
       await refresh();
       say(message(result));
-      return true;
     } catch (e) {
       if (shown(e)) fail(e);
       await refresh().catch(() => undefined);
-      return false;
     } finally {
       setBusy(false);
     }
+    return sent;
   };
 
   const saved = async (text: string) => {

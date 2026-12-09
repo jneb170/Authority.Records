@@ -57,8 +57,13 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   const outcomeRef = useRef<HTMLDivElement>(null);
   const recheck = useMutation({
     mutationFn: recheckNibrsReports,
-    // A report it corrected may join or leave the queue: every tab and page is read again.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: nibrsKeys.all }),
+    // A report it corrected may join or leave the queue: every tab and page is read again, and an incident's NIBRS view
+    // already read (its report status) is read again when next shown.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: nibrsKeys.all }),
+        queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'incidents' && q.queryKey[3] === 'nibrs' }),
+      ]),
   });
   // The outcome takes the focus, so a keyboard or screen reader user hears it where the button was pressed.
   useEffect(() => {

@@ -27,7 +27,6 @@ const burglary = (attemptedCompleted: 'A' | 'C') => ({
   biasMotivations: ['88'],
   locationType: '20',
   methodOfEntry: 'F',
-  premisesEntered: 1,
 });
 
 /** A draft of the test's own with an attempted burglary on its NIBRS report. */
