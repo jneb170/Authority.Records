@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { CurrentUser } from '../auth/session';
-import { homeRedirect, landingEntry, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
+import { homeRedirect, landingEntry, requireAnyOf, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
 import { NotFoundScreen } from './NotFoundScreen';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -91,6 +91,20 @@ describe('requireRead', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(screen.getByTestId('layout')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Things' })).not.toBeInTheDocument();
+  });
+});
+
+describe('requireAnyOf', () => {
+  it('lets in a user holding any one of the permissions, and nobody when none is listed', () => {
+    expect(() => requireAnyOf(user('admin.users'), ['admin.org', 'admin.users'])).not.toThrow();
+    expect(() => requireAnyOf(user('admin.org'), ['admin.org'])).not.toThrow();
+    expect(() => requireAnyOf(user('audit.read'), ['admin.org', 'admin.users'])).toThrow();
+    expect(() => requireAnyOf(user('admin.org'), [])).toThrow();
+    expect(() => requireAnyOf(undefined, ['admin.org'])).toThrow();
+  });
+
+  it('lands a holder of admin.org alone on the units screen (1.3R PR 2), the first screen they can read', () => {
+    expect(homeRedirect(user('admin.org'))).toBe('/admin/units');
   });
 });
 

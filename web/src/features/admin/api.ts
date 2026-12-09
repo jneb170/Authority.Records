@@ -1,0 +1,102 @@
+// The agency's structure for its administrator (roadmap 1.3R, PR 2; Modules.Records.UI/Api/OrganizationApiEndpoints.cs):
+// units, shifts, who is assigned where, a unit's default restriction (RestrictionApiEndpoints.cs), and the reads the
+// unit-scope readiness panel needs (R25). The structure needs admin.org, a unit's default restriction record.restrict,
+// the roles admin.roles; reading the units, shifts and settings needs config.read. The server refuses every request on
+// its own. Each change takes its body as one object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess)
+// changes no call site. Dates are agency-local calendar dates (`yyyy-MM-dd`).
+import { queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type OrgUnit = components['schemas']['OrgUnitDto'];
+export type Shift = components['schemas']['ShiftDto'];
+export type UnitMember = components['schemas']['UnitMemberDto'];
+export type UnitAssignment = components['schemas']['UnitAssignmentDto'];
+export type Personnel = components['schemas']['PersonnelDto'];
+export type AgencySettingsView = components['schemas']['AgencySettingsView'];
+export type AgencyRoles = components['schemas']['AgencyRolesResponse'];
+export type CreateUnitRequest = components['schemas']['CreateOrgUnitRequest'];
+export type UpdateUnitRequest = components['schemas']['UpdateOrgUnitRequest'];
+export type CreateShiftRequest = components['schemas']['ShiftRequest'];
+export type UpdateShiftRequest = components['schemas']['UpdateShiftRequest'];
+export type SetDefaultRestrictionRequest = components['schemas']['SetUnitDefaultRestrictionRequest'];
+
+export const adminKeys = {
+  all: ['admin'] as const,
+  units: ['admin', 'units'] as const,
+  members: (unitId: string, on: string, beneath: boolean) => ['admin', 'units', unitId, 'members', on, beneath] as const,
+  shifts: ['admin', 'shifts'] as const,
+  personnel: ['admin', 'personnel'] as const,
+  settings: ['admin', 'settings'] as const,
+  roles: ['admin', 'roles'] as const,
+};
+
+/** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
+export const unitsQuery = queryOptions({
+  queryKey: adminKeys.units,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
+});
+
+/** Who is assigned to the unit on an agency-local date, with the units beneath it when asked. */
+export const unitMembersQuery = (unitId: string, on: string, includeUnitsBeneath: boolean) =>
+  queryOptions({
+    queryKey: adminKeys.members(unitId, on, includeUnitsBeneath),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/units/{id}/members', {
+          params: { path: { id: unitId }, query: { on, includeUnitsBeneath } },
+          signal,
+        }),
+      ),
+  });
+
+/** Every shift, inactive ones included. */
+export const shiftsQuery = queryOptions({
+  queryKey: adminKeys.shifts,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
+});
+
+/** The agency's users with their primary unit today, unassigned ones included (admin.org). */
+export const personnelQuery = queryOptions({
+  queryKey: adminKeys.personnel,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/personnel', { signal })),
+});
+
+/** Every setting the agency can change, with its value (config.read): the readiness panel reads OrganizationScope. */
+export const agencySettingsViewQuery = queryOptions({
+  queryKey: adminKeys.settings,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/configuration/settings', { signal })),
+});
+
+/** The agency's roles with their grants and scopes (admin.roles). */
+export const rolesQuery = queryOptions({
+  queryKey: adminKeys.roles,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/roles', { signal })),
+});
+
+export const createUnit = (body: CreateUnitRequest) => unwrap(() => api.POST('/api/v1/units', { body }));
+
+/** Every field, and the version the list returned; a parentId other than the unit's own moves it. */
+export const updateUnit = (id: string, body: UpdateUnitRequest) =>
+  unwrap(() => api.PUT('/api/v1/units/{id}', { params: { path: { id } }, body }));
+
+export const deactivateUnit = (id: string) =>
+  unwrap(() => api.POST('/api/v1/units/{id}/deactivate', { params: { path: { id } } }));
+
+export const reactivateUnit = (id: string) =>
+  unwrap(() => api.POST('/api/v1/units/{id}/reactivate', { params: { path: { id } } }));
+
+/** Sensitive or Internal, or null to clear; a reason either way (record.restrict, and the category's permission). */
+export const setUnitDefaultRestriction = (unitId: string, body: SetDefaultRestrictionRequest) =>
+  unwrap(() => api.PUT('/api/v1/units/{unitId}/default-restriction', { params: { path: { unitId } }, body }));
+
+export const createShift = (body: CreateShiftRequest) => unwrap(() => api.POST('/api/v1/shifts', { body }));
+
+export const updateShift = (id: string, body: UpdateShiftRequest) =>
+  unwrap(() => api.PUT('/api/v1/shifts/{id}', { params: { path: { id } }, body }));
+
+export const deactivateShift = (id: string) =>
+  unwrap(() => api.POST('/api/v1/shifts/{id}/deactivate', { params: { path: { id } } }));
+
+export const reactivateShift = (id: string) =>
+  unwrap(() => api.POST('/api/v1/shifts/{id}/reactivate', { params: { path: { id } } }));

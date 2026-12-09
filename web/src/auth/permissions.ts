@@ -67,6 +67,12 @@ export const Permissions = {
   releasePrepare: 'release.prepare',
   releaseIssue: 'release.issue',
   recordsPseudonym: 'records.pseudonym',
+  // Restricted access (roadmap 1.3, PR 4c): mark a record Sensitive or Internal, or set a unit's default restriction
+  // (record.restrict, a Supervisor's by default, not the Admin's); and the categories, each needed to set, change or clear
+  // that category.
+  recordRestrict: 'record.restrict',
+  restrictedSensitive: 'restricted.sensitive',
+  restrictedInternal: 'restricted.internal',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',
@@ -75,6 +81,9 @@ export const Permissions = {
   adminAgencies: 'admin.agencies',
   adminUsers: 'admin.users',
   adminRoles: 'admin.roles',
+  // The agency's structure (roadmap 1.3): units, shifts and who is assigned where. Modules limited to units stay with
+  // admin.roles (1.3R, R23).
+  adminOrg: 'admin.org',
   adminNameIndex: 'admin.name-index',
   auditRead: 'audit.read',
   demoTestData: 'demo.test-data',

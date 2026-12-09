@@ -8,6 +8,7 @@ import { hasPermission } from './auth/session';
 import { HomeScreen } from './features/home/HomeScreen';
 import { homeRedirect } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
+import { adminRoutes } from './features/admin/routes';
 import { agencyRoutes } from './features/agencies/routes';
 import { hotkeyRoutes } from './features/hotkeys/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
@@ -63,6 +64,7 @@ const routeTree = rootRoute.addChildren([
     ...reportRoutes,
     ...analyticsRoutes,
     ...releaseRoutes,
+    ...adminRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);
