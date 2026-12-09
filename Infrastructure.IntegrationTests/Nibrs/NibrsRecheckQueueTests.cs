@@ -163,7 +163,8 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         var theirs = await AcceptedRobberyAsync();
         await StopReportingCargoTheftAsync();
         ActAs(UserA, AgencyA);
-        Assert.Equal([AgencyA, AgencyB], (await QueueAsync()).Select(q => q.AgencyId).Order());
+        // One row for each agency, whichever order the GUIDs sort in.
+        Assert.Equal(new[] { AgencyA, AgencyB }.Order(), (await QueueAsync()).Select(q => q.AgencyId).Order());
 
         // Agency A's pass works A's row only: B's row stays, and B's report is not re-checked.
         var pass = await PassAsync(DateTime.UtcNow);
