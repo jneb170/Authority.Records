@@ -104,7 +104,7 @@ describe('the unit-scope readiness panel', () => {
     expect(await screen.findByText('The whole agency')).toBeInTheDocument();
     expect(
       await screen.findByText(
-        '1 active person has no primary unit today, so the records they write have no owning unit. Once access follows units, their permissions at unit or division scope reach only records with no owning unit.',
+        "1 active person has no primary unit today, so the records they write have no owning unit. Once access follows units, their permissions at unit or division scope reach no unit's records: only their own, those they are assigned to and those with no owning unit.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Roles holding/)).toBeNull();
@@ -145,7 +145,7 @@ describe('the unit-scope readiness panel', () => {
     show();
     expect(
       await screen.findByText(
-        '2 active people have no primary unit today, so the records they write have no owning unit. Their permissions at unit or division scope reach only records with no owning unit.',
+        "2 active people have no primary unit today, so the records they write have no owning unit. Their permissions at unit or division scope reach no unit's records: only their own, those they are assigned to and those with no owning unit.",
       ),
     ).toBeInTheDocument();
   });

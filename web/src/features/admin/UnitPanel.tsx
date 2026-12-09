@@ -2,7 +2,7 @@
 // reactivate (admin.org); its default restriction, shown only to a holder of record.restrict and offered only in the
 // categories they hold (the server needs both, D37); and who is assigned to it on an agency-local date. Every refusal is
 // shown as the server words it: a unit still in use, a name taken, a move refused to someone assigned to the unit.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft, Pencil, Power, PowerOff } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
@@ -32,6 +32,7 @@ import {
 } from './structureForms';
 import { UnitDialog, type UnitDialogMode } from './UnitDialog';
 import { describeUnit, unitPath } from './unitTree';
+import { useFocusFirstInvalid } from './useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 export function UnitPanel({
@@ -150,8 +151,11 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
   const [errors, setErrors] = useState<FieldErrors<keyof RestrictionValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
-  const server = serverErrors(problem, { category: 'category', reason: 'reason' } as Record<string, keyof RestrictionValues>);
+  const restrictionFields = { category: 'category', reason: 'reason' } as Record<string, keyof RestrictionValues>;
+  const server = serverErrors(problem, restrictionFields);
   const headingId = `unit-${unit.id}-restriction`;
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(formRef);
 
   if (current && !held.some((c) => c === current))
     return (
@@ -183,8 +187,13 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
     e.preventDefault();
     if (busy) return;
     const found = checkRestriction(values);
+    // Clearing what is not set changes nothing on the server: say so rather than report a change.
+    if (!values.category && !current) found.category = 'Its records already carry no restriction. Choose one to set.';
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      focusFirstInvalid();
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     try {
@@ -196,6 +205,7 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
       );
     } catch (err) {
       setProblem(err);
+      if (Object.keys(serverErrors(err, restrictionFields)?.fields ?? {}).length) focusFirstInvalid();
     } finally {
       setBusy(false);
     }
@@ -208,7 +218,13 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
         Incidents, arrests and citations created afterwards with this unit as their owning unit carry it, with the unit on
         their access list. Records already created keep what they carry.
       </p>
-      <form onSubmit={(e) => void submit(e)} noValidate className={styles.inlineForm} aria-labelledby={headingId}>
+      <form
+        ref={formRef}
+        onSubmit={(e) => void submit(e)}
+        noValidate
+        className={styles.inlineForm}
+        aria-labelledby={headingId}
+      >
         <SelectField
           label="Its new records are"
           options={options}

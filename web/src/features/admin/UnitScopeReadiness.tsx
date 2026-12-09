@@ -1,9 +1,9 @@
 // The unit-scope readiness panel (1.3R, R25): what unit and division scope cover now (OrganizationScope), and what a change
 // to "the user's units" would do: how many active people have no primary unit today (GetPersonnelQuery), whose grants
-// at unit or division scope would then reach only records with no owning unit (1.3 D9), and which roles hold a grant at
-// unit or division scope (GET /roles, shown only with admin.roles). It links to the setting and never changes it: the
-// setting is the Agency Settings page's, and setting it back to the whole agency also needs admin.roles (owner, 6
-// December).
+// at unit or division scope would then reach no unit's records, only their own, assigned and unowned ones (1.3 D9), and
+// which roles hold a grant at unit or division scope (GET /roles, shown only with admin.roles). It links to the setting
+// and never changes it: the setting is the Agency Settings page's, and setting it back to the whole agency also needs
+// admin.roles (owner, 6 December).
 import { useQuery } from '@tanstack/react-query';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -24,7 +24,10 @@ export function organizationScope(view: AgencySettingsView): { value: string; la
   return { value, label: setting.allowedValues.find((c) => c.code === value)?.label ?? value };
 }
 
-/** Active people with no primary assignment today: under unit scope, their unit and division grants reach only records with no owning unit. */
+/**
+ * Active people with no primary assignment today: under unit scope, their unit and division grants reach no unit's records,
+ * only their own, those they are assigned to and those with no owning unit.
+ */
 export function unassigned(people: readonly Personnel[]): Personnel[] {
   return people.filter((p) => p.isActive && !p.primaryUnitId);
 }
@@ -79,7 +82,7 @@ export function UnitScopeReadiness() {
           ) : (
             `${people(waiting.length)} no primary unit today, so the records they write have no owning unit. ${
               followsUnits ? 'Their' : 'Once access follows units, their'
-            } permissions at unit or division scope reach only records with no owning unit.`
+            } permissions at unit or division scope reach no unit's records: only their own, those they are assigned to and those with no owning unit.`
           )}
         </li>
         {canReadRoles && (

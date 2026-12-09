@@ -202,6 +202,60 @@ describe('the units screen', () => {
     await waitFor(() => expect(mock.units).toHaveBeenCalledTimes(2));
   });
 
+  it('offers the newest version after a refusal for a unit changed meanwhile, and saves from it', async () => {
+    const meanwhile = 'Someone else changed this unit at the same time. Reload the units and try again.';
+    mock.update.mockRejectedValueOnce(refusal(422, 'refused', meanwhile));
+    const u = userEvent.setup();
+    show('north');
+    await u.click(await screen.findByRole('button', { name: 'Change details' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change "North"' });
+    // Someone else gives it a code (version 6) while this dialog is open.
+    mock.units.mockResolvedValue(units.map((x) => (x.id === 'north' ? { ...x, code: 'N', version: 6 } : x)));
+    const name = within(dialog).getByRole('textbox', { name: /^Name/ });
+    await u.clear(name);
+    await u.type(name, 'North district');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(meanwhile)).toBeInTheDocument();
+    await u.click(await within(dialog).findByRole('button', { name: 'Show the newest version' }));
+    expect(name).toHaveValue('North');
+    expect(name).toHaveFocus();
+    expect(within(dialog).getByRole('textbox', { name: /^Code/ })).toHaveValue('N');
+    await u.clear(name);
+    await u.type(name, 'North district');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.update).toHaveBeenLastCalledWith('north', {
+        name: 'North district',
+        code: 'N',
+        kind: 0,
+        typeLabel: null,
+        parentId: 'patrol',
+        expectedVersion: 6,
+      }),
+    );
+  });
+
+  it('sends no move to where the unit already is', async () => {
+    const u = userEvent.setup();
+    show('north');
+    await u.click(await screen.findByRole('button', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Move "North"' });
+    await u.click(within(dialog).getByRole('button', { name: 'Move' }));
+    expect(await within(dialog).findByText('Choose a place other than where it is now.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Under/ })).toHaveFocus());
+    expect(mock.update).not.toHaveBeenCalled();
+  });
+
+  it('moves the focus to the name when a new unit has none', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'New unit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New unit' });
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Name/ })).toHaveFocus());
+    expect(mock.create).not.toHaveBeenCalled();
+  });
+
   it('shows the refusal to deactivate a unit still in use as the server words it', async () => {
     mock.deactivate.mockRejectedValue(refusal(422, 'unit.assigned', 'End or cancel the assignments to this unit first.'));
     const u = userEvent.setup();
@@ -274,6 +328,19 @@ describe('the units screen', () => {
     await u.click(within(section).getByRole('button', { name: 'Save the default restriction' }));
     await waitFor(() => expect(mock.restrict).toHaveBeenCalledWith('north', { category: 'Sensitive', reason: 'Vice detail' }));
     expect(await screen.findByText("North's new records are Sensitive from their creation.")).toBeInTheDocument();
+  });
+
+  it('sends no clearing of a restriction the unit does not carry', async () => {
+    mock.permissions = ['admin.org', 'config.read', 'record.restrict', 'restricted.sensitive'];
+    const u = userEvent.setup();
+    show('north');
+    const section = (await screen.findByRole('heading', { name: 'Default restriction' })).closest('section') as HTMLElement;
+    await u.type(within(section).getByRole('textbox', { name: /^Reason/ }), 'Tidying');
+    await u.click(within(section).getByRole('button', { name: 'Save the default restriction' }));
+    expect(
+      await within(section).findByText('Its records already carry no restriction. Choose one to set.'),
+    ).toBeInTheDocument();
+    expect(mock.restrict).not.toHaveBeenCalled();
   });
 
   it('leaves a restriction in a category the user does not hold to its holders', async () => {

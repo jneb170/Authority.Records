@@ -4,7 +4,7 @@
 // or whose own reach the move would widen (1.3 PR 3, D27): the server words that refusal and the dialog shows it as it
 // comes. The server is the authority on every rule (names unique among siblings, codes unique, no unit under itself or
 // under an inactive one, the depth of the structure).
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { FormDialog } from '../../components/FormDialog';
 import { SelectField, TextField } from '../../components/fields';
@@ -23,6 +23,7 @@ import {
   type UnitValues,
 } from './structureForms';
 import { kindName, parentChoices, unitPath, UnitKind } from './unitTree';
+import { useFocusFirstInvalid } from './useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 export type UnitDialogMode =
@@ -56,22 +57,41 @@ export function UnitDialog({
   onCancel: () => void;
   /** After a save: the unit's id and the name it now has. */
   onSaved: (id: string, name: string) => Promise<void> | void;
-  /** After a refusal other than a field's: the list is read again, so the next try starts from what the unit is now. */
+  /**
+   * After a refusal other than a field's: the list is read again, and when the unit changed meanwhile the dialog offers
+   * its newest version to start again from.
+   */
   onRefused?: () => void;
 }) {
-  const unit = mode.kind === 'create' ? undefined : mode.unit;
+  // The version the form began from: every save sends it, so a unit changed meanwhile is refused until the user takes the
+  // newest version (the list, read again after a refusal, holds it), never overwritten with what they typed.
+  const [base, setBase] = useState(mode.kind === 'create' ? undefined : mode.unit);
+  const latest = base && (units.find((u) => u.id === base.id) ?? base);
+  const stale = base !== undefined && latest !== undefined && latest.version !== base.version;
   const [values, setValues] = useState<UnitValues>(() =>
-    unitValues(unit, mode.kind === 'create' ? (mode.parentId ?? TOP) : undefined),
+    unitValues(base, mode.kind === 'create' ? (mode.parentId ?? TOP) : undefined),
   );
   const [errors, setErrors] = useState<FieldErrors<keyof UnitValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(formRef);
   const set = (field: keyof UnitValues) => (value: string) => setValues((v) => ({ ...v, [field]: value }));
+
+  const showNewest = () => {
+    if (!latest) return;
+    setBase(latest);
+    setValues(unitValues(latest));
+    setErrors({});
+    setProblem(undefined);
+    // The button goes with the notice: the first field takes the focus, to start again.
+    formRef.current?.querySelector<HTMLElement>('input, button')?.focus();
+  };
 
   const server = serverErrors(problem, serverFields);
   const fieldError = (field: keyof UnitValues) => errors[field] ?? server?.fields[field];
 
-  const choices = parentChoices(units, unit);
+  const choices = parentChoices(units, latest);
   const parentOptions = [
     { id: TOP, label: 'The top of the structure' },
     ...choices.map((u) => ({ id: u.id, label: `${unitPath(units, u.id)}${u.isActive ? '' : ' (inactive)'}` })),
@@ -81,21 +101,28 @@ export function UnitDialog({
     e.preventDefault();
     if (busy) return;
     const found = checkUnit(values);
+    if (mode.kind === 'move' && base && values.parent === (base.parentId ?? TOP))
+      found.parent = 'Choose a place other than where it is now.';
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      focusFirstInvalid();
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     try {
-      if (unit) {
-        await updateUnit(unit.id, toUpdateUnit(values, unit));
-        await onSaved(unit.id, values.name.trim());
+      if (base) {
+        await updateUnit(base.id, toUpdateUnit(values, base));
+        await onSaved(base.id, values.name.trim());
       } else {
         const { id } = await createUnit(toCreateUnit(values));
         await onSaved(id, values.name.trim());
       }
     } catch (err) {
       setProblem(err);
-      if (!serverErrors(err, serverFields)) onRefused?.();
+      const server = serverErrors(err, serverFields);
+      if (!server) onRefused?.();
+      else if (Object.keys(server.fields).length) focusFirstInvalid();
     } finally {
       setBusy(false);
     }
@@ -109,7 +136,7 @@ export function UnitDialog({
 
   return (
     <FormDialog isOpen title={title} onCancel={onCancel}>
-      <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
+      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {mode.kind === 'move' && (
           <p className={styles.note}>
             The units beneath it move with it. Unit and division scope follow the structure, and so do modules limited to
@@ -163,8 +190,8 @@ export function UnitDialog({
             isRequired
             description={
               mode.kind === 'move'
-                ? mode.unit.parentId
-                  ? `Now under ${unitPath(units, mode.unit.parentId)}.`
+                ? base?.parentId
+                  ? `Now under ${unitPath(units, base.parentId)}.`
                   : 'Now at the top of the structure.'
                 : 'Inactive units cannot take new units beneath them.'
             }
@@ -182,6 +209,15 @@ export function UnitDialog({
           </StatusMessage>
         )}
         {other !== undefined && <ProblemMessage error={other} action="Could not save the unit" />}
+        {stale && (
+          <StatusMessage
+            kind="warning"
+            title="Someone else changed this unit meanwhile"
+            actions={<Button onPress={showNewest}>Show the newest version</Button>}
+          >
+            <p>Saving what is on screen is refused. Show the newest version, then make your change again.</p>
+          </StatusMessage>
+        )}
         <div className={styles.dialogActions}>
           <Button onPress={onCancel}>Cancel</Button>
           <Button type="submit" variant="primary" isPending={busy}>

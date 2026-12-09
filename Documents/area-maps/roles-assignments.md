@@ -4,7 +4,7 @@
 
 ## What it covers
 
-- **Roadmap 1.3R** (role editor, units and shifts, personnel assignments, scopes, the access picker): `Documents/specs/1.3R-role-editor-and-units.md`. Its `## Progress` ticks PR 1 only (the specification): PRs 2 to 10 are unbuilt packets.
+- **Roadmap 1.3R** (role editor, units and shifts, personnel assignments, scopes, the access picker): `Documents/specs/1.3R-role-editor-and-units.md`. Its `## Progress` ticks PR 1 (the specification); PR 2a (the units and shifts screens) is built, PR 2b and PRs 3 to 10 are unbuilt packets.
 - **Under it, 1.3** (`Documents/specs/1.3-permissions-remaining.md`): built up to PR 6 (modules, structure, restrictions, scopes, thirteen default roles); PR 7 is not.
 - **Today:** default roles only, grants and scopes editable per agency; units, shifts and dated unit assignments have routes, and units and shifts React screens (1.3R PR 2a; personnel and modules in 2b); a user's roles are standing Identity roles, held in every agency they belong to, set on a Blazor page outside MediatR.
 - Background: the `agency-structure-and-permissions` skill (`references/authority-records-today.md`).
@@ -90,6 +90,7 @@ Under `Modules.Records.UI/`:
 - `Infrastructure.IntegrationTests/Identity/`: `AgencyRolePermissionsTests`, `UserRecordAccessTests`, `CaseAssigneeDirectoryTests`, `AccountAuditTests`.
 - `Infrastructure.IntegrationTests/Organization/`: `OrgUnitCommandsTests`, `ShiftCommandsTests`, `AssignmentCommandsTests`, `UserOrganizationTests`, `ModuleUnitLimitTests`, the scope tests. Data steps: `Postgres/DefaultRoleSetStepsTests.cs`.
 - `Modules.Records.UI.Tests/`: `Account/UserRoleAssignmentTests.cs`, `Account/UserRoleWriteCoverageTests.cs`, `Api/RoleApiTests.cs`, `Api/OrganizationApiTests.cs`, `Api/ModuleApiTests.cs`.
+- `web/src/features/admin/` (Vitest): `UnitsScreen.test.tsx`, `ShiftsScreen.test.tsx`, `UnitScopeReadiness.test.tsx`, `unitTree.test.ts`, `structureForms.test.ts`, `dates.test.ts`; `web/src/layout/areas.test.tsx` (`requireAnyOf`) and `navigation.test.ts`. Playwright: `web/e2e/admin-structure.spec.ts`.
 
 ## Shared files
 

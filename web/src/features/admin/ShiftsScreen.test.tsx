@@ -128,6 +128,46 @@ describe('the shifts screen', () => {
     expect(ends).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('offers the newest version after a refusal for a shift changed meanwhile, and saves from it', async () => {
+    const meanwhile = 'Someone else changed this shift at the same time. Reload the shifts and try again.';
+    mock.update
+      .mockRejectedValueOnce(new ApiProblem(422, { title: 'Refused', status: 422, code: 'refused', detail: meanwhile }))
+      .mockResolvedValueOnce({ version: 5 });
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Change Nights' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change "Nights"' });
+    // Someone else moves the end to 05:00 (version 4) while this dialog is open.
+    mock.list.mockResolvedValue([shift('s2', 'Nights', '22:00:00', '05:00:00', { version: 4 })]);
+    const ends = within(dialog).getByRole('textbox', { name: /^Ends at/ });
+    await u.clear(ends);
+    await u.type(ends, '07:00');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(meanwhile)).toBeInTheDocument();
+    // Saving again would send the same version and be refused again: the dialog offers the newest one instead.
+    await u.click(await within(dialog).findByRole('button', { name: 'Show the newest version' }));
+    expect(ends).toHaveValue('05:00');
+    expect(within(dialog).getByRole('textbox', { name: /^Name/ })).toHaveFocus();
+    expect(within(dialog).queryByText(meanwhile)).toBeNull();
+    await u.clear(ends);
+    await u.type(ends, '07:00');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.update).toHaveBeenLastCalledWith('s2', { name: 'Nights', startsAt: '22:00', endsAt: '07:00', expectedVersion: 4 }),
+    );
+  });
+
+  it('moves the focus to the first field in error when the times are refused before sending', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'New shift' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New shift' });
+    await u.type(within(dialog).getByRole('textbox', { name: /^Name/ }), 'Swing');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Starts at/ })).toHaveFocus());
+    expect(mock.create).not.toHaveBeenCalled();
+  });
+
   it('shows the refusal to deactivate a shift people are assigned to as the server words it', async () => {
     mock.deactivate.mockRejectedValue(
       new ApiProblem(422, { title: 'Refused', status: 422, code: 'shift.assigned', detail: 'End or cancel the assignments on this shift first.' }),

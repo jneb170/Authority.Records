@@ -2,7 +2,7 @@
 // ends before it starts crossing midnight; add, change, deactivate (refused while people are assigned to it) and reactivate.
 // For holders of admin.org; the route already answers "Page not found" to anyone else. A change sends the version the
 // list returned (`expectedVersion`). The server is the authority on every rule and words every refusal.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Moon, Pencil, Plus, Power, PowerOff } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
@@ -34,6 +34,7 @@ import {
   type FieldErrors,
   type ShiftValues,
 } from './structureForms';
+import { useFocusFirstInvalid } from './useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 /** "07:00 to 15:00", or "22:00 to 06:00 the next day". */
@@ -137,6 +138,7 @@ export function ShiftsScreen() {
       {editing !== null && (
         <ShiftDialog
           shift={editing === 'new' ? undefined : editing}
+          latest={editing === 'new' ? undefined : data?.find((s) => s.id === editing.id)}
           onCancel={() => setEditing(null)}
           onRefused={() => void refresh()}
           onSaved={async (name) => {
@@ -155,16 +157,26 @@ const serverFields: Record<string, keyof ShiftValues> = { name: 'name', startsAt
 
 function ShiftDialog({
   shift,
+  latest: listed,
   onCancel,
   onSaved,
   onRefused,
 }: {
   shift: Shift | undefined;
+  /** The shift as the list now holds it: read again after a refusal, so a shift changed meanwhile shows here. */
+  latest: Shift | undefined;
   onCancel: () => void;
   onSaved: (name: string) => Promise<void>;
   onRefused: () => void;
 }) {
+  // The version the form began from: every save sends it, so a shift changed meanwhile is refused until the user takes
+  // the newest version, never overwritten with what they typed.
+  const [base, setBase] = useState(shift);
+  const latest = base && (listed ?? base);
+  const stale = base !== undefined && latest !== undefined && latest.version !== base.version;
   const [values, setValues] = useState<ShiftValues>(() => shiftValues(shift));
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(formRef);
   const [errors, setErrors] = useState<FieldErrors<keyof ShiftValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -177,25 +189,39 @@ function ShiftDialog({
     if (busy) return;
     const found = checkShift(values);
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      focusFirstInvalid();
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     try {
-      await (shift ? updateShift(shift.id, toUpdateShift(values, shift)) : createShift(toCreateShift(values)));
+      await (base ? updateShift(base.id, toUpdateShift(values, base)) : createShift(toCreateShift(values)));
       await onSaved(values.name.trim());
     } catch (err) {
       setProblem(err);
-      if (!serverErrors(err, serverFields)) onRefused();
+      const server = serverErrors(err, serverFields);
+      if (!server) onRefused();
+      else if (Object.keys(server.fields).length) focusFirstInvalid();
     } finally {
       setBusy(false);
     }
+  };
+  const showNewest = () => {
+    if (!latest) return;
+    setBase(latest);
+    setValues(shiftValues(latest));
+    setErrors({});
+    setProblem(undefined);
+    // The button goes with the notice: the first field takes the focus, to start again.
+    formRef.current?.querySelector<HTMLElement>('input')?.focus();
   };
   const other = problem !== undefined && !server ? problem : undefined;
   const overnight = crossesMidnight(values.startsAt, values.endsAt);
 
   return (
     <FormDialog isOpen title={shift ? `Change "${shift.name}"` : 'New shift'} onCancel={onCancel}>
-      <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
+      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <TextField
           label="Name"
           isRequired
@@ -239,6 +265,15 @@ function ShiftDialog({
           </StatusMessage>
         )}
         {other !== undefined && <ProblemMessage error={other} action="Could not save the shift" />}
+        {stale && (
+          <StatusMessage
+            kind="warning"
+            title="Someone else changed this shift meanwhile"
+            actions={<Button onPress={showNewest}>Show the newest version</Button>}
+          >
+            <p>Saving what is on screen is refused. Show the newest version, then make your change again.</p>
+          </StatusMessage>
+        )}
         <div className={styles.dialogActions}>
           <Button onPress={onCancel}>Cancel</Button>
           <Button type="submit" variant="primary" isPending={busy}>
