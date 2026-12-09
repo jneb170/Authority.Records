@@ -183,7 +183,7 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (PR A0, `claude/classic-a0`): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
+| ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (#651): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
 | A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |

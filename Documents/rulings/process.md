@@ -81,7 +81,7 @@ Source: #647 (the attack on the classic retirement plan, `Documents/classic-reti
 - Exceptional clearance is ported to the React close forms (B17) before `CaseDetails` is removed (owner question 3).
   Carried out in: the plan's rows A2 and B17.
 - `scripts/demo-browser/check-deploy.js` keeps one classic step until the last classic page is removed (owner
-  question 4). Carried out in: classic A0 (`claude/classic-a0`): the check's classic incident step, the PR that
+  question 4). Carried out in: classic A0 (#651): the check's classic incident step, the PR that
   removes the page it opens repoints it, and C2 deletes it.
 - Bookmarks of the nested create forms land on the incident, not on a new arrest or citation form (owner question 5).
   Carried out in: `Documents/build-packets/classic-A1.md` (the redirect table).
