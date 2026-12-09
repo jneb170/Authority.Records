@@ -1,7 +1,6 @@
 using FluentValidation;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Validators;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
@@ -37,17 +36,6 @@ public sealed class AgencyFutureDateValidationTests
         IValidator<CreateArrestCommand> sut = new CreateArrestCommandValidator(TestAgencyClocks.Central(NowUtc));
 
         var result = await sut.ValidateAsync(new CreateArrestCommand(Guid.NewGuid(), arrestedAt, []));
-
-        Assert.Equal(valid, result.IsValid);
-    }
-
-    [Theory]
-    [MemberData(nameof(Cases))]
-    public async Task UpdateArrestDetails_ComparesWithAgencyClock(DateTime arrestedAt, bool valid)
-    {
-        IValidator<UpdateArrestDetailsCommand> sut = new UpdateArrestDetailsCommandValidator(TestAgencyClocks.Central(NowUtc));
-
-        var result = await sut.ValidateAsync(new UpdateArrestDetailsCommand(Guid.NewGuid(), Guid.NewGuid(), arrestedAt, null));
 
         Assert.Equal(valid, result.IsValid);
     }

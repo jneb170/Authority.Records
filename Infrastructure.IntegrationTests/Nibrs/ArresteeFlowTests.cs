@@ -1,3 +1,4 @@
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -7,7 +8,6 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -208,7 +208,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var incidentId = await RobberyAsync();
         var person = await CreateNameAsync("Diaz", "Rosa", Dob);
         var arrestId = await ArrestAsync(person, "AR-26-001", open: false, incidentId);
-        await Send(new UpdateArrestDetailsCommand(arrestId, person, ArrestedAt, onView, "AR-26-001"));
+        await Send(new SaveArrestPageCommand(arrestId, person, ArrestedAt, onView, "AR-26-001"));
 
         await Send(new UpdateArrestNibrsCommand(arrestId, new NibrsArresteeDetails { ArrestOffenseCode = "120" }));
 
@@ -229,7 +229,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         await Send(new UpdateArrestNibrsCommand(arrestId, new NibrsArresteeDetails { ArrestOffenseCode = "120" }));
 
         var second = await CreateNameAsync("Evans", "Tom", new DateTime(2000, 1, 1));
-        await Send(new UpdateArrestDetailsCommand(arrestId, second, ArrestedAt, null, "AR-26-001"));
+        await Send(new SaveArrestPageCommand(arrestId, second, ArrestedAt, null, "AR-26-001"));
 
         await using var db = CreateDb();
         Assert.Equal("26", (await db.Arrests.SingleAsync(a => a.Id == arrestId)).NibrsAge);
@@ -540,7 +540,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(first, "AR-26-001", open: false, incidentId);
         await Send(new UpdateArrestNibrsCommand(arrestId, new NibrsArresteeDetails { ArrestOffenseCode = "120", Age = "40" }));
 
-        await Send(new UpdateArrestDetailsCommand(arrestId, await CreateNameAsync("Evans", "Tom", new DateTime(2000, 1, 1)), ArrestedAt, null, "AR-26-001"));
+        await Send(new SaveArrestPageCommand(arrestId, await CreateNameAsync("Evans", "Tom", new DateTime(2000, 1, 1)), ArrestedAt, null, "AR-26-001"));
 
         await using var db = CreateDb();
         Assert.Equal("40", (await db.Arrests.SingleAsync(a => a.Id == arrestId)).NibrsAge);

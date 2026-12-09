@@ -8,7 +8,6 @@ using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
-using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
@@ -283,9 +282,9 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
 
         // The details save choosing the other report as the primary one (a report they cannot read is not found there
         // either), then the first report unlinked.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateArrestDetailsCommand(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
             arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: hidden.Id)));
-        await Send(new UpdateArrestDetailsCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
+        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
             PrimaryIncidentId: other.Id));
         Assert.Equal(other.Id, (await Send(new GetArrestByIdQuery(arrestId)))!.PrimaryIncidentId);
         await Send(new UnlinkArrestFromIncidentCommand(arrestId, report.Id));

@@ -379,7 +379,7 @@ Queries/
     GetArrestByIdHandler.cs
 ```
 
-**Arrest commands:** `CreateArrest`, `OpenArrest`, `CloseArrest`, `FinalizeArrest`, `ArchiveArrest`, `UpdateArrestDetails`, `SaveArrestPage`, `LinkArrestToIncident`, `UnlinkArrestFromIncident`, `SoftDeleteArrest`, `RestoreArrest`, and the lock commands `AcquireArrestLock`, `RenewArrestLock`, `ReleaseArrestLock`, `TakeOverArrestLock`
+**Arrest commands:** `CreateArrest`, `OpenArrest`, `CloseArrest`, `FinalizeArrest`, `ArchiveArrest`, `SaveArrestPage`, `LinkArrestToIncident`, `UnlinkArrestFromIncident`, `SoftDeleteArrest`, `RestoreArrest`, and the lock commands `AcquireArrestLock`, `RenewArrestLock`, `ReleaseArrestLock`, `TakeOverArrestLock`
 
 **Incident commands:** `CreateIncident`, `OpenIncident`, `CloseIncident`, `ArchiveIncident`, `ReopenIncident`, `VoidIncident`, `UpdateIncidentDetails`, `SaveIncidentPage`, `SoftDeleteIncident`, `RestoreIncident`, and the lock commands `AcquireIncidentLock`, `RenewIncidentLock`, `ReleaseIncidentLock`, `TakeOverIncidentLock`
 
