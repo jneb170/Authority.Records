@@ -52,9 +52,7 @@ function show() {
 
 beforeEach(() => {
   mock.permissions = ['admin.picklists'];
-  mock.list
-    .mockReset()
-    .mockResolvedValue([template(), template({ id: 't2', name: 'General', offenseCodes: [], isActive: false })]);
+  mock.list.mockReset().mockResolvedValue([template(), template({ id: 't2', name: 'General', offenseCodes: [], isActive: false })]);
   mock.create.mockReset().mockResolvedValue(template());
   mock.update.mockReset().mockResolvedValue(template());
   mock.active.mockReset().mockResolvedValue(template());
@@ -91,9 +89,7 @@ describe('the narrative templates screen', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /^Offense codes/ }), '13a, 13B\n13a');
     await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Account:');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: ['13A', '13B'], text: 'Account:' }),
-    );
+    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: ['13A', '13B'], text: 'Account:' }));
     expect(await screen.findByText('"Assault" is saved.')).toBeInTheDocument();
   });
 
