@@ -59,7 +59,7 @@ File name: `<item>-pr<N>.md` (for example `1.15-pr4.md`, `1.11-pr3a.md`). Under 
 - `path/File.cs:40-75` (`Member`): what changes
 
 ## Owner rulings
-- <ruling, with its source: the specification's owner-decision section or the wrap-up's dated section>
+- <ruling, with its source: the specification's owner-decision section, the item's file in `Documents/rulings/`, or the wrap-up's dated section (before 9 December 2026 14:30 UTC)>
 
 ## Tests
 - <test project>: `path/NewTests.cs` (new), modelled on `path/ExistingTests.cs`; the cases to cover
