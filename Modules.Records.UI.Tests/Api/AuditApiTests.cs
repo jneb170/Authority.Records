@@ -71,6 +71,104 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Contains("already acknowledged", again.GetProperty("errors").GetProperty("AlertId")[0].GetString());
     }
 
+    /// <summary>Test arrangement: seals every row written so far into its chain, as the sealer's service would.</summary>
+    private async Task SealAsync()
+    {
+        var sealer = host.Services.GetRequiredService<AuditChainSealer>();
+        for (var batch = 0; batch < 100 && await sealer.SealBatchAsync(CancellationToken.None) > 0; batch++)
+        {
+        }
+    }
+
+    /// <summary>Test arrangement: the scheduled run over every chain, which gives each the trusted progress an on-demand run starts from.</summary>
+    private async Task VerifyEveryChainAsync()
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AuditChainVerifier>().VerifyAsync(forceFull: true, CancellationToken.None);
+    }
+
+    /// <summary>Test arrangement: alters by hand the newest status read <paramref name="userId"/> made, in the records database.</summary>
+    private async Task AlterNewestStatusReadAsync(Guid userId)
+    {
+        var connectionString = host.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["ConnectionStrings:SqliteAppConnection"];
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE AuditTrailEntries SET UserDisplayName = 'Someone else'
+            WHERE Id = (SELECT Id FROM AuditTrailEntries
+                        WHERE upper(UserId) = upper($user) AND RequestName = 'GetAuditStatusQuery'
+                        ORDER BY OccurredOnUtc DESC LIMIT 1)
+            """;
+        command.Parameters.AddWithValue("$user", userId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    [Fact]
+    public async Task ABreakFoundByAVerification_IsShownToEachReaderAsAllowed_AndAcknowledgedThroughItsAlert()
+    {
+        var agency = Guid.NewGuid();
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var adminClient = await host.SignedInAsync(admin);
+        using var commandClient = await host.SignedInAsync(command);
+
+        // Entries in the agency's access log, sealed and verified; then more, sealed, one of which is altered by hand.
+        await StatusAsync(commandClient);
+        await SealAsync();
+        await VerifyEveryChainAsync();
+        await StatusAsync(commandClient);
+        await StatusAsync(commandClient);
+        await SealAsync();
+        await AlterNewestStatusReadAsync(command.UserId);
+
+        var verified = await (await commandClient.PostAsync("/api/v1/audit/verifications")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(verified.GetProperty("verified").GetBoolean(), verified.GetRawText());
+
+        // Command (audit.read alone): the break and its alert are there; what was found is not.
+        var forCommand = await StatusAsync(commandClient);
+        Assert.False(forCommand.GetProperty("healthy").GetBoolean());
+        var log = Assert.Single(forCommand.GetProperty("logs").EnumerateArray());
+        Assert.Equal($"access:{ApiTestHost.JurisdictionId}:{agency}", log.GetProperty("chainId").GetString());
+        var found = Assert.Single(log.GetProperty("openBreaks").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("detail").ValueKind);
+        var breakId = found.GetProperty("id").GetGuid();
+        var alert = forCommand.GetProperty("alerts").EnumerateArray()
+            .Single(a => a.GetProperty("breakId").ValueKind == JsonValueKind.String && a.GetProperty("breakId").GetGuid() == breakId);
+        Assert.Equal(AuditAlertKinds.Break, alert.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, alert.GetProperty("detail").ValueKind);
+        var alertId = alert.GetProperty("id").GetGuid();
+
+        // The audit manager sees what was found.
+        var forAdmin = await StatusAsync(adminClient);
+        Assert.NotEqual(JsonValueKind.Null,
+            Assert.Single(Assert.Single(forAdmin.GetProperty("logs").EnumerateArray()).GetProperty("openBreaks").EnumerateArray())
+                .GetProperty("detail").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, AlertIn(forAdmin, alertId)!.Value.GetProperty("detail").ValueKind);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsync(Acknowledgements(alertId), new { reason = GoodReason })).StatusCode);
+
+        // Acknowledged: the break is reported as such, the alert gone; who and why only for the audit manager.
+        var after = await StatusAsync(adminClient);
+        Assert.Null(AlertIn(after, alertId));
+        var adminLog = Assert.Single(after.GetProperty("logs").EnumerateArray());
+        Assert.Empty(adminLog.GetProperty("openBreaks").EnumerateArray());
+        var acknowledged = Assert.Single(adminLog.GetProperty("acknowledgedBreaks").EnumerateArray());
+        Assert.Equal(breakId, acknowledged.GetProperty("id").GetGuid());
+        Assert.Equal(GoodReason, acknowledged.GetProperty("acknowledgedReason").GetString());
+        Assert.Equal(admin.UserId, acknowledged.GetProperty("acknowledgedByUserId").GetGuid());
+        Assert.True(adminLog.GetProperty("healthy").GetBoolean());
+
+        var commandRaw = await (await commandClient.GetAsync("/api/v1/audit/status")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain(GoodReason, commandRaw);
+        Assert.DoesNotContain(admin.UserId.ToString(), commandRaw);
+        var seenByCommand = Assert.Single(Assert.Single(JsonDocument.Parse(commandRaw).RootElement.GetProperty("logs").EnumerateArray())
+            .GetProperty("acknowledgedBreaks").EnumerateArray());
+        Assert.NotEqual(JsonValueKind.Null, seenByCommand.GetProperty("acknowledgedUtc").ValueKind);
+        Assert.Equal(JsonValueKind.Null, seenByCommand.GetProperty("acknowledgedReason").ValueKind);
+        Assert.Equal(JsonValueKind.Null, seenByCommand.GetProperty("acknowledgedByUserId").ValueKind);
+    }
+
     [Fact]
     public async Task AReaderWithoutAuditManage_IsToldTheAlertIsThere_NotWhatWasFound_AndCannotAcknowledgeIt()
     {
@@ -190,6 +288,8 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, withSsn.StatusCode);
         Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
         Assert.Equal(0, await host.AuditRowsContainingAsync("078051120"));
+        // The reason is kept, in the acknowledgement's own entry, with the number as its token.
+        Assert.True(await host.AuditRowsContainingAsync("Called the subject, SSN [SSN") >= 1);
     }
 
     [Fact]

@@ -26,9 +26,11 @@ namespace Modules.Records.UI.Api;
 /// logs, the integrity records, the audit trail as a whole) are shown only as healthy or not, their alerts Super's to see
 /// and acknowledge, which no route here does.</para>
 /// <para><b>Errors.</b> A caller without the permission is a 403 before anything is read. An alert that is not there, is
-/// another agency's, or is on a shared log is a 404 that does not tell them apart. A reason out of bounds, an alert already
-/// acknowledged or one whose break's record does not check out is a 400. A call whose audit row cannot be written is a 503
-/// <c>audit-unavailable</c>, and nothing is acknowledged or changed.</para>
+/// another agency's, is on a shared log, or whose record does not check out (Super's to close) is a 404 that does not tell
+/// them apart. A reason out of bounds, an alert already acknowledged or one whose break's record does not check out is a 400.
+/// A read (the status, the settings) whose audit row cannot be written is a 503 <c>audit-unavailable</c> and shows nothing;
+/// so is an acknowledgement whose own entry cannot be written, and nothing is acknowledged. A verification and a settings
+/// change are commands, as the pipeline classifies them: their row failing is logged, and they answer as they would.</para>
 /// <para><b>Contracts.</b> The bodies live here, as the other areas added since 1.18 keep theirs. The reason travels only in a
 /// body, and the audit trail keeps it with any identifier typed into it replaced by its token.</para>
 /// </remarks>
@@ -66,25 +68,28 @@ public static class AuditApiEndpoints
                 + "checking every entry before and after it and reports it as acknowledged, and retention may remove the entries "
                 + "after it once they are past the cutoff; the break's record and its BreakDetected entry stay. An alert already "
                 + "acknowledged, or whose break's record does not check out, is a 400 under errors.AlertId. An alert that is not "
-                + "there, is another agency's or is on a log the agency shares is a 404. The acknowledgement is written to the audit "
+                + "there, is another agency's, is on a log the agency shares, or whose own record does not check out (recordAltered "
+                + "in the status: only Super may close it) is a 404. The acknowledgement is written to the audit "
                 + "log first: when it cannot be, the call is a 503 audit-unavailable and nothing is acknowledged.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))
             .WithSummary("The agency's audit settings, each with its range or choices, its default, the stored value and the value used")
             .WithDescription("Needs audit.manage: whether removing entries is suspended would tell someone being looked into that "
-                + "they are. effective holds the values the application uses; settings describes each as the agency settings view "
+                + "they are. effective holds the values saved, which the application uses, except that retention applies a shorter "
+                + "accessRetentionDays, or the end of a hold, only 30 days after it is saved; settings describes each as the agency settings view "
                 + "does (kind, minimum, maximum, allowedValues, legalBasis, defaultValue, storedValue, effectiveValue, changedAtUtc). "
                 + "These settings are changed only through PUT /audit/settings, never through /configuration/settings or an "
                 + "import. Audited as an audit read.");
 
         audit.MapPut("/settings", SetSettingsAsync)
-            .WithSummary("Change the agency's audit settings; answers the values used from then on")
+            .WithSummary("Change the agency's audit settings; answers the values saved")
             .WithDescription("Needs audit.manage. A field left out or null is kept as it is; at least one must be given "
                 + "(errors.Settings). accessRetentionDays is a whole number of days from "
                 + $"{ConfigurationKeys.MinAuditAccessRetentionDays} (one year, the CJIS minimum) to "
                 + $"{ConfigurationKeys.MaxAuditAccessRetentionDays} (errors.AccessRetentionDays); a longer period applies at once, "
                 + "a shorter one at least 30 days after it is "
-                + "saved. purgeSuspended keeps every access entry while true. recordReferenceReads also records successful "
+                + "saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). "
+                + "recordReferenceReads also records successful "
                 + "reference reads. Each change is recorded in the audit log, shown only to audit managers.");
 
         return audit;
