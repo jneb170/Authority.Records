@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Test runs are short and mostly cold code: the instrumented tier that profile-guided optimisation adds
+         costs more than it gives back (about a fifth of the UI tests' time). Test projects only. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>

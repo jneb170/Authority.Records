@@ -500,8 +500,9 @@ of 10 to 500 characters, which is recorded first (an `AlertAcknowledged` `Integr
 an agency's audit managers (`audit.manage`) acknowledge the alerts on their own access log, Super (`super.audit-manage`)
 those on the shared logs and on the audit trail as a whole. Acknowledging a break's alert records the break as a known
 exception (retention above). The requests exist from PR 5e (`AcknowledgeAuditAlertCommand`, `GetAuditStatusQuery`,
-`VerifyAuditIntegrityCommand`); the Logs page's integrity panel and `/api/v1/audit` that send them come with PR 6, so until
-then no screen acknowledges an alert, and each stays open (and in the log) once raised. A gap (missing rows, a deleted tail
+`VerifyAuditIntegrityCommand`), sent by `/api/v1/audit` (PR 6a) and by the Logs page's integrity panel (PR 6c: "Acknowledge"
+with the reason, for `audit.manage`; on `/super/logs` for Super), and every classic (Blazor) page shows audit readers a
+banner while alerts are open, Super's on its `/super` pages (read at most every five minutes, each read an audit-read row). A gap (missing rows, a deleted tail
 or chain) is acknowledged only as far as it reached when recorded: entries deleted next to it later are a new break, with
 its own alert; a break at an entry is acknowledged with the entry as it was, and the entry changed afterwards reopens it
 (a critical line, a `BreakDetected` row saying it "is open again", a new alert). A rollback to the image from before 1.4

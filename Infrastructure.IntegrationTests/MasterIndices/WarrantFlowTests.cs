@@ -481,7 +481,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
     {
         await using var db = CreateDb();
         var arrest = new ArrestFactory().Create(JurisdictionId, agencyId ?? AgencyA, nameId, DateTime.UtcNow.AddHours(-3),
-            "AR-" + Random.Shared.Next(100000, 999999));
+            NextIncidentNumber("AR-"));
         if (finalized)
             arrest.Finalize();
         db.Arrests.Add(arrest);

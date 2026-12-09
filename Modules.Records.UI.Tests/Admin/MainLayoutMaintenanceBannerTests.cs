@@ -6,8 +6,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditStatus;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
@@ -16,11 +18,15 @@ using Modules.Records.UI.Tests.Printing;
 
 namespace Modules.Records.UI.Tests.Admin;
 
-/// <summary>The classic shell mounts the maintenance banner (roadmap 2.9) for a signed-in user, and only then.</summary>
+/// <summary>
+/// The classic shell mounts the maintenance banner (roadmap 2.9) for a signed-in user, and only then; and the audit alert
+/// banner (roadmap 1.4 PR 6c) for those who may read the Logs page, and only then.
+/// </summary>
 public sealed class MainLayoutMaintenanceBannerTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
     private readonly BunitContext _context = new();
+    private readonly NoticeSender _sender = new();
 
     public MainLayoutMaintenanceBannerTests()
     {
@@ -33,7 +39,9 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         _context.Services.AddSingleton<IAgencyStateService>(new FakeStateService());
         _context.Services.AddSingleton<ICurrentUserContext>(new FakeUser());
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
-        _context.Services.AddSingleton<ISender>(new NoticeSender());
+        _context.Services.AddSingleton<ISender>(_sender);
+        _context.Services.AddScoped<IAdminService, AdminService>();
+        _context.Services.AddScoped<AuditStatusState>();
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
             new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Los_Angeles", [ConfigurationKeys.TimeDisplayFormat] = "12h" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
@@ -63,12 +71,65 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         Assert.Empty(RenderLayout().FindAll(".maintenance-banner"));
     }
 
+    [Fact]
+    public void An_audit_reader_sees_the_audit_alert_banner_beside_the_page()
+    {
+        _context.AddAuthorization().SetAuthorized("auditor").SetPolicies(Permissions.AuditRead);
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("1 open alert.", layout.Find(".audit-alert-banner").TextContent));
+        Assert.Equal("/admin/logs", layout.Find(".audit-alert-banner a").GetAttribute("href"));
+        Assert.Contains("page body", layout.Markup);
+    }
+
+    [Fact]
+    public void Super_sees_its_own_audit_alert_banner_on_its_pages()
+    {
+        _context.AddAuthorization().SetAuthorized("super").SetRoles(RoleNames.Super).SetPolicies(Permissions.SuperAuditRead);
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/super/logs");
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("1 open alert.", layout.Find(".audit-alert-banner").TextContent));
+        Assert.Equal("/super/logs", layout.Find(".audit-alert-banner a").GetAttribute("href"));
+        Assert.Equal(1, _sender.SuperStatusReads);
+        Assert.Equal(0, _sender.StatusReads);
+    }
+
+    [Fact]
+    public void A_user_without_audit_read_sees_no_audit_alert_banner_and_no_status_is_read()
+    {
+        _context.AddAuthorization().SetAuthorized("officer");
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.NotEmpty(layout.FindAll(".maintenance-banner")));
+        Assert.Empty(layout.FindAll(".audit-alert-banner"));
+        Assert.Equal(0, _sender.StatusReads);
+    }
+
     private sealed class NoticeSender : ISender
     {
+        public int StatusReads { get; private set; }
+        public int SuperStatusReads { get; private set; }
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
-            => request is GetMaintenanceNoticeQuery
+        {
+            if (request is GetSuperAuditStatusQuery)
+            {
+                SuperStatusReads++;
+                return Task.FromResult((TResponse)(object)AuditStatuses.Status(AuditStatuses.Alert()));
+            }
+            if (request is GetAuditStatusQuery)
+            {
+                StatusReads++;
+                return Task.FromResult((TResponse)(object)AuditStatuses.Status(AuditStatuses.Alert()));
+            }
+            return request is GetMaintenanceNoticeQuery
                 ? Task.FromResult((TResponse)(object)new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 9, 7, 0, DateTimeKind.Utc)))
                 : throw new NotSupportedException();
+        }
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
         public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();

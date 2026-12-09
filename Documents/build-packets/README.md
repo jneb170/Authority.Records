@@ -17,6 +17,8 @@ specification disagree, the specification wins, and the packet is corrected in t
    index line below goes with it). A packet that covers several PRs (a split, or #134's three releases) is
    deleted by the last of them; the earlier parts strike their own lines in it.
 
+For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack").
+
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
 
@@ -93,7 +95,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.4 PR 6c, 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
+- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
@@ -157,7 +159,7 @@ Counts are packets whose "Files" list names the file.
 
 Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
-**audit** (1.4 PR 6c; 1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
+**audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
 **leftovers** (1.25, 1.9 PR 7, web-citations, #134). Two PRs with a records migration can still run side
 by side: the second to merge regenerates its migration (runbook, "Migrations", "Regenerating a migration").
@@ -187,14 +189,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
 - **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
   differ (the specification's open question 5).
-
-### 1.4 Complete audit
-
-Spec `Documents/specs/1.4-complete-audit.md`. PR 6b merged as #618 on 9 December. PR 6b2 was approved by the owner on 9 December and built in #622, which deleted its packet.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.4-pr6c](1.4-pr6c.md) | the Blazor viewer | M | Opus `xhigh` |  | nothing unmerged |
 
 ### 1.10N NIBRS property segment
 

@@ -150,7 +150,7 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
         var nameId = await CreateNameAsync("ADULT", "LEE" + Guid.NewGuid().ToString("N")[..5], DateTime.UtcNow.Date.AddYears(-40));
         var today = DateTime.UtcNow.Date;
         var number = await Send(new CreateArrestCommand(nameId, new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1),
-            [], "AR-" + Random.Shared.Next(100000, 999999)));
+            [], NextIncidentNumber("AR-")));
         Guid arrestId;
         await using (var db = CreateDb())
             arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();

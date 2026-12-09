@@ -332,6 +332,10 @@ The owner answered "All as recommended" on 9 December (about 05:01 UTC), recorde
 
 The owner answered "All as recommended" on 9 December (about 04:55 UTC), recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions"), on #619's question (1.10N PR 5a, merged): past three seized drugs, Segment 8's overflow is written in code order, as D7 writes Segment 3's two, so reordering the agency's drug list around an incident's chosen drugs no longer marks an accepted Texas report changed (built in 1.10N PR 5b, #624); and #619 merged with its round-3 nit fixes not reviewed again (accepted).
 
+## Owner decisions (9 December, about 07:15 UTC)
+
+No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions") by 1.4 PR 6c, on #622's (1.4 PR 6b2's) questions: (1) a refused lookup (past the limit or failing validation) keeps its token, as refusals keep their criteria; (2) the hourly lookup count stays in process memory for the single host, made durable before a second host; (3) the lookup needs no date range, added in a follow-up only if a lookup proves slow; (4) the setting's minimum stays 0 (lookup off); (5) #622 merged with its round-3 docs/help-text fixes unreviewed.
+
 ## Owner decisions (9 December, about 08:30 UTC)
 
 No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions"), on #624's questions (1.10N PR 5b, merged): T-825, T-842 and T-843 stay in segment Property, so a reader without `property.read` sees them reduced; T-825 is raised only where Segment 8 carries an entry of the pair, so a pair wholly in Segment 3 is error 306's alone; and #624 merged with its round-3 docs-only fixes unreviewed.
@@ -339,6 +343,12 @@ No reply in 15 minutes; taken as recommended under the owner's standing rule of 
 ## Owner decisions (9 December, about 09:30 UTC)
 
 No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.15-nibrs-submission.md` ("Owner decisions") and, for the DPS question, `Documents/specs/1.10N-nibrs-property-segment.md`, on #625's questions (1.15 PR 7, merged): a Texas 35A answered None listing X among drugs not seized stays held by T-841 (valid for the FBI, never sendable to DPS), asked of DPS with 1.10N open questions 3 and 5 before 1G.3; the D2 hold stays (property recovered after month M waits for a later file, else error 305), its cost added to the DPS question on D2 (open question 4); #625 merged with its round-3 test and documentation fixes unreviewed; and 1.15 PR 4 checks D20's "no recovery with a DE 17 in M" against already-accepted reports from their stored projection.
+
+## Owner decisions (9 December, about 11:35 UTC)
+
+The owner answered "Yes" on 9 December (about 11:35 UTC, 05:35 CST) in the session that built #621 (test time and false failures), taking its four questions as recommended: (1) "run the full suite once before pushing" stays, since `scripts/test-affected.py` selects by name; (2) `scripts/ci/test_test_affected.py` is added to the Python tests `deploy.yml` runs, as a follow-up on Sonnet 5.5 `medium` (done: the existing scripts/ci test step in the Build job); (3) the single 503 `audit-unavailable` in `PostgresQuerySweepTests` (an audit write past its fixed timeout on a loaded runner, `master`, 30 November) is left unless it recurs, and then the timeout becomes a host option (Opus 5.5 `xhigh`); (4) the about 40 single random record numbers left in the integration tests move to the harness's counter in a test-only follow-up on Sonnet 5.5 `medium`. Whether #621 merges with its two review rounds' fixes (02328a4, aaba8be) not reviewed again was not one of the four questions and is not ruled here.
+
+- Done: follow-up (4), the `Random.Shared` and incident-scope GUID record numbers in the integration tests moved to a counter (#629); the GUID-derived arrest, citation and warrant numbers in `Reports`, `CourtOrderRegister` and a few other files were left.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 

@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Test runs are short and mostly cold code: the instrumented tier that profile-guided optimisation adds
+         costs more than it gives back (about a fifth of the UI tests' time). Test projects only. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +27,11 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The integration tests' leak check, as the domain tests link it: one helper for asserting an identifier is absent. -->
+    <Compile Include="..\Infrastructure.IntegrationTests\TestInfrastructure\IdentifierLeakAssert.cs" Link="TestInfrastructure\IdentifierLeakAssert.cs" />
   </ItemGroup>
 
   <ItemGroup>

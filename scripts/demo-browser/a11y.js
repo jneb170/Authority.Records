@@ -89,6 +89,9 @@ const DEFAULT_PAGES = [
   // A fresh database has no nickname pairs until a person search runs, so load them to check the rows too.
   { route: '/admin/nicknames', admin: true, clicks: ['button:has-text("Add missing standard pairs")'], waitFor: 'button:has-text("Switch off")', as: 'with pairs' },
   { route: '/admin/logs', admin: true },
+  // Roadmap 1.4 PR 6c: an entry's detail, and the integrity panel's logs and audit settings (the admin holds audit.manage).
+  { route: '/admin/logs', admin: true, clicks: ['button:text-is("Details")'], waitFor: '.audit-log-detail', as: 'entry detail' },
+  { route: '/admin/logs', admin: true, clicks: ['summary:has-text("Logs")'], waitFor: '.audit-integrity-settings', as: 'integrity panel' },
   { route: '/admin/read-model-rebuild', admin: true },
   // Opening it does not sign out (roadmap 1.5, D23): the button's POST does.
   { route: '/account/logout', as: 'sign out', unthemed: true },

@@ -36,6 +36,7 @@ namespace Infrastructure.IntegrationTests.Review;
 /// </summary>
 public sealed partial class IncidentReviewFlowTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyA = Guid.NewGuid();
     private static readonly Guid AgencyB = Guid.NewGuid();
@@ -711,9 +712,9 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         return await db.Incidents.AsNoTracking().Where(i => i.Id == incidentId).Select(i => i.Status).SingleAsync();
     }
 
-    private static IncidentDetails Details(string description) => new()
+    private IncidentDetails Details(string description) => new()
     {
-        IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+        IncidentNum = _numbers.Next("26-"),
         LocalNum = "",
         Description = description,
         CFSNum = "",
