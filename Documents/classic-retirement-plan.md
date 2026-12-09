@@ -39,7 +39,7 @@ Sizes S/M/L are for the port, not the removal.
 | `IncidentRelationships` (`/incidents/{n}/relationships`) | Record graph | None; React links here (`IncidentScreen.tsx:888`) | IncidentRead | A11Y, RL | PORT-THEN-REMOVE (shared, see below) |
 | `ArrestList` (`/arrests`) | List | Full | ArrestRead; also ArrestWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `ArrestCreate` (`/arrests/create`, `/incidents/{i}/arrests/create`) | New arrest, optionally on an incident | Full (`ArrestCreateScreen`); incident-scoped form needs a redirect with its query string | ArrestWrite; also IncidentRead | A11Y, BASE, RL (`ArrestCreateScreen.tsx:424`) | REMOVE |
-| `ArrestDetails` (`/arrests/{n}`, `/incidents/{i}/arrests/{n}`) | Arrest editor under lock | Partial: re-copy the snapshot, mugshot add/remove (`ArrestScreen.tsx:4`). **Verify** `ArrestNibrsSection` (React test file mentions NIBRS) | ArrestRead; also ArrestWrite, ArrestDelete, IncidentRead | A11Y x2, SMOKE, BASE, `ArrestNibrsSectionTests` | PORT-THEN-REMOVE, M |
+| `ArrestDetails` (`/arrests/{n}`, `/incidents/{i}/arrests/{n}`) | Arrest editor under lock | Partial: re-copy the snapshot, mugshot add/remove (`ArrestScreen.tsx:4`), and the arrestee NIBRS section (`ArrestNibrsSection`, `ArrestDetails.razor:773`; no NIBRS code in `web/src/features/arrests/`, confirmed by review) | ArrestRead; also ArrestWrite, ArrestDelete, IncidentRead | A11Y x2, SMOKE, BASE, `ArrestNibrsSectionTests` | PORT-THEN-REMOVE, M (L with the NIBRS section) |
 | `ArrestRelationships` | Graph | None | ArrestRead | RL | PORT-THEN-REMOVE (shared) |
 | `CitationList` (`/citations`) | List | Full | CitationRead; also CitationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `CitationCreate` (`/citations/create`, `/incidents/{i}/citations/create`) | New citation, optionally on an incident | Full (`CitationCreateScreen`); `LinkedRecordsSections.tsx:223` still links the classic form | CitationWrite; also IncidentRead | A11Y, BASE, RL | REMOVE |
@@ -47,22 +47,22 @@ Sizes S/M/L are for the port, not the removal.
 | `CitationRelationships` | Graph | None | CitationRead | RL | PORT-THEN-REMOVE (shared) |
 | `CitationTexasPrint` (`/citations/{n}/texas-print`) | Printable Texas citation form (two sizes) | None; packet web-citations-pr8 queues it | CitationRead | `CitationDetails` Print button; `Pages/Citations/TexasCitationPdf.cshtml` and `Printing/CitationTexas*` stay | PORT-THEN-REMOVE, M |
 | `CaseList` (`/cases`) | Queues with counts, My tasks | Full (`CaseListScreen`) | CaseRead + IncidentRead; also CaseSupervise | A11Y, NAV, BASE | REMOVE |
-| `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Full by evidence: `CaseSteps` has Log activity, `CaseScreen` header says "read only" but is stale (**verify**); `/cases/by-incident/{n}` exists; one back-link (`CaseScreen.tsx:153`) | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | REMOVE (after the verify) |
+| `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Likely full: `CaseSteps` and `api.ts` have assign, status, close, screen, task, filing and Log activity; `CaseScreen` header says "read only" but is stale. **Verify** the clearance logic (`CaseDetails.razor:203,1449`) is in React; `/cases/by-incident/{n}` exists; a visible "Open in the classic view" link to delete (`CaseScreen.tsx:153`) | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | REMOVE (after the verify) |
 
 ### Names and locations
 
 | Page | What it does | React parity | Permissions | Depends on it | Disposition |
 |---|---|---|---|---|---|
-| `NameList` (`/names`) | Search | Partial: search by driver's licence number is classic (`NameListScreen.tsx:341,466`) | NameRead; also NameWrite | A11Y, SMOKE, NAV, BASE, RL | PORT-THEN-REMOVE, S |
+| `NameList` (`/names`) | Search | Partial: search by driver's licence number is classic (`NameListScreen.tsx:341,466`) | No page policy: bare `[Authorize]` from `_Imports.razor`; read is enforced in the requests (confirm where); also NameWrite | A11Y, SMOKE, NAV, BASE, RL | PORT-THEN-REMOVE, S |
 | `NameCreate` (`/names/create`) | New name, search before create | Full (`NameCreateScreen`, licence scan) | NameWrite | A11Y, BASE, `DriversLicenseScanPanelTests` | REMOVE |
-| `NameDetails` (`/names/{n}`) | Master name profile | Partial: profile items, merge history, links, relationships, print, photo add/make-primary/remove (`NameScreen.tsx:3-4`) | NameRead (page), NameWrite, NameDelete, NameMerge | A11Y x3, SMOKE, BASE, `ClassicNamePageAuditTests`, `NameProtectionOrdersTests`, `ActiveWarrantsLineTests` | PORT-THEN-REMOVE, L |
+| `NameDetails` (`/names/{n}`) | Master name profile | Partial: profile items, merge history, links, relationships, print, photo add/make-primary/remove (`NameScreen.tsx:3-4`) | No page policy (bare `[Authorize]`); inside: NameWrite, NameDelete, NameMerge | A11Y x3, SMOKE, BASE, `ClassicNamePageAuditTests`, `NameProtectionOrdersTests`, `ActiveWarrantsLineTests` | PORT-THEN-REMOVE, L |
 | `NameDuplicates` (`/names/duplicates`) | Possible-duplicate review | None; API exists (`NameIndexApiEndpoints`: `/names/duplicates`, dismiss, reopen, scan) | NameMerge | A11Y, NAV | PORT-THEN-REMOVE, M |
 | `NameMerge` (`/names/merge`) | Merge two names | None; API exists (`/names/merge-preview`, `/names/merge`, unmerge). React links it (`NameScreen.tsx:845`) | NameMerge | RL | PORT-THEN-REMOVE, M |
 | `NamePrint` (`/names/{n}/print`) | Printable name sheet | None; React links it (`NameScreen.tsx:838`) | NameRead + RecordsPrint | RL, `Printing/*` | PORT-THEN-REMOVE, M |
 | `NameRelationships` | Graph | None | no page policy (**verify**) | RL | PORT-THEN-REMOVE (shared) |
-| `LocationList` (`/locations`) | Search | Full | LocationRead; also LocationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
+| `LocationList` (`/locations`) | Search | Full | No page policy (bare `[Authorize]`; the list's `AuthorizeView` uses LocationRead); also LocationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `LocationCreate` (`/locations/create`) | New location | Full (`LocationNewScreen`) | LocationWrite | A11Y, BASE | REMOVE |
-| `LocationDetails` (`/locations/{n}`) | Location editor under lock | Full except the related-records link (`LocationScreen.tsx:4`) | no page policy (**verify**); also LocationWrite, LocationDelete | A11Y x2, SMOKE, BASE, RL (`nameCards.tsx:243`); packets 1.12-pr2, 3, 10 | REMOVE once the Relationships screen exists |
+| `LocationDetails` (`/locations/{n}`) | Location editor under lock | Full except the related-records link (`LocationScreen.tsx:347`); the screen also shows an unconditional "Open in the classic view" link (`:352-354`) to delete | no page policy (**verify**); also LocationWrite, LocationDelete | A11Y x2, SMOKE, BASE, RL (`nameCards.tsx:243`, `LocationScreen.tsx:347,352`); packets 1.12-pr2, 3, 10 | REMOVE once the Relationships screen exists |
 | `LocationRelationships` | Graph | None | no page policy (**verify**) | RL | PORT-THEN-REMOVE (shared) |
 
 **Relationships (five pages, 16 to 29 lines each, all wrappers of `RecordRelationshipsPanel`)** are one port: one React
@@ -104,11 +104,12 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
   `/app/incidents` first; it is a precondition of the first removal.
 - **`a11y.js` `DEFAULT_PAGES`** has about 50 classic entries (lines 66 to 95) and `smoke.js` 20. Each removal deletes the
   entry and checks the React equivalent exists in the `/app` block. Only `/account/*`, `/Account/Login` and the 404 stay.
+- **`web/src/layout/navigation.tsx`** has about 14 entries that point at classic routes (`/names/duplicates`, `/admin/picklists`, `charges`, `configurations`, `read-model-rebuild`, `agencies`, `users`, `roles`, `hotkeys`, `nicknames`, `name-index-settings`, `location-settings`, `logs`). Each port repoints its own entry to the React route.
 - **React links to classic URLs** (listed in the table under RL, plus `CaseScreen.tsx:153`, `AgencySetupScreen`, `SignInScreen`):
   each port removes its own link; the redirects cover the rest and the cleanup PR deletes the rest.
 - **Redirect table** needed: `/incidents/{n}` to `/app/incidents/by-number/{n}`, `/incidents/{n}/case` to
   `/app/cases/by-incident/{n}`, `/arrests/{n}`, `/citations/{n}` (and the nested `/incidents/{i}/arrests/{n}` forms) to
-  their `by-number`, `*/create` to `*/new` keeping `?autoModify=true` as `?modify=1`/`?edit=1`, `/admin/*` to `/app/admin/*`.
+  their `by-number`, `*/create` to `*/new` keeping `?autoModify=true` as the React parameter (arrests `?modify=1`, `arrests/routes.tsx:58`; incidents `?edit=1`, `incidents/routes.tsx:37`; verify citations, names, locations before A1), `/admin/*` to `/app/admin/*`.
   Names and locations need `by-number` routes first.
 - **bUnit and UI tests** (`Modules.Records.UI.Tests`, 20 files use bUnit): `Nibrs/*` (8: incident and arrest NIBRS panels),
   `Admin/*` (viewer, banner, configurations, roles), `Charges/*`, `Names/*` (4), `Authorization/Page*` tests,
@@ -185,7 +186,7 @@ bUnit test covered.
 | B8 | Names completion: `by-number` routes, profile items, merge history, links, photo management, licence search; removes `NameList`, `NameDetails` | 0 | L | Opus xhigh |
 | B9 | Name duplicates and merge; removes 2 pages | 0 | M | Opus xhigh (merge is destructive) |
 | B10 | Name print; removes `NamePrint` | 0 | S | Opus high |
-| B11 | Arrest details gaps (re-copy snapshot, mugshots); removes `ArrestDetails` | 0 | M | Opus high |
+| B11 | Arrest details gaps (re-copy snapshot, mugshots, arrestee NIBRS section); removes `ArrestDetails` | 0 | L | Opus xhigh (NIBRS) |
 | B12 | Audit log screens (`Admin/Logs`, `Super/Logs`) | 0 | M | Opus xhigh (audit) |
 | B13 | Super jurisdictions and admins | 0 | M | Opus xhigh |
 | B14 | Configurations (with print logo, transfer) | 0 | L | Opus high |
