@@ -310,6 +310,7 @@ public sealed class ReadToDecideCoverageTests
     [InlineData("var rows = from c in db.Cases join n in db.Names.ReadToDecide(access) on c.NameId equals n.Id into ns select new { c.Id, Names = ns.ToList() };", "rows")]
     [InlineData("var rows = from a in db.Arrests join s in db.ArrestNameSnapshots.ReadToDecide(access) on a.Id equals s.ArrestId into snapshots from s in snapshots.DefaultIfEmpty() select new { a.Id, Snapshot = s };", "rows")]
     [InlineData("var rows = await db.Names.ReadToDecide(access).Select(n => n.ToDto()).ToListAsync(ct);", "rows")]
+    [InlineData("var rows = new ReadOnlyCollection<Name>(await db.Names.ReadToDecide(access).ToListAsync(ct));", "whole")]
     public void The_scan_flags_a_read_that_leaves_its_statement_as_more_than_decision_values(string code, string kind)
     {
         var flag = Assert.Single(Reads(Code(code)).Select(Flag).OfType<string>());
@@ -338,6 +339,7 @@ public sealed class ReadToDecideCoverageTests
     [InlineData("var latest = await db.Names.ReadToDecide(access).GroupBy(n => n.MergedIntoNameId).Select(g => new { g.Key, Newest = g.Max(n => n.ModifiedAt), Ids = g.Select(n => n.Id).ToList() }).ToListAsync(ct);")]
     [InlineData("var rows = from a in db.Arrests join s in db.ArrestNameSnapshots.ReadToDecide(access) on a.Id equals s.ArrestId into snapshots from s in snapshots.DefaultIfEmpty() select new { a.Id, Born = s == null ? null : s.DateOfBirth };")]
     [InlineData("var names = await db.Names.ReadToDecide(access).Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => new KeyValuePair<string, DateTime?>(n.NameType, n.DateOfBirth), ct);")]
+    [InlineData("var ids = new ReadOnlyCollection<Guid>(await db.Names.ReadToDecide(access).Select(n => n.Id).ToListAsync(ct));")]
     public void The_scan_passes_a_read_reduced_to_decision_values(string code) =>
         Assert.Empty(Reads(Code(code)).Select(Flag).OfType<string>());
 
@@ -391,7 +393,8 @@ public sealed class ReadToDecideCoverageTests
     /// <summary>Named types a read's statement may build (exceptions too, by their suffix): collections, and values that hold no row.</summary>
     private static readonly HashSet<string> Unnamed = new(StringComparer.Ordinal)
     {
-        "Dictionary", "HashSet", "List", "SortedSet", "SortedDictionary", "Queue", "Stack", "KeyValuePair",
+        "Dictionary", "HashSet", "List", "SortedSet", "SortedDictionary", "SortedList", "Queue", "Stack", "KeyValuePair",
+        "ConcurrentDictionary", "ReadOnlyCollection", "ReadOnlyDictionary", "ObservableCollection", "Collection", "ValueTuple",
         "DateTime", "DateTimeOffset", "DateOnly", "TimeOnly", "TimeSpan", "Guid",
     };
 
