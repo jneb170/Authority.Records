@@ -849,7 +849,7 @@ screening questions, release, and Texas magistration and release-deadline timers
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Effort M · Value 4 · Status: desktop-first; #132 (closed) fixed labels and landmarks, shows lists as cards on phones, made the save bar sticky, and runs the accessibility crawl at desktop and phone width on every pull request · Depends on: builds on #132
+Effort M · Value 4 · Status: specified (`Documents/specs/1.23-field-usable-layout.md`, React app only, eight build PRs in `Documents/build-packets/`), not built: desktop-first; #132 (closed) fixed labels and landmarks, shows lists as cards on phones, made the save bar sticky on the classic pages, and runs the accessibility crawl at desktop and phone width on every pull request · Depends on: builds on #132
 
 Every entry screen usable on an in-car laptop or tablet: touch-sized controls, no
 horizontal scroll, fast keyboard paths kept. This is online-only; offline is 3.10 and
