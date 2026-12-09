@@ -92,25 +92,29 @@ async function checkVisitorFlow() {
       await first.waitFor({ timeout: 20000 }).catch(async () => {
         throw new Error(`no incident row showed${await reactProblem(t.page)}`);
       });
-      const headers = await t.page.getByRole('columnheader').allInnerTexts();
-      const idColumn = headers.findIndex((h) => h.trim() === 'ID');
+      // Text content, not innerText: the headers are upper-cased by CSS. A header carries its sort
+      // arrow, and a cell its phone-width label (hidden at this width), so both are matched loosely.
+      const headers = await t.page.getByRole('columnheader').allTextContents();
+      const idColumn = headers.findIndex((h) => /^ID\W*$/.test(h.trim()));
       if (idColumn < 0) throw new Error(`the list has no ID column (columns: ${headers.join(', ')})`);
       const cells = await first.getByRole('gridcell').or(first.getByRole('rowheader')).allInnerTexts();
       row = {
         href: await first.getAttribute('data-href'),
         title: (cells[0] || '').trim(),
-        recordNumber: (cells[idColumn] || '').trim(),
+        recordNumber: ((cells[idColumn] || '').match(/(\d+)\s*$/) || ['', ''])[1],
       };
       if (!/^\/app\/incidents\/[^/]+$/.test(row.href || '')) throw new Error(`the first row links to "${row.href}"`);
-      if (!/^\d+$/.test(row.recordNumber)) throw new Error(`the first row's ID is "${row.recordNumber}"`);
+      if (!row.recordNumber) throw new Error(`the first row's ID cell is "${cells[idColumn]}"`);
     });
 
     await step(`React incident ${row.title || row.recordNumber}`, async () => {
       await t.page.goto(BASE + row.href, { waitUntil: 'load' });
-      // The screen's heading is the incident number, or "Incident {ID}" for a report without one.
+      // The screen's heading is the incident number, or "Incident {ID}" for a report without one
+      // (which the list shows as "ID {ID}").
+      const heading = !row.title || /^ID \d+$/.test(row.title) ? `Incident ${row.recordNumber}` : row.title;
       await t.page
         .getByRole('heading', { level: 1 })
-        .filter({ hasText: row.title || `Incident ${row.recordNumber}` })
+        .filter({ hasText: heading })
         .waitFor({ timeout: 20000 })
         .catch(async () => {
           throw new Error(`the incident did not open${await reactProblem(t.page)}`);
