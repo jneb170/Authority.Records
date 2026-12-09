@@ -7971,6 +7971,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int>("HeldCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("IncludeRejectedFrom")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IncludedReports")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 

@@ -34,6 +34,17 @@ Answered by: the owner
 Source: the conductor
 
 - Two Opus sessions may run at once (was one).
+- Carried out in `CLAUDE.md` ("Conductor runs") and `Documents/conductor-runs.md`, which already allow two (added 9
+  December, about 15:30 UTC).
+
+## Owner decisions (9 December, about 15:30 UTC)
+
+Answered by: the owner
+Source: #639 (tests for two access invariants)
+
+- `MediaBlotter`'s `ReadToDecide` allow-list entry is kept for now. A small follow-up (Opus 5.5 `xhigh`) is queued to print
+  those values from the visible fact rows and drop the entry.
+- Rule 3 of `ReadToDecideCoverageTests` (the census) is kept.
 
 ## Owner decisions (9 December, about 16:49 UTC)
 

@@ -30,6 +30,13 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     public const int StateReferenceMaxLength = NibrsReportState.ReferenceMaxLength;
     public const int Sha256Length = 64;
 
+    /// <summary>The most reports the clerk can add to one preparation by name (<see cref="IncludedReports"/>).</summary>
+    public const int MaxIncludedReports = 1000;
+
+    /// <summary>D17's refusal for a prepared submission whose file was downloaded: it may be at the state.</summary>
+    public static DomainException UnsentFileDownloaded() => new("nibrs.submission.unsent-file-downloaded",
+        "This submission's file was downloaded, so it may be at the state. Record it as sent, or discard it confirming it was not uploaded.");
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
 
@@ -59,6 +66,15 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>The clerk asked for a zero report (D20).</summary>
     public bool ZeroReportRequested { get; private set; }
+
+    /// <summary>
+    /// The reports the clerk added by name (D3 (f), <c>Include</c>), in <see cref="NibrsReportSource.Join"/>'s form; null when
+    /// none. Kept with the request, so a run after a crash builds the same items (owner ruling 2 on #634).
+    /// </summary>
+    public string? IncludedReports { get; private set; }
+
+    /// <summary>The earlier submission whose rejected items the clerk added (D3 (f), <c>IncludeRejectedFrom</c>); null when none.</summary>
+    public Guid? IncludeRejectedFrom { get; private set; }
 
     /// <summary>Who asked for the preparation (or the last preparation again).</summary>
     public Guid PreparedByUserId { get; private set; }
@@ -121,12 +137,24 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>Whether a file was written (some report was not held).</summary>
     public bool HasFile => FileSha256 is not null;
 
+    /// <summary><see cref="IncludedReports"/> read back.</summary>
+    public IReadOnlyList<NibrsReportSource> IncludedReportList => NibrsReportSource.Split(IncludedReports);
+
     private NibrsSubmission() { } // EF Core materialization: must not raise events.
 
     internal NibrsSubmission(
         Guid jurisdictionId, Guid agencyId, int reportingYear, int reportingMonth, int sequence, NibrsSubmissionFormat format, string ori,
-        bool reportsCargoTheft, bool zeroReportRequested, Guid userId)
+        bool reportsCargoTheft, bool zeroReportRequested, Guid userId, IReadOnlyCollection<NibrsReportSource>? include = null,
+        Guid? includeRejectedFrom = null)
     {
+        var included = (include ?? []).Distinct().ToList();
+        if (included.Any(s => s is null || s.Id == Guid.Empty || !Enum.IsDefined(s.Kind)))
+            throw new ArgumentException("A report added is named by its record: kind and id.", nameof(include));
+        if (included.Count > MaxIncludedReports)
+            throw new DomainException("nibrs.submission.too-many-included", $"At most {MaxIncludedReports} reports can be added to one preparation by name.");
+        if (includeRejectedFrom == Guid.Empty)
+            throw new ArgumentException("The submission whose rejected items are added is named by its id.", nameof(includeRejectedFrom));
+
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
         AgencyId = agencyId;
@@ -137,6 +165,8 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
         Ori = ori;
         ReportsCargoTheft = reportsCargoTheft;
         ZeroReportRequested = zeroReportRequested;
+        IncludedReports = included.Count == 0 ? null : NibrsReportSource.Join(included);
+        IncludeRejectedFrom = includeRejectedFrom;
         PreparedByUserId = userId;
         Status = NibrsSubmissionStatus.Preparing;
         AddDomainEvent(new NibrsSubmissionRequestedDomainEvent(Id, ReportingYear, ReportingMonth, Sequence, ZeroReportRequested, userId));
@@ -253,8 +283,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
             throw StatusRefusal("Only a prepared or failed submission, never sent, can be discarded.");
         if (Status == NibrsSubmissionStatus.Prepared && FileDownloadedAtUtc is not null && !confirmedNotUploaded)
         {
-            throw new DomainException("nibrs.submission.unsent-file-downloaded",
-                "This submission's file was downloaded, so it may be at the state. Record it as sent, or discard it confirming it was not uploaded.");
+            throw UnsentFileDownloaded();
         }
 
         var downloaded = FileDownloadedAtUtc is not null;

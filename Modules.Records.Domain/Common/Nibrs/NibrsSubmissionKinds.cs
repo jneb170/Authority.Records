@@ -118,3 +118,32 @@ public sealed record NibrsContributingRecord(NibrsReportSourceKind Kind, Guid Id
         return records;
     }
 }
+
+/// <summary>A report named by the record it is kept under: the clerk's additions to a preparation (roadmap 1.15, D3 (f)).</summary>
+public sealed record NibrsReportSource(NibrsReportSourceKind Kind, Guid Id)
+{
+    /// <summary>The stored form: <c>Incident:id</c>, <c>Arrest:id</c> or <c>Citation:id</c>, joined by spaces, each once.</summary>
+    public static string Join(IEnumerable<NibrsReportSource> sources) =>
+        string.Join(' ', sources.Distinct().Select(s => $"{s.Kind}:{s.Id:D}"));
+
+    /// <summary>Reads <see cref="Join"/>'s form back; a part it cannot read is skipped.</summary>
+    public static IReadOnlyList<NibrsReportSource> Split(string? stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored))
+            return [];
+        var sources = new List<NibrsReportSource>();
+        foreach (var part in stored.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var colon = part.IndexOf(':');
+            if (colon > 0
+                && Enum.TryParse<NibrsReportSourceKind>(part[..colon], ignoreCase: false, out var kind)
+                && Enum.IsDefined(kind)
+                && Guid.TryParse(part[(colon + 1)..], out var id)
+                && id != Guid.Empty)
+            {
+                sources.Add(new NibrsReportSource(kind, id));
+            }
+        }
+        return sources;
+    }
+}
