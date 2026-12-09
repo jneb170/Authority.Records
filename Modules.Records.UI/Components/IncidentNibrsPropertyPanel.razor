@@ -1,0 +1,201 @@
+@using System.Globalization
+@using Modules.Records.Application.Incidents.Nibrs.Queries
+@using Modules.Records.Domain.Common.Nibrs
+
+@*
+    The incident's Property Segments (NIBRS Segment 3, DE 14 to 22; roadmap 1.10N PR 6, D20), read-only: what the report
+    sends, derived by the server from the incident's property items and each offense's answer. One block per loss type
+    with its descriptions (each naming the report items it reports), values ("fixed by the FBI" where D3 applies),
+    recovery dates, vehicle counts and drug entries. Past three seized drug entries it says which two are reported first
+    and why, and offers the records clerk the choice (D7), saved through the section. Without property.read the part is
+    withheld and the panel says so, never that there is no property (D15). The property findings stay with the others.
+*@
+@if (Property is { } property && (Expected || property.Segments is { Count: > 0 }))
+{
+    <h6 class="mt-3 mb-1 small text-uppercase text-muted">Property (Segment 3)</h6>
+    <div data-testid="nibrs-property">
+        @if (property.Withheld)
+        {
+            <div class="small text-muted" data-testid="nibrs-property-withheld">
+                Withheld: you do not have permission to see the incident's property. The findings below say what to fix.
+            </div>
+        }
+        else if (property.Segments is not { Count: > 0 } segments)
+        {
+            <div class="small text-muted" data-testid="nibrs-property-none">
+                No property is reported. Put the property on the report, or answer None or Unknown on the offense above.
+            </div>
+        }
+        else
+        {
+            @foreach (var segment in segments)
+            {
+                <div class="border-bottom py-1 small" data-testid="nibrs-property-segment">
+                    <div>
+                        <span class="fw-semibold">@segment.LossTypeLabel</span>
+                        @if (segment.Derived)
+                        {
+                            <span class="text-muted" data-testid="nibrs-property-derived">
+                                (reported without being asked: every offense that uses property was attempted)
+                            </span>
+                        }
+                    </div>
+                    @if (segment.Descriptions.Count > 0)
+                    {
+                        <ul class="list-unstyled mb-0 ms-2">
+                            @foreach (var d in segment.Descriptions)
+                            {
+                                <li data-testid="nibrs-property-description">
+                                    @d.Label:
+                                    @ValueText(d)
+                                    @if (d.DateRecovered is { } recovered)
+                                    {
+                                        <span>· recovered @recovered.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</span>
+                                    }
+                                    @if (d.ItemNumbers.Count > 0)
+                                    {
+                                        <span class="text-muted">· @(d.ItemNumbers.Count == 1 ? "item" : "items") @string.Join(", ", d.ItemNumbers)</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (segment.StolenVehicles is { } stolen)
+                    {
+                        <div class="ms-2">Stolen vehicles (DE 18): @stolen</div>
+                    }
+                    @if (segment.RecoveredVehicles is { } recoveredVehicles)
+                    {
+                        <div class="ms-2">Recovered vehicles (DE 19): @recoveredVehicles</div>
+                    }
+                    @if (segment.Drugs.Count > 0)
+                    {
+                        <div class="ms-2" data-testid="nibrs-property-drugs">
+                            @(segment.LossType == NibrsCodes.LossNone ? "Drug types not seized" : "Drugs (DE 20 to 22)"):
+                            @string.Join("; ", segment.Drugs.Select(DrugText))
+                        </div>
+                    }
+                </div>
+            }
+        }
+
+        @if (property.DrugPriority is { ReportedFirst.Count: > 0 } priority)
+        {
+            <div class="small mt-1" data-testid="nibrs-drug-priority">
+                <div>
+                    @priority.SeizedEntries.Count drug entries were seized, more than the three a report holds. Reported first:
+                    <span class="fw-semibold">@string.Join(" and ", priority.ReportedFirst.Select(DrugText))</span>, with
+                    X = Over 3 Drug Types,
+                    @(priority.IncidentChoice.Count > 0 ? "as chosen for this incident." : "by the agency's drug order.")
+                </div>
+                <div class="text-muted">In order: @string.Join("; ", priority.SeizedEntries.Select(DrugText))</div>
+                @if (CanModify)
+                {
+                    var choices = Choices(priority);
+                    <div class="d-flex align-items-end gap-2 flex-wrap mt-1">
+                        <div>
+                            <label class="form-label small mb-0" for="nibrs-drug-priority-first">Report first</label>
+                            <select @key="(RenderKey, 1)" id="nibrs-drug-priority-first" class="form-select form-select-sm w-auto" disabled="@Busy"
+                                    value="@_first" @onchange="e => _first = Blank(e.Value as string)">
+                                <option value="">The agency's order</option>
+                                @foreach (var (drug, label) in choices)
+                                {
+                                    <option value="@drug">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label small mb-0" for="nibrs-drug-priority-second">Then</label>
+                            <select @key="(RenderKey, 2)" id="nibrs-drug-priority-second" class="form-select form-select-sm w-auto" disabled="@Busy"
+                                    value="@_second" @onchange="e => _second = Blank(e.Value as string)">
+                                <option value="">The agency's order</option>
+                                @foreach (var (drug, label) in choices)
+                                {
+                                    <option value="@drug">@label</option>
+                                }
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@Busy" @onclick="SaveChoiceAsync"
+                                data-testid="nibrs-drug-priority-save">Save the choice</button>
+                        @if (priority.IncidentChoice.Count > 0)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@Busy"
+                                    @onclick="() => OnDrugPriority.InvokeAsync([])">Follow the agency's order</button>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The property part of the NIBRS view; null shows nothing.</summary>
+    [Parameter] public IncidentNibrsPropertyDto? Property { get; set; }
+
+    /// <summary>An offense on the incident uses property, so the panel shows even with none reported, or withheld.</summary>
+    [Parameter] public bool Expected { get; set; }
+
+    /// <summary>The reader may edit the incident's NIBRS data now (modify mode, no other form open).</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>A save is in flight in the section.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Changes after a refused save, so the choice shows the stored one again.</summary>
+    [Parameter] public int RenderKey { get; set; }
+
+    /// <summary>The drug types chosen to report first, in order; none to follow the agency's order.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<string>> OnDrugPriority { get; set; }
+
+    private string? _first;
+    private string? _second;
+    private (string, int)? _syncedWith;
+
+    protected override void OnParametersSet()
+    {
+        // The stored choice, read again after each save or refusal; what was picked but not saved is kept until then.
+        var choice = Property?.DrugPriority?.IncidentChoice ?? [];
+        var key = (string.Join(",", choice), RenderKey);
+        if (_syncedWith != key)
+        {
+            _first = choice.Count > 0 ? choice[0] : null;
+            _second = choice.Count > 1 ? choice[1] : null;
+            _syncedWith = key;
+        }
+    }
+
+    private Task SaveChoiceAsync()
+    {
+        var chosen = new[] { _first, _second }.Where(c => c is not null).Select(c => c!).ToList();
+        return OnDrugPriority.InvokeAsync(chosen);
+    }
+
+    /// <summary>The drug types to choose from: those seized, then any stored choice no longer among them.</summary>
+    private static List<(string Code, string Label)> Choices(IncidentNibrsDrugPriorityDto priority) =>
+        priority.SeizedEntries.Select(e => e.DrugType)
+            .Concat(priority.IncidentChoice)
+            .Distinct(StringComparer.Ordinal)
+            .Select(code => (code, NibrsCodes.DrugType.Describe(code)))
+            .ToList();
+
+    private static string ValueText(IncidentNibrsPropertyDescriptionDto d)
+    {
+        if (d.Value is not { } value)
+            return "no value";
+        var text = "$" + value.ToString("N0", CultureInfo.InvariantCulture);
+        return NibrsPropertySegments.FixedValues.TryGetValue(d.Code, out var fixedValue) && fixedValue == value
+            ? text + " (fixed by the FBI)"
+            : text;
+    }
+
+    private static string DrugText(IncidentNibrsDrugEntryDto drug)
+    {
+        // The labels are "code = meaning", as the code lists describe them.
+        return drug.Quantity is { } quantity
+            ? $"{drug.DrugTypeLabel}, {quantity.ToString("0.###", CultureInfo.InvariantCulture)} {NibrsCodes.DrugMeasurement.MeaningOf(drug.Measurement) ?? drug.Measurement}"
+            : drug.DrugTypeLabel;
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrEmpty(value) ? null : value;
+}

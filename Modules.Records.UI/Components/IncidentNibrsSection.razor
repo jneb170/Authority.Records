@@ -82,6 +82,9 @@
             @VictimsBlock()
             @OffendersBlock()
             @AdministrativeBlock()
+            <IncidentNibrsPropertyPanel Property="_data.Property" Expected="@_data.Offenses.Any(o => NibrsOffenseFields.UsesProperty(o.OffenseCode))"
+                                        CanModify="@(CanModify && _editing is null)" Busy="_busy" RenderKey="_propertyRenderKey"
+                                        OnDrugPriority="OnDrugPriorityAsync" />
             <IncidentArresteesPanel Arrestees="_data.Arrestees" Findings="_data.Findings" />
             @if (_data.Texas is { } texas)
             {
@@ -91,6 +94,9 @@
                                          Victims="@_data.Victims.Select(v => (v.SequenceNumber, $"Victim {v.SequenceLabel}")).ToList()"
                                          Offenders="@_data.Offenders.Select(o => (o.SequenceNumber, $"Offender {o.SequenceLabel}")).ToList()"
                                          CanModify="CanModify" Busy="@(_busy || _editing is not null)" OnChanged="LoadAsync" />
+                <TexasDrugSeizurePanel IncidentId="IncidentId" Seizure="texas.DrugSeizure"
+                                       Overflow="@(_data.Property?.DrugPriority?.TexasOverflow ?? [])"
+                                       CanModify="CanModify" Busy="@(_busy || _editing is not null)" OnChanged="LoadAsync" />
             }
             @FindingsBlock()
             <NibrsReportStatusPanel Status="_data.ReportStatus" RecordLabel="incident" Today="AgencyToday" OnChanged="LoadAsync" />
@@ -233,7 +239,7 @@
         {
             <div class="table-responsive" tabindex="0" role="region" aria-label="NIBRS offenses">
                 <table class="table table-sm align-middle mb-2">
-                    <thead><tr><th>Offense</th><th>Status</th><th>Location</th><th>Weapon or force</th><th></th></tr></thead>
+                    <thead><tr><th>Offense</th><th>Status</th><th>Location</th><th>Weapon or force</th><th>Property involved</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var o in _data.Offenses)
                         {
@@ -242,6 +248,10 @@
                                 <td>@(NibrsCodes.AttemptedCompleted.MeaningOf(o.Details.AttemptedCompleted) ?? "—")</td>
                                 <td>@(NibrsCodes.LocationType.MeaningOf(o.Details.LocationType) ?? "—")</td>
                                 <td>@(o.Details.Weapons.Count == 0 ? "—" : string.Join(", ", o.Details.Weapons.Select(w => NibrsCodes.WeaponForce.MeaningOf(w.Code) + (w.Automatic ? " (automatic)" : ""))))</td>
+                                <td>
+                                    <IncidentOffensePropertyAnswer Offense="o" ReportsItems="ReportsPropertyItems" CanModify="@(CanModify && _editing is null)"
+                                                                   Busy="_busy" RenderKey="_propertyRenderKey" OnAnswer="OnPropertyAnswerAsync" />
+                                </td>
                                 <td class="text-end text-nowrap">
                                     @if (CanModify && _editing is null)
                                     {
@@ -253,7 +263,7 @@
                             </tr>
                             @if (_editing == "offense" && _offense.Id == o.Id)
                             {
-                                <tr><td colspan="5">@OffenseFormBlock()</td></tr>
+                                <tr><td colspan="6">@OffenseFormBlock()</td></tr>
                             }
                         }
                     </tbody>
@@ -1130,6 +1140,36 @@
             _error = error;
             _familyViolenceRenderKey++;
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Property (roadmap 1.10N PR 6): the offenses' answers and the drug choice, saved at once as cargo theft is
+    // ---------------------------------------------------------------------
+
+    private int _propertyRenderKey;
+
+    /// <summary>The report carries property items: a segment other than None or Unknown (false while the property is withheld).</summary>
+    private bool ReportsPropertyItems =>
+        _data?.Property?.Segments?.Any(s => s.LossType is not (NibrsCodes.LossNone or NibrsCodes.LossUnknown)) == true;
+
+    private Task OnPropertyAnswerAsync(IncidentOffensePropertyAnswer.PropertyAnswer answer) =>
+        SaveAtOnceAsync(() => NibrsService.SetOffensePropertyLossAsync(IncidentId, answer.OffenseId, answer.PropertyLoss, answer.DrugTypesNotSeized));
+
+    private Task OnDrugPriorityAsync(IReadOnlyList<string> drugTypes) =>
+        SaveAtOnceAsync(() => NibrsService.SetDrugPriorityAsync(IncidentId, drugTypes));
+
+    private async Task SaveAtOnceAsync(Func<Task> send)
+    {
+        await RunAsync(send);
+        if (_error is { } error)
+        {
+            // The save failed: show the stored answer again, not the choice.
+            await LoadAsync();
+            _error = error;
+        }
+
+        // Read again either way, so a choice not saved is not kept in a control.
+        _propertyRenderKey++;
     }
 
     private async Task OnCargoTheftChanged(ChangeEventArgs e)

@@ -1,0 +1,320 @@
+@using System.Globalization
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Incidents.Nibrs.Queries
+@using Modules.Records.Domain.Common.Nibrs
+@using Modules.Records.Domain.Entities
+@using Modules.Records.UI.Helpers
+@using Modules.Records.UI.Services
+@inject IIncidentNibrsService NibrsService
+
+@*
+    The Texas drug seizure (DPS Segment 8's drug part; roadmap 1.10N PR 6, D17 and D20), shown only to a Texas agency:
+    marijuana fields and gardens (T4, T5), the clandestine labs seized by the type of drug made in them (T6 for each T7
+    type) and up to six precursor chemicals (T8, T9), as entered on the incident. The drug entries Segment 8 carries past
+    the two the property segment reports (D19) come from the seized drugs and are listed, read-only, for a reader of the
+    property. The command checks every DPS rule; this only asks. A blank field is not answered, as DPS leaves it.
+*@
+@if (Seizure is not null || Overflow.Count > 0 || CanModify)
+{
+    <h6 @ref="_heading" tabindex="-1" class="mt-3 mb-1 small text-uppercase text-muted">Drug seizure (Texas Segment 8)</h6>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger py-2 small mb-2" role="alert" data-testid="nibrs-texas-drug-seizure-error">@_error</div>
+    }
+
+    <div class="small mb-1" data-testid="nibrs-texas-drug-seizure">
+        @if (Seizure is { } seizure)
+        {
+            @foreach (var line in Lines(seizure))
+            {
+                <div>@line</div>
+            }
+        }
+        else
+        {
+            <div class="text-muted">No fields, gardens, labs or precursor chemicals entered.</div>
+        }
+        @if (Overflow.Count > 0)
+        {
+            <div data-testid="nibrs-texas-drug-overflow">
+                Drug entries past the two reported first: @string.Join("; ", Overflow.Select(DrugText))
+            </div>
+        }
+    </div>
+
+    @if (CanModify && _form is null)
+    {
+        <div class="d-flex gap-2 mb-1">
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(_busy || Busy)" @onclick="StartEdit">
+                @(Seizure is null ? "Enter a drug seizure" : "Edit the drug seizure")
+            </button>
+            @if (Seizure is not null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(_busy || Busy)" @onclick="ClearAsync">Clear the drug seizure</button>
+            }
+        </div>
+    }
+
+    @if (_form is { } form)
+    {
+        <div class="border rounded p-2 mb-2" data-testid="nibrs-texas-drug-seizure-form">
+            <fieldset>
+                <legend class="form-label small mb-1">Marijuana fields and gardens</legend>
+                <div class="row g-2">
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-seg8-field-type">Type (T4)</label>
+                        <select @ref="_firstField" id="nibrs-seg8-field-type" class="form-select form-select-sm"
+                                aria-describedby="nibrs-seg8-field-help" value="@form.FieldType"
+                                @onchange="e => form.FieldType = Blank(e.Value as string)">
+                            <option value="">—</option>
+                            @foreach (var c in TexasNibrsCodes.MarijuanaFieldType.Codes)
+                            {
+                                <option value="@c.Code">@c.Code = @c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-md-3">
+                        <label class="form-label small mb-1" for="nibrs-seg8-field-count">How many seized (T5)</label>
+                        <input id="nibrs-seg8-field-count" type="number" min="1" max="@TexasNibrsCodes.MaxSeizureCount"
+                               class="form-control form-control-sm" @bind="form.FieldCount" />
+                    </div>
+                    <div class="col-12 small text-muted" id="nibrs-seg8-field-help">Where several types were seized, give the type the largest amount came from.</div>
+                </div>
+            </fieldset>
+
+            <fieldset class="mt-2">
+                <legend class="form-label small mb-1">Clandestine labs seized, by the drug made in them (T6, T7)</legend>
+                <div class="row g-2">
+                    @for (var i = 0; i < TexasNibrsCodes.LabDrugType.Codes.Count; i++)
+                    {
+                        var index = i;
+                        var type = TexasNibrsCodes.LabDrugType.Codes[index];
+                        <div class="col-sm-6 col-md-4">
+                            <label class="form-label small mb-1" for="nibrs-seg8-labs-@type.Code">@type.Meaning</label>
+                            <input id="nibrs-seg8-labs-@type.Code" type="number" min="1" max="@TexasNibrsCodes.MaxSeizureCount"
+                                   class="form-control form-control-sm" @bind="form.Labs[index]" />
+                        </div>
+                    }
+                </div>
+            </fieldset>
+
+            <fieldset class="mt-2">
+                <legend class="form-label small mb-1">Precursor chemicals (T8, T9; up to @TexasNibrsCodes.MaxPrecursors, one total per measurement)</legend>
+                @for (var i = 0; i < form.Precursors.Count; i++)
+                {
+                    var index = i;
+                    var row = form.Precursors[index];
+                    <div class="row g-2 align-items-end mb-1" data-testid="nibrs-seg8-precursor">
+                        <div class="col-6 col-md-3">
+                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-quantity">Quantity, whole number</label>
+                            <input id="nibrs-seg8-precursor-@index-quantity" type="number" min="1" max="@TexasNibrsCodes.MaxPrecursorQuantity"
+                                   class="form-control form-control-sm" @bind="row.Quantity" />
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label small mb-1" for="nibrs-seg8-precursor-@index-measurement">Measurement</label>
+                            <select id="nibrs-seg8-precursor-@index-measurement" class="form-select form-select-sm"
+                                    value="@row.Measurement" @onchange="e => row.Measurement = Blank(e.Value as string)">
+                                <option value="">—</option>
+                                @foreach (var c in TexasNibrsCodes.PrecursorMeasurement.Codes)
+                                {
+                                    <option value="@c.Code">@c.Code = @c.Meaning</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-sm btn-outline-danger" aria-label="@($"Remove precursor {index + 1}")"
+                                    @onclick="() => form.Precursors.RemoveAt(index)">Remove</button>
+                        </div>
+                    </div>
+                }
+                @if (form.Precursors.Count < TexasNibrsCodes.MaxPrecursors)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => form.Precursors.Add(new PrecursorRow())">
+                        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add a precursor chemical
+                    </button>
+                }
+            </fieldset>
+
+            <div class="d-flex gap-2 mt-2">
+                <BusyButton Class="btn btn-sm btn-primary" OnClick="SaveAsync" BusyText="Saving…" Disabled="Busy">Save the drug seizure</BusyButton>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public Guid IncidentId { get; set; }
+
+    /// <summary>The drug seizure as entered (the view's <c>texas.drugSeizure</c>), or null when none is.</summary>
+    [Parameter] public TexasDrugSeizure? Seizure { get; set; }
+
+    /// <summary>The drug entries Segment 8 carries past the two reported first (D19); none when withheld.</summary>
+    [Parameter] public IReadOnlyList<IncidentNibrsDrugEntryDto> Overflow { get; set; } = [];
+
+    /// <summary>The reader may edit the incident's NIBRS data now.</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>A save is in flight elsewhere in the section, or another of its forms is open.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Called after the seizure is saved or cleared, so the section reads the incident again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private SeizureForm? _form;
+    private string? _error;
+    private bool _busy;
+    private Guid? _shownFor;
+
+    private ElementReference _heading;
+    private ElementReference _firstField;
+    private bool? _focusForm;
+
+    protected override void OnParametersSet()
+    {
+        // Another incident in the same component, or modify mode left: nothing typed is kept.
+        if (_shownFor != IncidentId || !CanModify)
+        {
+            _form = null;
+            _error = null;
+            _shownFor = IncidentId;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusForm is not { } toForm)
+            return;
+        _focusForm = null;
+        try
+        {
+            await (toForm ? _firstField : _heading).FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    private static IEnumerable<string> Lines(TexasDrugSeizure s)
+    {
+        if (s.MarijuanaFieldType is { } type)
+        {
+            var meaning = TexasNibrsCodes.MarijuanaFieldType.MeaningOf(type.ToString(CultureInfo.InvariantCulture)) ?? type.ToString(CultureInfo.InvariantCulture);
+            yield return $"Marijuana fields and gardens: {s.MarijuanaFieldCount} {meaning}";
+        }
+
+        var labs = s.Labs.Select((count, i) => (count, type: TexasNibrsCodes.LabDrugType.Codes[i].Meaning))
+            .Where(l => l.count is not null).Select(l => $"{l.type} {l.count}").ToList();
+        if (labs.Count > 0)
+            yield return "Clandestine labs: " + string.Join(", ", labs);
+
+        if ((s.Precursors ?? []).Count > 0)
+        {
+            yield return "Precursor chemicals: " + string.Join(", ", s.Precursors!.Select(p =>
+                $"{p.Quantity.ToString("N0", CultureInfo.InvariantCulture)} {TexasNibrsCodes.PrecursorMeasurement.MeaningOf(p.Measurement) ?? p.Measurement}"));
+        }
+    }
+
+    private static string DrugText(IncidentNibrsDrugEntryDto drug) =>
+        drug.Quantity is { } quantity
+            ? $"{drug.DrugTypeLabel}, {quantity.ToString("0.###", CultureInfo.InvariantCulture)} {NibrsCodes.DrugMeasurement.MeaningOf(drug.Measurement) ?? drug.Measurement}"
+            : drug.DrugTypeLabel;
+
+    private void StartEdit()
+    {
+        _form = SeizureForm.From(Seizure);
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void Cancel()
+    {
+        _form = null;
+        _error = null;
+        _focusForm = false;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await NibrsService.SetTexasDrugSeizureAsync(IncidentId, _form!.ToSeizure());
+        _form = null;
+    });
+
+    private Task ClearAsync() => RunAsync(() => NibrsService.SetTexasDrugSeizureAsync(IncidentId, null));
+
+    /// <summary>A refusal stays on the panel with the form open; a saved change reads the incident again.</summary>
+    private async Task RunAsync(Func<Task> send)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await send();
+            _focusForm = false;
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+            return;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+
+    private static string? Blank(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+    private sealed class PrecursorRow
+    {
+        public int? Quantity { get; set; }
+        public string? Measurement { get; set; }
+    }
+
+    private sealed class SeizureForm
+    {
+        public string? FieldType { get; set; }
+        public int? FieldCount { get; set; }
+        public int?[] Labs { get; } = new int?[TexasNibrsCodes.LabDrugType.Codes.Count];
+        public List<PrecursorRow> Precursors { get; } = [];
+
+        public static SeizureForm From(TexasDrugSeizure? seizure)
+        {
+            var form = new SeizureForm();
+            if (seizure is null)
+                return form;
+            form.FieldType = seizure.MarijuanaFieldType?.ToString(CultureInfo.InvariantCulture);
+            form.FieldCount = seizure.MarijuanaFieldCount;
+            for (var i = 0; i < form.Labs.Length && i < seizure.Labs.Count; i++)
+                form.Labs[i] = seizure.Labs[i];
+            form.Precursors.AddRange((seizure.Precursors ?? []).Select(p => new PrecursorRow { Quantity = p.Quantity, Measurement = p.Measurement }));
+            return form;
+        }
+
+        /// <summary>
+        /// The seizure as the command takes it, or null when nothing is entered (a clear). A precursor row half filled is
+        /// sent as it stands, so the server says what it lacks; a row left wholly blank is dropped.
+        /// </summary>
+        public TexasDrugSeizure? ToSeizure()
+        {
+            var seizure = new TexasDrugSeizure
+            {
+                MarijuanaFieldType = int.TryParse(FieldType, NumberStyles.None, CultureInfo.InvariantCulture, out var type) ? type : null,
+                MarijuanaFieldCount = FieldCount,
+                MethamphetamineLabs = Labs[0],
+                AmphetamineLabs = Labs[1],
+                P2pLabs = Labs[2],
+                PcpLabs = Labs[3],
+                CrackCocaineLabs = Labs[4],
+                OtherLabs = Labs[5],
+                Precursors = Precursors.Where(p => p.Quantity is not null || p.Measurement is not null)
+                    .Select(p => new TexasPrecursorChemical(p.Quantity ?? 0, p.Measurement ?? string.Empty)).ToList(),
+            };
+            return seizure.IsEmpty ? null : seizure;
+        }
+    }
+}
