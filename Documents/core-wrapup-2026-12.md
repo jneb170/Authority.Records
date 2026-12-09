@@ -7,6 +7,7 @@
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 > - [1.10N.md](rulings/1.10N.md): NIBRS property segment
 > - [1.12.md](rulings/1.12.md): location index
+> - [1.15.md](rulings/1.15.md): NIBRS submission file and submission tracking
 > - [1.3R.md](rulings/1.3R.md): role editor and unit setup
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
