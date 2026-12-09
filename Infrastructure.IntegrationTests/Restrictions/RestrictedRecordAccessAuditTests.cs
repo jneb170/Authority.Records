@@ -249,7 +249,7 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         var nameId = await CreateNameAsync("YOUNG", "PAT", YearsAgo(15));
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
-        var arrestNumber = await Send(new CreateArrestCommand(nameId, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999)));
+        var arrestNumber = await Send(new CreateArrestCommand(nameId, arrestedAt, [], NextIncidentNumber("AR-")));
         Guid arrestId;
         await using (var db = CreateDb())
             arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == arrestNumber).Select(a => a.Id).SingleAsync();

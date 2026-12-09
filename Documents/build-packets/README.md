@@ -17,6 +17,8 @@ specification disagree, the specification wins, and the packet is corrected in t
    index line below goes with it). A packet that covers several PRs (a split, or #134's three releases) is
    deleted by the last of them; the earlier parts strike their own lines in it.
 
+For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack").
+
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
 

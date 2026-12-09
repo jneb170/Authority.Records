@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -22,6 +23,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class PostgresRestrictedScopeTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private readonly PostgresTestDatabase? _database;
 
     public PostgresRestrictedScopeTests()
@@ -63,7 +65,7 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
         await app.SaveChangesAsync();
         var arrest = new Arrest(Database.TenantId, Database.AgencyId, name.Id,
             DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(-1).AddHours(10), DateTimeKind.Unspecified),
-            "AR-" + Random.Shared.Next(100000, 999999), null);
+            _numbers.Next("AR-"), null);
         if (unit is { } owning)
             ((IUnitOwned)arrest).StampOwningUnit(owning);
         app.Arrests.Add(arrest);
@@ -135,7 +137,7 @@ public sealed class PostgresRestrictedScopeTests : IDisposable
         {
             JurisdictionId = Database.TenantId,
             AgencyId = Database.AgencyId,
-            Details = new IncidentDetails { IncidentNum = "RC-" + Guid.NewGuid().ToString("N")[..8], LocalNum = "", Description = "Test", CFSNum = "" },
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("RC-"), LocalNum = "", Description = "Test", CFSNum = "" },
         });
         if (incidentUnit is { } owning)
             ((IUnitOwned)incident).StampOwningUnit(owning);

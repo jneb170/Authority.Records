@@ -47,6 +47,11 @@ public abstract class ProjectionHarness : IDisposable
     /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
     protected readonly Dictionary<Guid, string> UserNames = new();
 
+    private readonly RecordNumberCounter _numbers = new();
+
+    /// <summary>A record number no other in this test's database has: the prefix and a count, the same on every run.</summary>
+    protected string NextIncidentNumber(string prefix) => _numbers.Next(prefix);
+
     protected ProjectionHarness()
     {
         _connection = new SqliteConnection("DataSource=:memory:");

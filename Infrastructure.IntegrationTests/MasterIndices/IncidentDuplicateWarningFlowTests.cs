@@ -20,7 +20,7 @@ public sealed class IncidentDuplicateWarningFlowTests : MasterIndexHarness
     /// <summary>A draft created as the harness does, then given its CFS number, location and time by the page save command.</summary>
     private async Task<(Guid Id, long RecordNumber)> CreateAsync(string cfs, Guid? location = null, DateTime? occurred = null)
     {
-        var number = "26-" + Random.Shared.Next(100000, 999999);
+        var number = NextIncidentNumber("26-");
         var id = await CreateIncidentAsync(open: false, number: number);
         var details = new IncidentDetails { IncidentNum = number, LocalNum = "", CFSNum = cfs, Description = "Disturbance" };
         await Send(new SaveIncidentPageCommand(id, details, location, occurred));

@@ -138,7 +138,7 @@ public sealed partial class IncidentReviewFlowTests
             : null;
         if (name is not null)
             db.Names.Add(name);
-        var arrest = new ArrestFactory().Create(JurisdictionId, agencyId, name?.Id, DateTime.UtcNow.AddDays(-2), "AR-" + Random.Shared.Next(100000, 999999), null);
+        var arrest = new ArrestFactory().Create(JurisdictionId, agencyId, name?.Id, DateTime.UtcNow.AddDays(-2), _numbers.Next("AR-"), null);
         db.Arrests.Add(arrest);
         await db.SaveChangesAsync();
         return arrest;

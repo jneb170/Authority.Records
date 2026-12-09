@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Infrastructure.IntegrationTests.Common;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class PostgresJuvenileOnlyNameTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private readonly PostgresTestDatabase? _database;
 
     public PostgresJuvenileOnlyNameTests()
@@ -66,7 +68,7 @@ public sealed class PostgresJuvenileOnlyNameTests : IDisposable
         await app.SaveChangesAsync();
         var arrest = new Arrest(Database.TenantId, Database.AgencyId, name.Id,
             DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(-1).AddHours(10), DateTimeKind.Unspecified),
-            "AR-" + Random.Shared.Next(100000, 999999), null);
+            _numbers.Next("AR-"), null);
         app.Arrests.Add(arrest);
         await app.SaveChangesAsync();
         return (name.Id, arrest.Id);

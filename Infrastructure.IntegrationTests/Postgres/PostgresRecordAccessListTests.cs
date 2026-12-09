@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -17,6 +18,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class PostgresRecordAccessListTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private readonly PostgresTestDatabase? _database;
 
     public PostgresRecordAccessListTests()
@@ -51,7 +53,7 @@ public sealed class PostgresRecordAccessListTests : IDisposable
         {
             JurisdictionId = Database.TenantId,
             AgencyId = Database.AgencyId,
-            Details = new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Sensitive", LocalNum = string.Empty },
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("26-"), Description = "Sensitive", LocalNum = string.Empty },
         });
         app.Incidents.Add(incident);
         await app.SaveChangesAsync();
@@ -122,7 +124,7 @@ public sealed class PostgresRecordAccessListTests : IDisposable
         {
             JurisdictionId = Database.TenantId,
             AgencyId = Database.AgencyId,
-            Details = new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Unit default", LocalNum = string.Empty },
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("26-"), Description = "Unit default", LocalNum = string.Empty },
         });
         app.Incidents.Add(incident);
         await app.SaveChangesAsync();
@@ -152,7 +154,7 @@ public sealed class PostgresRecordAccessListTests : IDisposable
     {
         // Round 2 of review: PostgreSQL reports every entry of the batch, the ledger and list rows of the default included,
         // so the violated key's table decides. Only the restriction tables' own keys are a race to retry.
-        var number = "26-DUP" + Random.Shared.Next(100000, 999999);
+        var number = _numbers.Next("26-DUP");
         Incident New() => new IncidentFactory().Create(new CreateIncidentRequest
         {
             JurisdictionId = Database.TenantId,
