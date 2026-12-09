@@ -69,9 +69,11 @@ cannot open the file runs `git diff` once and saves the result itself.
   - severity (`important` or `nit`) and confidence;
   - an empty list if nothing holds up.
 
-**Area maps.** When the diff touches NIBRS or state submission, or audit, permissions, record
-visibility or restrictions, name the matching map in the brief
-(`Documents/area-maps/nibrs-reporting.md`, `Documents/area-maps/audit-access.md`) and ask the
+**Area maps.** When the diff touches NIBRS or state submission, audit, permissions, record
+visibility or restrictions, roles or assignments, evidence or property custody, or locations and
+GIS, name the matching map in the brief (`Documents/area-maps/nibrs-reporting.md`,
+`audit-access.md`, `evidence-property-custody.md`, `roles-assignments.md`, `locations-gis.md`,
+all in `Documents/area-maps/`) and ask the
 reviewer to read its "Review pack" section with the saved diff, before the code around the hunks.
 The pack lists the area's invariants, each with the code or test that enforces it: the reviewer
 checks the diff against every item it touches and reports each one it breaks or leaves without
