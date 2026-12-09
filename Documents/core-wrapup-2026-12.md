@@ -4,14 +4,48 @@
 > `Documents/rulings/`, not in this file: new rulings go there, and every section below is kept as history.
 > Format and naming: [Documents/rulings/README.md](rulings/README.md).
 >
-> - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
+> Every item has a line, whether or not its file exists yet (a file is created by the first ruling that needs it; a link to a
+> missing file is expected).
+>
+> - [1.1.md](rulings/1.1.md): supervisor report review and approval
+> - [1.2.md](rulings/1.2.md): NIBRS completion
+> - [1.3.md](rulings/1.3.md): permissions model
+> - [1.3R.md](rulings/1.3R.md): role editor and unit setup
+> - [1.4.md](rulings/1.4.md): complete audit
+> - [1.5.md](rulings/1.5.md): session and password hardening
+> - [1.6.md](rulings/1.6.md): production readiness
+> - [1.6D.md](rulings/1.6D.md): PostgreSQL for production and the demo
+> - [1.6I.md](rulings/1.6I.md): AWS platform as code (the hosting decision, D3)
+> - [1.7.md](rulings/1.7.md): report prints and general data export
+> - [1.8.md](rulings/1.8.md): attachments on any record
+> - [1.9.md](rulings/1.9.md): vehicle index
 > - [1.10N.md](rulings/1.10N.md): NIBRS property segment
 > - [1.11.md](rulings/1.11.md): property and evidence custody
-> - [1.4.md](rulings/1.4.md): complete audit
 > - [1.12.md](rulings/1.12.md): location index
-> - [1.15.md](rulings/1.15.md): NIBRS submission file and submission tracking
-> - [1.3R.md](rulings/1.3R.md): role editor and unit setup
-> - [1.6I.md](rulings/1.6I.md): AWS platform as code (the hosting decision, D3)
+> - [1.13.md](rulings/1.13.md): organization index
+> - [1.14.md](rulings/1.14.md): search across all indices
+> - [1.15.md](rulings/1.15.md): Texas NIBRS submission file and tracking
+> - [1.16.md](rulings/1.16.md): warrants
+> - [1.17.md](rulings/1.17.md): field interviews and field contacts
+> - [1.18.md](rulings/1.18.md): protection orders
+> - [1.19.md](rulings/1.19.md): records release and redaction
+> - [1.20.md](rulings/1.20.md): sealing, nondisclosure and expunction
+> - [1.21.md](rulings/1.21.md): standard reports and statistics
+> - [1.22.md](rulings/1.22.md): booking record
+> - [1.23.md](rulings/1.23.md): field-usable layout on tablets and phones
+> - [1.24.md](rulings/1.24.md): administrative modules
+> - [1.25.md](rulings/1.25.md): authenticated HTTP API
+> - [1.26.md](rulings/1.26.md): agency configuration and setup
+> - [1.27.md](rulings/1.27.md): victim pseudonyms on internal records
+> - [1.28.md](rulings/1.28.md): custom report builder
+> - [1G.1.md](rulings/1G.1.md): NCIC, TCIC and TLETS
+> - [1G.2.md](rulings/1G.2.md): CAD interface
+> - [1G.3.md](rulings/1G.3.md): Texas NIBRS certification
+> - [1G.4.md](rulings/1G.4.md): criminal history reporting to DPS
+> - [1G.5.md](rulings/1G.5.md): crash reports through TxDOT CRIS
+> - [1G.6.md](rulings/1G.6.md): electronic filing with the prosecutor
+> - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
+> - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
