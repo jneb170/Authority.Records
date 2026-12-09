@@ -141,6 +141,9 @@ const DEFAULT_PAGES = [
     { route: '/app/property/new' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
+    // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
+    // recovered property.
+    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
     // The vehicle index (roadmap 1.9): the list, a vehicle, a vehicle in Modify, the new-vehicle form, the Vehicles panel
     // of the seeded collision (DemoVehicles.cs puts two cars on 26-004377), and its add dialog on the seeded draft no
     // review holds (26-004595): the collision report is approved, so its vehicles change only under an amendment.

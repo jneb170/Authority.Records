@@ -473,8 +473,9 @@ describe('editing', () => {
         },
       ],
     });
-    show({ editing: true });
+    const { setEditing } = show();
     expect(await screen.findByText('None given')).toBeInTheDocument();
+    setEditing(true);
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 1/ }));
     await userEvent.click(screen.getByRole('option', { name: 'E = Marijuana' }));
     await userEvent.click(screen.getByRole('button', { name: /Drug type not seized 2/ }));

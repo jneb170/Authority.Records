@@ -730,7 +730,7 @@ function OffensesBlock({
                   {usesProperty(codes, o.offenseCode) && (
                     <Fact term="Property involved">{propertyInvolvedText(o, nibrs, codes)}</Fact>
                   )}
-                  {takesDrugsNotSeized(o, codes) && (
+                  {!canWrite && takesDrugsNotSeized(o, codes) && (
                     <Fact term="Drug types not seized">
                       {(o.drugTypesNotSeized ?? []).map((c) => drugLabel(codes, c)).join(', ') || 'None given'}
                     </Fact>

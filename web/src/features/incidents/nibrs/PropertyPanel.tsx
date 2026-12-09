@@ -11,7 +11,6 @@ import { Button } from '../../../components/Button';
 import { SelectField } from '../../../components/fields';
 import { formatCalendarDate } from '../people';
 import type { NibrsCodeLists, NibrsOffense, NibrsProperty } from './api';
-import { meaningOf } from './forms';
 import {
   drugChoiceOptions,
   drugLabel,
@@ -233,7 +232,7 @@ export function OffensePropertyEditor({
     <div className={styles.fieldGrid}>
       <SelectField
         id={`nibrs-property-loss-${offense.id}`}
-        label="Property involved"
+        label="Property involved: answer"
         description={`For ${label}, when no report item covers it.`}
         isDisabled={busy}
         options={options}
@@ -312,11 +311,6 @@ function DrugsNotSeized({
           Save the drug types
         </Button>
       </div>
-      {stored.length > 0 && (
-        <p className={styles.muted}>
-          Saved: {stored.map((c) => `${c} = ${meaningOf(property.drugType, c)}`).join(', ')}
-        </p>
-      )}
     </fieldset>
   );
 }
