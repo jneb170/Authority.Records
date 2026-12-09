@@ -10888,6 +10888,10 @@
               "null",
               "integer"
             ]
+          },
+          "valueFixed": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
