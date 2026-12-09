@@ -20,8 +20,12 @@ public enum NibrsFieldFill
     Zero,
 }
 
-/// <summary>One field of a fixed-width segment, at a 1-based <paramref name="Start"/> for <paramref name="Length"/> characters.</summary>
-public sealed record NibrsField(string Name, int Start, int Length, NibrsFieldFill Fill = NibrsFieldFill.Left)
+/// <summary>
+/// One field of a fixed-width segment, at a 1-based <paramref name="Start"/> for <paramref name="Length"/> characters.
+/// <paramref name="Segment"/> is what a refusal on it is about when that is not its layout's (<see cref="NibrsSegments.OfLevel"/>):
+/// Texas Segment 8's drug part is property, Segment 9's arrest numbers an arrestee's.
+/// </summary>
+public sealed record NibrsField(string Name, int Start, int Length, NibrsFieldFill Fill = NibrsFieldFill.Left, string? Segment = null)
 {
     /// <summary>The last position the field takes, inclusive.</summary>
     public int End => Start + Length - 1;
@@ -31,9 +35,9 @@ public sealed record NibrsField(string Name, int Start, int Length, NibrsFieldFi
     /// given), each starting <paramref name="stride"/> characters after the one before (the field's own length when not given).
     /// </summary>
     public static IReadOnlyList<NibrsField> Repeat(string name, int start, int length, int count,
-        NibrsFieldFill fill = NibrsFieldFill.Left, int? stride = null, int first = 1) =>
+        NibrsFieldFill fill = NibrsFieldFill.Left, int? stride = null, int first = 1, string? segment = null) =>
         Enumerable.Range(0, count)
-            .Select(i => new NibrsField($"{name} #{first + i}", start + (i * (stride ?? length)), length, fill))
+            .Select(i => new NibrsField($"{name} #{first + i}", start + (i * (stride ?? length)), length, fill, segment))
             .ToList();
 }
 
@@ -79,6 +83,9 @@ public sealed class NibrsSegmentLayout
 
     /// <summary>The Segment Level written at position 5: 0 to 7, or Texas DPS's 8 and 9.</summary>
     public char Level { get; }
+
+    /// <summary>What a refusal on one of its fields is about, unless the field says otherwise (<see cref="NibrsField.Segment"/>).</summary>
+    public string Segment => NibrsSegments.OfLevel(Level);
 
     /// <summary>The Segment Length: every line of this layout is exactly this long.</summary>
     public int Length { get; }
@@ -274,5 +281,5 @@ internal sealed class NibrsLineBuilder
     public string Build() => new(chars);
 
     private void Refuse(NibrsField field, string problem) =>
-        refusals.Add(new NibrsWriteRefusal(null, $"{layout.Name}: {field.Name} {problem}."));
+        refusals.Add(new NibrsWriteRefusal(field.Segment ?? layout.Segment, null, $"{layout.Name}: {field.Name} {problem}."));
 }

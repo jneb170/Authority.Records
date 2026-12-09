@@ -26,9 +26,9 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         var overThreeTypes = report.Property.Any(p => p.Drugs.Any(d => d.DrugType == NibrsCodes.DrugOverThreeTypes));
         var overflow = drugSeizure is { Drugs.Count: > 0 };
         if (overThreeTypes && !overflow)
-            refusals.Add(new("T-841", "Level 3 reports X (over 3 drug types), but Texas Segment 8 carries no drug overflow."));
+            refusals.Add(new(NibrsSegments.Property, "T-841", "Level 3 reports X (over 3 drug types), but Texas Segment 8 carries no drug overflow."));
         if (overflow && !overThreeTypes)
-            refusals.Add(new("T-840", "Texas Segment 8 carries a drug overflow, but Level 3 does not report X (over 3 drug types)."));
+            refusals.Add(new(NibrsSegments.Property, "T-840", "Texas Segment 8 carries a drug overflow, but Level 3 does not report X (over 3 drug types)."));
 
         if (familyViolence is not null || drugSeizure is not null)
         {
@@ -55,7 +55,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         var layout = TexasSegment8.Layout;
         if (seizure.Drugs.Count > TexasSegment8.DrugTypes.Count)
         {
-            refusals.Add(new(null, $"{layout.Name}: the drug overflow has {seizure.Drugs.Count} entries; the segment holds {TexasSegment8.DrugTypes.Count}."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{layout.Name}: the drug overflow has {seizure.Drugs.Count} entries; the segment holds {TexasSegment8.DrugTypes.Count}."));
         }
         else
         {
@@ -75,7 +75,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
 
         if (seizure.Labs.Count > TexasSegment8.Labs.Count)
         {
-            refusals.Add(new(null, $"{layout.Name}: the seizure has {seizure.Labs.Count} lab counts; the segment holds {TexasSegment8.Labs.Count}."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{layout.Name}: the seizure has {seizure.Labs.Count} lab counts; the segment holds {TexasSegment8.Labs.Count}."));
         }
         else
         {
@@ -85,7 +85,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
 
         if (seizure.Precursors.Count > TexasSegment8.PrecursorQuantities.Count)
         {
-            refusals.Add(new(null, $"{layout.Name}: the seizure has {seizure.Precursors.Count} precursor chemicals; the segment holds {TexasSegment8.PrecursorQuantities.Count}."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{layout.Name}: the seizure has {seizure.Precursors.Count} precursor chemicals; the segment holds {TexasSegment8.PrecursorQuantities.Count}."));
         }
         else
         {
@@ -102,9 +102,9 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         // DPS: a standalone Segment 9 is sent "without any NIBRS segments levels (1-7)", and Segment 8 only "as part of a
         // complete incident".
         if (report.TexasFamilyViolence is not null || report.TexasDrugSeizure is not null)
-            refusals.Add(new(null, "Texas Segment 8 is sent only with a complete incident, and a standalone Segment 9 has none."));
+            refusals.Add(new(NibrsSegments.Report, null, "Texas Segment 8 is sent only with a complete incident, and a standalone Segment 9 has none."));
         if (report.TexasSexualAssault.Any(l => l.ArrestTransactionNumber is not null || l.ArresteeSequenceNumber is not null))
-            refusals.Add(new("T-943", "A standalone Texas Segment 9 line carries no arrest transaction or arrestee sequence number."));
+            refusals.Add(new(NibrsSegments.Arrestee, "T-943", "A standalone Texas Segment 9 line carries no arrest transaction or arrestee sequence number."));
 
         WriteSegment9Lines(header, report, lines, refusals);
     }
@@ -114,7 +114,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         var removesTexasSegments = NibrsFileReadings.Level1DeleteRemovesTexasSegments;
         return removesTexasSegments
             ? null
-            : new(null, "DPS publishes no delete for Segments 8 and 9, so a Texas incident's delete can't be written in this file.");
+            : new(NibrsSegments.Report, null, "DPS publishes no delete for Segments 8 and 9, so a Texas incident's delete can't be written in this file.");
     }
 
     private static void WriteSegment9Lines(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
@@ -123,7 +123,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
         foreach (var segment in report.TexasSexualAssault)
         {
             if (segment.Codes.Count == 0)
-                refusals.Add(new("T-932", "A Texas Segment 9 line needs at least one Texas sex offense code."));
+                refusals.Add(new(NibrsSegments.SexualAssault, "T-932", "A Texas Segment 9 line needs at least one Texas sex offense code."));
 
             var line = Line(TexasSegment9.Layout, IncidentReport, header, refusals)
                 .Set(Header.IncidentNumber, administrative.IncidentNumber)
@@ -138,7 +138,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
             if (!segment.Codes.Any(TexasNibrsCodes.ExtendedCodes.Contains))
             {
                 if (segment.Extended is not null)
-                    refusals.Add(new("T-935", "A Texas Segment 9 line without 03, 06 or 08 carries no extended fields (positions 71 to 127)."));
+                    refusals.Add(new(NibrsSegments.SexualAssault, "T-935", "A Texas Segment 9 line without 03, 06 or 08 carries no extended fields (positions 71 to 127)."));
                 lines.Add(line.Build());
                 continue;
             }

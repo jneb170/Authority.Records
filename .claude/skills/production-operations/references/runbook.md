@@ -522,7 +522,11 @@ until the app has been idle. The audit sealer chains audit rows, and the refusal
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows
 of refused attempts queued in `RestrictedRefusalChecks` within seconds of each attempt; a check
 that stays there, with a critical "could not be recorded yet" log line, is one the audit store
-refused, and it is retried every few minutes at most. The `Api` project is a worker host for the same outbox
+refused, and it is retried every few minutes at most. The NIBRS re-check worker (`NibrsRecheckWorker`, roadmap
+1.15 PR 5a) re-evaluates an agency's accepted NIBRS reports after a change of a setting they follow, which the save
+queues in `NibrsRecheckQueue`; a row that stays with `Attempts` above zero, beside a warning line "could not be rebuilt"
+and an error line naming the report row, is an agency with a record its report can't be built from: once the record is
+put right the next try (after a wait that doubles up to six hours) clears it. The `Api` project is a worker host for the same outbox
 processing and is not deployed in the Lightsail stack.
 
 If list pages are stale: check for dead-lettered events, then run the read-model rebuild

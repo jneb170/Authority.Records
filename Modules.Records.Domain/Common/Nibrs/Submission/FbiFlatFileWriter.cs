@@ -20,9 +20,9 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
     private static readonly DateOnly FirstNibrsDate = new(1991, 1, 1);
 
-    private protected static readonly NumberRules IncidentNumberRules = new("DE 2 Incident Number", Missing: "101", TooLong: "RMS-001", Blank: "115", Characters: "117");
-    private protected static readonly NumberRules ArresteeNumberRules = new("DE 41 Arrest Transaction Number", Missing: "601", TooLong: "RMS-002", Blank: "615", Characters: "617");
-    private protected static readonly NumberRules GroupBNumberRules = new("DE 41 Arrest Transaction Number", Missing: "701", TooLong: "RMS-002", Blank: "715", Characters: "717");
+    private protected static readonly NumberRules IncidentNumberRules = new(NibrsSegments.Administrative, "DE 2 Incident Number", Missing: "101", TooLong: "RMS-001", Blank: "115", Characters: "117");
+    private protected static readonly NumberRules ArresteeNumberRules = new(NibrsSegments.Arrestee, "DE 41 Arrest Transaction Number", Missing: "601", TooLong: "RMS-002", Blank: "615", Characters: "617");
+    private protected static readonly NumberRules GroupBNumberRules = new(NibrsSegments.GroupB, "DE 41 Arrest Transaction Number", Missing: "701", TooLong: "RMS-002", Blank: "715", Characters: "717");
 
     public virtual NibrsSubmissionFormat Format => NibrsSubmissionFormat.FbiFlatFile;
 
@@ -44,7 +44,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
                 var inOneFile = NibrsFileReadings.ReplacementInOneFile;
                 if (!inOneFile)
                 {
-                    refusals.Add(new(null, "A changed report is sent as its delete in one file and the report in the next; this file can't carry both."));
+                    refusals.Add(new(NibrsSegments.Report, null, "A changed report is sent as its delete in one file and the report in the next; this file can't carry both."));
                     break;
                 }
 
@@ -109,9 +109,9 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             var entry = entries[i];
             if (entry.Numbers.Any(touched[entry.ReportType].Contains))
             {
-                results[i] = NibrsWriteResult.Refused(new NibrsWriteRefusal(null, entry.ReportType == NibrsReportType.GroupAIncident
-                    ? "Another report in this file names the same incident number (DE 2)."
-                    : "Another report in this file names the same arrest transaction number (DE 41)."));
+                results[i] = NibrsWriteResult.Refused(entry.ReportType == NibrsReportType.GroupAIncident
+                    ? new NibrsWriteRefusal(NibrsSegments.Administrative, null, "Another report in this file names the same incident number (DE 2).")
+                    : new NibrsWriteRefusal(NibrsSegments.GroupB, null, "Another report in this file names the same arrest transaction number (DE 41)."));
                 continue;
             }
 
@@ -128,7 +128,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             if (results[i].IsWritten && entries[i] is { ReportType: NibrsReportType.GroupBArrest, Report: { } groupB }
                 && incidentNumbersAdded.Contains(NibrsFileEntry.NumberOf(groupB)))
             {
-                results[i] = NibrsWriteResult.Refused(new NibrsWriteRefusal("088",
+                results[i] = NibrsWriteResult.Refused(new NibrsWriteRefusal(NibrsSegments.GroupB, "088",
                     "The Group B arrest transaction number (DE 41) is an incident number (DE 2) in this file."));
             }
         }
@@ -174,13 +174,13 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     private protected virtual NibrsWriteRefusal? RefuseGroupADelete() => null;
 
     private protected static readonly NibrsWriteRefusal TexasSegmentsNotInFormat =
-        new(null, "The report carries Texas DPS Segments 8 or 9, which this agency's file format does not write.");
+        new(NibrsSegments.Report, null, "The report carries Texas DPS Segments 8 or 9, which this agency's file format does not write.");
 
     private void WriteReport(NibrsSubmissionHeader header, INibrsReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
         if (report.Version != WrittenForProjectionVersion)
         {
-            refusals.Add(new(null, $"The report was built with projection version {report.Version}; the file writer writes version {WrittenForProjectionVersion}."));
+            refusals.Add(new(NibrsSegments.Report, null, $"The report was built with projection version {report.Version}; the file writer writes version {WrittenForProjectionVersion}."));
             return;
         }
 
@@ -197,19 +197,19 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
     private void WriteIncident(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
-        CheckOri(report.Ori, header, "101", refusals);
+        CheckOri(report.Ori, header, NibrsSegments.Administrative, "101", refusals);
         var administrative = report.Administrative;
         var number = administrative.IncidentNumber;
         var numberIsValid = CheckNumber(number, IncidentNumberRules, refusals);
 
         if (administrative.IncidentDate is not { } date)
-            refusals.Add(new("101", "DE 3 Incident Date is required."));
+            refusals.Add(new(NibrsSegments.Administrative, "101", "DE 3 Incident Date is required."));
         else if (date > header.SubmissionMonthEnd)
-            refusals.Add(new("170", "DE 3 Incident Date is after the month this submission reports."));
+            refusals.Add(new(NibrsSegments.Administrative, "170", "DE 3 Incident Date is after the month this submission reports."));
         else if (date < FirstNibrsDate)
-            refusals.Add(new("172", "DE 3 Incident Date is before 1 January 1991."));
+            refusals.Add(new(NibrsSegments.Administrative, "172", "DE 3 Incident Date is before 1 January 1991."));
         if (administrative.IncidentHour is { } hour && !(hour.Length == 2 && hour.All(char.IsAsciiDigit) && string.CompareOrdinal(hour, "23") <= 0))
-            refusals.Add(new("152", "DE 3 Incident Hour is not 00 to 23."));
+            refusals.Add(new(NibrsSegments.Administrative, "152", "DE 3 Incident Hour is not 00 to 23."));
 
         if (!numberIsValid)
             return;
@@ -221,7 +221,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         }
 
         if (report.Offenses.Count == 0 || report.Victims.Count == 0 || report.Offenders.Count == 0)
-            refusals.Add(new("075", "A Group A incident needs an Offense, a Victim and an Offender Segment."));
+            refusals.Add(new(NibrsSegments.Incident, "075", "A Group A incident needs an Offense, a Victim and an Offender Segment."));
 
         var level1 = Line(Administrative.For(header.ReportsCargoTheft), IncidentReport, header, refusals)
             .Set(Header.IncidentNumber, number)
@@ -233,7 +233,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         if (header.ReportsCargoTheft)
             level1.Set(Administrative.CargoTheft, administrative.CargoTheft);
         else if (administrative.CargoTheft is not null)
-            refusals.Add(new(null, "DE 2A Cargo Theft is entered, but the agency does not report cargo theft, so its Level 1 has no place for it."));
+            refusals.Add(new(NibrsSegments.Administrative, null, "DE 2A Cargo Theft is entered, but the agency does not report cargo theft, so its Level 1 has no place for it."));
         lines.Add(level1.Build());
 
         foreach (var offense in report.Offenses)
@@ -277,7 +277,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             // DE 34 and DE 35 as pairs, so an offender number always sits beside its own relationship.
             if (victim.Relationships.Count > Victim.Relationships.Count)
             {
-                refusals.Add(new(null, $"{Victim.Layout.Name}: the victim is related to {victim.Relationships.Count} offenders; the segment holds {Victim.Relationships.Count}."));
+                refusals.Add(new(NibrsSegments.Victim, null, $"{Victim.Layout.Name}: the victim is related to {victim.Relationships.Count} offenders; the segment holds {Victim.Relationships.Count}."));
             }
             else
             {
@@ -308,7 +308,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             if (!CheckNumber(arrestee.TransactionNumber, ArresteeNumberRules, refusals))
                 continue;
             if (arrestee.ArrestDate > header.SubmissionMonthEnd)
-                refusals.Add(new("605", "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports."));
+                refusals.Add(new(NibrsSegments.Arrestee, "605", "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports."));
 
             var line = Line(Arrestee.Layout, IncidentReport, header, refusals)
                 .Set(Header.IncidentNumber, number)
@@ -344,11 +344,11 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
         // Error 305: no recovery dated after the month the submission reports (as 170 for DE 3 and 605 for DE 42).
         if (property.Descriptions.Any(d => d.DateRecovered > header.SubmissionMonthEnd))
-            refusals.Add(new("305", "DE 17 Date Recovered is after the month this submission reports."));
+            refusals.Add(new(NibrsSegments.Property, "305", "DE 17 Date Recovered is after the month this submission reports."));
 
         if (property.Descriptions.Count > Property.Descriptions.Count)
         {
-            refusals.Add(new(null, $"{Property.Layout.Name}: the segment has {property.Descriptions.Count} property descriptions; it holds {Property.Descriptions.Count}."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{Property.Layout.Name}: the segment has {property.Descriptions.Count} property descriptions; it holds {Property.Descriptions.Count}."));
         }
         else
         {
@@ -366,7 +366,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
         if (property.Drugs.Count > Property.DrugTypes.Count)
         {
-            refusals.Add(new(null, $"{Property.Layout.Name}: the segment has {property.Drugs.Count} drug entries; it holds {Property.DrugTypes.Count}."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{Property.Layout.Name}: the segment has {property.Drugs.Count} drug entries; it holds {Property.DrugTypes.Count}."));
         }
         else
         {
@@ -395,7 +395,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         var thousandths = value * 1000m;
         if (value < 0 || thousandths != decimal.Truncate(thousandths) || thousandths > 999_999_999_999m)
         {
-            refusals.Add(new(null, $"{layout.Name}: an Estimated Drug Quantity is not 0 to 999,999,999.999 in thousandths."));
+            refusals.Add(new(NibrsSegments.Property, null, $"{layout.Name}: an Estimated Drug Quantity is not 0 to 999,999,999.999 in thousandths."));
             return null;
         }
 
@@ -404,12 +404,12 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
     private static void WriteGroupB(NibrsSubmissionHeader header, NibrsGroupBArrestReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
-        CheckOri(report.Ori, header, "701", refusals);
+        CheckOri(report.Ori, header, NibrsSegments.GroupB, "701", refusals);
         var arrestee = report.Arrestee;
         if (!CheckNumber(arrestee.TransactionNumber, GroupBNumberRules, refusals))
             return;
         if (arrestee.ArrestDate > header.SubmissionMonthEnd)
-            refusals.Add(new("705", "DE 42 Arrest Date is after the month this submission reports."));
+            refusals.Add(new(NibrsSegments.GroupB, "705", "DE 42 Arrest Date is after the month this submission reports."));
 
         var line = Line(GroupBArrest.Layout, Add, header, refusals)
             .Set(GroupBArrest.TransactionNumber, arrestee.TransactionNumber)
@@ -438,19 +438,20 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         if (accepted.StandaloneSegment9)
         {
             // D12: a standalone Segment 9 has no Level 1 to delete, and DPS has not published how to change one.
-            refusals.Add(new(null, "The state holds this report as a standalone Texas Segment 9, which has no Level 1 to delete: key the change in DPS's portal and record it here."));
+            refusals.Add(new(NibrsSegments.Report, null, "The state holds this report as a standalone Texas Segment 9, which has no Level 1 to delete: key the change in DPS's portal and record it here."));
             return;
         }
 
         var keys = accepted.Keys;
+        var segment = accepted.ReportType == NibrsReportType.GroupAIncident ? NibrsSegments.Administrative : NibrsSegments.GroupB;
         if (NibrsSettings.NormalizeOri(keys.Ori) is not { } acceptedOri)
         {
-            refusals.Add(new(null, "The state's acceptance of this report was recorded with no ORI, so a delete can't name it: "
+            refusals.Add(new(segment, null, "The state's acceptance of this report was recorded with no ORI, so a delete can't name it: "
                 + "check with the state program, then record the acceptance or the deletion again by hand."));
         }
         else if (!string.Equals(acceptedOri, header.Ori, StringComparison.Ordinal))
         {
-            refusals.Add(new(null, "The ORI changed since the state accepted this report: resolve it with the state program."));
+            refusals.Add(new(segment, null, "The ORI changed since the state accepted this report: resolve it with the state program."));
         }
 
         if (accepted.ReportType == NibrsReportType.GroupAIncident)
@@ -459,7 +460,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
                 refusals.Add(refusal);
             var numberIsValid = CheckNumber(keys.Number, IncidentNumberRules, refusals);
             if (keys.Date is null)
-                refusals.Add(new("197", "The accepted DE 3 Incident Date is not known, and a delete needs it."));
+                refusals.Add(new(NibrsSegments.Administrative, "197", "The accepted DE 3 Incident Date is not known, and a delete needs it."));
             if (!numberIsValid)
                 return;
 
@@ -472,7 +473,7 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
         {
             var numberIsValid = CheckNumber(keys.Number, GroupBNumberRules, refusals);
             if (keys.Date is null)
-                refusals.Add(new("797", "The accepted DE 42 Arrest Date is not known, and a delete needs it."));
+                refusals.Add(new(NibrsSegments.GroupB, "797", "The accepted DE 42 Arrest Date is not known, and a delete needs it."));
             if (!numberIsValid)
                 return;
 
@@ -495,11 +496,11 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
 
         var reports = entries.Select(e => e.Report).OfType<INibrsReport>().ToList();
         if (reports.OfType<NibrsIncidentReport>().Any(r => InMonth(r.Administrative.IncidentDate)))
-            return new("028", "A zero report can't go with a Group A incident dated in the same month.");
+            return new(NibrsSegments.Report, "028", "A zero report can't go with a Group A incident dated in the same month.");
         if (reports.OfType<NibrsGroupBArrestReport>().Any(r => InMonth(r.Arrestee.ArrestDate)))
-            return new("029", "A zero report can't go with a Group B arrest dated in the same month.");
+            return new(NibrsSegments.Report, "029", "A zero report can't go with a Group B arrest dated in the same month.");
         if (reports.OfType<NibrsIncidentReport>().Any(r => r.Property.Any(p => p.Descriptions.Any(d => InMonth(d.DateRecovered)))))
-            return new(null, "A zero report can't go with property recovered in the same month (DE 17): it says nothing was recovered.");
+            return new(NibrsSegments.Report, null, "A zero report can't go with property recovered in the same month (DE 17): it says nothing was recovered.");
         return null;
     }
 
@@ -512,12 +513,12 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             .Set(Header.Ori, header.Ori);
 
     /// <summary>The report's DE 1 must be the file's: one ORI per file (D11).</summary>
-    private static void CheckOri(string? ori, NibrsSubmissionHeader header, string missingRule, List<NibrsWriteRefusal> refusals)
+    private static void CheckOri(string? ori, NibrsSubmissionHeader header, string segment, string missingRule, List<NibrsWriteRefusal> refusals)
     {
         if (string.IsNullOrWhiteSpace(ori))
-            refusals.Add(new(missingRule, "DE 1 ORI is required."));
+            refusals.Add(new(segment, missingRule, "DE 1 ORI is required."));
         else if (!string.Equals(NibrsSettings.NormalizeOri(ori), header.Ori, StringComparison.Ordinal))
-            refusals.Add(new(null, "The report was built under another ORI than the file's; a file carries one ORI."));
+            refusals.Add(new(segment, null, "The report was built under another ORI than the file's; a file carries one ORI."));
     }
 
     /// <summary>DE 2 or DE 41: present, at most 12 characters, A to Z, 0 to 9 and hyphens with no blank inside (D10).</summary>
@@ -525,11 +526,11 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
     {
         NibrsWriteRefusal? refusal = number switch
         {
-            null or "" => new(rules.Missing, $"{rules.Name} is required."),
-            { Length: > 12 } => new(rules.TooLong, $"{rules.Name} is longer than 12 characters."),
-            _ when number.Contains(' ', StringComparison.Ordinal) => new(rules.Blank, $"{rules.Name} has a blank inside it."),
+            null or "" => new(rules.Segment, rules.Missing, $"{rules.Name} is required."),
+            { Length: > 12 } => new(rules.Segment, rules.TooLong, $"{rules.Name} is longer than 12 characters."),
+            _ when number.Contains(' ', StringComparison.Ordinal) => new(rules.Segment, rules.Blank, $"{rules.Name} has a blank inside it."),
             _ when number.Any(c => c != '-' && !char.IsAsciiDigit(c) && !char.IsAsciiLetterUpper(c)) =>
-                new(rules.Characters, $"{rules.Name} uses a character other than A to Z, 0 to 9 and hyphens."),
+                new(rules.Segment, rules.Characters, $"{rules.Name} uses a character other than A to Z, 0 to 9 and hyphens."),
             _ => null,
         };
         if (refusal is not null)
@@ -549,5 +550,5 @@ public class FbiFlatFileWriter : INibrsSubmissionWriter
             line.Set(automatic[i], parsed[i].Automatic ? "A" : null);
     }
 
-    private protected sealed record NumberRules(string Name, string Missing, string TooLong, string Blank, string Characters);
+    private protected sealed record NumberRules(string Segment, string Name, string Missing, string TooLong, string Blank, string Characters);
 }
