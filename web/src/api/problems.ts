@@ -58,6 +58,11 @@ export const ProblemCodes = {
   lockTakeoverOwn: 'record.lock.takeover.own',
   /** 403: the agency switched off the module the request needs (or a module it depends on). Its detail says which. */
   moduleSwitchedOff: 'module-switched-off',
+  /**
+   * 409: the session now works in another agency than the one this page loaded for (another tab switched), so nothing
+   * ran. Never replayed: the page restarts in the session's agency (auth/sessionEvents.ts).
+   */
+  agencyChanged: 'agency-changed',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */

@@ -15,6 +15,18 @@
         ],
         "type": "object"
       },
+      "ActiveAgencyRequest": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyId"
+        ],
+        "type": "object"
+      },
       "ActiveWarrantMarkerDto": {
         "properties": {
           "activeCount": {
@@ -165,6 +177,30 @@
           "recordType",
           "recordId",
           "disposition"
+        ],
+        "type": "object"
+      },
+      "AgencyChoiceResponse": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isHome": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "code",
+          "isHome"
         ],
         "type": "object"
       },
@@ -7955,8 +7991,20 @@
       },
       "CurrentUserResponse": {
         "properties": {
+          "agencies": {
+            "items": {
+              "$ref": "#/components/schemas/AgencyChoiceResponse"
+            },
+            "type": "array"
+          },
           "agencyId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "agencyName": {
             "type": [
               "null",
               "string"
@@ -7969,6 +8017,13 @@
             ]
           },
           "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "homeAgencyId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -8016,7 +8071,10 @@
           "roles",
           "permissions",
           "isDemoUser",
-          "switchedOffModules"
+          "switchedOffModules",
+          "agencyName",
+          "homeAgencyId",
+          "agencies"
         ],
         "type": "object"
       },
@@ -9875,6 +9933,51 @@
           "east",
           "count"
         ],
+        "type": "object"
+      },
+      "HttpValidationProblemDetails": {
+        "properties": {
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errors": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "IFormFile": {
@@ -19205,6 +19308,42 @@
             "type": [
               "null",
               "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ProblemDetails": {
+        "properties": {
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -35937,6 +36076,77 @@
         "summary": "Verify the agency's audit logs now, then read the status",
         "tags": [
           "Audit"
+        ]
+      }
+    },
+    "/api/v1/auth/active-agency": {
+      "put": {
+        "description": "Moves the signed-in session, for every request it makes from then on, to one of the agencies in agencies from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: 503 audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an agency the session may not work in; 400 validation for a body that names none. 409 agency-changed when another switch moved the session meanwhile. Choosing the agency already active changes nothing.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveAgencyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Choose the agency this session works in",
+        "tags": [
+          "Sign-in"
         ]
       }
     },

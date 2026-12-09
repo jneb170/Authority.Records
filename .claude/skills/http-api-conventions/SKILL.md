@@ -199,15 +199,30 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 
 ## Tenant and agency outside a circuit
 
-- For a request under `/api`, `ITenantProvider` and `ICurrentUserContext` resolve to the
-  claims-only `HttpTenantProvider` and `HttpCurrentUserContext`
-  (`Shared.Infrastructure/Identity/`): the agency and jurisdiction claims of the signed-in
-  principal, nothing else. The choice is made per request scope in
+- For a request under `/api`, `ITenantProvider` and `ICurrentUserContext` resolve to
+  `HttpTenantProvider` and `HttpCurrentUserContext` (`Shared.Infrastructure/Identity/`): the
+  jurisdiction claim, and the agency the signed-in **session** works in (classic B0,
+  `Documents/specs/classic-B0-active-agency.md`). `SessionStateMiddleware` resolves it on every
+  request from the server's session row (`UserSession.ActiveAgencyId`, null until the user
+  chooses, which is the home agency), checked against the account's agencies now (a
+  membership, active, in its jurisdiction), and puts it on the request as
+  `ActiveAgencyFeature`; the `agency` claim is the home agency only (a jurisdiction-level
+  permission follows it). The choice is made per request scope in
   `RecordsApi.AddPrincipalOnlyTenancy`; pages and the Blazor circuit keep
   `BlazorTenantProvider` and `BlazorCurrentUserContext`.
 - Nothing in a header, the query string or the body can choose the agency or the
-  jurisdiction. Do not add an `agencyId` parameter. A multi-agency user acts in their
-  primary agency through the API.
+  jurisdiction. Do not add an `agencyId` parameter. A multi-agency user chooses the session's
+  agency with `PUT /api/v1/auth/active-agency` (`ActiveAgencySwitcher`: audited in both
+  agencies before it takes effect, one 404 for every agency it may not enter);
+  `GET /api/v1/auth/me` names the active agency, the home agency and the `agencies` it may
+  switch to.
+- A page **states** the agency it was loaded for in `X-Active-Agency`
+  (`ApiActiveAgencyFilter`, ahead of the antiforgery filter, `/auth/*` exempt). It is an
+  assertion, never a choice: another agency than the session's is 409 `agency-changed` and
+  nothing runs; on an unsafe method it is required when the account may work in more than one
+  agency (400 `bad-request`). The React client sends it on every request (`web/src/api/client.ts`)
+  and on the lock release a closing tab sends with a bare `fetch`; a new request that bypasses
+  the client must send it too. The antiforgery token is not bound to the agency (D13).
 - The EF Core query filters do the scoping. Incidents, arrests and citations belong to
   one agency; names, locations, identifiable property items and identified vehicles are shared by the
   jurisdiction's agencies (issue #118), and a property item that cannot be told apart, or a vehicle with
@@ -228,7 +243,7 @@ in the remarks on `ApiProblems`:
 | Status | Code | From |
 |---|---|---|
 | 400 | `validation` | FluentValidation, with `errors` keyed by the validator's property names (`Details.Description`, `LastOrBusinessName`), exactly as the UI receives them |
-| 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
+| 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; an unsafe request without `X-Active-Agency` from an account in more than one agency, or a header that is not one agency id; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction") |
@@ -236,6 +251,7 @@ in the remarks on `ApiProblems`:
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
+| 409 | `agency-changed` | `X-Active-Agency` names another agency than the session works in (`ApiActiveAgencyFilter`, classic B0 D12): nothing ran, and a client never replays it |
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `evidence-defaults.changed` | Two seeds of the evidence defaults at once (`EvidenceDefaults.ChangedMeanwhileCode`): seed again |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
@@ -246,7 +262,7 @@ in the remarks on `ApiProblems`:
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
 | 429 | `demo-limit`, `rate-limited`, `audit-lookup-limit` | The demo quota; the sign-in limit; an identifier lookup in the audit log past the agency's hourly limit for each user, or switched off (1.4 PR 6b2), with `limit` and `retryAfterSeconds` |
 | 500 | `server-error` | Anything else, logged with the trace id |
-| 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
+| 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4), or a switch of the session's agency that could not be recorded (nothing changed); the client may retry |
 
 Rules for new errors:
 

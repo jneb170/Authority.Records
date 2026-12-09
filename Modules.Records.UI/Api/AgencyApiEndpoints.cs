@@ -6,8 +6,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The signed-in user's agency as a client needs it: the settings that change how screens show and enter
-/// records. The agency is the caller's own (their primary agency through the API); nothing in the request can
-/// choose another.
+/// records. The agency is the one the caller's session works in (classic B0: their home agency unless they chose
+/// another of theirs); nothing in the request can choose another.
 /// </summary>
 public static class AgencyApiEndpoints
 {

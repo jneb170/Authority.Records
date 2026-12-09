@@ -163,7 +163,16 @@ does not belong to; an agency of another jurisdiction; an inactive agency the ac
   `web/src/api/download.ts` (the client, so they carry the header); B0b checks no plain anchor to `/api/v1` and no
   request that bypasses the client without the header remains.
 - **Until the account's membership change reaches the session** (the stamp check, up to a minute) D4 still checks
-  membership, from the store's copy, at most 10 seconds old.
+  membership, from the store's copy, at most 10 seconds old. The same copy holds an agency's active flag, and
+  deactivating an agency rotates no stamp: a session may go on working in a just-deactivated agency for up to 10
+  seconds, and an agency deactivated and reactivated within that window can reset a stored choice that is valid again
+  (the session goes home, with its `ActiveAgencyReset` row). The switch itself reads the database, never the copy.
+- **Roles are the account's, not the agency's, until 1.3R PR 5a.** Identity roles are held by the account in every
+  agency it belongs to, and D10 takes each agency's own version of them: an account that is Admin (or Supervisor) in
+  its home agency is Admin in every other agency it is a member of, with that agency's Admin permissions
+  (`admin.users`, `admin.roles`, `admin.config`, the configuration import). The classic header already gave this;
+  B0a makes it reachable through the API too. A membership is an administrator's grant, so grant one only where the
+  account's roles should hold; `IUserAgencyRoles.RolesOf(activeAgency, …)` (1.3R PR 5a) ends it.
 
 ## Order and size
 

@@ -30,6 +30,15 @@ public sealed class UserSession
     /// <inheritdoc cref="AgencyId"/>
     public Guid? JurisdictionId { get; set; }
 
+    /// <summary>
+    /// The agency the user chose to work in for this session (classic B0, D1): written only by
+    /// <see cref="ActiveAgencySwitcher"/>, and null until a switch, which is the home agency (D3). Never trusted alone: every
+    /// request checks it against the account's agencies now (<see cref="ActiveAgency.Resolve(SessionState)"/>, D4), and a
+    /// value that fails the check is put back to null (D5). <see cref="AgencyId"/> stays the sign-in's, for the session's
+    /// own audit rows (D9).
+    /// </summary>
+    public Guid? ActiveAgencyId { get; set; }
+
     /// <summary>How the session was authenticated: <see cref="SessionMethods"/>, space-separated (<c>pwd otp</c>).</summary>
     public string AuthenticationMethods { get; set; } = string.Empty;
 

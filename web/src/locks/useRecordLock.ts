@@ -13,7 +13,7 @@
 //    about the record first renews the lock (lockEvents.ts), and any request about it that the server refuses for the
 //    lock ends editing here, with the refusal, which says who took the lock, when and why (`takenOver`).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cachedAntiforgeryToken } from '../api/client';
+import { activeAgencyHeaders, cachedAntiforgeryToken } from '../api/client';
 import { ApiProblem, ProblemCodes, type LockTakenOver } from '../api/problems';
 import { isAboutRecord, lockEvents } from './lockEvents';
 import { recordPathOf, takeOverRouteFor, type TakeOverRoute } from './takeOverRoutes';
@@ -499,11 +499,13 @@ export function useRecordLock(
       acquiredHere.current = false;
       announce('stopped');
       const token = cachedAntiforgeryToken();
+      // Outside the client, so it states the page's agency itself: the server refuses an unsafe request without it from
+      // an account in more than one agency, and one stating another agency than the session's (classic B0, D12).
       void fetch(routesRef.current.releaseUrl, {
         method: 'DELETE',
         keepalive: true,
         credentials: 'same-origin',
-        headers: token ? { [token.header]: token.token } : {},
+        headers: { ...(token ? { [token.header]: token.token } : {}), ...activeAgencyHeaders() },
       }).catch(() => undefined);
     };
     window.addEventListener('pagehide', releaseOnExit);

@@ -279,8 +279,8 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
     /// <summary>
     /// The host's own container, not a copy of its registrations: within an API request's scope the tenant and user
-    /// are the claims-only providers, so nothing the Blazor providers read (the active-agency cookie, the circuit's
-    /// authentication state) can choose the agency. Pages keep the Blazor providers.
+    /// are the HTTP providers, which read the session's agency (classic B0), so nothing the Blazor providers read (the
+    /// active-agency cookie, the circuit's authentication state) can choose the agency. Pages keep the Blazor providers.
     /// </summary>
     [Theory]
     [InlineData("/api/v1/incidents", typeof(global::Shared.Infrastructure.Identity.HttpTenantProvider), typeof(global::Shared.Infrastructure.Identity.HttpCurrentUserContext))]

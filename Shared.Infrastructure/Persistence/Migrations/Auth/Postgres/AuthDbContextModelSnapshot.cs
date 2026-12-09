@@ -708,6 +708,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<Guid?>("ActiveAgencyId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("AgencyId")
                         .HasColumnType("uuid");
 

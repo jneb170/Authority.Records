@@ -27,8 +27,8 @@ namespace Modules.Records.UI.Tests.Mugshots;
 /// End-to-end tests of the authorized mugshot endpoint over a test server. Everything below
 /// the endpoint is the production code: the MediatR pipeline, the query handler,
 /// <see cref="AppDbContext"/> with its tenant query filters (in-memory SQLite), the
-/// claims-based <see cref="HttpTenantProvider"/>, and <see cref="LocalMugshotStorageService"/>
-/// on a temporary directory. Only sign-in is replaced, by a header-driven test scheme.
+/// <see cref="HttpTenantProvider"/>, and <see cref="LocalMugshotStorageService"/> on a temporary directory. Only sign-in
+/// and the session check are replaced: a header-driven test scheme, and the agency it names put on the request.
 /// </summary>
 public sealed class MugshotEndpointTests : IAsyncLifetime
 {
@@ -75,6 +75,14 @@ public sealed class MugshotEndpointTests : IAsyncLifetime
         _app.BlockLegacyUploadPaths();
         _app.UseStaticFiles();
         _app.UseAuthentication();
+        // Stands in for SessionStateMiddleware, as the test scheme stands in for sign-in: the signed-in request works in the
+        // agency its test user names (classic B0, D4), which is what HttpTenantProvider reads.
+        _app.Use(async (context, next) =>
+        {
+            if (Guid.TryParse(context.User.FindFirst("agency")?.Value, out var agency))
+                context.Features.Set(new ActiveAgencyFeature(agency, []));
+            await next(context);
+        });
         _app.UseAuthorization();
         _app.MapMugshotEndpoints();
 
