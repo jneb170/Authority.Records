@@ -4,7 +4,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
 /// <param name="RecordNumber">A record's number: the rows about it, whether they name it as their subject or list it among
 /// the records a search returned, an export contained or a request named (roadmap 1.4 PR 6b, the <c>AuditEntrySubjects</c>
-/// rows), so "who viewed, searched for, printed or exported this record" is one filter.</param>
+/// rows), so "who viewed, searched for, printed or exported this record" is one filter. A listed record is matched only when
+/// the reader may see it in full.</param>
 /// <param name="Outcome">How the attempt ended (<see cref="AuditOutcomes"/>).</param>
 /// <param name="Source">Where it came from (<see cref="AuditSources"/>).</param>
 /// <param name="SubjectRecordType">Narrows <paramref name="RecordNumber"/> to a record of this type (an incident's number

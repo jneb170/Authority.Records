@@ -125,7 +125,7 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         (await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
 
     [Fact]
-    public async Task ARowFoundThroughARestrictedRecordItListed_KeepsItsText_FromAReaderWhoMayNotSeeThatRecord()
+    public async Task ARestrictedRecordAListListed_FindsTheListOnlyForAReaderWhoMaySeeIt()
     {
         var agency = Guid.NewGuid();
         var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: agency);
@@ -145,20 +145,22 @@ public sealed class AuditSearchApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var listed = await ApiRecords.JsonAsync(await officerClient.GetAsync("/api/v1/incidents?pageSize=50"));
         Assert.Equal([open, sensitive], listed.GetProperty("page").GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
 
-        JsonElement ListRow(JsonElement page) => Assert.Single(Items(page), i => Text(i, "category") == AuditKind.List.ToString());
+        static List<JsonElement> Lists(JsonElement page) => Items(page).Where(i => Text(i, "category") == AuditKind.List.ToString()).ToList();
 
-        // Found by the sensitive record's number, the row would say that this list, with its criteria, returned it: withheld.
-        var withheld = ListRow(await SearchAsync(auditor, new { recordNumber = sensitiveNumber, userId = officer.UserId }));
-        Assert.True(withheld.GetProperty("recordRestricted").GetBoolean());
-        Assert.Equal(string.Empty, Text(withheld, "payload"));
-        Assert.DoesNotContain("Listed", Text(withheld, "message"));
-        Assert.Equal(openNumber, withheld.GetProperty("recordNumber").GetInt64());
-        // A reader who may see Sensitive records reads it in full; so does the auditor, found by the open record's number.
-        Assert.Equal("Listed (GetIncidentsPage): 2 results.",
-            Text(ListRow(await SearchAsync(command, new { recordNumber = sensitiveNumber, userId = officer.UserId })), "message"));
-        var byOpen = ListRow(await SearchAsync(auditor, new { recordNumber = openNumber, userId = officer.UserId }));
+        // Found by the sensitive record's number, the list would say that its search, with its criteria (read in full under
+        // any other filter), returned that record: the Auditor does not find it; a reader who may see the record does.
+        Assert.Empty(Lists(await SearchAsync(auditor, new { recordNumber = sensitiveNumber, userId = officer.UserId })));
+        Assert.Empty(Lists(await SearchAsync(auditor, new { recordNumber = sensitiveNumber, subjectRecordType = "Incident", userId = officer.UserId })));
+        var forCommand = Assert.Single(Lists(await SearchAsync(command, new { recordNumber = sensitiveNumber, userId = officer.UserId })));
+        Assert.Equal("Listed (GetIncidentsPage): 2 results.", Text(forCommand, "message"));
+        // The open record's own rows are the Auditor's to read, the list among them.
+        var byOpen = Assert.Single(Lists(await SearchAsync(auditor, new { recordNumber = openNumber, userId = officer.UserId })));
+        Assert.Equal(Text(forCommand, "id"), Text(byOpen, "id"));
         Assert.False(byOpen.GetProperty("recordRestricted").GetBoolean());
-        Assert.Equal("Listed (GetIncidentsPage): 2 results.", Text(byOpen, "message"));
+        // The sensitive record's own rows (its creation, its restriction) are still found, with their text withheld.
+        var own = Items(await SearchAsync(auditor, new { recordNumber = sensitiveNumber, subjectRecordType = "Incident" }));
+        Assert.NotEmpty(own);
+        Assert.All(own, i => Assert.True(i.GetProperty("recordRestricted").GetBoolean()));
     }
 
     [Fact]

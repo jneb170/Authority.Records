@@ -54,7 +54,9 @@ public sealed class AuditLogSearchRequestValidator : AbstractValidator<AuditLogS
         RuleFor(x => x.Severity).MaximumLength(32);
         RuleFor(x => x.RecordType).MaximumLength(64);
         RuleFor(x => x.ActionType).MaximumLength(64);
-        RuleFor(x => x.SubjectRecordType).MaximumLength(64);
+        RuleFor(x => x.SubjectRecordType).Must(AuditSubjects.All.Contains!).When(x => !string.IsNullOrWhiteSpace(x.SubjectRecordType))
+            .WithMessage("SubjectRecordType is a record type the audit log names (Incident, Arrest, Citation, Name, Location, "
+                         + "PropertyItem, Vehicle, ProtectionOrder, Warrant, ...), as written.");
         RuleFor(x => x.SessionId).MaximumLength(64);
         RuleFor(x => x.ClientAddress).MaximumLength(64);
 
