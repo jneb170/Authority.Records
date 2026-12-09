@@ -174,7 +174,7 @@ No unbuilt dependency at `b3c335b`:
   3.2's attachments do wait for it.
 - **1.6I PR 4 (4b) after 1.8 PR 2**, whose `IRecordFileStore` it implements on S3; **1.6 PR 6 (the scanner, written as 1.6I PR 9) after 1.8 PR 4a**.
   1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
-  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4, 1.3R PR 8b) adds it there once PR 2 has merged.
+  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4 and PR 9, 1.3R PR 8b) adds it there once PR 2 has merged.
   **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
   have; whichever lands second gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3's sweeper among them).
@@ -199,6 +199,8 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **#134 step 5** is three releases (5a, 5b, 5c), each after the one before is deployed, and the first
   needs a deploy snapshot holding the finished backfill.
 - **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change is on the host.
+- **1.20 PR 7b** only after PR 7a has been deployed, and **PR 6b** only after 6a (the image before each opens or
+  releases what the new flag closes).
 
 ### Shared files: what cannot run blind in parallel
 
@@ -266,10 +268,16 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
   the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
   Recommended: 1.14's, and correct the 1.19 wording.
-- **1.20 PR 9:** the 1.4 specification says audit rows are never edited or deleted by a redaction; the 3.3
-  specification replaces a tombstoned row's subject rows. Recommended: update the subject rows in place.
+- **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
+  Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
+  update rights on the audit tables from the application's database roles, and a tombstone is an update.
+  Recommended: a database function, owned by a role of its own, that can write only the tombstone. Until the
+  answer 1.20 PR 9 does not start and 1.6 PR 13 does not build its audit grants (its rotation may go ahead).
+- **1.20 PR 4 (4b):** what an expunction does to a NIBRS report the state accepted and to the kept submission file
+  ([1.20-attack-notes](1.20-attack-notes.md), question 1). Until answered 4b refuses such an order; 4a does not wait.
 - **1.20 PR 4 (4c) and 1.3R PR 8a:** state kept in the accounts database survives the demo reset while
-  the records database does not; each needs a rule so a reset does not undo an order or a revocation.
+  the records database does not; each needs a rule so a reset does not undo an order or a revocation. For 1.20
+  answered on #620 (the journal carries the epoch; how it is used: the 3.3 specification's amendment A4).
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
   migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
@@ -391,6 +399,8 @@ Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack
 
 Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is built to the 3.3 specification). One of the four hardest designs: one review round may be on Fable.
 
+Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-attack-notes](1.20-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.20 packet does.
+
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.20-pr4](1.20-pr4.md) | Remove | L | Opus `xhigh` | 4a, 4b, 4c | nothing unmerged |
@@ -398,7 +408,7 @@ Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is buil
 | [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
 | [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
 | [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
-| [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows) |
+| [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows); the attack notes' question 2 answered |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
 | [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
