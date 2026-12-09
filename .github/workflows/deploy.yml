@@ -287,8 +287,10 @@ jobs:
           PY
 
       # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
-      - name: Test the master-skip rule and the draft check (scripts/ci)
-        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py
+      # This job runs whenever anything outside web/ and docs changes (scripts/ included), so a change to
+      # scripts/test-affected.py is tested here without a gate of its own.
+      - name: Test the master-skip rule, the draft check and test-affected (scripts/ci)
+        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py
 
       - name: Run unit tests (Api, Domain, Application)
         run: |
