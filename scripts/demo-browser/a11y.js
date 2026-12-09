@@ -133,6 +133,14 @@ const DEFAULT_PAGES = [
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
+    // The structure screens (1.3R PR 2a), as the demo admin (visitors are Supervisors, without admin.org): the units, a
+    // unit's panel (the demo seeds the default investigative units), the move and new-unit dialogs, and the shifts.
+    { route: '/app/admin/units', admin: true },
+    { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a'], waitFor: 'h3:has-text("Members on a date")', as: 'unit' },
+    { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a', 'button:text-is("Move")'], waitFor: '[role="dialog"]', as: 'unit move dialog' },
+    { route: '/app/admin/units', admin: true, clicks: ['button:has-text("New unit")'], waitFor: '[role="dialog"]', as: 'new unit dialog' },
+    { route: '/app/admin/shifts', admin: true },
+    { route: '/app/admin/shifts', admin: true, clicks: ['button:has-text("New shift")'], waitFor: '[role="dialog"]', as: 'new shift dialog' },
     // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
     { route: '/app/settings/shortcuts' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property

@@ -4,9 +4,9 @@
 
 ## What it covers
 
-- **Roadmap 1.3R** (role editor, units and shifts, personnel assignments, scopes, the access picker): `Documents/specs/1.3R-role-editor-and-units.md`. Its `## Progress` ticks PR 1 only (the specification): PRs 2 to 10 are unbuilt packets.
+- **Roadmap 1.3R** (role editor, units and shifts, personnel assignments, scopes, the access picker): `Documents/specs/1.3R-role-editor-and-units.md`. Its `## Progress` ticks PR 1 (the specification); PR 2a (the units and shifts screens) is built, PR 2b and PRs 3 to 10 are unbuilt packets.
 - **Under it, 1.3** (`Documents/specs/1.3-permissions-remaining.md`): built up to PR 6 (modules, structure, restrictions, scopes, thirteen default roles); PR 7 is not.
-- **Today:** default roles only, grants and scopes editable per agency; units, shifts and dated unit assignments have routes, no screen; a user's roles are standing Identity roles, held in every agency they belong to, set on a Blazor page outside MediatR.
+- **Today:** default roles only, grants and scopes editable per agency; units, shifts and dated unit assignments have routes, and units and shifts React screens (1.3R PR 2a; personnel and modules in 2b); a user's roles are standing Identity roles, held in every agency they belong to, set on a Blazor page outside MediatR.
 - Background: the `agency-structure-and-permissions` skill (`references/authority-records-today.md`).
 - The shared pipeline (permissions, scopes, `RolePermissions`, `RecordAccess`, restrictions, the behaviors): `Documents/area-maps/audit-access.md`, "Access: key types".
 
@@ -80,7 +80,7 @@ Under `Modules.Records.UI/`:
 - **Structure**: the requests above (`admin.org`; unit and shift lists `config.read`), `SetRecordOwningUnitCommand` (`records.route`), and `SetAgencyModuleCommand`, `SetAgencyModuleUnitsCommand`, `GetAgencyModulesQuery` (`admin.roles`). `OrganizationApiEndpoints.cs:26-143` (`MapOrganizationApi`): `/api/v1/units`, `/api/v1/units/{id}` (and `/deactivate`, `/reactivate`, `/members`), `/api/v1/units/defaults`; `/api/v1/shifts` likewise; `/api/v1/personnel`, `/api/v1/personnel/{userId}/assignments`, `/api/v1/assignments/{id}/end`, `DELETE /api/v1/assignments/{id}`; `/api/v1/modules/{key}/units`; `/api/v1/records/{type}/{id}/owning-unit`. `ModuleApiEndpoints.cs`: `/api/v1/modules/{key}`. Bodies: `ApiContracts.cs:477-531`.
 - **Users**: no request or route changes a user's roles; `UserApiEndpoints.cs` has only `/api/v1/users/display-names`.
 - **Blazor**: `/admin/roles`, `/admin/users`; no page for the structure.
-- **React**: none. `web/src/layout/navigation.tsx:159-160` links to the two Blazor pages; `web/src/auth/permissions.ts:76-79` has no `admin.org`.
+- **React** (`web/src/features/admin/`, 1.3R PR 2a): `/app/admin/units` (`UnitsScreen`, `UnitPanel`, `UnitScopeReadiness`) and `/app/admin/shifts` (`ShiftsScreen`) on `admin.org`, guarded by `requireAnyOf` (`web/src/layout/areas.ts`); Users and Roles stay links to the Blazor pages in `web/src/layout/navigation.tsx`.
 - **The access picker** (PR 10's restrictions panel, unbuilt) builds on `/api/v1/records/{type}/{id}/access-list`, `/api/v1/units` and `/api/v1/users/display-names` (ids already known). No route lists users to a `record.restrict` holder: open in `1.3R-pr10.md`.
 
 ## Tests
@@ -90,6 +90,7 @@ Under `Modules.Records.UI/`:
 - `Infrastructure.IntegrationTests/Identity/`: `AgencyRolePermissionsTests`, `UserRecordAccessTests`, `CaseAssigneeDirectoryTests`, `AccountAuditTests`.
 - `Infrastructure.IntegrationTests/Organization/`: `OrgUnitCommandsTests`, `ShiftCommandsTests`, `AssignmentCommandsTests`, `UserOrganizationTests`, `ModuleUnitLimitTests`, the scope tests. Data steps: `Postgres/DefaultRoleSetStepsTests.cs`.
 - `Modules.Records.UI.Tests/`: `Account/UserRoleAssignmentTests.cs`, `Account/UserRoleWriteCoverageTests.cs`, `Api/RoleApiTests.cs`, `Api/OrganizationApiTests.cs`, `Api/ModuleApiTests.cs`.
+- `web/src/features/admin/` (Vitest): `UnitsScreen.test.tsx`, `ShiftsScreen.test.tsx`, `UnitScopeReadiness.test.tsx`, `unitTree.test.ts`, `structureForms.test.ts`, `dates.test.ts`; `web/src/layout/areas.test.tsx` (`requireAnyOf`) and `navigation.test.ts`. Playwright: `web/e2e/admin-structure.spec.ts`.
 
 ## Shared files
 

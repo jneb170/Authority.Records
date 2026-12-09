@@ -184,7 +184,10 @@ author's primary unit that day (`IUnitOwned.OwningUnitId`, copied to the read mo
 (`PUT /api/v1/records/{type}/{id}/owning-unit`) moves it, refused while someone else has it open. Cases are routed to
 units: the `InvestigativeUnit` picklist is retired, its items became top-level units with the same ids, and
 `SeedDefaultOrgUnitsCommand` creates the six defaults for an agency with none. The `OrganizationScope` setting
-(`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
+(`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). The structure has React screens at
+`/app/admin/units` (the tree, a unit's panel, its default restriction for `record.restrict` holders, members on a date,
+the unit-scope readiness panel) and `/app/admin/shifts`, on `admin.org` (1.3R PR 2a, `web/src/features/admin/`);
+personnel, a person's assignments and modules follow in 1.3R PR 2b. Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency

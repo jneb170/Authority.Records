@@ -36,6 +36,17 @@ describe('visibleNavigation', () => {
     expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
   });
 
+  it('shows Units and Shifts in Administration to a holder of admin.org only (1.3R, R23)', () => {
+    expect(labels(['admin.org'])).toEqual(['Units', 'Shifts']);
+    expect(visibleNavigation(['admin.org'], false).map((s) => s.title)).toEqual(['Administration']);
+    // Users, roles and restricted access open neither: the structure is admin.org's alone.
+    for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read']) {
+      expect(labels([other])).not.toContain('Units');
+      expect(labels([other])).not.toContain('Shifts');
+    }
+    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles']);
+  });
+
   it('shows Public outputs in the Reports section to a holder of reports.public', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
     expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
