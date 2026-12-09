@@ -265,10 +265,16 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
   the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
   Recommended: 1.14's, and correct the 1.19 wording.
-- **1.20 PR 9:** the 1.4 specification says audit rows are never edited or deleted by a redaction; the 3.3
-  specification replaces a tombstoned row's subject rows. Recommended: update the subject rows in place.
+- **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
+  Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
+  update rights on the audit tables from the application's database roles, and a tombstone is an update.
+  Recommended: a database function, owned by a role of its own, that can write only the tombstone. Neither PR
+  starts before the answer.
+- **1.20 PR 4 (4b):** what an expunction does to a NIBRS report the state accepted and to the kept submission file
+  ([1.20-attack-notes](1.20-attack-notes.md), question 1). Until answered 4b refuses such an order; 4a does not wait.
 - **1.20 PR 4 (4c) and 1.3R PR 8a:** state kept in the accounts database survives the demo reset while
-  the records database does not; each needs a rule so a reset does not undo an order or a revocation.
+  the records database does not; each needs a rule so a reset does not undo an order or a revocation. For 1.20
+  answered on #620 (the journal carries the epoch; how it is used: the 3.3 specification's amendment A4).
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
   migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
