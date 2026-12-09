@@ -116,12 +116,9 @@ public sealed class SetTexasDrugSeizureValidator : AbstractValidator<SetTexasDru
                            == p.Count(c => c is not null))
                 .WithMessage("Enter each precursor measurement once, with the total measured in it.");
             When(x => x.Seizure!.Precursors is not null, () =>
-                RuleForEach(x => x.Seizure!.Precursors).Cascade(CascadeMode.Stop)
+                RuleForEach(x => x.Seizure!.Precursors)
                     .NotNull().WithMessage("Each precursor chemical needs a quantity and a measurement.")
-                    .Must(c => c.Quantity is >= 1 and <= TexasNibrsCodes.MaxPrecursorQuantity)
-                    .WithMessage("A precursor chemical's quantity is a whole number, 1 to 9,999,999. For more, use a larger unit.")
-                    .Must(c => TexasNibrsCodes.PrecursorMeasurement.Contains(Measurement(c.Measurement)))
-                    .WithMessage("A precursor chemical's measurement is GM, KG, OZ, LB, ML, LT, FO or GL."));
+                    .SetValidator(new TexasPrecursorChemicalValidator()));
         });
     }
 
@@ -129,7 +126,19 @@ public sealed class SetTexasDrugSeizureValidator : AbstractValidator<SetTexasDru
 
     private static bool BeALabCount(int? count) => count is null or (>= 1 and <= TexasNibrsCodes.MaxSeizureCount);
 
-    private static string Measurement(string? value) => value?.Trim().ToUpperInvariant() ?? string.Empty;
+    internal static string Measurement(string? value) => value?.Trim().ToUpperInvariant() ?? string.Empty;
+}
+
+/// <summary>One precursor chemical's fields (T-832 to T-835), each refused on its own field.</summary>
+internal sealed class TexasPrecursorChemicalValidator : AbstractValidator<TexasPrecursorChemical>
+{
+    public TexasPrecursorChemicalValidator()
+    {
+        RuleFor(x => x.Quantity).InclusiveBetween(1, TexasNibrsCodes.MaxPrecursorQuantity)
+            .WithMessage("A precursor chemical's quantity is a whole number, 1 to 9,999,999. For more, use a larger unit.");
+        RuleFor(x => x.Measurement).Must(m => TexasNibrsCodes.PrecursorMeasurement.Contains(SetTexasDrugSeizureValidator.Measurement(m)))
+            .WithMessage("A precursor chemical's measurement is GM, KG, OZ, LB, ML, LT, FO or GL.");
+    }
 }
 
 public sealed class SetTexasDrugSeizureHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext context)

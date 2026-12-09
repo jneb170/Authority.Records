@@ -28092,22 +28092,6 @@
               "integer"
             ]
           },
-          "isEmpty": {
-            "type": "boolean"
-          },
-          "labs": {
-            "items": {
-              "format": "int32",
-              "type": [
-                "null",
-                "integer"
-              ]
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
           "marijuanaFieldCount": {
             "format": "int32",
             "type": [
