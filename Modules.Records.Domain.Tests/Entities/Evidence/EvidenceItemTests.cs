@@ -755,6 +755,60 @@ public sealed class EvidenceItemTests
     }
 
     [Fact]
+    public void A_hand_off_is_corrected_only_by_the_person_who_recorded_it()
+    {
+        var party = new Harness().AtLab();
+        var back = party.Do(i => i.ReturnFromParty(party.By(Detective)));
+        party.Refused("evidence.correct.own-act", i => i.Correct(party.Chain, back.Id, null, null, party.By(Custodian, "Not back yet")));
+
+        var handOver = new Harness().WithDetective();
+        var given = handOver.Do(i => i.HandOver(Officer, handOver.By(Detective)));
+        handOver.Refused("evidence.correct.own-act", i => i.Correct(handOver.Chain, given.Id, null, null, handOver.By(Custodian, "Never handed")));
+
+        var pending = new Harness().InTransitToDetective();
+        var checkout = pending.Last;
+        pending.Refused("evidence.correct.own-act", i => i.Correct(pending.Chain, checkout.Id, null, null, pending.By(Custodian2, "Undo")));
+        pending.Do(i => i.Correct(pending.Chain, checkout.Id, null, null, pending.By(Custodian, "Checked out the wrong item")));
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)null), (pending.Item.Status, pending.Item.PendingReceiverUserId));
+    }
+
+    [Fact]
+    public void A_correction_gives_a_from_and_to_only_to_an_act_that_moved_the_item_and_only_a_different_one()
+    {
+        var h = new Harness().Accepted();
+        var recount = h.Do(i => i.Recount(i.Package with { Quantity = 2 }, Witness, h.By(Custodian)));
+        h.Refused("evidence.correct.no-movement", i => i.Correct(h.Chain, recount.Id, EvidenceEndpoint.At(ShelfA), EvidenceEndpoint.At(ShelfB),
+            h.By(Custodian, "Counted on B")));
+        h.Refused("evidence.correct.no-movement", i => i.Correct(h.Chain, recount.Id, null, EvidenceEndpoint.With(Detective),
+            h.By(Custodian, "To the detective")));
+        h.Do(i => i.Correct(h.Chain, recount.Id, null, null, h.By(Custodian, "Miscounted")));
+
+        var move = h.Do(i => i.Move(ShelfB, h.By(Custodian)));
+        h.Refused("evidence.correct.same", i => i.Correct(h.Chain, move.Id, EvidenceEndpoint.At(ShelfA), EvidenceEndpoint.At(ShelfB),
+            h.By(Custodian2, "Same")));
+    }
+
+    [Fact]
+    public void A_pending_hand_off_reported_missing_is_not_ended_by_one_custodian_recording_it_found()
+    {
+        var h = new Harness().InTransitToDetective();
+        var handOff = h.Last;
+        var report = h.Do(i => i.ReportMissing(h.By(Custodian2, "Not with the detective")));
+        h.Refused("evidence.found.in-transit", i => i.Found(ShelfB, h.By(Custodian2)));
+        h.Do(i => i.Correct(h.Chain, report.Id, null, null, h.By(Custodian2, "The detective has it")));
+        h.Do(i => i.Receive(handOff, h.By(Detective)));
+    }
+
+    [Fact]
+    public void The_person_who_has_an_item_does_not_confirm_it_missing()
+    {
+        var h = new Harness().WithDetective();
+        var report = h.Do(i => i.ReportMissing(h.By(Custodian, "Not returned")));
+        h.Refused("evidence.missing.holder", i => i.ConfirmMissing(report, h.By(Detective)));
+        h.Do(i => i.ConfirmMissing(report, h.By(Approver)));
+    }
+
+    [Fact]
     public void An_unconfirmed_recount_or_missing_report_may_be_corrected_away()
     {
         var h = new Harness().Accepted();
@@ -774,7 +828,7 @@ public sealed class EvidenceItemTests
     {
         var h = new Harness().WithDetective();
         var checkout = h.Chain.Single(e => e.Kind == EvidenceCustodyKind.CheckedOut);
-        var refusal = h.Refused("evidence.receive.status", i => i.Correct(h.Chain, checkout.Id, null, null, h.By(Custodian2, "Never left")));
+        var refusal = h.Refused("evidence.receive.status", i => i.Correct(h.Chain, checkout.Id, null, null, h.By(Custodian, "Never left")));
         Assert.Contains("would not hold", refusal.Message);
 
         var move = new Harness().Accepted();

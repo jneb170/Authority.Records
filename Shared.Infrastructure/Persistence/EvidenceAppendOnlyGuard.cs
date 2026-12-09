@@ -45,6 +45,8 @@ internal static class EvidenceAppendOnlyGuard
         nameof(EvidenceItem.OwnerId),
         nameof(EvidenceItem.ReportItemNumber),
         nameof(EvidenceItem.SubmittedByUserId),
+        nameof(EvidenceItem.SubmittedByName),
+        nameof(EvidenceItem.SubmittedByNumber),
         nameof(EvidenceItem.SubmittedAtUtc),
     ];
 
@@ -110,6 +112,8 @@ internal static class EvidenceAppendOnlyGuard
                 continue;
             var before = entry.State == EntityState.Added ? 0 : (int)entry.Property(nameof(EvidenceItem.LastSequence)).OriginalValue!;
             var after = entry.Entity.LastSequence;
+            if (after < before)
+                throw Refused("An evidence item's sequence never goes back (D9).");
             var recorded = added.Remove(entry.Entity.Id, out var sequences) ? sequences : [];
             if (!recorded.SequenceEqual(Enumerable.Range(before + 1, Math.Max(0, after - before))))
                 throw Refused("An evidence item's state and its custody events are saved together, every event once (D25).");

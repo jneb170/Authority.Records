@@ -311,16 +311,28 @@ public abstract class EvidenceAppendOnlyScenarios
     public async Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text()
     {
         var (itemId, _) = await TakenInAndAcceptedAsync();
+        // An outside party's person and reference, a late entry's reason, a missing report's reason and the notes.
+        await using (var acts = CreateContext())
+        {
+            var item = await acts.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            acts.EvidenceCustodyEvents.Add(item.CheckOut(new EvidenceOutsideParty("DPS-LAB", "Analyst Rowe", "AR-55"), "LAB",
+                new DateOnly(2026, 12, 20), "LABREF-77", new EvidenceAct(Custodian, Start.AddHours(1), Start.AddMinutes(10), "Paper log typed up later")));
+            acts.EvidenceCustodyEvents.Add(item.ReportMissing(new EvidenceAct(Custodian, Start.AddHours(1), Reason: "Behind the cabinet")));
+            item.UpdateNotes("Smells of smoke");
+            await acts.SaveChangesAsync();
+        }
+
         await using var db = CreateContext();
         var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.AggregateId == itemId).OrderBy(r => r.AggregateVersion).ToListAsync();
 
-        Assert.Equal(["TakenIn", "Submitted", "Accepted"], rows.Select(r => r.ActionType));
+        Assert.Equal(["TakenIn", "Submitted", "Accepted", "CheckedOut", "ReportedMissing", "NotesUpdated"], rows.Select(r => r.ActionType));
         Assert.All(rows, r =>
         {
             Assert.Equal(("EvidenceItem", (Guid?)Agency), (r.RecordType, r.AgencyId));
             Assert.Contains("EV-2026-000001", r.Message);
             // The ids and timestamps around them are blanked first, so a fragment with a digit never matches one at random.
-            string[] typed = ["Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "S-1", "place"];
+            string[] typed = ["Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "S-1", "place", "Rowe", "AR-55", "LABREF-77",
+                "Paper log", "cabinet", "smoke"];
             IdentifierLeakAssert.NotInText(r.Message ?? "", typed);
             IdentifierLeakAssert.NotInText(r.Payload ?? "", typed);
         });

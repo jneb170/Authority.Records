@@ -39,6 +39,10 @@ public sealed record EvidenceCustodyState
     /// <summary>When a checkout is due back.</summary>
     public DateOnly? DueOn { get; init; }
 
+    /// <summary>How its custody ended, and when a kept item is reviewed again: set only by the disposal events of PR 5a.</summary>
+    public string? DisposedKind { get; init; }
+    public DateOnly? ReviewOn { get; init; }
+
     public required EvidencePackage Package { get; init; }
     public required EvidenceClassification Classification { get; init; }
 
@@ -604,6 +608,9 @@ public static class EvidenceChainReplay
         var report = find(pending) ?? throw new DomainException("evidence.missing.nothing", "The report is not in the chain.");
         if (e.RecordedByUserId == report.RecordedByUserId)
             throw new DomainException("evidence.missing.own", "Someone other than the person who reported it confirms an item missing.");
+        // Whoever is answerable for it does not end that by confirming it lost.
+        if (e.RecordedByUserId == state.HolderUserId || e.RecordedByUserId == state.PendingReceiverUserId)
+            throw new DomainException("evidence.missing.holder", "The person who has it, or to whom it is on its way, does not confirm it missing.");
         RequireFrom(state, e);
         return state with
         {
@@ -624,6 +631,10 @@ public static class EvidenceChainReplay
     {
         if (state.Status != EvidenceStatus.Missing && state.PendingMissingEventId is null)
             throw new DomainException("evidence.found.status", "Only a missing item, or one reported missing, is found.");
+        // A hand-off waiting for its receiver ends only by its receipt or its giver's withdrawal (D7), or a confirmed missing report.
+        if (state.Status == EvidenceStatus.InTransit)
+            throw new DomainException("evidence.found.in-transit",
+                "It is on its way to someone: it is received or withdrawn, or the missing report is corrected.");
         if (state.Status != EvidenceStatus.Missing)
             RequireFrom(state, e);
         else if (e.From is not null)
@@ -686,7 +697,29 @@ public static class EvidenceChainReplay
 
         if (target.Kind == EvidenceCustodyKind.Submitted && correction.From is not null && !SamePlace(correction.From, target.From))
             throw new DomainException("evidence.correct.endpoints-only", "The submission is always from the officer who submitted it.");
+
+        // A hand-off is the giver's or the receiver's own act (D7): only the person who recorded it corrects it.
+        if (target.Kind is EvidenceCustodyKind.CheckedOut or EvidenceCustodyKind.HandedOver or EvidenceCustodyKind.ReturnedFromParty
+            && correction.RecordedByUserId != target.RecordedByUserId)
+            throw new DomainException("evidence.correct.own-act",
+                "A hand-off is corrected only by the person who recorded it; otherwise it is reversed by another hand-off.");
+
+        if (correction.From is null && correction.To is null)
+            return;
+        // The right from and to are for an act that moved the item, and must differ from what it recorded.
+        if (!MovementKinds.Contains(target.Kind))
+            throw new DomainException("evidence.correct.no-movement", "That act moved nothing: it is set aside, with no from or to.");
+        if ((correction.From is null || SamePlace(correction.From, target.From)) && (correction.To is null || SamePlace(correction.To, target.To)))
+            throw new DomainException("evidence.correct.same", "That is what the act already recorded.");
     }
+
+    /// <summary>The acts that record where an item came from and went to, which a correction may give rightly.</summary>
+    private static readonly IReadOnlySet<EvidenceCustodyKind> MovementKinds = new HashSet<EvidenceCustodyKind>
+    {
+        EvidenceCustodyKind.Submitted, EvidenceCustodyKind.Resubmitted, EvidenceCustodyKind.Accepted, EvidenceCustodyKind.Rejected,
+        EvidenceCustodyKind.Moved, EvidenceCustodyKind.CheckedOut, EvidenceCustodyKind.HandedOver, EvidenceCustodyKind.ReturnedFromParty,
+        EvidenceCustodyKind.CheckedIn, EvidenceCustodyKind.Found,
+    };
 
     // ------------------------------------------------------------------
     // Shared rules

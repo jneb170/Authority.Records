@@ -172,6 +172,8 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
         PendingReceiverUserId = PendingReceiverUserId,
         PendingHandOffEventId = PendingHandOffEventId,
         DueOn = DueOn,
+        DisposedKind = DisposedKind,
+        ReviewOn = ReviewOn,
         Package = Package,
         Classification = Classification,
         SubmittedBy = new EvidencePerson(SubmittedByUserId, SubmittedByName, SubmittedByNumber),
@@ -615,6 +617,8 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
         PendingReceiverUserId = state.PendingReceiverUserId;
         PendingHandOffEventId = state.PendingHandOffEventId;
         DueOn = state.DueOn;
+        DisposedKind = state.DisposedKind;
+        ReviewOn = state.ReviewOn;
         Quantity = state.Package.Quantity;
         PackagingCode = state.Package.PackagingCode;
         SealNumber = state.Package.SealNumber;
