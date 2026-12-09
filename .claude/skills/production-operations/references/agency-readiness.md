@@ -43,7 +43,10 @@ casually.
 
 ## Gap list
 
-Ordered roughly by how early an agency evaluation would stop on them.
+Ordered roughly by how early an agency evaluation would stop on them. The same gaps control by control, each with
+the pull request, owner action or agency duty that closes it, are in `Documents/specs/1.6-production-readiness.md`
+("The gap, control by control" and "Owner checklist: what no software provides"); where that table and this list
+disagree, check the code and correct both.
 
 ### Authentication and sessions
 
@@ -81,9 +84,13 @@ a page or endpoint refused by its permission policy before any request runs.
 Additional operations-side audit gaps:
 
 - The web sign-in pages have no rate limit (the API's sign-in has one), so a flood of attempts writes one audit row each (roadmap 1.5).
-- Audit rows live in the same database file as the data they describe, with no
-  tamper-evidence and no alert if audit writing fails.
-- No stated audit retention. Do not let outbox or log cleanup jobs touch audit tables.
+- Audit rows live in the records database beside the data they describe. Since roadmap 1.4 each row carries a
+  MAC and a hash chain whose heads are in the accounts database, a verifier runs, and a failed write or a broken
+  chain opens an alert shown to `audit.read` holders and posted to `Audit:AlertWebhookUrl` when the host sets one.
+  Still open: the keys sit on the same host as the databases, the application's database role can delete rows, and
+  no alert reaches a person outside the application (roadmap 1.6I and 1.6).
+- Audit retention is the agency's setting with a floor of 365 days (`AuditAccessRetentionDays`, 1.4). Do not let
+  outbox or log cleanup jobs touch audit tables.
 
 ### Data protection
 
