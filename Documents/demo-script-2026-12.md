@@ -54,8 +54,8 @@ Q&A cheat sheet (six likely questions):
    *Why:* home shows the signed-in person's own work, not an agency-wide feed.
 
 ### 2. An incident (2.5 min)
-1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (a
-   duffel bag, as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
+1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the
+   register cash and medication stolen, a duffel bag as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
 2. Press **Print report**: a PDF downloads with persons, the charge and statute (PC 30.02(c)(1)), a
    **Property** section, the narrative, the arrest and the case.
    *Why:* what the officer enters is what the prosecutor receives.

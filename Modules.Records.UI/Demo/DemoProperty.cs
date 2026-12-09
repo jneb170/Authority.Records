@@ -218,7 +218,7 @@ internal static class DemoProperty
                 });
                 await LinkAsync(incident, boxes, stolen, null, new()
                 {
-                    Value = 150, ValueSourceId = owner, Remarks = "The store's estimate from its shelf inventory."
+                    Value = 150, ValueSourceId = owner, Remarks = "The store's cost, from its shelf inventory."
                 });
             });
 
@@ -232,8 +232,9 @@ internal static class DemoProperty
                 var recoveredOn = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, CancellationToken.None)
                     ?? DateTime.UtcNow.Date;
                 // Cosmetics are grooming products (08 Consumable Goods); a phone case has no more specific value than
-                // 19 Merchandise (DE 15 guidance). $64.18 at retail, in whole dollars.
-                foreach (var (code, description, quantity, value) in new[] { ("08", "Two cosmetics items.", 2, 38L), ("19", "Phone case.", 1, 26L) })
+                // 19 Merchandise (DE 15 guidance). Valued at the store's cost, not the $64.18 retail price: goods taken
+                // from a retailer are worth what they cost the merchant (FBI valuation guideline 7), in whole dollars.
+                foreach (var (code, description, quantity, value) in new[] { ("08", "Two cosmetics items.", 2, 20L), ("19", "Phone case.", 1, 12L) })
                 {
                     var item = await CreateAsync(new PropertyItemDetailsInput
                     {
@@ -244,7 +245,7 @@ internal static class DemoProperty
                     });
                     await LinkAsync(incident, item, stolen, null, new()
                     {
-                        Quantity = quantity, Value = value, ValueSourceId = owner, Remarks = "Retail price."
+                        Quantity = quantity, Value = value, ValueSourceId = owner, Remarks = "The store's cost; $64.18 at retail."
                     });
                     await LinkAsync(incident, item, recovered, recoveredOn, new()
                     {
