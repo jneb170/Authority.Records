@@ -22,6 +22,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// range over a coalesced instant, the report rows not held by the state), and the volume a month of a mid-sized agency
 /// asks of it (Risks, 3): 5,000 incidents prepared within a stated budget.
 /// </summary>
+[Collection(NibrsSubmissionVolume.Name)]
 public sealed class PostgresNibrsSubmissionTests : IDisposable
 {
     /// <summary>
@@ -297,4 +298,15 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         await using var db = Database.CreateAppContext();
         return await db.NibrsSubmissionFiles.Where(f => f.SubmissionId == id).Select(f => f.FileName).SingleAsync();
     }
+}
+
+/// <summary>
+/// The NIBRS submission volume test runs on its own, not beside the rest of the suite: it measures the preparation, and a
+/// runner busy with three thousand other tests measures the runner (as <c>AuditWriterTiming</c>; measured at eight minutes
+/// beside them, two alone).
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class NibrsSubmissionVolume
+{
+    public const string Name = "NIBRS submission volume";
 }
