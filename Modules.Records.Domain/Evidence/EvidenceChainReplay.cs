@@ -537,6 +537,7 @@ public static class EvidenceChainReplay
             throw new DomainException("evidence.reclassify.stale", "The item was reclassified meanwhile. Read it again.");
         if (e.NewClassification is not { } after || after == state.Classification)
             throw new DomainException("evidence.reclassify.same", "Nothing would change.");
+        RequireValuesFit(state.Package, after.RetentionClass);
         return state with { PendingReclassificationEventId = e.Id };
     }
 
@@ -558,6 +559,7 @@ public static class EvidenceChainReplay
         if (e.OldClassification != state.Classification || e.OldClassification != request.OldClassification
             || e.NewClassification is null || e.NewClassification != request.NewClassification)
             throw new DomainException("evidence.reclassify.mismatch", "The confirmation must make the change that was asked for.");
+        RequireValuesFit(state.Package, e.NewClassification.RetentionClass);
         return next with { Classification = e.NewClassification };
     }
 
@@ -706,6 +708,23 @@ public static class EvidenceChainReplay
     {
         if (recordedBefore != current)
             throw new DomainException("evidence.values.stale", "The item's values changed meanwhile. Read it again.");
+    }
+
+    /// <summary>
+    /// The item's values fit <paramref name="retentionClass"/> (an amount only for currency and required there, a weight only for
+    /// drugs). A reclassification that would leave them not fitting is refused: how the values change with the class is not
+    /// decided yet (an owner question of 1.11 PR 3a-1), so it fails closed rather than leave an item no recount could correct.
+    /// </summary>
+    private static void RequireValuesFit(EvidencePackage values, string retentionClass)
+    {
+        try
+        {
+            EvidencePackage.Checked(values, retentionClass);
+        }
+        catch (DomainException refusal)
+        {
+            throw new DomainException("evidence.reclassify.values", $"The item's values do not fit that class: {refusal.Message}");
+        }
     }
 
     private static bool SamePlace(EvidenceEndpoint? a, EvidenceEndpoint? b) =>

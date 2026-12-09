@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
@@ -195,12 +196,7 @@ public sealed class EvidenceItemTests
             });
         foreach (var e in events)
         {
-            var text = e.ToString()!;
-            Assert.DoesNotContain("Ortiz", text);
-            Assert.DoesNotContain("ORT-7", text);
-            Assert.DoesNotContain("kept dry", text);
-            Assert.DoesNotContain("Drop locker", text);
-            Assert.DoesNotContain("S-100", text);
+            IdentifierLeakAssert.NotInText(e.ToString()!, "Ortiz", "ORT-7", "kept dry", "Drop locker", "S-100");
         }
 
         static (Guid, Guid, string, string, string) Fields(EvidenceItemTakenInDomainEvent t) =>
@@ -569,6 +565,18 @@ public sealed class EvidenceItemTests
         h.Do(i => i.RefuseReclassification(request, h.By(Approver, "Category is right")));
         Assert.Equal(("GeneralEvidence", (Guid?)null), (h.Item.CategoryCode, h.Item.PendingReclassificationEventId));
         h.Refused("evidence.answer.nothing", i => i.ConfirmReclassification(request, h.By(Approver)));
+    }
+
+    [Fact]
+    public void A_reclassification_that_would_leave_the_values_not_fitting_the_new_class_is_refused()
+    {
+        var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs, new EvidencePackage(1, "BAG", "S-1", null, 12.5m, "g"))).Accepted();
+        drugs.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { RetentionClass = EvidenceRetentionClasses.Contraband },
+            NoStateRules, drugs.By(Custodian, "Prohibited item")));
+
+        var general = new Harness().Accepted();
+        general.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { RetentionClass = EvidenceRetentionClasses.Currency },
+            NoStateRules, general.By(Custodian, "It is cash")));
     }
 
     [Fact]

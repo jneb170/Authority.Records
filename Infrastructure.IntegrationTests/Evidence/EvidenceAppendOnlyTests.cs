@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.Postgres;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -246,11 +247,32 @@ public abstract class EvidenceAppendOnlyScenarios
             Assert.Equal(EvidenceStorageLocation.HoldsItemsCode, refusal.Code);
         }
 
+        // On its way to someone from the shelf, it is in no location, but a withdrawn hand-off puts it back there: the shelf stays.
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.CheckOut(Detective, "COURT", new DateOnly(2026, 12, 15), new EvidenceAct(Custodian, Start.AddMinutes(31))));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = CreateContext())
+        {
+            var refusal = await Assert.ThrowsAsync<DomainException>(() => new DeactivateEvidenceLocationHandler(db, Tenant)
+                .Handle(new DeactivateEvidenceLocationCommand(shelf.Id), CancellationToken.None));
+            Assert.Equal(EvidenceStorageLocation.HoldsItemsCode, refusal.Code);
+        }
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var handOff = await db.EvidenceCustodyEvents.SingleAsync(e => e.Id == item.PendingHandOffEventId);
+            db.EvidenceCustodyEvents.Add(item.Withdraw(handOff, new EvidenceAct(Custodian, Start.AddMinutes(32))));
+            await db.SaveChangesAsync();
+        }
+
         // Checked out, it is in no location: the shelf, and the shelf it was accepted into, may go.
         await using (var db = CreateContext())
         {
             var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
-            db.EvidenceCustodyEvents.Add(item.CheckOut(Custodian, "COURT", new DateOnly(2026, 12, 15), new EvidenceAct(Custodian, Start.AddMinutes(31))));
+            db.EvidenceCustodyEvents.Add(item.CheckOut(Custodian, "COURT", new DateOnly(2026, 12, 15), new EvidenceAct(Custodian, Start.AddMinutes(33))));
             await db.SaveChangesAsync();
         }
         await using (var db = CreateContext())
@@ -283,11 +305,10 @@ public abstract class EvidenceAppendOnlyScenarios
         {
             Assert.Equal(("EvidenceItem", (Guid?)Agency), (r.RecordType, r.AgencyId));
             Assert.Contains("EV-2026-000001", r.Message);
-            foreach (var text in new[] { "Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "ENVELOPE", "S-1", "place" })
-            {
-                Assert.DoesNotContain(text, r.Message ?? "", StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain(text, r.Payload ?? "", StringComparison.OrdinalIgnoreCase);
-            }
+            // The ids and timestamps around them are blanked first, so a fragment with a digit never matches one at random.
+            string[] typed = ["Quill", "QL-9", "Marsh", "TM-3", "Counted twice", "envelope", "S-1", "place"];
+            IdentifierLeakAssert.NotInText(r.Message ?? "", typed);
+            IdentifierLeakAssert.NotInText(r.Payload ?? "", typed);
         });
     }
 

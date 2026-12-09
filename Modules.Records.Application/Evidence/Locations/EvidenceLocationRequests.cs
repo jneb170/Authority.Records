@@ -197,8 +197,8 @@ internal static class EvidenceLocationRules
 
     /// <summary>
     /// Whether the location, or one beneath it, holds an evidence item now (D10): an item of the agency, not disposed of, whose
-    /// current location is in the subtree. An item checked out or on its way to someone is in no location; a submission waiting in
-    /// a drop locker is in that locker.
+    /// current location is in the subtree. An item checked out is in no location; a submission waiting in a drop locker is in that
+    /// locker. An item on its way to someone from a location in the subtree counts too: a withdrawn hand-off puts it back there (D7).
     /// </summary>
     public static Task<bool> HoldsItemsAsync(
         IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation location, CancellationToken cancellationToken)
@@ -208,7 +208,11 @@ internal static class EvidenceLocationRules
             .Where(l => l.AgencyId == agencyId && l.Path.StartsWith(path))
             .Select(l => l.Id);
         return db.EvidenceItems.AnyAsync(
-            i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed && i.LocationId != null && subtree.Contains(i.LocationId.Value),
+            i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed
+                && ((i.LocationId != null && subtree.Contains(i.LocationId.Value))
+                    || (i.Status == EvidenceStatus.InTransit && db.EvidenceCustodyEvents.Any(e =>
+                        e.EvidenceItemId == i.Id && e.Id == i.PendingHandOffEventId
+                        && e.FromLocationId != null && subtree.Contains(e.FromLocationId.Value)))),
             cancellationToken);
     }
 
