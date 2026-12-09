@@ -15,6 +15,10 @@ For every cited:
   * /api/v1 route: some endpoint of Modules.Records.UI/Api declares it (route groups and
     route templates are joined; parameter names and constraints are ignored).
 
+Prose is checked too: after `path:A-B`, or a later bare `:A-B`, a parenthesis that only lists members
+(`(`Foo`, `Bar()`: what they do)`) must find each inside that range. A route is built from the literals of one
+source file (a group plus a template, each used once).
+
 Exits 1 and prints one line per problem; plain Python 3, no dependencies.
 """
 
@@ -121,6 +125,20 @@ def clean_member(raw: str) -> str | None:
     if not MEMBER_NAME.match(raw):
         return None
     return re.sub(r"<.*>$", "", raw).split(".")[-1]
+
+
+def member_list(inner: str) -> str | None:
+    """The text of a parenthesis when it only lists members (code spans, commas, "and"), up to a colon that
+    starts prose; None for any other wording, such as "(called from `Program`)"."""
+    head = ""
+    for tok in re.finditer(r"(`[^`]*`)|([^`])", inner):
+        if tok.group(2) == ":":
+            break
+        head += tok.group(0)
+    residue = re.sub(r"`[^`]*`", "", head)
+    if "`" not in head or not re.fullmatch(r"[\s,]*(?:and[\s,]*)*", residue):
+        return None
+    return head
 
 
 def members_of(cell: str) -> list[tuple[str, int | None]]:
@@ -253,9 +271,9 @@ def check_text(doc: str, text: str, tree: Tree) -> list[str]:
                 check_range(n, f"{cur[0]} (continued)", cur, lo, hi)
             else:
                 continue
-            paren = re.match(r"\s*\(([^)]*)", line[m.end():])
-            if paren and cur:
-                inner = paren.group(1)
+            paren = re.match(r"\s*\(((?:`[^`]*`|[^)`])*)", line[m.end():])
+            inner = member_list(paren.group(1)) if paren else None
+            if inner is not None and cur:
                 check_members(n, members_of(inner), [f for f in cur if 1 <= lo <= hi <= len(tree.lines(f))] or cur, lo, hi, cur[0])
 
         # --- prose: `path` ... lines A-B (the file named last before the phrase)

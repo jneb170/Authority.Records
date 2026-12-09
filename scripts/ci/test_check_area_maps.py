@@ -80,11 +80,22 @@ class CheckAreaMapsTests(unittest.TestCase):
         self.assertIn("outside", self.check(ok.replace("**4-6**", "5-50"))[0])
 
     def test_a_bare_continuation_range_and_prose_members_are_checked(self):
-        ok = "In `Service.cs:2-7` (`Alpha`) and later :4-6 (`Beta`)."
-        self.assertEqual(self.check(ok), [])
+        self.assertEqual(self.check("In `Service.cs:2-7` (`Alpha`) and `:4-6` (`Beta`)."), [])
         self.assertEqual(self.check("In `Service.cs:2-3`, then `:4-6` (`Beta`)."), [])
         self.assertIn("outside", self.check("In `Service.cs:2-3`, then `:4-60`.")[0])
         self.assertIn("`Beta` does not appear", self.check("In `Service.cs:2-4` (`Beta`).")[0])
+        self.assertIn("`Beta` does not appear", self.check("In `Service.cs:2-4`, then `:2-3` (`Beta`).")[0])
+
+    def test_prose_parentheses_with_call_style_members_and_other_wording(self):
+        self.assertIn("`Gone` does not appear", self.check("In `Service.cs:2-7` (`Alpha()`, `Gone()`).")[0])
+        self.assertIn("`Gone` does not appear", self.check("In `Service.cs:2-7` (`Alpha`, `Gone`: the rest).")[0])
+        self.assertEqual(self.check("In `Service.cs:2-7` (called from `Program`)."), [])
+
+    def test_a_route_is_built_from_one_files_literals(self):
+        (pathlib.Path(self.tmp.name) / "Modules.Records.UI/Api/UnitApi.cs").write_text('g.MapGet("/units", X);\n')
+        tree = cam.Tree(pathlib.Path(self.tmp.name))
+        self.assertEqual(cam.check_text("d.md", "`/api/v1/units`", tree), [])
+        self.assertIn("route not found", cam.check_text("d.md", "`/api/v1/audit/units`", tree)[0])
 
     def test_call_style_members_are_checked(self):
         self.assertIn("`Gone` does not appear", self.check("| `Service.cs` | 1-7 | `Gone()` | x |")[0])
