@@ -451,6 +451,32 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task A_session_whose_agencies_are_all_closed_to_it_may_do_nothing_until_it_ends()
+    {
+        // An administrator whose only agency is deactivated while its session is open (deactivation rotates no stamp).
+        var harbor = await AgencyAsync("Harbor Police");
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, harbor);
+        using var client = await host.SignedInAsync(administrator);
+        client.StateAgency(harbor);
+        await CreateIncidentAsync(client, "Before the agency closed");
+        await host.SetAgencyActiveAsync(harbor, false);
+        await host.ForgetCachedSessionAsync(Assert.Single(await host.SessionsOfAsync(administrator.UserId)).Id);
+        client.StateAgency(null);
+
+        // It works in no agency, and no agency is a place with no roles, not the default role set (D4, D10).
+        var me = await MeAsync(client);
+        Assert.Equal(JsonValueKind.Null, me.GetProperty("agencyId").ValueKind);
+        Assert.Empty(me.GetProperty("agencies").EnumerateArray());
+        Assert.DoesNotContain(me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()!), p => !Permissions.IsJurisdictionLevel(p));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.ReportApprovalRequired}", new { value = ReportApprovalTypes.None }),
+            HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await client.PostAsync("/api/v1/incidents", new { description = "After the agency closed" }), HttpStatusCode.Forbidden)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/incidents?pageSize=1")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_super_user_works_in_no_agency_and_a_jurisdiction_administrator_in_its_first_by_name()
     {
         var harbor = await AgencyAsync("Harbor Police");

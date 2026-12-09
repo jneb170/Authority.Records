@@ -584,7 +584,7 @@ public sealed class UserSessionTests : IDisposable
         await Assert.ThrowsAsync<AuditUnavailableException>(() => switcher.SwitchAsync(principal, other, CancellationToken.None));
         Assert.Null((await RowAsync(sid)).ActiveAgencyId);
         Assert.Equal(
-            [(AuthenticationActions.ActiveAgencyChanged, user.AgencyId), (AuthenticationActions.ActiveAgencyRefused, user.AgencyId)],
+            [(AuthenticationActions.ActiveAgencyChanged, user.AgencyId), (AuthenticationActions.ActiveAgencyNotChanged, user.AgencyId)],
             _audit.Entries.Select(e => (e.ActionType, e.AgencyId!.Value)));
         Assert.StartsWith("The switch of agency did not take effect", _audit.Entries[1].Message);
 
@@ -617,9 +617,9 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(ActiveAgencySwitchOutcome.ChangedMeanwhile, raced.Outcome);
         Assert.Equal(third, raced.Active.AgencyId);
         Assert.Equal(third, (await RowAsync(sid)).ActiveAgencyId);
-        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused));
+        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyNotChanged));
         Assert.Equal(new[] { user.AgencyId, other }.Order(),
-            _audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused).Select(e => e.AgencyId!.Value).Order());
+            _audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyNotChanged).Select(e => e.AgencyId!.Value).Order());
 
         // Two requests for the same agency at once (a double click, two tabs): the one whose update loses answers as if it
         // had come second, and says its own rows did not take effect.
@@ -631,9 +631,9 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(ActiveAgencySwitchOutcome.AlreadyActive, same.Outcome);
         Assert.Equal(third, same.Active.AgencyId);
         Assert.Equal(third, (await RowAsync(sid)).ActiveAgencyId);
-        Assert.All(_audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused),
+        Assert.All(_audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyNotChanged),
             e => Assert.Equal("The switch of agency did not take effect: another request had already moved the session there.", e.Message));
-        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused));
+        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyNotChanged));
 
         // Ending the session's membership of the agency it is in sends the next request home, with one row (D5).
         Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, other, expected: third));

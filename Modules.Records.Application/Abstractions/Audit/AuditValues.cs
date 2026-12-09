@@ -166,6 +166,13 @@ public static class AuthenticationActions
     public const string ActiveAgencyRefused = "ActiveAgencyRefused";
 
     /// <summary>
+    /// A switch whose <see cref="ActiveAgencyChanged"/> rows were written did not take effect after all (the second row or
+    /// the session's update failed, the session ended, or another request moved it): recorded as failed in each agency
+    /// those rows went to, so neither trail says the session moved (classic B0, D8).
+    /// </summary>
+    public const string ActiveAgencyNotChanged = "ActiveAgencyNotChanged";
+
+    /// <summary>
     /// The server put the session's chosen agency back because the account may no longer work there (classic B0, D5),
     /// recorded in the agency the session then works in.
     /// </summary>

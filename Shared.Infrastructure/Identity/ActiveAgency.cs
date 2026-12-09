@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
@@ -31,6 +32,33 @@ public static class ActiveAgency
     /// <inheritdoc cref="Resolve(Guid?, Guid, IReadOnlyList{SessionAgency})"/>
     public static Guid Resolve(SessionState session) =>
         Resolve(session.ActiveAgencyId, session.HomeAgencyId, session.UsableAgencies);
+}
+
+/// <summary>
+/// What a signed-in user may do in the agency their session works in (classic B0, D10): the active agency's version of
+/// their roles, and a jurisdiction-level permission by their own roles and home agency. A session of an account that has
+/// a home agency but may work in none now (its agencies deactivated or left, before the stamp check ends the session)
+/// works in no agency, and holds no agency-level permission there: <see cref="Guid.Empty"/> has no stored roles, so the
+/// default role set would otherwise answer for it, with nothing the agency took away. A jurisdiction administrator (no
+/// home agency) and a Super user keep what they held at <see cref="Guid.Empty"/> before B0.
+/// </summary>
+public static class ActiveAgencyPermissions
+{
+    /// <summary>Whether the user holds <paramref name="permission"/> working in <paramref name="activeAgencyId"/>.</summary>
+    public static bool IsGranted(
+        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
+        MayHold(activeAgencyId, homeAgencyId, permission)
+        && roles.IsGrantedToUser(activeAgencyId, homeAgencyId, userId, permission, isInRole);
+
+    /// <summary>The scope at which the user holds <paramref name="permission"/> there, as <see cref="IsGranted"/> decides.</summary>
+    public static PermissionScope? ScopeOf(
+        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
+        MayHold(activeAgencyId, homeAgencyId, permission)
+            ? roles.ScopeOfForUser(activeAgencyId, homeAgencyId, userId, permission, isInRole)
+            : null;
+
+    private static bool MayHold(Guid activeAgencyId, Guid homeAgencyId, string permission) =>
+        activeAgencyId != Guid.Empty || homeAgencyId == Guid.Empty || Permissions.IsJurisdictionLevel(permission);
 }
 
 /// <summary>

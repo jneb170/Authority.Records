@@ -195,7 +195,7 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
     {
         foreach (var attribution in agencies.Distinct())
         {
-            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyRefused, SwitchStep, principal, attribution,
+            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyNotChanged, SwitchStep, principal, attribution,
                 $"The switch of agency did not take effect: {why}.",
                 [AuditSubject.ById(AuditSubjects.Agency, requested)], Payload(("requestedAgencyId", requested)), required: false);
         }

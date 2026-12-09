@@ -180,13 +180,14 @@ public sealed partial class SignInAuditRecorder(
         var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
             or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
             or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused;
+        var failed = action is AuthenticationActions.ActiveAgencyNotChanged;
         return new AuditAccessEntry
         {
             Category = AuditCategories.Authentication,
             ActionType = action,
             EventType = step,
-            Outcome = refused ? AuditOutcomes.Denied : AuditOutcomes.Succeeded,
-            Severity = refused || action == AuthenticationActions.SessionRevoked ? "Warning" : "Information",
+            Outcome = refused ? AuditOutcomes.Denied : failed ? AuditOutcomes.Failed : AuditOutcomes.Succeeded,
+            Severity = refused || failed || action == AuthenticationActions.SessionRevoked ? "Warning" : "Information",
             OccurredOnUtc = DateTime.UtcNow,
             JurisdictionId = attribution?.Jurisdiction,
             AgencyId = attribution?.Agency,

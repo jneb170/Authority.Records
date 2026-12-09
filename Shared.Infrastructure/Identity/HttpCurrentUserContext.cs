@@ -30,14 +30,16 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
     /// <summary>
     /// Asks the active agency's version of the user's roles (roadmap 1.3; classic B0, D10), so an agency's changes to them
     /// apply and a role held in one agency is not held in another; a jurisdiction-level permission follows the user's own
-    /// roles and home agency instead (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), as on the pages.
+    /// roles and home agency instead (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), as on the pages. A session that
+    /// works in no agency holds no agency-level permission unless the account has no home agency either
+    /// (<see cref="ActiveAgencyPermissions"/>).
     /// </summary>
     public bool HasPermission(string permission)
     {
         var http = _httpContextAccessor.HttpContext;
         var user = http?.User;
         return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGrantedToUser(ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole);
+            && ActiveAgencyPermissions.IsGranted(_rolePermissions, ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole);
     }
 
     /// <summary>The widest scope among the user's roles in the active agency (roadmap 1.3, PR 5), as <see cref="HasPermission"/> decides.</summary>
@@ -46,7 +48,7 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
         var http = _httpContextAccessor.HttpContext;
         var user = http?.User;
         return user?.Identity?.IsAuthenticated == true
-            ? _rolePermissions.ScopeOfForUser(ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole)
+            ? ActiveAgencyPermissions.ScopeOf(_rolePermissions, ActiveAgencyOf(http!), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole)
             : null;
     }
 

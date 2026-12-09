@@ -273,7 +273,7 @@ public static class AuthApiEndpoints
             JurisdictionId: GuidClaim(user, "jurisdiction"),
             Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
             Permissions: Permissions.All
-                .Where(p => roles.IsGrantedToUser(agencyId ?? Guid.Empty, home ?? Guid.Empty, userId, p, user.IsInRole))
+                .Where(p => ActiveAgencyPermissions.IsGranted(roles, agencyId ?? Guid.Empty, home ?? Guid.Empty, userId, p, user.IsInRole))
                 .ToArray(),
             IsDemoUser: isDemo,
             SwitchedOffModules: SwitchedOffModules.Of(modules, agencyId ?? Guid.Empty)
