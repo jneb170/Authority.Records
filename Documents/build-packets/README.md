@@ -173,6 +173,9 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
+- **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
+  the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
+  questions 1 to 3. Recommended: each as the notes say.
 - **1.11 PR 4 (4b):** retention counts from when a report was last closed, but incidents, arrests and
   citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
 - **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
@@ -319,6 +322,8 @@ Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 an
 | [1.11-pr8](1.11-pr8.md) | digital evidence references | M | Opus `xhigh` |  | 1.11 PR 3c |
 | [1.11-pr9](1.11-pr9.md) | React screens, part 1 | L | Opus `high` | optional | 1.11 PR 3c |
 | [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 6, 7a, 7b, 8 and 9 |
+
+Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 
 ### 1.8 Attachments on any record
 
