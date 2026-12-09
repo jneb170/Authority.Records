@@ -228,6 +228,15 @@ public abstract class EvidenceAppendOnlyScenarios
             e.Move(Place(shelfC), new EvidenceAct(Custodian, Start.AddMinutes(21)));
             await Assert.ThrowsAsync<InvalidOperationException>(() => fifth.SaveChangesAsync());
         }
+        await using (var sixth = CreateContext())
+        {
+            // Nor by winding the sequence back with it, which would leave the next act's number taken.
+            var f = await sixth.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            sixth.Entry(f).Property(nameof(EvidenceItem.LastSequence)).CurrentValue = 1;
+            sixth.Entry(f).Property(nameof(EvidenceItem.LocationId)).CurrentValue = shelfC.Id;
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => sixth.SaveChangesAsync());
+            Assert.Contains("never goes back", refusal.Message);
+        }
         var (after, unchanged) = await ReadAsync(itemId);
         Assert.Equal([1, 2, 3], unchanged.Select(x => x.Sequence));
         Assert.Equal(shelfB.Id, after.LocationId);
@@ -350,6 +359,16 @@ public abstract class EvidenceAppendOnlyScenarios
             Assert.Equal("EV-2026-000002", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, null, now, CancellationToken.None));
             Assert.Equal("EV-2026-000003", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, " EV-yyyy-xxxxxx ", now, CancellationToken.None));
             Assert.Equal("B-20261209-04", await EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, "B-yyyymmdd-xx", now, CancellationToken.None));
+        }
+        await using (var db = CreateContext())
+        {
+            // A 30-character format whose run of two digits this year's numbers have outgrown: tag 100 would be 31 characters.
+            var counter = await db.AgencySequenceCounters.SingleAsync(c => c.AgencyId == Agency && c.CounterKey == EvidenceTagNumbers.SequenceKey);
+            counter.EnsureAtLeast(99);
+            await db.SaveChangesAsync();
+            var full = await Assert.ThrowsAsync<DomainException>(() =>
+                EvidenceTagNumbers.NextGeneratedAsync(db, Tenant, chicago, "ABCDEFGHIJKLMNOPQRSTUV-yyyy-xx", now, CancellationToken.None));
+            Assert.Equal("evidence.tag-format-full", full.Code);
         }
         await using (var db = CreateContext())
         {
