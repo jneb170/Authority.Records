@@ -222,6 +222,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Built (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, the HTTP API and the React screens, with demo data, and pseudonyms on the internal prints and exports |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register, its candidate search and its HTTP API are built; no order changes a record yet |
+| 1.20R | Records retention and scheduled destruction: a schedule per agency with the state's floors, holds, a review queue, a batch approved by a second person, a destruction log | 1 | L | 4 | Specified (`Documents/specs/1.20R-records-retention.md`, eight build PRs), not built; starts after 1.20 PR 10 |
 | 1.21 | Standard reports and statistics | 1 | L | 4 | Built (`Documents/specs/1.21-reports.md`, with 1.28): the permissions, module, `Report` audit kind and settings, the fact projections and their worker, the measure catalog, the internal standard reports with drill-down, daily activity and the analytics tiles and map over HTTP, their prints and CSV files through 1.7, the React screens for them, the media blotter and public statistics over HTTP with the owner's rulings of 4 and 6 December on them, and their React screens (PR 10: prepare, decide held rows, issue by a second person, the issued outputs with their files and corrections), with demo data, and the classic home page's counts, recent activity and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Specified (`Documents/specs/1.23-field-usable-layout.md`), not built; desktop-first |
@@ -826,11 +827,46 @@ scheduled read-model rebuild could bring removed data back.
 - Nondisclosure (Gov't Code ch. 411, subch. E-1): hidden from public release but
   available to criminal justice users.
 - Sealed juvenile records restricted under 1.3.
-- Retention schedules with a review queue, and litigation holds that stop removal.
+- Retention schedules with a review queue, and holds on a record that stop removal: moved to 1.20R (the owner,
+  9 December 2026). A hold on an order stays here.
 
 **Done when.** After an expunction is carried out, no search, page, export, read-model
 rebuild or file store returns the expunged arrest, and a log records that the order was
 carried out without keeping the expunged identifiers.
+
+### 1.20R Records retention and scheduled destruction
+
+Effort L · Value 4 · Status: specified, not yet built (`Documents/specs/1.20R-records-retention.md`, eight build PRs; rulings in `Documents/rulings/1.20R.md`) · Depends on: 1.20 PR 10 (the executor's `Remove`, the journal and restore check, the audit tombstones, the reach suite); 1.11 PR 4b for the close time and the delayed loosening; before go-live, 1.3 and 1.6
+
+**Why.** A local government may destroy a record only under its records control schedule,
+after the retention period has run, and never while the record is in litigation or under
+a public information request (Texas: Local Government Code chs. 202 and 203). Today
+nothing leaves the system, and 1.6's SI-12 row has no owner for "retention by law". The
+owner made this an item of its own on 9 December 2026: 1.20's last scope line, built on
+1.20's removal path so that one walker reaches every store.
+
+**Scope.**
+- A retention schedule per agency: a rule for each record series and offense band, never
+  shorter than the state profile's floor, every default "keep" (Texas first, any state).
+- The clock for each record type, computed from the records (the last close, the case's
+  close, the prosecution's recorded conclusion, the last evidence disposition).
+- Holds: placed by a person on a record or on a person, and derived (an open report or
+  case, a pending prosecution, evidence not disposed, a court order, an open records
+  request, a live warrant or protection order, a NIBRS report in flight).
+- A queue of records past their period, a destruction batch proposed by one person and
+  approved by another after a review window, and a destruction log that keeps numbers,
+  the schedule item, dates and counts, and nothing of the content.
+- Destruction through 1.20's executor: aggregates, read models, report facts, files,
+  outbox rows, audit content (tombstones), the NIBRS tables, index entries nothing refers
+  to any more, and a restore check so a backup cannot bring a record back.
+- Evidence (1.11), field contacts (1.17), court-ordered removal (1.20) and the audit
+  trail's own retention (1.4) keep their own rules.
+
+**Done when.** A records officer can enter the agency's schedule, see which reports have
+outlived it and why the others have not, hold a record, and carry out a batch a second
+person approved; afterwards no search, page, export, rebuild, file store or restored
+backup returns a destroyed record, the log says what was destroyed and under which
+schedule item, and no held record was touched.
 
 ### 1.21 Standard reports and statistics
 

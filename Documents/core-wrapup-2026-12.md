@@ -30,6 +30,7 @@
 > - [1.18.md](rulings/1.18.md): protection orders
 > - [1.19.md](rulings/1.19.md): records release and redaction
 > - [1.20.md](rulings/1.20.md): sealing, nondisclosure and expunction
+> - [1.20R.md](rulings/1.20R.md): records retention and scheduled destruction
 > - [1.21.md](rulings/1.21.md): standard reports and statistics
 > - [1.22.md](rulings/1.22.md): booking record
 > - [1.23.md](rulings/1.23.md): field-usable layout on tablets and phones
