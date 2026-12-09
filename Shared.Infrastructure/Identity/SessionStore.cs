@@ -42,6 +42,12 @@ public interface ISessionStore
     /// <summary>The session, or null when the server has no row for it.</summary>
     Task<SessionState?> FindAsync(string sessionId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The session as the database holds it now, with its account's agencies, never from the cache: for a decision that
+    /// must not rest on a copy up to <see cref="SessionStore.CacheLifetime"/> old (a switch of agency, classic B0, D6).
+    /// </summary>
+    Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default);
+
     /// <summary>Writes a new session's row. Throws when it cannot: the caller issues no cookie then.</summary>
     Task CreateAsync(UserSession session, CancellationToken cancellationToken = default);
 
@@ -59,10 +65,12 @@ public interface ISessionStore
 
     /// <summary>
     /// Stores <paramref name="agencyId"/> as the open session's agency (classic B0, D1, D6), in one conditional update of the
-    /// row that is <paramref name="sessionId"/>'s, belongs to <paramref name="userId"/> and has not ended. False when there is
-    /// no such row. Checks nothing else: <see cref="ActiveAgencySwitcher"/> decides whether the agency may be chosen.
+    /// row that is <paramref name="sessionId"/>'s, belongs to <paramref name="userId"/>, has not ended and still holds
+    /// <paramref name="expected"/> (null: no choice stored), so a switch never overwrites one made meanwhile. False when there
+    /// is no such row. Checks nothing else: <see cref="ActiveAgencySwitcher"/> decides whether the agency may be chosen.
     /// </summary>
-    Task<bool> SetActiveAgencyAsync(string sessionId, string userId, Guid agencyId, CancellationToken cancellationToken = default);
+    Task<bool> SetActiveAgencyAsync(
+        string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Puts the open session's choice of agency back to none (classic B0, D5), only while the row still holds
@@ -135,6 +143,9 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         return state;
     }
 
+    public Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default) =>
+        IsSessionId(sessionId) ? LoadAsync(sessionId, cancellationToken) : Task.FromResult<SessionState?>(null);
+
     private async Task<SessionState?> LoadAsync(string sessionId, CancellationToken cancellationToken)
     {
         await using var accounts = AccountsContextLease.Create(scopes);
@@ -206,15 +217,15 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
     }
 
     public async Task<bool> SetActiveAgencyAsync(
-        string sessionId, string userId, Guid agencyId, CancellationToken cancellationToken = default)
+        string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default)
     {
         if (!IsSessionId(sessionId) || agencyId == Guid.Empty)
             return false;
 
         await using var accounts = AccountsContextLease.Create(scopes);
-        var updated = await accounts.Context.UserSessions
-            .Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, agencyId), cancellationToken);
+        var open = accounts.Context.UserSessions.Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null);
+        open = expected is { } held ? open.Where(s => s.ActiveAgencyId == held) : open.Where(s => s.ActiveAgencyId == null);
+        var updated = await open.ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, agencyId), cancellationToken);
         Changed(sessionId);
         return updated == 1;
     }

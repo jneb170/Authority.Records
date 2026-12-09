@@ -63,12 +63,14 @@ public static class AuthApiEndpoints
 
         auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .WithSummary("Choose the agency this session works in")
-            .WithDescription("Moves the signed-in session, for every tab and both interfaces, to one of the agencies in agencies " +
-                "from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: 503 " +
-                "audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an " +
-                "agency the session may not work in. Choosing the agency already active changes nothing.");
+            .WithDescription("Moves the signed-in session, for every request it makes from then on, to one of the agencies in " +
+                "agencies from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: " +
+                "503 audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an " +
+                "agency the session may not work in. 409 agency-changed when another switch moved the session meanwhile. " +
+                "Choosing the agency already active changes nothing.");
 
         return auth;
     }
@@ -206,7 +208,6 @@ public static class AuthApiEndpoints
     /// </summary>
     private static async Task<IResult> SwitchAgencyAsync(
         ActiveAgencyRequest request,
-        HttpContext http,
         ClaimsPrincipal user,
         ActiveAgencySwitcher agencies,
         ICurrentUserContext currentUser,
@@ -214,12 +215,15 @@ public static class AuthApiEndpoints
         IAgencyModules modules)
     {
         // Not the request's token: once the rows are being written, a client that goes away does not stop the move halfway.
-        var result = await agencies.SwitchAsync(user, http.Features.Get<ActiveAgencyFeature>(), request.AgencyId, CancellationToken.None);
+        var result = await agencies.SwitchAsync(user, request.AgencyId, CancellationToken.None);
         return result.Outcome switch
         {
             ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
                 TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, modules)),
             ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+            ActiveAgencySwitchOutcome.ChangedMeanwhile => ApiProblems.Problem(StatusCodes.Status409Conflict,
+                ApiProblems.AgencyChangedCode, "Agency changed",
+                "The session moved to another agency while this switch was being made, so it did not take effect. Reload to see where the session is."),
             // One body for every reason (D7): not a member, inactive, another jurisdiction's, no agency, Super.
             _ => ApiProblems.NotFound("agency", "account"),
         };
@@ -245,7 +249,8 @@ public static class AuthApiEndpoints
     private static CurrentUserResponse Describe(
         ClaimsPrincipal user, ActiveAgencyFeature? active, bool isDemo, IAgencyRolePermissions roles, IAgencyModules modules)
     {
-        var agencyId = active?.AgencyId;
+        // None (Guid.Empty, an account none of whose agencies it may work in now) is reported as null, as for Super.
+        var agencyId = active is { AgencyId: var working } && working != Guid.Empty ? working : (Guid?)null;
         var home = GuidClaim(user, "agency") is { } own && own != Guid.Empty ? own : (Guid?)null;
         var userId = GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty;
         return new(

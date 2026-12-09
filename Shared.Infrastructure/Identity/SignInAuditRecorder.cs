@@ -225,8 +225,8 @@ public sealed partial class SignInAuditRecorder(
         }
         catch (Exception exception) when (required)
         {
-            logger.LogError(exception, "The audit row for {Action} could not be written, so the {Action} did not take effect.",
-                entry.ActionType, entry.ActionType);
+            logger.LogError(exception, "The audit row for {Action} could not be written, so what it records did not take effect.",
+                entry.ActionType);
             throw new AuditUnavailableException(exception);
         }
         catch (Exception exception)

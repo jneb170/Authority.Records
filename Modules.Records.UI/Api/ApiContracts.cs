@@ -57,7 +57,8 @@ public sealed record SignInOptionsResponse(bool DemoSignIn);
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
 /// <param name="AgencyId">
 /// The agency the session works in now (classic B0, D4): the one every request of the session reads and writes in, and the
-/// one a page sends back in <c>X-Active-Agency</c>. Null for a Super user, who works in no agency.
+/// one a page sends back in <c>X-Active-Agency</c>. Null when the session works in no agency: a Super user's, or an
+/// account none of whose agencies is active and in its jurisdiction now.
 /// </param>
 /// <param name="Permissions">What the user may do in <paramref name="AgencyId"/>, by that agency's version of their roles.</param>
 /// <param name="SwitchedOffModules">

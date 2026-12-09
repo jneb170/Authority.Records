@@ -36036,7 +36036,7 @@
     },
     "/api/v1/auth/active-agency": {
       "put": {
-        "description": "Moves the signed-in session, for every tab and both interfaces, to one of the agencies in agencies from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: 503 audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an agency the session may not work in. Choosing the agency already active changes nothing.",
+        "description": "Moves the signed-in session, for every request it makes from then on, to one of the agencies in agencies from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: 503 audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an agency the session may not work in. 409 agency-changed when another switch moved the session meanwhile. Choosing the agency already active changes nothing.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -36067,6 +36067,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "503": {
             "content": {

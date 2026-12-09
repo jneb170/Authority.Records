@@ -20,6 +20,12 @@ public enum ActiveAgencySwitchOutcome
 
     /// <summary>The session had ended, or the principal names no session of its own: nothing changed.</summary>
     SessionEnded,
+
+    /// <summary>
+    /// The session moved to another agency (another switch, or a reset) between this switch's read and its update: this one
+    /// did not take effect, and its rows say so.
+    /// </summary>
+    ChangedMeanwhile,
 }
 
 /// <summary>The outcome of a switch, and the agency the session works in after it with the agencies it may switch to.</summary>
@@ -75,60 +81,96 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
     }
 
     /// <summary>
-    /// Moves <paramref name="principal"/>'s session from <paramref name="current"/> (the request's answer of
-    /// <see cref="ResolveAsync"/>; null for Super) to <paramref name="agencyId"/>, if the account may work there now.
-    /// Throws <see cref="AuditUnavailableException"/>, having changed nothing, when the move cannot be recorded.
+    /// Moves <paramref name="principal"/>'s session to <paramref name="agencyId"/>, if the account may work there now.
+    /// Throws <see cref="AuditUnavailableException"/>, having moved nothing, when the move cannot be recorded.
     /// </summary>
-    public async Task<ActiveAgencySwitchResult> SwitchAsync(
-        ClaimsPrincipal principal, ActiveAgencyFeature? current, Guid agencyId, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The session and the account's agencies are read from the database, not the store's copy, and the move is one update
+    /// conditional on the choice that read found, so the agency the rows name as left is the one the session leaves: a
+    /// switch made meanwhile (another tab, another process) makes this one fail with
+    /// <see cref="ActiveAgencySwitchOutcome.ChangedMeanwhile"/> rather than overwrite it. A switch whose rows were written
+    /// but which then does not happen (the second row fails, or the session ended or moved meanwhile) adds a row in each of
+    /// those agencies saying it did not take effect, so neither trail is left saying the session moved.
+    /// </remarks>
+    public async Task<ActiveAgencySwitchResult> SwitchAsync(ClaimsPrincipal principal, Guid agencyId, CancellationToken cancellationToken)
     {
-        var none = current ?? new ActiveAgencyFeature(Guid.Empty, []);
+        var none = new ActiveAgencyFeature(Guid.Empty, []);
         var sessionId = principal.FindFirstValue(AuditClaims.SessionId);
         var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (sessionId is null || userId is null)
             return new(ActiveAgencySwitchOutcome.SessionEnded, none);
 
-        var account = AccountAgencies.None;
-        if (current is not null && WorksInAnAgency(principal))
+        SessionState? session = null;
+        if (WorksInAnAgency(principal))
         {
-            await using var accounts = AccountsContextLease.Create(scopes);
-            account = (await AccountAgencies.LoadAsync(accounts.Context, [userId], cancellationToken)).GetValueOrDefault(userId)
-                ?? AccountAgencies.None;
+            session = await sessions.ReadAsync(sessionId, cancellationToken);
+            if (session is null || session.Ended || !string.Equals(session.UserId, userId, StringComparison.Ordinal))
+                return new(ActiveAgencySwitchOutcome.SessionEnded, none);
         }
 
-        var target = account.Usable.FirstOrDefault(a => a.Id == agencyId);
+        // Where the session is now, by the same rule every request follows (D4); nowhere for Super.
+        var from = session is null ? none : new ActiveAgencyFeature(ActiveAgency.Resolve(session), session.UsableAgencies);
+        var left = AttributionOf(from.AgencyId, from.Agencies)
+            ?? (session is null ? ClaimsAttribution(principal) : SignInAttribution(session));
+
+        var target = from.Agencies.FirstOrDefault(a => a.Id == agencyId);
         if (target is null)
         {
-            // One answer and one row for every reason (D7). The id asked for is kept, never echoed back.
-            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyRefused, SwitchStep, principal,
-                AttributionOf(none.AgencyId, none.Agencies) ?? ClaimsAttribution(principal),
+            // One answer and one row for every reason (D7), in the agency the session is in. The id asked for is kept,
+            // never echoed back.
+            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyRefused, SwitchStep, principal, left,
                 "Switch of agency refused: the account may not work in the agency asked for.",
-                [AuditSubject.ById(AuditSubjects.Agency, agencyId)],
-                Payload(("requestedAgencyId", agencyId)),
-                required: false);
-            return new(ActiveAgencySwitchOutcome.Refused, none);
+                [AuditSubject.ById(AuditSubjects.Agency, agencyId)], Payload(("requestedAgencyId", agencyId)), required: false);
+            return new(ActiveAgencySwitchOutcome.Refused, from);
         }
 
-        var after = new ActiveAgencyFeature(target.Id, account.Usable);
-        if (target.Id == none.AgencyId)
+        var after = new ActiveAgencyFeature(target.Id, from.Agencies);
+        if (target.Id == from.AgencyId)
             return new(ActiveAgencySwitchOutcome.AlreadyActive, after);
 
         // Both rows before the move (D8): the agency left learns of the departure, the agency entered of the arrival, each
-        // naming the other. A row that cannot be written throws, and the session stays where it was.
-        var payload = Payload(("fromAgencyId", none.AgencyId), ("toAgencyId", target.Id));
-        await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyChanged, SwitchStep, principal,
-            AttributionOf(none.AgencyId, none.Agencies.Concat(account.Usable).ToList()) ?? ClaimsAttribution(principal),
+        // naming the other. If either cannot be written, this throws and the session stays where it was.
+        var entered = (target.JurisdictionId, target.Id);
+        var payload = Payload(("fromAgencyId", from.AgencyId), ("toAgencyId", target.Id));
+        await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyChanged, SwitchStep, principal, left,
             "The session moved to another agency at its user's request.",
             [AuditSubject.ById(AuditSubjects.Agency, target.Id)], payload, required: true);
-        await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyChanged, SwitchStep, principal,
-            (target.JurisdictionId, target.Id),
-            "The session moved into this agency at its user's request.",
-            none.AgencyId == Guid.Empty ? [] : [AuditSubject.ById(AuditSubjects.Agency, none.AgencyId)], payload, required: true);
+        try
+        {
+            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyChanged, SwitchStep, principal, entered,
+                "The session moved into this agency at its user's request.",
+                from.AgencyId == Guid.Empty ? [] : [AuditSubject.ById(AuditSubjects.Agency, from.AgencyId)], payload, required: true);
+        }
+        catch (AuditUnavailableException)
+        {
+            await DidNotTakeEffectAsync(principal, [left], target.Id, "it could not be recorded in the agency asked for");
+            throw;
+        }
 
         // Not the request's token: the rows are written, so the move they record must not be left half done.
-        return await sessions.SetActiveAgencyAsync(sessionId, userId, target.Id, CancellationToken.None)
-            ? new(ActiveAgencySwitchOutcome.Switched, after)
-            : new(ActiveAgencySwitchOutcome.SessionEnded, none);
+        if (await sessions.SetActiveAgencyAsync(sessionId, userId, target.Id, session!.ActiveAgencyId, CancellationToken.None))
+            return new(ActiveAgencySwitchOutcome.Switched, after);
+
+        await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session ended, or moved to another agency, meanwhile");
+        var now = await sessions.ReadAsync(sessionId, CancellationToken.None);
+        return now is null || now.Ended
+            ? new(ActiveAgencySwitchOutcome.SessionEnded, none)
+            : new(ActiveAgencySwitchOutcome.ChangedMeanwhile, new ActiveAgencyFeature(ActiveAgency.Resolve(now), now.UsableAgencies));
+    }
+
+    /// <summary>
+    /// After a switch's rows were written but the switch did not happen: a row in each of those agencies saying so, so their
+    /// trails do not say the session moved. Not required, as no session moves on it; a row that cannot be written is logged.
+    /// </summary>
+    private async Task DidNotTakeEffectAsync(
+        ClaimsPrincipal principal, IEnumerable<(Guid Jurisdiction, Guid Agency)?> agencies, Guid requested, string why)
+    {
+        foreach (var attribution in agencies.Distinct())
+        {
+            await audit.RecordSessionAgencyAsync(AuthenticationActions.ActiveAgencyRefused, SwitchStep, principal, attribution,
+                $"The switch of agency did not take effect: {why}.",
+                [AuditSubject.ById(AuditSubjects.Agency, requested)], Payload(("requestedAgencyId", requested)), required: false);
+        }
     }
 
     /// <summary>

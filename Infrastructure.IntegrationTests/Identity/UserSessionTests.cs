@@ -509,13 +509,16 @@ public sealed class UserSessionTests : IDisposable
         Assert.Null((await _store.FindAsync(sid))!.ActiveAgencyId); // now in this process's copy
 
         // Classic B0, D6: one conditional update of the open row of that user, and the cached copy goes with it.
-        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency));
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency, expected: null));
         Assert.Equal(agency, (await _store.FindAsync(sid))!.ActiveAgencyId);
         Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
 
         // Another account's session id moves nothing (D7, case 7), nor does an empty agency.
-        Assert.False(await _store.SetActiveAgencyAsync(sid, other.Id, Guid.NewGuid()));
-        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.Empty));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, other.Id, Guid.NewGuid(), expected: agency));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.Empty, expected: agency));
+        // Nor a switch that read another choice than the row holds now: one made meanwhile is never overwritten.
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.NewGuid(), expected: null));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.NewGuid(), expected: Guid.NewGuid()));
         Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
 
         // A reset (D5) happens once, and only while the row still holds the stale value.
@@ -526,11 +529,13 @@ public sealed class UserSessionTests : IDisposable
         Assert.Null((await _store.FindAsync(sid))!.ActiveAgencyId);
 
         // An ended session cannot be switched or reset.
-        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency));
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, agency, expected: null));
         Assert.True(await _store.EndAsync(sid, SessionEndReasons.SignOut));
-        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.NewGuid()));
+        Assert.False(await _store.SetActiveAgencyAsync(sid, user.Id, Guid.NewGuid(), expected: agency));
         Assert.False(await _store.ClearActiveAgencyAsync(sid, user.Id, agency));
         Assert.Equal(agency, (await RowAsync(sid)).ActiveAgencyId);
+        // The uncached read sees the row as it is.
+        Assert.True((await _store.ReadAsync(sid))!.Ended);
     }
 
     [Fact]
@@ -557,36 +562,57 @@ public sealed class UserSessionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_switch_that_cannot_be_recorded_in_both_agencies_leaves_the_session_where_it_was()
+    public async Task A_switch_that_cannot_be_recorded_in_both_agencies_leaves_the_session_where_it_was_and_says_so()
     {
         var user = await CreateUserAsync("officer@example.com");
         var other = Guid.NewGuid();
-        await AddAgenciesAsync(user, (user.AgencyId, user.JurisdictionId, "Home Police", true), (other, user.JurisdictionId, "Bay Police", true));
+        var third = Guid.NewGuid();
+        await AddAgenciesAsync(user, (user.AgencyId, user.JurisdictionId, "Home Police", true), (other, user.JurisdictionId, "Bay Police", true),
+            (third, user.JurisdictionId, "Cove Police", true));
         await PasswordSignInAsync("officer@example.com");
         var principal = Cookie()!;
         var sid = SessionOf(principal)!;
         using var scope = CreateRequestScope(principal);
         var switcher = scope.ServiceProvider.GetRequiredService<ActiveAgencySwitcher>();
-        var current = await switcher.ResolveAsync(principal, (await _store.FindAsync(sid))!, "Test");
-        Assert.Equal(user.AgencyId, current!.AgencyId);
         _audit.Clear();
 
-        // The row in the agency entered fails after the one in the agency left was written: nothing moves (D8).
+        // The row in the agency entered fails after the one in the agency left was written: nothing moves (D8), and the
+        // agency left is told the move it was told of did not happen.
         _audit.Fail = e => e.ActionType == AuthenticationActions.ActiveAgencyChanged && e.AgencyId == other
             ? new InvalidOperationException("database is locked")
             : null;
-        await Assert.ThrowsAsync<AuditUnavailableException>(() => switcher.SwitchAsync(principal, current, other, CancellationToken.None));
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => switcher.SwitchAsync(principal, other, CancellationToken.None));
         Assert.Null((await RowAsync(sid)).ActiveAgencyId);
+        Assert.Equal(
+            [(AuthenticationActions.ActiveAgencyChanged, user.AgencyId), (AuthenticationActions.ActiveAgencyRefused, user.AgencyId)],
+            _audit.Entries.Select(e => (e.ActionType, e.AgencyId!.Value)));
+        Assert.StartsWith("The switch of agency did not take effect", _audit.Entries[1].Message);
 
         _audit.Fail = null;
         _audit.Clear();
-        var result = await switcher.SwitchAsync(principal, current, other, CancellationToken.None);
+        var result = await switcher.SwitchAsync(principal, other, CancellationToken.None);
         Assert.Equal(ActiveAgencySwitchOutcome.Switched, result.Outcome);
         Assert.Equal(other, (await RowAsync(sid)).ActiveAgencyId);
         Assert.Equal(new[] { user.AgencyId, other }.Order(), _audit.Entries.Select(e => e.AgencyId!.Value).Order());
         Assert.All(_audit.Entries, e => Assert.Equal(sid, e.SessionId));
+        // The rows name where the session was and where it went, read from the row, not from a cached copy.
+        Assert.All(_audit.Entries, e => Assert.Contains($"\"fromAgencyId\":\"{user.AgencyId}\"", e.Payload));
+
+        // A switch made meanwhile (another process, another tab) between this one's read and its update: this one does not
+        // overwrite it, and both agencies it wrote to are told it did not take effect.
+        _audit.Clear();
+        var meanwhile = new ActiveAgencySwitcher(new MovingStore(_store, sid, user.Id, third),
+            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>());
+        var raced = await meanwhile.SwitchAsync(principal, user.AgencyId, CancellationToken.None);
+        Assert.Equal(ActiveAgencySwitchOutcome.ChangedMeanwhile, raced.Outcome);
+        Assert.Equal(third, raced.Active.AgencyId);
+        Assert.Equal(third, (await RowAsync(sid)).ActiveAgencyId);
+        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused));
+        Assert.Equal(new[] { user.AgencyId, other }.Order(),
+            _audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused).Select(e => e.AgencyId!.Value).Order());
 
         // Ending the session's membership of the agency it is in sends the next request home, with one row (D5).
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, other, expected: third));
         _audit.Clear();
         using (var accounts = _provider.CreateScope())
         {
@@ -601,6 +627,33 @@ public sealed class UserSessionTests : IDisposable
         var reset = Assert.Single(_audit.Entries);
         Assert.Equal(AuthenticationActions.ActiveAgencyReset, reset.ActionType);
         Assert.Equal(user.AgencyId, reset.AgencyId);
+    }
+
+    /// <summary>The real store, where another switch moves the session to <paramref name="elsewhere"/> just after a read.</summary>
+    private sealed class MovingStore(ISessionStore inner, string sessionId, string userId, Guid elsewhere) : ISessionStore
+    {
+        public Task<SessionState?> FindAsync(string id, CancellationToken cancellationToken = default) => inner.FindAsync(id, cancellationToken);
+
+        public async Task<SessionState?> ReadAsync(string id, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(id, cancellationToken);
+            if (read is not null && id == sessionId && read.ActiveAgencyId != elsewhere)
+                Assert.True(await inner.SetActiveAgencyAsync(sessionId, userId, elsewhere, read.ActiveAgencyId, cancellationToken));
+            return read;
+        }
+
+        public Task CreateAsync(UserSession session, CancellationToken cancellationToken = default) => inner.CreateAsync(session, cancellationToken);
+        public Task<bool> EndAsync(string id, string reason, CancellationToken cancellationToken = default) => inner.EndAsync(id, reason, cancellationToken);
+        public Task<bool> AuthenticatedAsync(string id, string methods, DateTime? at, CancellationToken cancellationToken = default) =>
+            inner.AuthenticatedAsync(id, methods, at, cancellationToken);
+        public Task<bool> SetActiveAgencyAsync(string id, string user, Guid agency, Guid? expected, CancellationToken cancellationToken = default) =>
+            inner.SetActiveAgencyAsync(id, user, agency, expected, cancellationToken);
+        public Task<bool> ClearActiveAgencyAsync(string id, string user, Guid stale, CancellationToken cancellationToken = default) =>
+            inner.ClearActiveAgencyAsync(id, user, stale, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(DateTime before, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.OpenSignedInBeforeAsync(before, max, afterId, cancellationToken);
+        public Task<int> DeleteEndedBeforeAsync(DateTime before, CancellationToken cancellationToken = default) =>
+            inner.DeleteEndedBeforeAsync(before, cancellationToken);
     }
 
     /// <summary>The accounts database's agencies, and <paramref name="user"/>'s memberships of each but its own.</summary>
@@ -752,8 +805,12 @@ public sealed class UserSessionTests : IDisposable
         public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);
 
-        public Task<bool> SetActiveAgencyAsync(string sessionId, string userId, Guid agencyId, CancellationToken cancellationToken = default) =>
-            inner.SetActiveAgencyAsync(sessionId, userId, agencyId, cancellationToken);
+        public Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(sessionId, cancellationToken);
+
+        public Task<bool> SetActiveAgencyAsync(
+            string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default) =>
+            inner.SetActiveAgencyAsync(sessionId, userId, agencyId, expected, cancellationToken);
 
         public Task<bool> ClearActiveAgencyAsync(string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default) =>
             inner.ClearActiveAgencyAsync(sessionId, userId, stale, cancellationToken);
