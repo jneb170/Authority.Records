@@ -33,9 +33,10 @@ checked on every request against the account's agencies now (a membership, activ
 jurisdiction: `ActiveAgency.Resolve`), so an agency the account has left is never acted in.
 Requests under `/api` read it (`HttpTenantProvider`, `HttpCurrentUserContext`: an agency
 permission is the active agency's version of the user's roles, a jurisdiction-level one
-follows the home agency). The classic pages still keep their own per-circuit choice in
-`ActiveAgencyContext` until B0a2 moves them onto the session's; `BlazorTenantProvider`
-supplies tenant ids inside circuits where `HttpContext` is unavailable.
+follows the home agency). The classic pages work on the same value (D19): the header's
+`ActiveAgencyContext` loads the session's agency, switches it through the same
+`ActiveAgencySwitcher`, and the layout reloads a page whose session has moved since;
+`BlazorTenantProvider` supplies it inside circuits, where `HttpContext` is unavailable.
 
 **Roles (flat, editable per agency).** Nine ASP.NET Identity roles, constants in
 `Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Command`, `Supervisor`,

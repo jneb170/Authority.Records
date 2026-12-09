@@ -221,7 +221,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   request, and starts the app afresh at `/app/` when the server answers 409 `agency-changed`
   or `/auth/me` names another agency (B0a). The selector in the header, the notice for a tab
   that is editing and the `?agency=` prompt come with B0b; until then the classic header
-  keeps its own choice (B0a2 puts it on the session's).
+  chooses, and it moves the same session (B0a2, D19).
 - **Permissions in the UI**: navigation entries and actions are shown from the
   `permissions` list in `/auth/me`. That only hides what the server would refuse; the
   server's 403 is still handled everywhere (a role edit can land mid-session).
