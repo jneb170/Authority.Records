@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Common;
 /// record) cannot do that part in a request. It calls <see cref="LeaveToOutbox"/>, the event stays undelivered in the
 /// outbox, and the processor delivers it to every handler again, jurisdiction-wide. The projections write a row from
 /// its record as it stands, so the second delivery costs them a read and changes nothing; a handler that queues work
-/// (the report facts' refill of an agency after its time zone or state changes) queues it a second time.</para>
+/// queues it a second time, which its worker does once.</para>
 /// <para>Outside a save's own delivery (the processor's, a test that calls a handler) the call does nothing: there is
 /// no later delivery to ask for, and that one is already jurisdiction-wide.</para>
 /// <para>The flag is a box shared down the call, as in <c>AccountChangeWatch</c>: a handler runs in a child of the
@@ -33,13 +33,6 @@ public static class DomainEventDelivery
         Current.Value = box;
         return new Delivery(box, previous);
     }
-
-    /// <summary>
-    /// True while a save delivers its own events (in the saving user's scope); false in the outbox processor's delivery and
-    /// anywhere else. A handler whose work is too large for the saving request (the NIBRS tracker re-checking an agency's
-    /// reports after a setting change) leaves it to the processor with <see cref="LeaveToOutbox"/> when this is true.
-    /// </summary>
-    public static bool InSaveDelivery => Current.Value is not null;
 
     /// <summary>
     /// Called by a handler that could not do all of the event's work in this scope: the event is left in the outbox

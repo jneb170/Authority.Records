@@ -103,6 +103,13 @@ builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsSubmissionWorkerOpti
     builder.Configuration.GetSection(Shared.Infrastructure.Nibrs.NibrsSubmissionWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsSubmissionWorker>();
 
+// The NIBRS re-check (roadmap 1.15 PR 5a; 1.10N D14): re-evaluates an agency's accepted reports after a change of a setting
+// the projection reads, which the save queues instead of doing. Here, in the one deployed host, so two processes never
+// re-check one agency at once.
+builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsRecheckWorker>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));

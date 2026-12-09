@@ -54,7 +54,7 @@ Under `Shared.Infrastructure/`:
 | `Persistence/EvidenceAppendOnlyGuard.cs` | 19-131 | `AppendOnlyTypes`, `NeverDeletedTypes`, `FixedItemProperties`, `ChangedWithoutAnEvent`, `Apply` (67), `CheckEventsMoveWithTheirItems` (101) | D6 and D25 in every save, first, no exemption: no event changed or deleted, no item deleted or rewritten, no event without its item's state moving and no state moving without its events. PRs 4, 5a and 6 add their types. |
 | `Persistence/EditedRoleEvidenceGrant.cs` | 37-83 | `Grants` (43), `KeptApart` (66), `RunAsync` (72) | Once at start-up (`Modules.Records.UI/Program.cs:305-307`): what edited roles could not be given. |
 | `Audit/AuditLogEntryFactory.cs` | 612-621 | `EvidenceLocationChangedDomainEvent` (614) | The change row's wording. |
-| `Persistence/AppDbContext.cs` | 163-168 | `EvidenceStorageLocations`, `EvidenceItems`, `EvidenceCustodyEvents` | The sets. Filters: `ApplyGlobalFilters`, and by hand for the events in `ApplyJurisdictionConfiguration`; the guard at the top of `SaveChangesAsync`; `IsCustodySequenceRace`; `Documents/core-files-digest.md`. |
+| `Persistence/AppDbContext.cs` | 165-170 | `EvidenceStorageLocations`, `EvidenceItems`, `EvidenceCustodyEvents` | The sets. Filters: `ApplyGlobalFilters`, and by hand for the events in `ApplyJurisdictionConfiguration`; the guard at the top of `SaveChangesAsync`; `IsCustodySequenceRace`; `Documents/core-files-digest.md`. |
 | `Audit/AuditLogEntryFactory.cs` | 622-646 | `EvidenceItemTakenInDomainEvent` (625), `EvidenceItemNotesUpdatedDomainEvent` (642) | The three item events' change rows. |
 
 Migrations: `Shared.Infrastructure/Persistence/Migrations/Postgres/20261208111439_AddEvidenceStorageLocations.cs`, `20261209182502_AddEvidenceItems.cs` (no trigger yet: 3a-2).

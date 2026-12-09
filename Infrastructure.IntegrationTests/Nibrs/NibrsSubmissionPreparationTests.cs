@@ -209,7 +209,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         var delete = ItemOf(submission, underOldOri);
         Assert.Equal(NibrsSubmissionAction.Delete, delete.Action);
         Assert.True(delete.Held);
-        Assert.Contains("ORI changed", delete.HoldReasons);
+        Assert.Contains("Administrative: The ORI changed", delete.HoldReasons); // the writer's refusal, held with its segment
     }
 
     [Fact]
@@ -609,6 +609,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         Assert.Equal(NibrsHoldReasons.NotBuilt, notBuilt.HoldReasons);
         Assert.Equal(NibrsHoldReasons.AcceptedUnreadable, ItemOf(submission, unreadable).HoldReasons);
         Assert.Equal(NibrsSubmissionAction.Delete, ItemOf(submission, unreadable).Action);
+        Assert.Contains(NibrsSegments.Report + ": The state holds this report as a standalone Texas Segment 9", ItemOf(submission, standalone).HoldReasons);
         Assert.Contains("key the change in DPS's portal", ItemOf(submission, standalone).HoldReasons);
         Assert.Null(ItemOf(submission, standalone).DeleteLine);
         // The unbuilt report's date is unknown, so the month is not known to be empty.

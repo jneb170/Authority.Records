@@ -239,23 +239,23 @@ public static class NibrsSegmentLayouts
     {
         public static readonly NibrsField IncidentDate = new("Incident Date", 38, 8);
         public static readonly NibrsField FamilyViolence = new("Family Violence Indicator (T2)", 46, 1);
-        public static readonly IReadOnlyList<NibrsField> DrugTypes = NibrsField.Repeat("Suspected Drug Type", 47, 1, 14, stride: 15, first: 4);
-        public static readonly IReadOnlyList<NibrsField> DrugQuantities = NibrsField.Repeat("Estimated Drug Quantity", 48, 9, 14, Zero, stride: 15, first: 4);
-        public static readonly IReadOnlyList<NibrsField> DrugQuantityFractions = NibrsField.Repeat("Estimated Drug Quantity Fraction", 57, 3, 14, Zero, stride: 15, first: 4);
-        public static readonly IReadOnlyList<NibrsField> DrugMeasurements = NibrsField.Repeat("Type Measurement", 60, 2, 14, stride: 15, first: 4);
-        public static readonly NibrsField MarijuanaFieldType = new("Type of Marijuana Field/Gardens (T4)", 257, 1, Zero);
-        public static readonly NibrsField MarijuanaFieldCount = new("Number of Marijuana Fields/Gardens (T5)", 258, 1, Zero);
+        public static readonly IReadOnlyList<NibrsField> DrugTypes = NibrsField.Repeat("Suspected Drug Type", 47, 1, 14, stride: 15, first: 4, segment: NibrsSegments.Property);
+        public static readonly IReadOnlyList<NibrsField> DrugQuantities = NibrsField.Repeat("Estimated Drug Quantity", 48, 9, 14, Zero, stride: 15, first: 4, segment: NibrsSegments.Property);
+        public static readonly IReadOnlyList<NibrsField> DrugQuantityFractions = NibrsField.Repeat("Estimated Drug Quantity Fraction", 57, 3, 14, Zero, stride: 15, first: 4, segment: NibrsSegments.Property);
+        public static readonly IReadOnlyList<NibrsField> DrugMeasurements = NibrsField.Repeat("Type Measurement", 60, 2, 14, stride: 15, first: 4, segment: NibrsSegments.Property);
+        public static readonly NibrsField MarijuanaFieldType = new("Type of Marijuana Field/Gardens (T4)", 257, 1, Zero, NibrsSegments.Property);
+        public static readonly NibrsField MarijuanaFieldCount = new("Number of Marijuana Fields/Gardens (T5)", 258, 1, Zero, NibrsSegments.Property);
 
         /// <summary>T6 for each T7 drug type, in the order of <see cref="TexasDrugSeizureSegment.Labs"/>.</summary>
         public static readonly IReadOnlyList<NibrsField> Labs =
         [
-            new("Number of Meth Labs", 259, 1, Zero), new("Number of Amphetamine Labs", 260, 1, Zero),
-            new("Number of P2P Labs", 261, 1, Zero), new("Number of PCP Labs", 262, 1, Zero),
-            new("Number of Crack Labs", 263, 1, Zero), new("Number of Other Controlled Substance Labs", 264, 1, Zero),
+            new("Number of Meth Labs", 259, 1, Zero, NibrsSegments.Property), new("Number of Amphetamine Labs", 260, 1, Zero, NibrsSegments.Property),
+            new("Number of P2P Labs", 261, 1, Zero, NibrsSegments.Property), new("Number of PCP Labs", 262, 1, Zero, NibrsSegments.Property),
+            new("Number of Crack Labs", 263, 1, Zero, NibrsSegments.Property), new("Number of Other Controlled Substance Labs", 264, 1, Zero, NibrsSegments.Property),
         ];
 
-        public static readonly IReadOnlyList<NibrsField> PrecursorQuantities = NibrsField.Repeat("Quantity of Precursor Chemicals (T8)", 265, 7, 6, Zero, stride: 9);
-        public static readonly IReadOnlyList<NibrsField> PrecursorMeasurements = NibrsField.Repeat("Type Measurement for Precursor Chemicals (T9)", 272, 2, 6, stride: 9);
+        public static readonly IReadOnlyList<NibrsField> PrecursorQuantities = NibrsField.Repeat("Quantity of Precursor Chemicals (T8)", 265, 7, 6, Zero, stride: 9, segment: NibrsSegments.Property);
+        public static readonly IReadOnlyList<NibrsField> PrecursorMeasurements = NibrsField.Repeat("Type Measurement for Precursor Chemicals (T9)", 272, 2, 6, stride: 9, segment: NibrsSegments.Property);
 
         public static readonly NibrsSegmentLayout Layout = new(
             $"Texas Segment Level 8 ({NibrsFileReadings.TexasSegment8Length:0000})", '8', NibrsFileReadings.TexasSegment8Length,
@@ -276,8 +276,8 @@ public static class NibrsSegmentLayouts
         public static readonly NibrsField VictimSequenceNumber = new("NIBRS Victim Sequence Number", 46, 3, Zero);
         public static readonly NibrsField OffenderSequenceNumber = new("NIBRS Offender Sequence Number", 49, 2, Zero);
         public static readonly IReadOnlyList<NibrsField> SexOffenses = NibrsField.Repeat("Texas Sex Offense", 51, 2, 10, Zero);
-        public static readonly NibrsField ArrestTransactionNumber = new("Arrest Transaction Number", 71, 12);
-        public static readonly NibrsField ArresteeSequenceNumber = new("Arrestee Sequence Number", 83, 2, Zero);
+        public static readonly NibrsField ArrestTransactionNumber = new("Arrest Transaction Number", 71, 12, Segment: NibrsSegments.Arrestee);
+        public static readonly NibrsField ArresteeSequenceNumber = new("Arrestee Sequence Number", 83, 2, Zero, NibrsSegments.Arrestee);
         public static readonly NibrsField VictimAge = new("Victim Age", 85, 2);
         public static readonly NibrsField VictimSex = new("Victim Sex", 87, 1);
         public static readonly NibrsField VictimRace = new("Victim Race", 88, 1);

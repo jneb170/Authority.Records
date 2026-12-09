@@ -113,7 +113,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
-- **Next in a started item:** 1.15 PR 5a, 1.5 PR 4, PR 5, PR 6a, PR 7a and PR 8 (1.5 PR 3a
+- **Next in a started item:** 1.15 PR 5b (after 5a, #654), 1.5 PR 4, PR 5, PR 6a, PR 7a and PR 8 (1.5 PR 3a
   waits for classic B0a, see "Order between items"), 1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).

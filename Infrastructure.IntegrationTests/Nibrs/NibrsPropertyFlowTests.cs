@@ -401,24 +401,25 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, NibrsReportStatus.ChangedSinceAcceptance)
                     .SetProperty(s => s.ChangeSummary, "Stale on purpose.")));
 
-        // E first: E and P are reported instead of P and A. The save leaves the agency's re-check to the outbox processor.
+        // E first: E and P are reported instead of P and A. The save queues the agency's re-check for the worker (1.15 PR 5a)
+        // and its own delivery finishes the event, so the outbox processor has nothing left of it.
         var order = "E," + string.Join(',', NibrsDrugPriorities.Texas.Where(c => c != "E"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, order));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
-        await DeliverOutboxAsync();
-        AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
         await using (var db = CreateDb())
-        {
-            // The processor recorded the delivery: the re-check let go of only its own rows.
             Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent))).ToListAsync(),
                 m => Assert.NotNull(m.ProcessedOnUtc));
-        }
+        await DeliverOutboxAsync();
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
+        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
+        AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
         var untouched = await StoredAsync(theirs);
         Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, "Stale on purpose."), (untouched.Status, untouched.ChangeSummary));
 
         // Reset to the state's default (the setting's row removed): accepted again.
         await Send(new ResetAgencySettingCommand(ConfigurationKeys.NibrsDrugPriority));
         await DeliverOutboxAsync();
+        await RunNibrsRecheckQueueAsync();
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
     }
 
@@ -438,12 +439,10 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsDrugPriority, string.Join(',', NibrsDrugPriorities.National)));
         await DeliverOutboxAsync();
 
+        // The re-check ran: the worker re-checked the agency and let go of its queue row.
+        Assert.Equal(1, await RunNibrsRecheckQueueAsync());
         await using (var db = CreateDb())
-        {
-            // The re-check ran: its delivery is recorded.
-            Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent))).ToListAsync(),
-                m => Assert.NotNull(m.ProcessedOnUtc));
-        }
+            Assert.Empty(await db.NibrsRecheckQueue.IgnoreQueryFilters().ToListAsync());
         var stored = await StoredAsync(incidentId);
         Assert.Equal((NibrsReportStatus.Accepted, accepted.CurrentFingerprint), (stored.Status, stored.CurrentFingerprint));
         var view = (await Send(new GetIncidentNibrsQuery(incidentId))).Property!.DrugPriority!;
@@ -461,11 +460,13 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         // Oklahoma's default ranks P fourteenth, so A and F are reported first instead of P and A.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
         await DeliverOutboxAsync();
+        await RunNibrsRecheckQueueAsync();
         // Outside Texas the report has no Segment 8 at all, which names that group as well.
         AssertChangedInPropertyAndDrugOverflow(await StoredAsync(incidentId));
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
         await DeliverOutboxAsync();
+        await RunNibrsRecheckQueueAsync();
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
     }
 
@@ -479,10 +480,12 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         // DE 2A is reported only while the agency reports cargo theft: turning it off changes the Administrative Segment.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "No"));
         await DeliverOutboxAsync();
+        await RunNibrsRecheckQueueAsync();
         Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(incidentId)).Status);
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "Yes"));
         await DeliverOutboxAsync();
+        await RunNibrsRecheckQueueAsync();
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(incidentId)).Status);
     }
 
@@ -574,19 +577,16 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         Assert.Equal(new NibrsReportsRecheckedDto(2, 1, 1), result);
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(good)).Status);
 
-        // A setting change re-checks in the outbox processor; with a report it cannot rebuild, the delivery fails, so the
-        // message stays to be delivered again rather than being marked processed with a report left stale.
+        // A setting change re-checks in the worker (1.15 PR 5a); with a report it cannot rebuild, the agency's queue row stays,
+        // counted and to be tried again later, rather than being let go with a report left stale.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsReportsCargoTheft, "No"));
         await DeliverOutboxAsync();
+        Assert.Equal(0, await RunNibrsRecheckQueueAsync());
         await using (var db = CreateDb())
         {
-            var message = await db.OutboxMessages.AsNoTracking()
-                .Where(m => m.Type.Contains(nameof(AgencyConfigurationSetDomainEvent)) && m.Content.Contains(ConfigurationKeys.NibrsReportsCargoTheft))
-                .OrderByDescending(m => m.OccurredOnUtc)
-                .FirstAsync();
-            Assert.Null(message.ProcessedOnUtc);
-            Assert.Equal(1, message.RetryCount);
-            Assert.Contains("could not rebuild 1 report", message.Error);
+            var row = await db.NibrsRecheckQueue.IgnoreQueryFilters().SingleAsync();
+            Assert.Equal((AgencyA, 1), (row.AgencyId, row.Attempts));
+            Assert.True(row.RetryAtUtc > row.QueuedAtUtc);
         }
     }
 
