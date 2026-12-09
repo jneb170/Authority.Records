@@ -1,5 +1,5 @@
 // The property index (roadmap 1.10, PR 5): create with search before create and the duplicate check, edit under the
-// lock, search by serial without the number reaching the address, and property on an incident. The demo seeds five
+// lock, search by serial without the number reaching the address, and property on an incident. The demo seeds ten
 // items on its incidents (Modules.Records.UI/Demo/DemoProperty.cs), the laptop (serial 7HXQ2T3) on 26-004583 among
 // them. The pickup truck on 26-004595 names its vehicle record (1.9 D24) and so holds no serial of its own: the tests
 // that find an item by its number add one of their own.
