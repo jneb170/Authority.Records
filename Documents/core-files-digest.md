@@ -9,7 +9,7 @@ member now: `grep -n 'MemberName' <file>`, then read about 60 lines from there (
 `limit`, or `sed -n 'A,Bp'`). If you change one of these files in a way that moves a member by more than
 a screen, update the ranges here in the same PR.
 
-## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,440 lines)
+## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,478 lines)
 
 The one EF Core context for records. **Transient**: every MediatR handler gets its own (do not make it scoped).
 A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (276 lines).
@@ -17,20 +17,20 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (2
 | Lines | Member | What it is |
 |---|---|---|
 | 31-60 | fields, `CurrentTenantId`, `IsAgencyScoped`, `CurrentAgencyId` | Tenant and agency the context works for. `IsAgencyScoped` is false for background work (seeding, lock cleanup, the outbox processor): jurisdiction-wide. |
-| 204-236 | `Detach`, `CopyValues`, `DetachAllTracked`, `SetCommandTimeout`, `AddedRowIsInDatabaseAsync`, `TouchConcurrencyToken` | Small helpers the application layer reaches through `IApplicationDbContext`. |
-| 238-260 | constructors, `_recordAccess` | The public constructor takes options, tenant provider, domain event dispatcher, and optional logger, user lookup, record access context, organization, maintenance options and identifier tokenizer. |
-| 274-305 | `StampOwningUnits` | Gives a new unit-owned row its owning unit. |
-| 310-337 | `IsRestrictionRace`, `OnRestrictionTable`, `IsUniqueViolation` | Turns a race on the restriction tables into a concurrency conflict ("read it again and retry"). |
-| 402-478 | `ReadScope`, `VisibilityAccess`, `SavingUsersAccess`, `SafeAgencyId` | The `RecordAccess` snapshot the filters and the stamper read. |
-| 507-520 | `SaveChanges`, `ExemptNextSaveFromReviewFreeze` | Sync save; a one-shot exemption from the review freeze. |
-| **541-715** | **`SaveChangesAsync`** | **The write pipeline, in order:** review freeze (incident, arrest) -> `UpdateContentVersions` -> `UpdateRowVersions` -> `AssignSqliteRecordNumbers` -> `StampOwningUnits` -> `UnitDefaultRestrictions.ApplyAsync` -> audit and outbox rows for the domain events -> `StampChangeRows` -> `RecordRestrictionStamper.Collect`, then (own transaction when it touched restrictions) `base.SaveChangesAsync` + `RecordRestrictionStamper.ApplyAsync` + commit -> clear events -> `DispatchCommittedEventsAsync` + `MarkDeliveredAsync`. |
-| 723-876 | `CompleteNotedChangesAsync`, `ImmediateDispatchTimeoutOrDefault`, `DispatchCommittedEventsAsync`, `MarkDeliveredAsync` | In-process dispatch after the commit; the outbox processor delivers only what this could not. Read-model handlers must be idempotent. |
-| 883-1012 | `StampChangeRows`, `ResolveAuditAgencyId`, `TryGetActorAgencyId`, `ResolveAgencyScope`, `TryGetCurrentTenantId`, `TryGetCurrentUserId`, `ResolveActorDisplayNamesAsync` | Who is acting, in which agency; the audit row names the user executing the save, never the aggregate's `CreatedBy`/`ModifiedBy`. |
-| 1021-1057 | `AssignSqliteRecordNumbers` | Record numbers on SQLite (tests); PostgreSQL uses identity columns. |
-| 1080-1141 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
-| 1144-1222 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
-| **1230-1281** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
-| 1283-1437 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
+| 208-240 | `Detach`, `CopyValues`, `DetachAllTracked`, `SetCommandTimeout`, `AddedRowIsInDatabaseAsync`, `TouchConcurrencyToken` | Small helpers the application layer reaches through `IApplicationDbContext`. |
+| 242-264 | constructors, `_recordAccess` | The public constructor takes options, tenant provider, domain event dispatcher, and optional logger, user lookup, record access context, organization, maintenance options and identifier tokenizer. |
+| 278-309 | `StampOwningUnits` | Gives a new unit-owned row its owning unit. |
+| 314-359 | `IsRestrictionRace`, `IsCustodySequenceRace`, `OnRestrictionTable`, `IsUniqueViolation` | Turns a race on the restriction tables, or two custody events taking one sequence number of an evidence item (1.11, D9), into a concurrency conflict ("read it again and retry"). |
+| 424-500 | `ReadScope`, `VisibilityAccess`, `SavingUsersAccess`, `SafeAgencyId` | The `RecordAccess` snapshot the filters and the stamper read. |
+| 529-542 | `SaveChanges`, `ExemptNextSaveFromReviewFreeze` | Sync save; a one-shot exemption from the review freeze. |
+| **563-746** | **`SaveChangesAsync`** | **The write pipeline, in order:** the evidence append-only guard (1.11, D6) -> review freeze (incident, arrest) -> `UpdateContentVersions` -> `UpdateRowVersions` -> `AssignSqliteRecordNumbers` -> `StampOwningUnits` -> `UnitDefaultRestrictions.ApplyAsync` -> audit and outbox rows for the domain events -> `StampChangeRows` -> `RecordRestrictionStamper.Collect`, then (own transaction when it touched restrictions) `base.SaveChangesAsync` + `RecordRestrictionStamper.ApplyAsync` + commit -> clear events -> `DispatchCommittedEventsAsync` + `MarkDeliveredAsync`. |
+| 754-907 | `CompleteNotedChangesAsync`, `ImmediateDispatchTimeoutOrDefault`, `DispatchCommittedEventsAsync`, `MarkDeliveredAsync` | In-process dispatch after the commit; the outbox processor delivers only what this could not. Read-model handlers must be idempotent. |
+| 914-1043 | `StampChangeRows`, `ResolveAuditAgencyId`, `TryGetActorAgencyId`, `ResolveAgencyScope`, `TryGetCurrentTenantId`, `TryGetCurrentUserId`, `ResolveActorDisplayNamesAsync` | Who is acting, in which agency; the audit row names the user executing the save, never the aggregate's `CreatedBy`/`ModifiedBy`. |
+| 1052-1088 | `AssignSqliteRecordNumbers` | Record numbers on SQLite (tests); PostgreSQL uses identity columns. |
+| 1111-1172 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
+| 1175-1253 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
+| **1261-1312** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
+| 1314-1478 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
 
 `AppDbContext.Visibility.cs`: `ApplyVisibilityFilters` (24; a case's restrictions through `CaseRestrictionsAllow`, its
 incident's unit or its assigned unit), `ApplyNameVisibilityFilter` (61), the placeholder methods `InReadScope`,

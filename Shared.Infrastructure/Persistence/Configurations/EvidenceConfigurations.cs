@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
 
@@ -26,5 +28,162 @@ internal sealed class EvidenceStorageLocationConfiguration : IEntityTypeConfigur
         builder.HasIndex(x => new { x.AgencyId, x.Code }).IsUnique();
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ParentId });
         builder.HasIndex(x => x.Path);
+    }
+}
+
+/// <summary>
+/// The agency's evidence items (roadmap 1.11, D1, D3, D25): enums by name, the tag unique in the agency for ever, at most one
+/// active item per property item in the agency, the intake copy in the item's own row (<c>IntakeCopy_*</c> columns), and the row
+/// version as concurrency token (D9). Never deleted (<c>EvidenceAppendOnlyGuard</c>).
+/// </summary>
+internal sealed class EvidenceItemConfiguration : IEntityTypeConfiguration<EvidenceItem>
+{
+    public void Configure(EntityTypeBuilder<EvidenceItem> builder)
+    {
+        builder.ToTable("EvidenceItems");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken();
+
+        builder.Property(x => x.TagNumber).HasMaxLength(EvidenceTags.MaxLength).IsRequired();
+        builder.Property(x => x.OwnerType).HasMaxLength(EvidenceItem.OwnerTypeMaxLength).IsRequired();
+        builder.Property(x => x.CustodyReason).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.CategoryCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength).IsRequired();
+        builder.Property(x => x.RetentionClass).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.SeizureBasis).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.PackagingCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.SealNumber).HasMaxLength(EvidencePackage.SealNumberMaxLength);
+        builder.Property(x => x.CurrencyAmount).HasPrecision(10, EvidencePackage.CurrencyScale);
+        builder.Property(x => x.GrossWeight).HasPrecision(12, EvidencePackage.WeightScale);
+        builder.Property(x => x.WeightUnit).HasMaxLength(2);
+        builder.Property(x => x.Notes).HasMaxLength(EvidenceItem.NotesMaxLength);
+
+        builder.Property(x => x.SubmittedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.SubmittedByNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.LocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength);
+        builder.Property(x => x.HolderUserName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.HolderUserNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.HolderPartyCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.HolderPartyPersonName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.HolderPartyPersonNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.DisposedKind).HasMaxLength(30);
+
+        builder.Ignore(x => x.State);
+        builder.Ignore(x => x.Package);
+        builder.Ignore(x => x.Classification);
+
+        // The item as the report described it at intake (D4), in the item's own row.
+        builder.OwnsOne(x => x.IntakeCopy, s =>
+        {
+            s.Property(p => p.PropertyDescriptionCode).HasMaxLength(PropertyItem.CodeMaxLength);
+            s.Property(p => p.ArticleTypeCode).HasMaxLength(PropertyItem.CodeMaxLength);
+            s.Property(p => p.Make).HasMaxLength(PropertyItem.MakeMaxLength);
+            s.Property(p => p.Model).HasMaxLength(PropertyItem.ModelMaxLength);
+            s.Property(p => p.SerialNumberState).HasMaxLength(10);
+            s.Property(p => p.SerialNumber).HasMaxLength(PropertyItem.SerialNumberMaxLength);
+            s.Property(p => p.SerialNumberAsMarked).HasMaxLength(PropertyItem.SerialNumberAsMarkedMaxLength);
+            s.Property(p => p.OwnerAppliedNumber).HasMaxLength(PropertyItem.SerialNumberMaxLength);
+            s.Property(p => p.OwnerAppliedNumberAsMarked).HasMaxLength(PropertyItem.SerialNumberAsMarkedMaxLength);
+            s.Property(p => p.Color).HasMaxLength(PropertyItem.ColorMaxLength);
+            s.Property(p => p.Size).HasMaxLength(PropertyItem.SizeMaxLength);
+            s.Property(p => p.Description).HasMaxLength(PropertyItem.DescriptionMaxLength);
+            s.Property(p => p.GunTypeCode).HasMaxLength(PropertyItem.CodeMaxLength);
+            s.Property(p => p.GunMakeCode).HasMaxLength(PropertyItem.CodeMaxLength);
+            s.Property(p => p.Caliber).HasMaxLength(PropertyItem.CaliberMaxLength);
+            s.Property(p => p.BarrelLength).HasPrecision(4, 1);
+        });
+        builder.Navigation(x => x.IntakeCopy).IsRequired();
+
+        builder.HasOne<PropertyItem>().WithMany().HasForeignKey(x => x.PropertyItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceStorageLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
+
+        // D3: a tag names one item of the agency for ever, whichever source it came from; a disposed item's is never reused.
+        builder.HasIndex(x => new { x.AgencyId, x.TagNumber }).IsUnique();
+        // D1: at most one active evidence item of an agency per property item. Status is stored as text.
+        builder.HasIndex(x => new { x.AgencyId, x.PropertyItemId })
+            .IsUnique()
+            .HasFilter("\"Status\" <> 'Disposed'")
+            .HasDatabaseName("IX_EvidenceItems_AgencyId_PropertyItemId_Active");
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Status });
+        builder.HasIndex(x => new { x.OwnerType, x.OwnerId });
+        builder.HasIndex(x => x.HolderUserId);
+        builder.HasIndex(x => x.PendingReceiverUserId);
+        builder.HasIndex(x => x.PendingWitnessUserId);
+    }
+}
+
+/// <summary>
+/// An evidence item's chain of custody (roadmap 1.11, D6): insert-only rows, one sequence per item, flat columns (no owned types,
+/// so a row reads back exactly as written). Not an aggregate: the jurisdiction and agency filters are added by hand in the
+/// context. <c>DispositionRequestId</c> has no foreign key until PR 5a makes its table.
+/// </summary>
+internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfiguration<EvidenceCustodyEvent>
+{
+    public void Configure(EntityTypeBuilder<EvidenceCustodyEvent> builder)
+    {
+        builder.ToTable("EvidenceCustodyEvents");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30).IsRequired();
+
+        builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.RecordedByNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.FromLocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength);
+        builder.Property(x => x.FromUserName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.FromUserNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.FromPartyCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.FromPartyPersonName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.FromPartyPersonNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.ToLocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength);
+        builder.Property(x => x.ToUserName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.ToUserNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.ToPartyCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.ToPartyPersonName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.ToPartyPersonNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.PurposeCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.ExternalReference).HasMaxLength(EvidenceCustodyEvent.ExternalReferenceMaxLength);
+
+        builder.Property(x => x.OldPackagingCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.NewPackagingCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.OldSealNumber).HasMaxLength(EvidencePackage.SealNumberMaxLength);
+        builder.Property(x => x.NewSealNumber).HasMaxLength(EvidencePackage.SealNumberMaxLength);
+        builder.Property(x => x.OldCurrencyAmount).HasPrecision(10, EvidencePackage.CurrencyScale);
+        builder.Property(x => x.NewCurrencyAmount).HasPrecision(10, EvidencePackage.CurrencyScale);
+        builder.Property(x => x.OldGrossWeight).HasPrecision(12, EvidencePackage.WeightScale);
+        builder.Property(x => x.NewGrossWeight).HasPrecision(12, EvidencePackage.WeightScale);
+        builder.Property(x => x.OldWeightUnit).HasMaxLength(2);
+        builder.Property(x => x.NewWeightUnit).HasMaxLength(2);
+
+        builder.Property(x => x.OldCustodyReason).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.NewCustodyReason).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.OldCategoryCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.NewCategoryCode).HasMaxLength(EvidenceCustodyEvent.CodeMaxLength);
+        builder.Property(x => x.OldRetentionClass).HasMaxLength(20);
+        builder.Property(x => x.NewRetentionClass).HasMaxLength(20);
+        builder.Property(x => x.OldSeizureBasis).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.NewSeizureBasis).HasConversion<string>().HasMaxLength(20);
+
+        builder.Property(x => x.WitnessName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.WitnessNumber).HasMaxLength(EvidenceCustodyEvent.NumberMaxLength);
+        builder.Property(x => x.Reason).HasMaxLength(EvidenceCustodyEvent.ReasonMaxLength);
+
+        builder.Ignore(x => x.From);
+        builder.Ignore(x => x.To);
+        builder.Ignore(x => x.OldPackage);
+        builder.Ignore(x => x.NewPackage);
+        builder.Ignore(x => x.OldClassification);
+        builder.Ignore(x => x.NewClassification);
+        builder.Ignore(x => x.Witness);
+        builder.Ignore(x => x.RecordedBy);
+
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+
+        // D9: one event per sequence number of an item, so of two acts at once one fails.
+        builder.HasIndex(x => new { x.EvidenceItemId, x.Sequence }).IsUnique();
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+        builder.HasIndex(x => x.RecordedByUserId);
     }
 }

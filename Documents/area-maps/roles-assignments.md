@@ -62,7 +62,7 @@ Under `Shared.Infrastructure/`:
 | `Identity/RecordsUserClaimsPrincipalFactory.cs` | 8-39 | `GenerateClaimsAsync` (20) | Role claims from Identity; `agency` claim, none for Super. |
 | `Identity/CaseAssigneeDirectory.cs` | 24-110 | `GetAssigneesAsync` (30), `QueryAsync` (85) | Case holders, by `RoleNames.CaseHolders`. |
 | `Identity/AccountChangeReader.cs` | 302-308 | `RoleGranted`, `RoleRevoked` | Account audit rows of a role given or taken. |
-| `Audit/AuditLogEntryFactory.cs` | 548-652 | `AgencyRolePermissionsChangedDomainEvent` (548), `OrgUnitChangedDomainEvent` (601), `PersonnelAssignmentChangedDomainEvent` (629) | Change rows of roles and structure. |
+| `Audit/AuditLogEntryFactory.cs` | 548-677 | `AgencyRolePermissionsChangedDomainEvent` (548), `OrgUnitChangedDomainEvent` (601), `PersonnelAssignmentChangedDomainEvent` (654) | Change rows of roles and structure. |
 | `Identity/HttpCurrentUserContext.cs`, `Identity/UserDirectory.cs`, `Persistence/Configurations/OrganizationConfigurations.cs`, `Persistence/LegacyRoleBasis.cs` | The caller on `/api`; agency users with roles; tables; a start-up step writing role rows. |
 
 Under `Modules.Records.UI/`:
