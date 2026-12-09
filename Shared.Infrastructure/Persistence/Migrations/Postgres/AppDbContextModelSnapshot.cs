@@ -86,6 +86,33 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("RestrictedRefusalChecks", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("QueuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RetryAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "QueuedAtUtc");
+
+                    b.ToTable("NibrsRecheckQueue", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Application.ReadModels.ArrestReadModel", b =>
                 {
                     b.Property<Guid>("Id")

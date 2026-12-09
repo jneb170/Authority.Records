@@ -136,6 +136,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => Set<NibrsSubmissionStoredFile>();
     public DbSet<NibrsSubmissionResponse> NibrsSubmissionResponses => Set<NibrsSubmissionResponse>();
     public DbSet<NibrsSubmissionResult> NibrsSubmissionResults => Set<NibrsSubmissionResult>();
+    public DbSet<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry> NibrsRecheckQueue
+        => Set<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<SavedReport> SavedReports => Set<SavedReport>();
@@ -1325,6 +1327,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The agencies queued for the NIBRS re-check after a setting change (roadmap 1.15 PR 5a): the same filters by hand.
+        modelBuilder.Entity<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, q => q.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, q => !IsAgencyScoped || q.AgencyId == CurrentAgencyId);
 
         // An issued public output's file (roadmap 1.21, D40): not an AggregateRoot either, so the same filters by hand.
         modelBuilder.Entity<IssuedPublicOutputFile>()

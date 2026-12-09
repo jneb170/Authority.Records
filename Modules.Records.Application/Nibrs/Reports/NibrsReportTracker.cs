@@ -22,7 +22,8 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// can change on all of them; an incident's event affects its own report and, through its linked records, the same.
 /// An incident's property event affects its own report (roadmap 1.10N, D14), and a change of the setting that orders the
 /// drugs reported first, of the state whose default it is, or of another setting the projection reads (cargo theft, the
-/// time zone, the arrest type map: <see cref="SettingsEveryReportFollows"/>), every accepted report of the agency.
+/// time zone, the arrest type map: <see cref="SettingsEveryReportFollows"/>), every accepted report of the agency, which it
+/// queues for <c>NibrsRecheckWorker</c> rather than re-checking itself (roadmap 1.15 PR 5a).
 /// </summary>
 /// <remarks>
 /// <para>Idempotent: it compares fingerprints and never counts events, so a second delivery by the outbox processor,
@@ -40,7 +41,7 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// another agency's arrest linked to this agency's incident), the tracker leaves the event to the outbox
 /// (<see cref="DomainEventDelivery.LeaveToOutbox"/>), and the processor's delivery does that agency's share. No
 /// filter is set aside for it, and no row of one agency is read or written for another. (A setting change asks, past the
-/// agency filter, only whether the setting's agency has any accepted report, to decide whether there is work at all.)</para>
+/// agency filter, only whether the setting's agency has any accepted report, to decide whether to queue the agency.)</para>
 /// <para>A deleted record still names its neighbours: a deleted incident's links are read by its id, so the records
 /// linked to it are re-checked (an apprehension that was its arrestee is a Group B report again), and a deleted arrest's
 /// or citation's same-day records of the same person are re-checked (they form an apprehension of their own). It
@@ -213,11 +214,11 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
 
     /// <summary>
     /// A setting the projection reads changed: every accepted report of that agency is re-evaluated, as the re-check
-    /// command does (D14). That is the agency's whole set of reports, too much for the saving request, so a save's own
-    /// delivery leaves it to the outbox processor, which runs it in the background, jurisdiction-wide and inside the
-    /// setting's agency (<see cref="DomainEventDelivery.LeaveToOutbox"/>). The processor delivers the event to every handler
-    /// again: for a change of the time zone or the state the report facts then queue a second refill of the agency, a cost
-    /// of two settings an agency rarely changes.
+    /// command does (D14). That is the agency's whole set of reports, too much for the saving request or one outbox
+    /// delivery, so the agency is queued (<see cref="NibrsRecheckQueueEntry"/>, roadmap 1.15 PR 5a) and the save returns:
+    /// <c>NibrsRecheckWorker</c> re-checks it in the background, in system mode and inside the setting's agency, and keeps
+    /// the row until every report was rebuilt (<see cref="NibrsRecheckQueueWork"/>). Whichever way the event arrives (the
+    /// save's own delivery or the outbox processor's) it adds one row; two rows for an agency are one re-check.
     /// </summary>
     private async Task SettingAsync(Guid jurisdictionId, Guid agencyId, string key, string? value, string? previous, CancellationToken ct)
     {
@@ -230,17 +231,9 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
                 .AnyAsync(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && s.Status != NibrsReportStatus.Deleted, ct))
             return;
 
-        if (DomainEventDelivery.InSaveDelivery)
-        {
-            DomainEventDelivery.LeaveToOutbox();
-            return;
-        }
-
-        // A report that could not be rebuilt is left as it was by the re-check; here, as on every other path of the tracker,
-        // the delivery then fails, so the outbox delivers the event again (idempotently) until it dead-letters.
-        var (_, failed) = await NibrsReportRecheck.AgencyAsync(db, jurisdictionId, agencyId, logger, ct);
-        if (failed > 0)
-            throw new InvalidOperationException($"The NIBRS re-check after a change of {key} could not rebuild {failed} report(s); the outbox will deliver it again.");
+        db.NibrsRecheckQueue.Add(new NibrsRecheckQueueEntry(jurisdictionId, agencyId, DateTime.UtcNow));
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("NIBRS: a change of {SettingKey} queued the re-check of agency {AgencyId}'s accepted reports.", key, agencyId);
     }
 
     private async Task TrackAsync(Guid[]? incidents = null, Guid[]? arrests = null, Guid[]? citations = null, CancellationToken ct = default)
