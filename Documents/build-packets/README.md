@@ -23,6 +23,7 @@ For work in NIBRS or state submission, or in audit and access, read the area map
 - 1.3R (roles, units, assignments, scopes): [roles and assignments](../area-maps/roles-assignments.md), on top of the audit and access map.
 - 1.12 (the Location index, coordinates, geocoding): [locations and GIS](../area-maps/locations-gis.md).
 - 1.23 (the React frame, shared components, tokens, the crawl and Playwright), and any PR that changes a shared component under `web/src`: [web layout](../area-maps/web-layout.md).
+- 1.6I (the AWS platform), and any PR that changes a workflow, `deploy/`, the `Dockerfile`, start-up, health, Data Protection or file storage: [deploying and hosting](../area-maps/deploy-infra.md).
 
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
@@ -96,6 +97,7 @@ Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`.
 Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
 (`Documents/specs/classic-B0-active-agency.md`).
+Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -113,6 +115,8 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
+- **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
+  PR that does is PR 7, after the owner's setup step.
 - **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
   its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
@@ -155,6 +159,12 @@ No unbuilt dependency at `b3c335b`:
   9 December, about 17:30 UTC).
 - **1.8** is not needed by 1.11 PR 8 (a digital evidence reference is a link, not a file); 1.22 and
   3.2's attachments do wait for it.
+- **1.6I PR 4 (4b) after 1.8 PR 2**, whose `IRecordFileStore` it implements on S3; **1.6I PR 9 after 1.8 PR 4a**.
+  1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
+  step (1.12 PR 3 and 5, 1.13 PR 2 and 3a, 1.3R PR 8b) adds it there once PR 2 has merged. After 1.6I PR 3 a new
+  hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3's sweeper among them).
+- **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
+  delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
 
 ### Steps that wait for a deploy
 
@@ -187,6 +197,9 @@ Counts are packets whose "Files" list names the file.
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
 | Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |
 | `deploy/aws/` | 6 | 1.5 PR 3a, 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4 (4c, the journal volume) |
+| `Dockerfile` | 3 | 1.8 PR 2 (the attachments path); 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle). No 1.6I PR edits `deploy/aws/` |
+| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership), PR 9 (a scanner check); any item's PR that changes a worker's loop |
+| `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5 |
 | `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 adds the layout rules around the list and leaves the list in place, PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
 | `Modules.Records.UI/Endpoints/ClassicRedirects.cs` and its tests | 1, and every later removal | created by classic A1; each removal adds its rows |
@@ -242,6 +255,12 @@ builder takes the recommendation and notes it in the PR. These should be answere
   not built.
 - **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
   differ (the specification's open question 5).
+- **1.6I PR 5:** whether the account foundation is a CloudFormation template the owner uploads in the console, the
+  one piece that is not Terraform (`Documents/specs/1.6I-aws-platform.md`, question 1). Recommended: yes.
+- **1.6I PR 7 (the owner's setup before it):** a separate AWS account for development (question 2; recommended:
+  yes) and the development hostname (question 3; recommended: `aws-dev.authorityrecords.dev`).
+- **1.6I PR 8 and PR 9:** whether two tasks are built in this item (question 7; recommended: yes, last) and whether
+  the malware scanner waits for 1.6 (question 5; recommended: yes, so PR 9 is not started).
 
 ### 1.10N NIBRS property segment
 
@@ -462,6 +481,21 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 | [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
 
+### 1.6I AWS platform as code, deployed to development
+
+Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/production-operations/references/terraform-aws.md`; area map [deploying and hosting](../area-maps/deploy-infra.md). No packet edits `deploy/aws/` or the demo's workflows. Cloud sessions have no AWS access: PRs 2 to 6 need none, and PR 7's runs are approved by the owner one at a time.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.6I-pr2](1.6I-pr2.md) | prepare and serve | M | Opus `xhigh` |  | nothing unmerged |
+| [1.6I-pr3](1.6I-pr3.md) | readiness covers the background workers | M | Opus `xhigh` |  | nothing unmerged |
+| [1.6I-pr4](1.6I-pr4.md) | the AWS stores | L | Opus `xhigh` | proposed | 4a: nothing. 4b: 1.8 PR 2 and 1.6I PR 2 |
+| [1.6I-pr5](1.6I-pr5.md) | the foundation and the checks | M | Opus `xhigh` |  | question 1 answered |
+| [1.6I-pr6](1.6I-pr6.md) | the environment stack | L | Opus `xhigh` | proposed | 1.6I PR 5 |
+| [1.6I-pr7](1.6I-pr7.md) | the development workflow and the first build | L | Opus `xhigh` |  | 1.6I PR 2, 4, 5, 6 and the owner's setup step |
+| [1.6I-pr8](1.6I-pr8.md) | two tasks at once | L | Opus `xhigh` | proposed | 1.6I PR 3 and 7; question 7 answered |
+| [1.6I-pr9](1.6I-pr9.md) | the malware scanner | M | Opus `xhigh` |  | 1.8 PR 4a, 1.6I PR 6; recommended with 1.6 (question 5) |
+
 ### Classic retirement: the first PRs
 
 Plan `Documents/classic-retirement-plan.md` ("Proposed PR sequence", group A) and its "Attack notes". No specification:
@@ -493,7 +527,7 @@ packeted.
   report lines, done by whoever next touches the folder.
 - **Report lines** (1.4, 1.21, 1.20's): a message to the conductor, not a PR. Where an item's last PR
   carries its Report, the packet says so (1.5 PR 9, 1.20 PR 12, 1.25 cleanup B).
-- **1.8's "Later, with 1.6I"** line (the S3 file store): it belongs to 1.6I, below.
+- **1.8's "Later, with 1.6I"** line (the S3 file store and the scanner): packeted as 1.6I PR 4 (4b) and PR 9.
 
 ## Core items with no specification yet
 
@@ -517,22 +551,11 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   equipment, fleet, permits and licensing, civil process) when an agency asks, and must settle first
   whether the module is built or met by an interface to the city's system; then its aggregate,
   permissions and module entry. Nothing to brief now.
-- **1.6I AWS platform as code, deployed to development** (L; planning and first slice: Opus 5.5
-  `xhigh`, on the `xhigh` list as production and CJIS readiness). The roadmap section is close to a
-  specification already. Before any build PR it must settle: decision D3 (region, one shared deployment
-  or a stack per agency, Terraform), which is the owner's; the reference
-  `.claude/skills/production-operations/references/terraform-aws.md` the roadmap asks for (module
-  layout, state storage and locking, OIDC from GitHub Actions, development against production settings,
-  the CJIS evidence each resource gives), every statement marked verified or not; the application
-  changes and their order (a file store behind an interface, which 1.8 PR 2 builds on disk and leaves an
-  S3 version for this item; Data Protection keys shared across instances; migrations as a deploy step
-  instead of at start-up; a health endpoint covering the database and the background workers; settings
-  from Secrets Manager); what the cloud sessions can and cannot do (they have no AWS access, so who
-  runs `terraform apply`, and what CI checks without credentials); and the budget alarm. The
-  specification proposes no environment or network change by itself: enabling a Terraform plugin or
-  host is the owner's decision.
 - **1.6 Production readiness for real criminal justice information** (L; Opus 5.5 `xhigh`). Builds on
-  1.6I and starts when a pilot agency is near. Its specification must settle: the recovery time and
+  1.6I (specified: `Documents/specs/1.6I-aws-platform.md`) and starts when a pilot agency is near. Its specification
+  also inherits what 1.6I left to it: where staging and production run (GovCloud or a commercial region), who controls
+  the encryption keys of a shared deployment (CJIS SC-12), the account layout for logs and backups, and the malware
+  scanner if the owner moved it there. It must settle: the recovery time and
   recovery point targets and the backup interval that meets them; encryption at rest per store
   (databases, mugshots, attachments, backups, Data Protection keys) and field-level protection for
   SSNs and similar identifiers (which columns, which key, how search still works); the release process
