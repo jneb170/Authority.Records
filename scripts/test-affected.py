@@ -19,8 +19,9 @@ aggregate can break a test whose name never mentions it. Run the full suite once
 
 How a changed file is mapped:
 
-* A test file runs its own class. A test project's helper (no [Fact] or [Theory] in it) runs that
-  whole project.
+* A test file runs the classes declared in it (a partial class's other files with it). A test
+  project's helper (no [Fact], [Theory] or attribute named like them in it) runs that whole
+  project, and so does any test project that compiles the file as a link.
 * A source file gives areas: the folders under its project that name one, deepest first
   (Incidents/Nibrs gives Nibrs, then Incident), then the areas its file name holds
   (IncidentClosedEvent, ArrestConfiguration). Each test project that builds on the file's project
@@ -32,10 +33,14 @@ How a changed file is mapped:
   migrations), or to anything named for PostgreSQL, also runs the Postgres test folders, and the
   run goes through scripts/test-postgres.sh so they are not skipped. --postgres forces that (a
   changed query), --no-postgres leaves it out.
-* A project file runs the test projects that build on it whole; the solution, global.json or a
+* A project file, or a file of a source project that is not code (a code table, seed data, a
+  setting), runs the test projects that build on it whole; the solution, global.json or a
   Directory.*.props runs everything.
 * Anything else (documents, skills, workflows, the front end, deploy scripts) runs no .NET test;
   what was left out is listed.
+
+A filter that selects no test fails the run: the mapping was wrong for that change, and saying
+"passed" for nothing would hide it.
 """
 
 from __future__ import annotations
@@ -59,10 +64,11 @@ API_TESTS = "Api.Tests"
 TEST_PROJECTS = [API_TESTS, DOMAIN_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS]
 
 # A source project and the test projects that build on it (their project references, followed through).
+# test_the_dependents_are_the_project_references_followed_through checks it against the project files.
 DEPENDENTS = {
-    "Modules.Records.Domain": [DOMAIN_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
-    "Modules.Records.Application": [APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
-    "Shared.Infrastructure": [INTEGRATION_TESTS, UI_TESTS],
+    "Modules.Records.Domain": [API_TESTS, DOMAIN_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
+    "Modules.Records.Application": [API_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
+    "Shared.Infrastructure": [API_TESTS, INTEGRATION_TESTS, UI_TESTS],
     "Modules.Records.UI": [UI_TESTS],
     "Api": [API_TESTS],
 }
@@ -72,6 +78,18 @@ POSTGRES_PROJECTS = [INTEGRATION_TESTS, UI_TESTS]
 POSTGRES_FILTER = ".Postgres."
 
 SOURCE_EXTENSIONS = {".cs", ".razor", ".cshtml"}
+
+# Files of a source project that no test reads.
+PROSE_EXTENSIONS = {".md", ".txt"}
+
+# [Fact], [Theory] and the attributes built on them ([PostgresFact]).
+TEST_ATTRIBUTE = re.compile(r"\[\s*(?:\w+\.)*\w*(?:Fact|Theory)\b")
+CLASS_DECLARATION = re.compile(
+    r"^[ \t]*(?:(?:public|internal|private|protected|sealed|static|abstract|partial|file)\s+)*class\s+([A-Za-z_]\w*)", re.MULTILINE)
+LINKED_FILE = re.compile(r'<Compile\s+Include="\.\.[\\/]([^"]+)"')
+
+# What `dotnet test` prints when a filter selects nothing (it still exits 0).
+NOTHING_MATCHED = "No test matches the given testcase filter"
 
 # Changes to these build everything differently: no subset is safe.
 BUILD_FILES = re.compile(
@@ -162,10 +180,24 @@ def class_name(path: PurePosixPath) -> str:
 class Repository:
     """The test tree as it is on disk: which names the test projects hold, so an area is only used if it selects something."""
 
-    def __init__(self, root: Path, test_files: dict[str, list[str]] | None = None, areas: set[str] | None = None):
+    def __init__(self, root: Path, test_files: dict[str, list[str]] | None = None, areas: set[str] | None = None,
+                 linked: dict[str, list[str]] | None = None):
         self.root = root
         self._test_files = test_files if test_files is not None else self._scan_tests()
         self.areas = areas if areas is not None else self._scan_areas()
+        self.linked = linked if linked is not None else self._scan_links()
+
+    def _scan_links(self) -> dict[str, list[str]]:
+        """A file another test project compiles as a link (<Compile Include="..\\Other\\File.cs" />), and the projects that do."""
+        links: dict[str, list[str]] = {}
+        for project in TEST_PROJECTS:
+            try:
+                text = (self.root / project / f"{project}.csproj").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for target in LINKED_FILE.findall(text):
+                links.setdefault(target.replace("\\", "/"), []).append(project)
+        return links
 
     def _scan_tests(self) -> dict[str, list[str]]:
         found: dict[str, list[str]] = {}
@@ -194,13 +226,18 @@ class Repository:
         """True when a test file's path in the project holds the term (a folder or a class named for it)."""
         return any(term in path for path in self._test_files.get(project, []))
 
-    def is_test_class(self, relative_path: str) -> bool:
-        """A file with a [Fact] or [Theory]; a harness, a fixture or a helper has neither."""
+    def test_classes(self, relative_path: str) -> list[str]:
+        """
+        The classes declared in a file that holds tests, by their own names: a file is often one part of a partial class
+        named for another file, or holds several classes. Empty for a harness, a fixture or a helper (no test attribute).
+        """
         try:
             text = (self.root / relative_path).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return False
-        return re.search(r"\[\s*(Fact|Theory)\b", text) is not None
+            return []
+        if not TEST_ATTRIBUTE.search(text):
+            return []
+        return list(dict.fromkeys(CLASS_DECLARATION.findall(text)))
 
 
 def areas_in(text: str, areas: set[str]) -> list[str]:
@@ -268,19 +305,24 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
                 plan.selection(project).run_whole(f"{raw} (the project they build on)")
             continue
 
+        for project in repository.linked.get(raw, []):
+            plan.selection(project).run_whole(f"{raw} (compiled into it as a link)")
+
         if top in TEST_PROJECTS:
+            classes = [] if deleted or path.suffix != ".cs" else repository.test_classes(raw)
             if path.suffix != ".cs":
                 plan.selection(top).run_whole(f"{raw} (a file the tests read)")
             elif deleted:
                 plan.left_out.append(f"{raw} (deleted: nothing of it left to run)")
-            elif repository.is_test_class(raw):
-                plan.selection(top).add_term(f".{class_name(path)}")
+            elif classes:
+                for name in classes:
+                    plan.selection(top).add_term(f".{name}")
             else:
                 plan.selection(top).run_whole(f"{raw} (shared by the project's tests)")
             continue
 
         if top in DEPENDENTS:
-            if path.suffix not in SOURCE_EXTENSIONS and "wwwroot" not in path.parts and path.suffix != ".json":
+            if path.suffix in PROSE_EXTENSIONS:
                 plan.left_out.append(raw)
                 continue
             if raw in REGISTRIES:
@@ -297,7 +339,10 @@ def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_l
                     for term in [*chosen, *extra]:
                         plan.selection(project).add_term(term)
                 else:
-                    plan.selection(project).run_whole(f"{raw} (names no area the tests are filed under)")
+                    plan.selection(project).run_whole(
+                        f"{raw} (a file the code or the tests read)" if path.suffix not in SOURCE_EXTENSIONS
+                        else f"{raw} (no test there is filed under its area)" if candidates
+                        else f"{raw} (names no area the tests are filed under)")
             continue
 
         if raw == "web/openapi/v1.json":
@@ -364,6 +409,20 @@ def commands(plan: Plan, passthrough: list[str]) -> list[list[str]]:
     return runs
 
 
+def run(command: list[str]) -> tuple[int, bool]:
+    """Runs a command, passing its output through; says whether `dotnet test` reported a filter that selected nothing."""
+    nothing_matched = False
+    with subprocess.Popen(
+        command, cwd=ROOT, env=os.environ, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+    ) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            nothing_matched = nothing_matched or NOTHING_MATCHED in line
+    return process.returncode, nothing_matched
+
+
 def describe(plan: Plan, changed: list[tuple[str, str]]) -> str:
     lines = [f"{len(changed)} changed file(s)."]
     if plan.full:
@@ -425,19 +484,23 @@ def main(argv: list[str]) -> int:
     runs = commands(plan, args.dotnet_args)
     if plan.script_tests:
         runs.insert(0, [sys.executable, "-m", "unittest", "discover", "-s", "scripts/ci", "-p", "test_*.py"])
-    if args.build and any(run[0] != sys.executable for run in runs):
+    if args.build and any(command[0] != sys.executable for command in runs):
         runs.insert(0, ["dotnet", "build", "./Authority.Records.sln", "--no-restore", "-c", "Release"])
     if not runs:
         return 0
 
     failed = []
-    for run in runs:
-        print("\n$ " + " ".join(f"'{part}'" if re.search(r"[|~ ]", part) else part for part in run), flush=True)
+    for command in runs:
+        print("\n$ " + " ".join(f"'{part}'" if re.search(r"[|~ ]", part) else part for part in command), flush=True)
         if args.dry_run:
             continue
-        if subprocess.run(run, cwd=ROOT, env=os.environ, check=False).returncode != 0:
-            failed.append(run)
-            if run[:2] == ["dotnet", "build"]:
+        code, nothing_matched = run(command)
+        if nothing_matched:
+            print("This filter selected no test, so nothing was checked: the mapping is wrong for this change. "
+                  "Run that project without the filter.", file=sys.stderr)
+        if code != 0 or nothing_matched:
+            failed.append(command)
+            if command[:2] == ["dotnet", "build"]:
                 break
     if failed:
         print(f"\n{len(failed)} of {len(runs)} run(s) failed.", file=sys.stderr)

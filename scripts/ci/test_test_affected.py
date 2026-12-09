@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -30,16 +34,24 @@ TESTS = {
 }
 
 
-class Repo(ta.Repository):
-    """A test tree given as lists; a file is a test class unless it is named as a helper."""
+LEAK_HELPER = "Infrastructure.IntegrationTests/TestInfrastructure/IdentifierLeakAssert.cs"
 
-    HELPERS = {"MasterIndexHarness.cs", "ApiTestHost.cs"}
+
+class Repo(ta.Repository):
+    """A test tree given as lists; a file holds the class it is named for unless it is listed here."""
+
+    CLASSES = {
+        "MasterIndexHarness.cs": [], "ApiTestHost.cs": [], "IdentifierLeakAssert.cs": [],
+        "CaseTaskFlowTests.cs": ["CaseManagementFlowTests"],  # one part of a partial class named for another file
+        "SoftDeleteRestoreProjectionTests.cs": ["ArrestSoftDeleteProjectionTests", "CitationSoftDeleteProjectionTests"],
+    }
 
     def __init__(self):
-        super().__init__(ROOT, test_files=TESTS, areas=AREAS)
+        super().__init__(ROOT, test_files=TESTS, areas=AREAS, linked={LEAK_HELPER: [ta.DOMAIN_TESTS, ta.UI_TESTS]})
 
-    def is_test_class(self, relative_path: str) -> bool:
-        return pathlib.PurePosixPath(relative_path).name not in self.HELPERS
+    def test_classes(self, relative_path: str) -> list[str]:
+        path = pathlib.PurePosixPath(relative_path)
+        return self.CLASSES.get(path.name, [ta.class_name(path)])
 
 
 def plan(*paths, lines=None, status="M"):
@@ -67,6 +79,18 @@ class TestFilesTests(unittest.TestCase):
         self.assertEqual({ta.INTEGRATION_TESTS: None}, filters(p))
         self.assertTrue(p.selections[ta.INTEGRATION_TESTS].whole)
 
+    def test_a_file_runs_the_classes_declared_in_it_not_the_one_its_name_suggests(self):
+        p = plan("Infrastructure.IntegrationTests/Cases/CaseTaskFlowTests.cs",
+                 "Infrastructure.IntegrationTests/Projections/SoftDeleteRestoreProjectionTests.cs")
+        self.assertEqual({ta.INTEGRATION_TESTS: "FullyQualifiedName~.CaseManagementFlowTests"
+                          "|FullyQualifiedName~.ArrestSoftDeleteProjectionTests|FullyQualifiedName~.CitationSoftDeleteProjectionTests"},
+                         filters(p))
+
+    def test_a_helper_another_project_compiles_as_a_link_runs_that_project_too(self):
+        p = plan(LEAK_HELPER)
+        self.assertEqual({ta.INTEGRATION_TESTS: None, ta.DOMAIN_TESTS: None, ta.UI_TESTS: None}, filters(p))
+        self.assertTrue(all(s.whole for s in p.selections.values()))
+
     def test_a_deleted_test_file_runs_nothing(self):
         p = plan("Modules.Records.UI.Tests/Api/ReleaseApiTests.cs", status="D")
         self.assertEqual({}, filters(p))
@@ -88,7 +112,7 @@ class SourceFilesTests(unittest.TestCase):
     def test_a_feature_folder_selects_its_area_in_every_project_that_builds_on_it(self):
         p = plan("Modules.Records.Application/Release/Requests/ReleaseRequestCommands.cs")
         self.assertEqual({ta.INTEGRATION_TESTS: "FullyQualifiedName~Release", ta.UI_TESTS: "FullyQualifiedName~Release",
-                          ta.APPLICATION_TESTS: None}, filters(p))
+                          ta.APPLICATION_TESTS: None, ta.API_TESTS: None}, filters(p))
         # The application's own tests have nothing filed under Release, so they run whole rather than not at all.
         self.assertTrue(p.selections[ta.APPLICATION_TESTS].whole)
 
@@ -120,13 +144,28 @@ class SourceFilesTests(unittest.TestCase):
 
     def test_a_file_that_names_no_area_runs_every_project_that_builds_on_it(self):
         p = plan("Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs")
-        self.assertEqual({ta.APPLICATION_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
+        self.assertEqual({ta.API_TESTS: None, ta.APPLICATION_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
         self.assertFalse(p.postgres)
+
+    def test_a_data_file_of_a_source_project_runs_every_project_that_builds_on_it(self):
+        for data in ["Modules.Records.Application/Picklists/Ncic/Data/EyeColor.tsv",
+                     "Modules.Records.Application/Names/Nicknames/StandardNicknames.csv",
+                     "Modules.Records.Application/appsettings.json"]:
+            p = plan(data)
+            self.assertEqual({ta.API_TESTS: None, ta.APPLICATION_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None},
+                             filters(p), data)
+            self.assertEqual([], p.left_out)
+        self.assertEqual({ta.UI_TESTS: None}, filters(plan("Modules.Records.UI/Demo/Mugshots/one.png")))
+
+    def test_prose_in_a_source_project_runs_nothing(self):
+        p = plan("Modules.Records.Application/Picklists/README.md")
+        self.assertEqual({}, filters(p))
+        self.assertEqual(1, len(p.left_out))
 
     def test_persistence_runs_the_postgres_folders_through_postgresql(self):
         p = plan("Shared.Infrastructure/Persistence/AppDbContext.cs")
         self.assertTrue(p.postgres)
-        self.assertEqual({ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
+        self.assertEqual({ta.API_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
         runs = ta.commands(p, [])
         self.assertTrue(all(run[0] == "scripts/test-postgres.sh" for run in runs))
 
@@ -136,7 +175,7 @@ class SourceFilesTests(unittest.TestCase):
 
     def test_a_source_project_file_runs_what_builds_on_it(self):
         p = plan("Shared.Infrastructure/Shared.Infrastructure.csproj")
-        self.assertEqual({ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
+        self.assertEqual({ta.API_TESTS: None, ta.INTEGRATION_TESTS: None, ta.UI_TESTS: None}, filters(p))
 
     def test_the_solution_runs_everything_with_postgresql(self):
         p = plan("Authority.Records.sln")
@@ -199,6 +238,132 @@ class CommandTests(unittest.TestCase):
             self.assertTrue((ROOT / project / f"{project}.csproj").is_file(), project)
         on_disk = {p.parent.name for p in ROOT.glob("*/*.csproj") if "Microsoft.NET.Test.Sdk" in p.read_text(encoding="utf-8")}
         self.assertEqual(set(ta.TEST_PROJECTS), on_disk)
+
+
+class RealTreeTests(unittest.TestCase):
+    """Against the repository as it is: what the lists above cannot show."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repository = ta.Repository(ROOT)
+
+    def test_a_part_of_a_partial_class_gives_the_classs_own_name(self):
+        self.assertEqual(["CaseManagementFlowTests"],
+                         self.repository.test_classes("Infrastructure.IntegrationTests/Cases/CaseTaskFlowTests.cs"))
+
+    def test_an_attribute_built_on_fact_marks_a_test_file(self):
+        self.assertIn("PostgresBehaviorTests",
+                      self.repository.test_classes("Infrastructure.IntegrationTests/Postgres/PostgresBehaviorTests.cs"))
+
+    def test_a_harness_holds_no_test_class(self):
+        self.assertEqual([], self.repository.test_classes("Infrastructure.IntegrationTests/MasterIndices/MasterIndexHarness.cs"))
+        self.assertEqual([], self.repository.test_classes("no/such/file.cs"))
+
+    def test_every_file_with_a_test_in_it_gives_a_class_to_run(self):
+        missing = [f"{project}/{name}" for project, names in self.repository._test_files.items() for name in names
+                   if ta.TEST_ATTRIBUTE.search((ROOT / project / name).read_text(encoding="utf-8", errors="replace"))
+                   and not self.repository.test_classes(f"{project}/{name}")]
+        self.assertEqual([], missing)
+
+    def test_the_linked_files_are_read_from_the_project_files(self):
+        self.assertEqual({ta.DOMAIN_TESTS, ta.UI_TESTS}, set(self.repository.linked[LEAK_HELPER]))
+        for target in self.repository.linked:
+            self.assertTrue((ROOT / target).is_file(), target)
+
+    def test_the_dependents_are_the_project_references_followed_through(self):
+        def references(project):
+            text = (ROOT / project / f"{project}.csproj").read_text(encoding="utf-8")
+            return {pathlib.PureWindowsPath(r).stem for r in re.findall(r'<ProjectReference Include="([^"]+)"', text)}
+
+        def closure(project):
+            seen, queue = set(), [project]
+            while queue:
+                for reference in references(queue.pop()):
+                    if reference not in seen:
+                        seen.add(reference)
+                        queue.append(reference)
+            return seen
+
+        built_on = {project: closure(project) for project in ta.TEST_PROJECTS}
+        for source, dependents in ta.DEPENDENTS.items():
+            self.assertEqual({p for p, sources in built_on.items() if source in sources}, set(dependents), source)
+        self.assertEqual(set().union(*built_on.values()) - set(ta.TEST_PROJECTS), set(ta.DEPENDENTS))
+
+
+class GitTests(unittest.TestCase):
+    """changed_files and changed_lines against a repository made for the test."""
+
+    def setUp(self):
+        self._directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        self.root = pathlib.Path(self._directory.name)
+        self._root_before = ta.ROOT
+        ta.ROOT = self.root
+        self.addCleanup(lambda: setattr(ta, "ROOT", self._root_before))
+        self.git("init", "-q", "-b", "master")
+        self.write("kept.cs", "one\n")
+        self.write("gone.cs", "one\n")
+        self.write("registry.cs", "api.MapNameApi();\n")
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "work")
+        self.write("kept.cs", "one\ntwo\n")
+        self.write("registry.cs", "api.MapNameApi();\n\napi.MapAuditApi();\n")
+        (self.root / "gone.cs").unlink()
+        self.write("added.cs", "new\n")
+        self.commit("work")
+
+    def git(self, *args):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=self.root, env=env, check=True, capture_output=True)
+
+    def write(self, name, text):
+        (self.root / name).write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def test_the_branchs_commits_are_read_with_their_status(self):
+        self.assertEqual([("A", "added.cs"), ("D", "gone.cs"), ("M", "kept.cs"), ("M", "registry.cs")],
+                         ta.changed_files("master", None))
+        self.assertEqual(ta.changed_files("master", None), ta.changed_files("master", "work"))
+
+    def test_uncommitted_and_untracked_files_count_unless_a_head_is_named(self):
+        self.write("kept.cs", "one\ntwo\nthree\n")
+        self.write("untracked.cs", "x\n")
+        self.write("base-only.cs", "x\n")
+        self.git("add", "base-only.cs")
+        names = [name for _, name in ta.changed_files("master", None)]
+        self.assertIn("untracked.cs", names)
+        self.assertIn("base-only.cs", names)
+        self.assertNotIn("untracked.cs", [name for _, name in ta.changed_files("master", "work")])
+
+    def test_a_change_on_the_base_since_the_branch_left_it_is_not_this_branchs(self):
+        self.git("checkout", "-q", "master")
+        self.write("elsewhere.cs", "x\n")
+        self.commit("on master")
+        self.git("checkout", "-q", "work")
+        self.assertNotIn("elsewhere.cs", [name for _, name in ta.changed_files("master", None)])
+
+    def test_a_files_changed_lines_leave_out_blank_ones_and_headers(self):
+        self.assertEqual(["api.MapAuditApi();"], ta.changed_lines("master", None, "registry.cs"))
+        self.assertEqual(["api.MapAuditApi();"], ta.changed_lines("master", "work", "registry.cs"))
+
+
+class RunTests(unittest.TestCase):
+    def setUp(self):
+        self._stdout = sys.stdout
+        sys.stdout = open(os.devnull, "w")
+        self.addCleanup(lambda: (sys.stdout.close(), setattr(sys, "stdout", self._stdout)))
+
+    def test_a_filter_that_selected_nothing_is_reported_though_the_command_succeeded(self):
+        said = f"print('{ta.NOTHING_MATCHED} `FullyQualifiedName~.Gone` in Tests.dll')"
+        self.assertEqual((0, True), ta.run([sys.executable, "-c", said]))
+
+    def test_an_ordinary_run_gives_its_exit_code(self):
+        self.assertEqual((0, False), ta.run([sys.executable, "-c", "print('Passed!')"]))
+        self.assertEqual((3, False), ta.run([sys.executable, "-c", "import sys; sys.exit(3)"]))
 
 
 if __name__ == "__main__":
