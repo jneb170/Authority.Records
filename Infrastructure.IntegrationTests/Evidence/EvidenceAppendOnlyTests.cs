@@ -214,7 +214,8 @@ public abstract class EvidenceAppendOnlyScenarios
             await Assert.ThrowsAsync<InvalidOperationException>(() => fifth.SaveChangesAsync());
         }
         var (after, unchanged) = await ReadAsync(itemId);
-        Assert.Equal(([1, 2, 3], shelfB.Id), (unchanged.Select(x => x.Sequence).ToList(), after.LocationId!.Value));
+        Assert.Equal([1, 2, 3], unchanged.Select(x => x.Sequence));
+        Assert.Equal(shelfB.Id, after.LocationId);
     }
 
     public async Task A_location_holding_an_item_is_neither_moved_nor_deactivated_until_the_item_leaves_it()
