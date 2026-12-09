@@ -21,11 +21,15 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// <item><b>A DTO.</b> A value of any named type: a response, a DTO, a record or class, an export or print row, a read
 /// model. Rule 2: in the statement that reads through <c>ReadToDecide</c>, the rows are reduced to an anonymous type, a
 /// tuple, a scalar or an aggregate (<c>Select</c>, query <c>select</c>, <c>Any</c>, <c>Count</c>, ..., a
-/// <c>ToDictionary</c> with a value selector). The statement is flagged when it builds a named type (collections,
-/// exceptions and date, time and id values aside), when a selector hands on the row itself rather than values of it
-/// (<c>n =&gt; n</c>, a method group, or the row named bare: <c>Row.From(n)</c>, <c>new { Row = n }</c>), when it
-/// materializes whole rows without a projection, or when it hands the query on unreduced (stores it or returns it), since
-/// the rows could then be selected into anything elsewhere. An anonymous type cannot
+/// <c>ToDictionary</c> with a value selector). A flag, count or total (<c>Any</c>, <c>Count</c>, <c>Sum</c>, ...) passes
+/// whatever is built around it. Otherwise the read is flagged when its statement, or a <c>new T(...)</c>,
+/// <c>new T { ... }</c> or <c>with { ... }</c> around it out to its block, builds a named type (collections, exceptions
+/// and date, time and id values aside); when a selector hands on the row itself rather than values of it (<c>n =&gt; n</c>,
+/// a method group, the row named bare as in <c>Row.From(n)</c> or <c>new { Row = n }</c>, or a call on it that hands rows
+/// on, as in <c>g =&gt; g.First()</c> or <c>n =&gt; n.ToDto()</c>; in query syntax also through <c>into</c>,
+/// <c>from ... in</c> and <c>let</c>); when it materializes whole rows without a projection; or when it hands the query
+/// on unreduced (stores it or returns it), since the rows could then be selected into anything elsewhere. A query's
+/// clauses (<c>where ids.Contains(...)</c>) reduce nothing: only its <c>select</c> does. An anonymous type cannot
 /// cross a method's signature, so a value it holds reaches a DTO only by a copy that a reviewer of that method sees.</item>
 /// <item><b>A file.</b> A CSV, PDF, print, release copy or public output. These are written from named row types in the
 /// Application layer, so rule 2 covers the read itself. What a single statement cannot show is the copy made later from an
@@ -42,9 +46,11 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// </para>
 /// <para>
 /// A source scan, not a compiler analysis, in the style of <see cref="RecordVisibilityCoverageTests"/>. A use is the
-/// statement around a <c>.ReadToDecide</c>, and it goes on past a parenthesised <c>(await ...)</c>. Comments, string and
-/// char literals are blanked first, so a read written inside a string (an interpolation hole) would vanish with it: none
-/// may be.
+/// statement around a <c>ReadToDecide</c> (dotted, bare after <c>using static</c>, or a method group), and it goes on past
+/// a parenthesised <c>(await ...)</c>. Comments, string and char literals are blanked first, so a read written inside a
+/// string (an interpolation hole) would vanish with it: none may be. What a member of a row holds (<c>n.Snapshot</c>) and
+/// what a factory builds from values (<c>NameDto.Create(n.Id)</c>) are not typed here, which is where the scan's reach
+/// ends; the census is the backstop.
 /// </para>
 /// </remarks>
 public sealed class ReadToDecideCoverageTests
@@ -54,10 +60,13 @@ public sealed class ReadToDecideCoverageTests
     [Fact]
     public void Only_the_Application_layer_can_call_ReadToDecide()
     {
-        var reads = typeof(AgencyScopeExtensions).GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+        // Every ReadToDecide in the layer, wherever it is declared, not only the extension class's.
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        var reads = typeof(AgencyScopeExtensions).Assembly.GetTypes()
+            .SelectMany(t => t.GetMethods(all))
             .Where(m => m.Name == "ReadToDecide")
             .ToList();
-        Assert.NotEmpty(reads);
+        Assert.Contains(reads, m => m.DeclaringType == typeof(AgencyScopeExtensions));
         Assert.All(reads, m => Assert.False(m.DeclaringType!.IsVisible, $"{m.DeclaringType} declares ReadToDecide and is public."));
 
         // Every assembly granted the Application layer's internals is a test project: no host, page or endpoint is.
@@ -246,7 +255,7 @@ public sealed class ReadToDecideCoverageTests
     public void No_read_to_decide_is_written_inside_a_string_where_the_scans_cannot_see_it()
     {
         var hidden = RawSources()
-            .Where(s => Literals.Matches(s.Text).Any(m => Calls.IsMatch(m.Value)))
+            .Where(s => LiteralsIn(s.Text).Any(Calls.IsMatch))
             .Select(s => s.Path)
             .ToList();
         Assert.True(hidden.Count == 0,
@@ -281,6 +290,26 @@ public sealed class ReadToDecideCoverageTests
     [InlineData("var rows = (await db.Names.ReadToDecide(access).ToListAsync(ct)).Where(n => n.Aliases.Any()).ToList();", "whole")]
     [InlineData("var rows = from c in db.Cases let names = db.Names.ReadToDecide(access) select new { c.Id, names };", "open")]
     [InlineData("Func<IQueryable<Name>, RecordAccess, IQueryable<Name>> read = AgencyScopeExtensions.ReadToDecide;", "open")]
+    [InlineData("var rows = await ReadToDecide(db.Names, access).ToListAsync(ct);", "whole")]
+    // A query's clauses do not reduce the read: only its select does.
+    [InlineData("var rows = from n in db.Names.ReadToDecide(access) where ids.Contains(n.Id) select n;", "rows")]
+    [InlineData("var rows = from c in db.Cases join i in db.Incidents.ReadToDecide(access) on c.IncidentId equals i.Id where ids.Contains(c.Id) select new { c.Id, Incident = i };", "rows")]
+    [InlineData("var rows = from n in db.Names.ReadToDecide(access) where n.Aliases.Any() orderby n.LastOrBusinessName select n;", "rows")]
+    // A read built into a named type around it.
+    [InlineData("var rows = await db.Cases.Select(c => new CaseDto(c.Id, db.Names.ReadToDecide(access).Where(n => n.Id == c.NameId).Select(n => n.LastOrBusinessName).FirstOrDefault())).ToListAsync(ct);", "named")]
+    [InlineData("return new NameDto(id, await db.Names.ReadToDecide(access).Where(n => n.Id == id).Select(n => n.LastOrBusinessName).FirstAsync(ct));", "named")]
+    [InlineData("return new NameDto { Id = id, Name = await db.Names.ReadToDecide(access).Where(n => n.Id == id).Select(n => n.LastOrBusinessName).FirstAsync(ct) };", "named")]
+    [InlineData("return new() { Id = id, Name = await db.Names.ReadToDecide(access).Where(n => n.Id == id).Select(n => n.LastOrBusinessName).FirstAsync(ct) };", "named")]
+    [InlineData("var row = kind switch { \"a\" => new NameRow(await db.Names.ReadToDecide(access).Select(n => n.LastOrBusinessName).FirstAsync(ct)), _ => null };", "named")]
+    [InlineData("return new NameRow(await db.Names.ReadToDecide(access).MaxAsync(n => n.LastOrBusinessName, ct));", "named")]
+    [InlineData("var rows = await db.Names.ReadToDecide(access).Select(n => template with { Name = n.LastOrBusinessName }).ToListAsync(ct);", "named")]
+    // Rows handed on through a group, an into or a call on the row.
+    [InlineData("var byUnit = (await db.Arrests.ReadToDecide(access).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).GroupBy(a => a.OwningUnitId).ToDictionary(g => g.Key, g => g.ToList());", "rows")]
+    [InlineData("var latest = await db.Names.ReadToDecide(access).GroupBy(n => n.MergedIntoNameId).Select(g => g.OrderByDescending(n => n.ModifiedAt).First()).ToListAsync(ct);", "rows")]
+    [InlineData("var units = from i in db.Incidents.ReadToDecide(access) group i by i.OwningUnitId into g select new { g.Key, Latest = g.First() };", "rows")]
+    [InlineData("var rows = from c in db.Cases join n in db.Names.ReadToDecide(access) on c.NameId equals n.Id into ns select new { c.Id, Names = ns.ToList() };", "rows")]
+    [InlineData("var rows = from a in db.Arrests join s in db.ArrestNameSnapshots.ReadToDecide(access) on a.Id equals s.ArrestId into snapshots from s in snapshots.DefaultIfEmpty() select new { a.Id, Snapshot = s };", "rows")]
+    [InlineData("var rows = await db.Names.ReadToDecide(access).Select(n => n.ToDto()).ToListAsync(ct);", "rows")]
     public void The_scan_flags_a_read_that_leaves_its_statement_as_more_than_decision_values(string code, string kind)
     {
         var flag = Assert.Single(Reads(Code(code)).Select(Flag).OfType<string>());
@@ -303,19 +332,26 @@ public sealed class ReadToDecideCoverageTests
     [InlineData("if (cached) { row = new NameRow(1); } var ids = await db.Names.ReadToDecide(access).Select(n => n.Id).ToListAsync(ct);")]
     [InlineData("var into = await db.Names.ReadToDecide(access).Select(n => n.MergedIntoNameId!.Value).ToListAsync(ct);")]
     [InlineData("var units = from i in db.Incidents.ReadToDecide(access) group i by i.OwningUnitId into g select new { g.Key, Count = g.Count() };")]
+    [InlineData("return await db.Incidents.ReadToDecide(access).AnyAsync(i => i.Id == id, ct) ? Decision.Hidden : new Decision(true);")]
+    [InlineData("var cases = from c in db.Cases where db.Incidents.ReadToDecide(access).Any(i => i.Id == c.IncidentId && i.IsDeleted) select new CaseDto(c.Id);")]
+    [InlineData("var byUnit = (await db.Arrests.ReadToDecide(access).Select(a => new { a.Id, a.OwningUnitId }).ToListAsync(ct)).ToLookup(a => a.OwningUnitId, a => a.Id);")]
+    [InlineData("var latest = await db.Names.ReadToDecide(access).GroupBy(n => n.MergedIntoNameId).Select(g => new { g.Key, Newest = g.Max(n => n.ModifiedAt), Ids = g.Select(n => n.Id).ToList() }).ToListAsync(ct);")]
+    [InlineData("var rows = from a in db.Arrests join s in db.ArrestNameSnapshots.ReadToDecide(access) on a.Id equals s.ArrestId into snapshots from s in snapshots.DefaultIfEmpty() select new { a.Id, Born = s == null ? null : s.DateOfBirth };")]
+    [InlineData("var names = await db.Names.ReadToDecide(access).Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => new KeyValuePair<string, DateTime?>(n.NameType, n.DateOfBirth), ct);")]
     public void The_scan_passes_a_read_reduced_to_decision_values(string code) =>
         Assert.Empty(Reads(Code(code)).Select(Flag).OfType<string>());
 
     [Fact]
     public void A_read_counts_once_and_a_definition_or_comment_not_at_all()
     {
-        Assert.Equal(3, Calls.Matches(Code("""
+        Assert.Equal(4, Calls.Matches(Code("""
             public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access) => query;
             /// Use <see cref="ReadToDecide(IQueryable{Name}, RecordAccess)"/> for a check.
             var a = await db.Names.ReadToDecide(access).AnyAsync(ct); // and not db.Names.ReadToDecide(x) here
             var b = await db.Incidents
                 .ReadToDecide(access).CountAsync(ct);
             Func<IQueryable<Name>, RecordAccess, IQueryable<Name>> c = AgencyScopeExtensions.ReadToDecide;
+            var d = await ReadToDecide(db.Names, access).CountAsync(ct); // after using static
             """)).Count);
     }
 
@@ -329,32 +365,44 @@ public sealed class ReadToDecideCoverageTests
             """var s = $@"{db.Names.ReadToDecide(access).First().LastOrBusinessName}";""",
             "var s = $\"\"\"\n    {db.Names.ReadToDecide(access).First().LastOrBusinessName}\n    \"\"\";",
         ];
-        Assert.All(hidden, source => Assert.Contains(Literals.Matches(source), m => Calls.IsMatch(m.Value)));
-        Assert.DoesNotContain(
-            Literals.Matches("""var n = await db.Names.ReadToDecide(access).CountAsync(ct); var s = $"{n} names";"""),
-            m => Calls.IsMatch(m.Value));
+        Assert.All(hidden, source => Assert.Contains(LiteralsIn(source), Calls.IsMatch));
+        Assert.DoesNotContain(LiteralsIn("""var n = await db.Names.ReadToDecide(access).CountAsync(ct); var s = $"{n} names";"""), Calls.IsMatch);
+        // A quote in a comment opens no string.
+        Assert.DoesNotContain(LiteralsIn("""
+            /// Read it with <see cref="AgencyScopeExtensions.ReadToDecide(IQueryable{Name}, RecordAccess)"/>.
+            // "db.Names.ReadToDecide(access)" is not a string here either.
+            """), Calls.IsMatch);
     }
 
     // ---- The scan ----
 
-    /// <summary>A read: a call of <c>ReadToDecide</c> or a reference to it as a method group.</summary>
-    private static readonly Regex Calls = new(@"\.\s*ReadToDecide\b", RegexOptions.Compiled);
+    /// <summary>
+    /// A read: a call of <c>ReadToDecide</c>, dotted or bare (after <c>using static</c>), or a reference to it as a method
+    /// group. Its definitions (<c>ReadToDecide(this ...</c>) are not reads.
+    /// </summary>
+    private static readonly Regex Calls = new(@"(?<![\w@])ReadToDecide\b(?!\s*\(\s*this\b)", RegexOptions.Compiled);
 
     /// <summary>A named type built: <c>new T(</c>, <c>new T {</c>, <c>new T&lt;U&gt;(</c>, <c>new global::N.T(</c> or target-typed <c>new(</c>.</summary>
     private static readonly Regex NamedNew = new(@"\bnew\s*(?<type>(?:global::)?[A-Z][\w.]*)?\s*(<[^;{}()]*?>)?\s*(?<open>[({])", RegexOptions.Compiled);
 
+    /// <summary>A copy of a record or struct with changes (<c>x with { ... }</c>): a named type built.</summary>
+    private static readonly Regex With = new(@"\bwith\s*\{", RegexOptions.Compiled);
+
     /// <summary>Named types a read's statement may build (exceptions too, by their suffix): collections, and values that hold no row.</summary>
     private static readonly HashSet<string> Unnamed = new(StringComparer.Ordinal)
     {
-        "Dictionary", "HashSet", "List", "SortedSet", "SortedDictionary", "Queue", "Stack",
+        "Dictionary", "HashSet", "List", "SortedSet", "SortedDictionary", "Queue", "Stack", "KeyValuePair",
         "DateTime", "DateTimeOffset", "DateOnly", "TimeOnly", "TimeSpan", "Guid",
     };
 
-    /// <summary>Calls that reduce rows to one value whatever their selector.</summary>
-    private static readonly HashSet<string> Aggregates = new(StringComparer.Ordinal)
+    /// <summary>Calls that reduce rows to a decision (a flag, a count or a total) whatever their selector: no row and no value of one is left.</summary>
+    private static readonly HashSet<string> Decisions = new(StringComparer.Ordinal)
     {
-        "Any", "All", "Count", "LongCount", "Sum", "Min", "Max", "Average", "Contains",
+        "Any", "All", "Count", "LongCount", "Sum", "Average", "Contains",
     };
+
+    /// <summary>Calls that reduce rows to one value of one of them: a decision value, but one that may be built into a named type.</summary>
+    private static readonly HashSet<string> Extremes = new(StringComparer.Ordinal) { "Min", "Max" };
 
     private static readonly HashSet<string> Materializers = new(StringComparer.Ordinal)
     {
@@ -362,60 +410,93 @@ public sealed class ReadToDecideCoverageTests
         "Last", "LastOrDefault", "ElementAt", "ElementAtOrDefault", "AsEnumerable", "AsAsyncEnumerable", "Load",
     };
 
-    /// <summary>Why the read leaves its statement as more than decision values; null when it does not.</summary>
-    private static string? Flag((string Statement, int At) read)
+    /// <summary>Calls on rows that leave rows: a selector that ends in one hands the rows on (<c>g =&gt; g.OrderBy(...).First()</c>).</summary>
+    private static readonly HashSet<string> RowOperators = new(StringComparer.Ordinal)
     {
-        foreach (Match m in NamedNew.Matches(read.Statement))
-        {
-            var type = m.Groups["type"];
-            if (!type.Success)
-            {
-                if (m.Groups["open"].Value == "(")
-                    return "named: a target-typed new(...)";
-                continue; // an anonymous type
-            }
+        "First", "FirstOrDefault", "Single", "SingleOrDefault", "Last", "LastOrDefault", "ElementAt", "ElementAtOrDefault",
+        "ToList", "ToArray", "ToHashSet", "AsEnumerable", "AsQueryable", "AsNoTracking", "Include", "ThenInclude",
+        "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Where", "Take", "Skip", "TakeLast", "SkipLast",
+        "TakeWhile", "SkipWhile", "Distinct", "DistinctBy", "DefaultIfEmpty", "MaxBy", "MinBy", "Reverse", "Concat", "Union",
+        "UnionBy", "Intersect", "IntersectBy", "Except", "ExceptBy", "Append", "Prepend", "Chunk", "Cast", "OfType",
+    };
 
-            var name = type.Value.Split('.')[^1];
-            if (!Unnamed.Contains(name) && !name.EndsWith("Exception", StringComparison.Ordinal))
-                return $"named: new {type.Value}";
-        }
+    /// <summary>Query syntax's clause keywords: once one starts, the calls in its clauses are not the read's own chain.</summary>
+    private static readonly HashSet<string> QueryKeywords = new(StringComparer.Ordinal)
+    {
+        "from", "where", "orderby", "join", "let", "group", "by", "on", "equals", "into", "select", "ascending", "descending",
+    };
 
+    /// <summary>Why the read leaves its statement as more than decision values; null when it does not.</summary>
+    private static string? Flag((string Statement, int At, IReadOnlyList<string> Around) read)
+    {
         var chain = Chain(read.Statement, read.At).ToList();
-        if (chain.Any(c => Aggregates.Contains(c.Method)))
+        // A flag, count or total carries no row and no value of one, whatever it is built into.
+        if (chain.Any(c => Decisions.Contains(c.Method)))
             return null;
 
-        // A selector reduces the rows unless it hands on the row itself.
-        var rangeVariable = RangeVariable(read.Statement, read.At);
-        var reduced = false;
+        var named = NamedTypes(read.Statement).Concat(read.Around).Distinct(StringComparer.Ordinal).ToList();
+        if (named.Count > 0)
+            return "named: " + string.Join(", ", named);
+        if (chain.Any(c => Extremes.Contains(c.Method)))
+            return null;
+
+        // The first selection decides: it hands on the row itself, or it reduces the rows to values (then what follows
+        // works on values).
+        var range = RangeVariable(read.Statement, read.At);
         foreach (var (method, open) in chain)
         {
-            // Select's selector, or ToDictionary's value selector (its second lambda); with one lambda it keeps whole rows.
+            // Select's selector, or the value selector (second lambda) of ToDictionary or ToLookup; with one lambda these
+            // keep whole rows.
             var selector = method switch
             {
                 "Select" => Arguments(read.Statement, open).FirstOrDefault(),
-                "ToDictionary" => Arguments(read.Statement, open).Where(a => TopLevelArrow(a) >= 0).ElementAtOrDefault(1),
+                "ToDictionary" or "ToLookup" => Arguments(read.Statement, open).Where(a => TopLevelArrow(a) >= 0).ElementAtOrDefault(1),
                 _ => null,
             };
-            var kept = selector is not null ? KeepsRows(method, selector)
-                : method == "select" && rangeVariable is not null ? SelectKeepsRows(read.Statement, read.At, open, rangeVariable)
-                : null;
-            if (kept is not null)
-                return kept;
-            reduced |= selector is not null || (method == "select" && rangeVariable is not null);
+            if (selector is not null)
+                return KeepsRows(method, selector);
+            if (method == "select" && range is not null)
+                return SelectKeepsRows(read.Statement, read.At, open, range.Value);
         }
 
-        if (reduced)
-            return null;
         return chain.FirstOrDefault(c => Materializers.Contains(c.Method)) is { Method: not null } whole
             ? $"whole rows: {whole.Method}"
             : Open;
     }
 
+    /// <summary>The named types a statement builds, each once, in order.</summary>
+    private static IEnumerable<string> NamedTypes(string statement)
+    {
+        foreach (Match m in NamedNew.Matches(statement))
+        {
+            var type = m.Groups["type"];
+            if (!type.Success)
+            {
+                if (m.Groups["open"].Value == "(")
+                    yield return "a target-typed new(...)";
+            }
+            else if (IsNamed(type.Value))
+            {
+                yield return $"new {type.Value}";
+            }
+        }
+
+        if (With.IsMatch(statement))
+            yield return "with { }";
+    }
+
+    private static bool IsNamed(string type)
+    {
+        var name = type.Split('.', ':')[^1];
+        return name.Length > 0 && char.IsUpper(name[0]) && !Unnamed.Contains(name) && !name.EndsWith("Exception", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Whether a selector hands on the row itself rather than values of it: a method group or selector variable
     /// (<c>Select(ToRow)</c>), or a lambda whose body names its row bare (<c>n =&gt; n</c>, <c>Row.From(n)</c>,
-    /// <c>new { Row = n }</c>, <c>(n, n.Id)</c>). A member of the row (<c>n.Id</c>) is a value: what a member holds is not
-    /// typed here, which is where the scan's reach ends.
+    /// <c>new { Row = n }</c>, <c>(n, n.Id)</c>) or calls on it what hands rows on (<c>g =&gt; g.First()</c>,
+    /// <c>n =&gt; n.ToDto()</c>). A member of the row (<c>n.Id</c>) is a value: what a member holds is not typed here,
+    /// which is where the scan's reach ends.
     /// </summary>
     private static string? KeepsRows(string method, string selector)
     {
@@ -424,67 +505,195 @@ public sealed class ReadToDecideCoverageTests
             return $"rows kept: {method}({selector.Trim()})";
         var parameter = selector[..arrow].Trim().Trim('(', ')').Split(',')[0]
             .Split(' ', StringSplitOptions.RemoveEmptyEntries) is [.., var last] ? last : string.Empty;
-        return parameter.Length > 0 && parameter != "_" && NamesBare(selector[(arrow + 2)..], parameter)
-            ? $"rows kept: {method} hands on {parameter} itself"
+        return parameter.Length > 0 && parameter != "_" && HandsOnRow(selector[(arrow + 2)..], [parameter]) is not null
+            ? $"rows kept: {method} hands on {parameter}"
             : null;
     }
 
-    /// <summary>Query syntax: whether the <c>select</c> that ends the read's query names its range variable bare.</summary>
-    private static string? SelectKeepsRows(string statement, int at, int open, string rangeVariable)
+    /// <summary>
+    /// Query syntax: whether the <c>select</c> that ends the read's query hands on a row. The rows are those of the read's
+    /// range variable and of every variable bound to them later: <c>into</c> after a <c>join</c> of the read or a
+    /// <c>group</c> of its rows, <c>from s in rows.DefaultIfEmpty()</c>, <c>let r = n</c>.
+    /// </summary>
+    private static string? SelectKeepsRows(string statement, int at, int open, (string Variable, string Keyword) range)
     {
-        // "group i by ... into g select ..." and "... into g" select from g.
-        var into = Regex.Matches(statement[at..open], @"\binto\s+(?<v>[A-Za-z_]\w*)");
-        var variable = into.Count > 0 ? into[^1].Groups["v"].Value : rangeVariable;
+        var rows = new List<string> { range.Variable };
+        string? joined = range.Keyword == "join" ? range.Variable : null;
+        string? grouped = null;
+        foreach (var (keyword, text) in Clauses(statement[at..open]))
+        {
+            switch (keyword)
+            {
+                case "join":
+                    joined = Regex.Match(text, @"(?<v>[A-Za-z_]\w*)\s+in\b").Groups["v"].Value;
+                    grouped = null;
+                    break;
+                case "group":
+                    grouped = text;
+                    joined = null;
+                    break;
+                case "into":
+                    if ((grouped is not null && HandsOnRow(grouped, rows) is not null) || (joined is not null && rows.Contains(joined)))
+                        rows.Add(Identifier(text.Trim(), 0));
+                    break;
+                case "from" when Regex.Match(text, @"(?<v>[A-Za-z_]\w*)\s+in\b(?<source>[\s\S]*)") is { Success: true } from
+                                 && HandsOnRow(from.Groups["source"].Value, rows) is not null:
+                    rows.Add(from.Groups["v"].Value);
+                    break;
+                case "let" when Regex.Match(text, @"(?<v>[A-Za-z_]\w*)\s*=(?<value>[\s\S]*)") is { Success: true } let
+                                && HandsOnRow(let.Groups["value"].Value, rows) is not null:
+                    rows.Add(let.Groups["v"].Value);
+                    break;
+            }
+        }
+
         var end = statement.IndexOf(" into ", open, StringComparison.Ordinal);
-        var expression = end < 0 ? statement[open..] : statement[open..end];
-        return NamesBare(expression, variable) ? $"rows kept: select hands on {variable} itself" : null;
+        return HandsOnRow(end < 0 ? statement[open..] : statement[open..end], rows) is { } kept
+            ? $"rows kept: select hands on {kept}"
+            : null;
     }
 
-    /// <summary>Whether <paramref name="variable"/> appears in <paramref name="code"/> other than as <c>variable.Member</c>.</summary>
+    /// <summary>The query clauses in <paramref name="text"/>, each keyword with its text up to the next, at the text's own level.</summary>
+    private static IEnumerable<(string Keyword, string Text)> Clauses(string text)
+    {
+        string? keyword = null;
+        var from = 0;
+        for (int i = 0, depth = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is '(' or '{' or '[') depth++;
+            else if (c is ')' or '}' or ']') depth--;
+            else if (depth == 0 && IsIdentifierChar(c) && (i == 0 || (!IsIdentifierChar(text[i - 1]) && text[i - 1] != '.'))
+                     && Identifier(text, i) is var word && QueryKeywords.Contains(word))
+            {
+                if (keyword is not null)
+                    yield return (keyword, text[from..i]);
+                keyword = word;
+                from = i + word.Length;
+                i = from - 1;
+            }
+        }
+
+        if (keyword is not null)
+            yield return (keyword, text[from..]);
+    }
+
+    /// <summary>The first of <paramref name="rows"/> that <paramref name="code"/> hands on: named bare, or with a call that hands its rows on.</summary>
+    private static string? HandsOnRow(string code, IEnumerable<string> rows) =>
+        rows.FirstOrDefault(row => NamesBare(code, row) || CallKeepsRows(code, row));
+
+    /// <summary>
+    /// Whether <paramref name="variable"/> appears in <paramref name="code"/> other than as <c>variable.Member</c> or in a
+    /// null test (<c>s == null</c>, <c>s is not null</c>: a left join's missing row).
+    /// </summary>
     private static bool NamesBare(string code, string variable) =>
-        Regex.IsMatch(code, $@"(?<![\w.@]){Regex.Escape(variable)}\b(?!\s*[?!]?\s*\.)");
+        Regex.IsMatch(code, $@"(?<![\w.@]){Regex.Escape(variable)}\b(?!\s*[?!]?\s*\.|\s*[!=]=\s*null\b|\s+is\s+(?:not\s+)?null\b)");
+
+    /// <summary>
+    /// Whether <paramref name="code"/> calls on <paramref name="variable"/> what hands its rows on: a chain of row
+    /// operators ending in one (<c>g.First()</c>, <c>g.OrderBy(...).ToList()</c>, <c>ns.DefaultIfEmpty()</c>), or a method
+    /// that takes the row itself (<c>n.ToDto()</c>). A member read (<c>n.Id</c>, <c>g.Key</c>, <c>g.First().Id</c>), a
+    /// decision or extreme (<c>g.Count()</c>, <c>g.Max(x =&gt; x.Age)</c>) or a selection of values
+    /// (<c>g.Select(x =&gt; x.Id)</c>) is a value.
+    /// </summary>
+    private static bool CallKeepsRows(string code, string variable)
+    {
+        foreach (Match m in Regex.Matches(code, $@"(?<![\w.@]){Regex.Escape(variable)}\s*[?!]?\s*(?=\.)"))
+        {
+            var i = m.Index + m.Length; // a dot
+            var called = false;
+            var rows = true;
+            while (rows && i < code.Length && code[i] == '.')
+            {
+                var name = Identifier(code, i + 1);
+                var open = i + 1 + name.Length;
+                while (open < code.Length && char.IsWhiteSpace(code[open])) open++;
+                if (name.Length == 0 || open >= code.Length || code[open] is not ('(' or '<'))
+                {
+                    rows = false; // a member: a value
+                    break;
+                }
+
+                var method = name.EndsWith("Async", StringComparison.Ordinal) ? name[..^5] : name;
+                if (Decisions.Contains(method) || Extremes.Contains(method))
+                    rows = false;
+                else if (method is "Select")
+                    rows = Arguments(code, open) is [var selector, ..] && KeepsRows(method, selector) is not null;
+                else if (!RowOperators.Contains(method))
+                    return true; // a method given the row itself
+                called = true;
+
+                i = Close(code, open) + 1;
+                while (i < code.Length && (char.IsWhiteSpace(code[i]) || code[i] is '?' or '!')) i++;
+            }
+
+            if (rows && called)
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The range variable a query takes from the read (<c>from n in db.Names.ReadToDecide(a)</c>, <c>join i in ...</c>),
-    /// or null when the read is not a query's source (a subquery in a clause, a <c>let</c>).
+    /// with its keyword, or null when the read is not a query's source (a subquery in a clause, a <c>let</c>).
     /// </summary>
-    private static string? RangeVariable(string statement, int at)
+    private static (string Variable, string Keyword)? RangeVariable(string statement, int at)
     {
-        var sources = Regex.Matches(statement[..at], @"\b(?:from|join)\s+(?:[\w.<>?\[\]]+\s+)?(?<v>[A-Za-z_]\w*)\s+in\b");
+        var sources = Regex.Matches(statement[..at], @"\b(?<k>from|join)\s+(?:[\w.<>?\[\]]+\s+)?(?<v>[A-Za-z_]\w*)\s+in\b");
         if (sources.Count == 0)
             return null;
         var source = sources[^1];
         var between = statement[(source.Index + source.Length)..at];
         return Regex.IsMatch(between, @"\b(?:from|join|where|select|let|on|equals|orderby|group|into)\b")
             ? null
-            : source.Groups["v"].Value;
+            : (source.Groups["v"].Value, source.Groups["k"].Value);
     }
 
     /// <summary>
-    /// The calls chained on the read, from <paramref name="at"/> on, at its own level: not inside a lambda's arguments, and
-    /// once a parenthesis around the read closes, at the level outside it. <c>Async</c> is taken off; query syntax's
-    /// <c>select</c> is "select". For each, where its arguments (or the select's expression) begin.
+    /// The calls chained on the read, from <paramref name="at"/> on, at its own level: not inside a lambda's arguments,
+    /// not in a query's clauses (only its <c>select</c>, as "select"), and once a parenthesis around the read closes, at
+    /// the level outside it. <c>Async</c> is taken off. For each, where its arguments (or the select's expression) begin.
     /// </summary>
     private static IEnumerable<(string Method, int Open)> Chain(string statement, int at)
     {
         var depth = 0;
         var level = 0;
+        var clauses = false;
         for (var i = at; i < statement.Length; i++)
         {
             var c = statement[i];
-            if (c is '(' or '{' or '[') depth++;
-            else if (c is ')' or '}' or ']') level = Math.Min(level, --depth);
-            else if (depth == level && c == '.' && Identifier(statement, i + 1) is { Length: > 0 } method)
+            if (c is '(' or '{' or '[')
+            {
+                depth++;
+            }
+            else if (c is ')' or '}' or ']')
+            {
+                if (--depth < level)
+                    (level, clauses) = (depth, false);
+            }
+            else if (depth != level)
+            {
+                continue;
+            }
+            else if (c == '.' && !clauses && Identifier(statement, i + 1) is { Length: > 0 } method)
             {
                 var open = i + 1 + method.Length;
                 while (open < statement.Length && char.IsWhiteSpace(statement[open])) open++;
                 if (open < statement.Length && statement[open] is '(' or '<')
                     yield return (method.EndsWith("Async", StringComparison.Ordinal) ? method[..^5] : method, open);
             }
-            else if (depth == level && c == 's' && (i == 0 || !IsIdentifierChar(statement[i - 1]))
-                     && Identifier(statement, i) == "select")
+            else if (IsIdentifierChar(c) && (i == 0 || (!IsIdentifierChar(statement[i - 1]) && statement[i - 1] != '.')))
             {
-                yield return ("select", i + "select".Length);
+                var word = Identifier(statement, i);
+                if (QueryKeywords.Contains(word))
+                {
+                    clauses = true;
+                    if (word == "select")
+                        yield return ("select", i + word.Length);
+                }
+
+                i += word.Length - 1;
             }
         }
     }
@@ -496,15 +705,14 @@ public sealed class ReadToDecideCoverageTests
         var paren = statement.IndexOf('(', open);
         if (paren < 0)
             return arguments;
-        for (int i = paren + 1, from = paren + 1, depth = 0; i < statement.Length; i++)
+        var close = Close(statement, paren);
+        for (int i = paren + 1, from = paren + 1, depth = 0; i <= close && i < statement.Length; i++)
         {
             var c = statement[i];
-            if (c is '(' or '{' or '[') depth++;
-            else if (c is ')' or '}' or ']' && --depth < 0)
-            {
+            if (i == close)
                 arguments.Add(statement[from..i]);
-                break;
-            }
+            else if (c is '(' or '{' or '[') depth++;
+            else if (c is ')' or '}' or ']') depth--;
             else if (c == ',' && depth == 0)
             {
                 arguments.Add(statement[from..i]);
@@ -513,6 +721,22 @@ public sealed class ReadToDecideCoverageTests
         }
 
         return arguments;
+    }
+
+    /// <summary>Where the argument list that opens at or after <paramref name="open"/> closes (the text's end if it does not).</summary>
+    private static int Close(string text, int open)
+    {
+        var paren = text.IndexOf('(', open);
+        if (paren < 0)
+            return text.Length;
+        for (int i = paren + 1, depth = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is '(' or '{' or '[') depth++;
+            else if (c is ')' or '}' or ']' && --depth < 0) return i;
+        }
+
+        return text.Length;
     }
 
     /// <summary>Where the lambda arrow of <paramref name="argument"/> is, or -1 when it is not a lambda.</summary>
@@ -539,11 +763,11 @@ public sealed class ReadToDecideCoverageTests
     private static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
     /// <summary>
-    /// Each read: the statement or argument around a <c>.ReadToDecide</c> (back to the previous <c>;</c>, <c>,</c>,
+    /// Each read: the statement or argument around a <c>ReadToDecide</c> (back to the previous <c>;</c>, <c>,</c>,
     /// <c>=&gt;</c>, opening bracket or closed block, on to the next <c>;</c>, <c>,</c> or closing bracket, at its depth),
-    /// carried past a parenthesised expression, and where in it the read is.
+    /// carried past a parenthesised expression; where in it the read is; and the named types built around it outside it.
     /// </summary>
-    private static IEnumerable<(string Statement, int At)> Reads(string code)
+    private static IEnumerable<(string Statement, int At, IReadOnlyList<string> Around)> Reads(string code)
     {
         foreach (Match match in Calls.Matches(code))
         {
@@ -551,7 +775,7 @@ public sealed class ReadToDecideCoverageTests
             // "(await db.X.ReadToDecide(a)...ToListAsync()).ToDictionary(...)" goes on after the parentheses.
             while (start >= 0 && code[start] == '(' && end < code.Length && code[end] == ')' && IsGrouping(code, start))
                 (start, end) = Around(code, start, end + 1);
-            yield return (code[(start + 1)..end], match.Index - start - 1);
+            yield return (code[(start + 1)..end], match.Index - start - 1, Enclosing(code, start + 1));
         }
     }
 
@@ -578,6 +802,84 @@ public sealed class ReadToDecideCoverageTests
         }
 
         return (start, end);
+    }
+
+    /// <summary>
+    /// The named types built around a read's statement from outside it: each enclosing <c>new T(</c>, <c>new T {</c>,
+    /// <c>new(</c> or <c>with {</c>, out to the block that holds the statement. A read passed into a constructor or
+    /// initializer is built into that type.
+    /// </summary>
+    private static List<string> Enclosing(string code, int statementStart)
+    {
+        var named = new List<string>();
+        for (int i = statementStart - 1, depth = 0; i >= 0; i--)
+        {
+            var c = code[i];
+            if (c is ')' or '}' or ']')
+            {
+                depth++;
+            }
+            else if (c is '(' or '{' or '[' && --depth < 0)
+            {
+                depth = 0;
+                if (c == '[')
+                    continue;
+                var built = Builds(code, i);
+                if (built is null && c == '{')
+                    break; // a block
+                if (built == "new()")
+                    named.Add("a target-typed new(...)");
+                else if (built == "with { }")
+                    named.Add(built);
+                else if (built is { Length: > 0 } && IsNamed(built))
+                    named.Add($"new {built}");
+            }
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// What the bracket at <paramref name="open"/> builds: the type of <c>new T(</c>, <c>new T {</c>, <c>new T(x) {</c> or
+    /// <c>new T[] {</c>; "new()" for a target-typed <c>new(</c> or <c>new() {</c>; "" for <c>new {</c>, <c>new[] {</c> or
+    /// a switch expression's <c>{</c>; "with { }" for <c>with {</c>; null when it opens anything else (a call, a grouping,
+    /// a block).
+    /// </summary>
+    private static string? Builds(string code, int open)
+    {
+        var i = open - 1;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        if (i > 0 && code[i] == '>' && code[i - 1] == '=')
+            return null; // a lambda's block
+        var skipped = i >= 0 && code[i] is '>' or ']' or ')' ? code[i] : ' ';
+        if (skipped != ' ')
+        {
+            var opener = skipped switch { '>' => '<', ']' => '[', _ => '(' };
+            for (var depth = 0; i >= 0; i--)
+            {
+                if (code[i] == skipped) depth++;
+                else if (code[i] == opener && --depth == 0) break;
+            }
+
+            if (i < 0)
+                return null;
+            i--;
+            while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        }
+
+        var end = i + 1;
+        while (i >= 0 && (IsIdentifierChar(code[i]) || code[i] is '.' or ':')) i--;
+        var word = code[(i + 1)..end];
+        if (word == "new")
+            return code[open] == '(' || skipped == ')' ? "new()" : string.Empty;
+        if (word == "switch" && code[open] == '{' && skipped == ' ')
+            return string.Empty;
+        if (word == "with")
+            return code[open] == '{' && skipped == ' ' ? "with { }" : null;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        var keywordEnd = i + 1;
+        while (i >= 0 && IsIdentifierChar(code[i])) i--;
+        return word.Length > 0 && code[(i + 1)..keywordEnd] == "new" ? word : null;
     }
 
     /// <summary>Whether the parenthesis at <paramref name="open"/> groups an expression, rather than opening a call's or a keyword's.</summary>
@@ -607,15 +909,14 @@ public sealed class ReadToDecideCoverageTests
         return Path.Combine(dir?.FullName ?? throw new InvalidOperationException("Repository root not found."), "Modules.Records.Application");
     }
 
-    /// <summary>The Application layer's source files as written; the extension class that defines the reads is left out.</summary>
+    /// <summary>The Application layer's source files as written, the extension class that defines the reads among them.</summary>
     private static IEnumerable<(string Path, string Text)> RawSources()
     {
         var root = ApplicationRoot();
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (relative.StartsWith("bin/", StringComparison.Ordinal) || relative.StartsWith("obj/", StringComparison.Ordinal)
-                || relative == "Common/Extensions/AgencyScopeExtensions.cs")
+            if (relative.StartsWith("bin/", StringComparison.Ordinal) || relative.StartsWith("obj/", StringComparison.Ordinal))
                 continue;
             yield return (relative, File.ReadAllText(file));
         }
@@ -625,18 +926,21 @@ public sealed class ReadToDecideCoverageTests
     private static IEnumerable<(string Path, string Code)> Sources() => RawSources().Select(s => (s.Path, Code(s.Text)));
 
     /// <summary>
-    /// Literals first (a <c>//</c> in a URL is not a comment), each kept as an empty one; then comments. A literal's
-    /// brackets and semicolons would otherwise move a statement's edges.
+    /// Comments and literals, in one pass so that whichever starts first wins: a <c>//</c> in a URL is not a comment, and a
+    /// quote in a comment opens no string. A literal's brackets and semicolons would otherwise move a statement's edges.
     /// </summary>
-    private static readonly Regex Literals = new(
-        @"""""""[\s\S]*?""""""" // raw
+    private static readonly Regex Tokens = new(
+        @"//[^\n]*|/\*[\s\S]*?\*/" // comments
+        + @"|""""""[\s\S]*?""""""" // raw
         + @"|@""(?:""""|[^""])*""|\$@""(?:""""|[^""])*""|@\$""(?:""""|[^""])*""" // verbatim
         + @"|""(?:\\.|[^""\\\n])*""" // regular and interpolated
         + @"|'(?:\\.|[^'\\\n])'", // char
         RegexOptions.Compiled);
 
-    private static readonly Regex Comments = new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
+    /// <summary>The string and char literals of <paramref name="source"/>, comments left out.</summary>
+    private static IEnumerable<string> LiteralsIn(string source) =>
+        Tokens.Matches(source).Select(m => m.Value).Where(token => token[0] != '/');
 
     private static string Code(string source) =>
-        Comments.Replace(Literals.Replace(source, m => m.Value[0] == '\'' ? "' '" : "\"\""), string.Empty);
+        Tokens.Replace(source, m => m.Value[0] switch { '/' => string.Empty, '\'' => "' '", _ => "\"\"" });
 }
