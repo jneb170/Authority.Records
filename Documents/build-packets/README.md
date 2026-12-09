@@ -17,7 +17,11 @@ specification disagree, the specification wins, and the packet is corrected in t
    index line below goes with it). A packet that covers several PRs (a split, or #134's three releases) is
    deleted by the last of them; the earlier parts strike their own lines in it.
 
-For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack").
+For work in NIBRS or state submission, or in audit and access, read the area map before the code ([NIBRS](../area-maps/nibrs-reporting.md), [audit and access](../area-maps/audit-access.md)): key types by line range, entry points, covering tests, and the invariants the reviewer will check ("Review pack"). Three more, by item:
+
+- 1.11 (evidence and property custody): [evidence and property custody](../area-maps/evidence-property-custody.md).
+- 1.3R (roles, units, assignments, scopes): [roles and assignments](../area-maps/roles-assignments.md), on top of the audit and access map.
+- 1.12 (the Location index, coordinates, geocoding): [locations and GIS](../area-maps/locations-gis.md).
 
 A packet may name another packet. If that one is gone, its PR has merged: read what it built on `master`
 (the specification's Progress line for that PR lists the files "as built").
