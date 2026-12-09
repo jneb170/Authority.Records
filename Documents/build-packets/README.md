@@ -99,8 +99,7 @@ No unbuilt dependency at `b3c335b`:
   1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2.
-- **When #619 merges:** 1.10N PR 5b and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs #619 and 1.13
-  PR 2.
+- **Since #619 merged:** 1.10N PR 5b (#624) and PR 6, then 1.15 PR 7 after 5b. 1.13 PR 6 needs 1.13 PR 2.
 
 ### Order between items
 
