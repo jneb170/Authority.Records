@@ -113,7 +113,7 @@ See `Documents/build-packets/README.md` and "Collides with" in each packet (`1.3
 - **PR 5b** (after 5a): `RoleAssignment` in the accounts database, with dates; the last administrator over time.
 - **PR 5c** (after 5a, in practice 5b): the agency or non-agency marker.
 - **PR 6** (after 2, 3a, 4): React roles screens; deletes `Roles.razor` and `SetAgencyRolePermissionsCommand`.
-- **PR 7** (after 2, 5b, 5c, 6): the person screen. No PR declares its `AssignmentEndingNoticeDays` setting (packet, "Open").
+- **PR 7** (after 2, 5b, 5c, 6): the person screen. It declares `AssignmentEndingNoticeDays` (ruling, 9 December).
 - **PR 8a** (after 7): standing roles copied into assignments at start-up, then unread. **PR 8b** deletes them, only after 8a has **deployed**.
 - **PR 9** (after 3a; not beside 1.5 PR 9): roles and units in agency setup (`POST /api/v1/agencies`).
 - **PR 10**: the restrictions panel and its picker.

@@ -277,11 +277,13 @@ Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2, 3a and 10 can start 
 | [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
 | [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
 | [1.3R-pr6](1.3R-pr6.md) | the roles screens | L | Opus `xhigh` | proposed | 1.3R PR 2, 3a and 4; 1.3 PR 7 |
-| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` | if 5b leaves the server half | 1.3R PR 2, 5b, 5c and 6 |
+| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | 1.3R PR 2, 5b, 5c and 6 |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
 | [1.3R-pr10](1.3R-pr10.md) | the restriction screens | M | Opus `xhigh` |  | nothing unmerged |
+
+Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
