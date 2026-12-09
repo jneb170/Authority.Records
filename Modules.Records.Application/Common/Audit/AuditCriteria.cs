@@ -246,12 +246,45 @@ public static partial class AuditCriteria
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
                 ?? (MaskedByName(property) ? UnmarkedIdentifier : null)
                 ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
+            if (redact is { KindFrom: { } kindFrom })
+                redact = ChosenKind(value, type, redact, kindFrom);
             result[property.Name] = redact is null
                 ? Walk(propertyValue, redactor, next, foreign)
                 : redactor(redact, propertyValue);
         }
 
         return result;
+    }
+
+    private static readonly ConcurrentDictionary<AuditIdentifier, AuditRedactAttribute> ChosenTokens = new();
+
+    /// <summary>
+    /// The mask of a value whose kind the caller chose (<see cref="AuditRedactAttribute.KindFrom"/>, roadmap 1.4 PR 6b2): a
+    /// token under that kind when it is one the identifier lookup takes, "provided" otherwise. Read from the request as sent,
+    /// before validation, so a kind the validator will refuse never makes a token.
+    /// </summary>
+    private static AuditRedactAttribute ChosenKind(object owner, Type type, AuditRedactAttribute redact, string kindFrom)
+    {
+        if (redact.Mask != AuditMask.Token)
+            return redact;
+
+        object? chosen;
+        try
+        {
+            chosen = type.GetProperty(kindFrom, BindingFlags.Public | BindingFlags.Instance)?.GetValue(owner);
+        }
+        catch (TargetInvocationException)
+        {
+            chosen = null;
+        }
+
+        AuditIdentifier? kind = chosen switch
+        {
+            AuditIdentifier identifier when AuditIdentifierLookups.Kinds.Contains(identifier) => identifier,
+            string name when AuditIdentifierLookups.TryParseKind(name, out var named) => named,
+            _ => null,
+        };
+        return kind is { } k ? ChosenTokens.GetOrAdd(k, static k => new AuditRedactAttribute(AuditMask.Token, k)) : UnmarkedIdentifier;
     }
 
     /// <summary>

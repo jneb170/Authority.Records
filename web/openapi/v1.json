@@ -2419,6 +2419,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "identifierLookupsPerHour": {
+            "default": 10,
+            "format": "int32",
+            "type": "integer"
+          },
           "purgeSuspended": {
             "type": "boolean"
           },
@@ -27041,6 +27046,24 @@
               "string"
             ]
           },
+          "identifier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifierKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "outcome": {
             "type": [
               "null",
@@ -27256,6 +27279,13 @@
       "SetAuditSettingsBody": {
         "properties": {
           "accessRetentionDays": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "identifierLookupsPerHour": {
             "format": "int32",
             "type": [
               "null",
@@ -35658,7 +35688,7 @@
     },
     "/api/v1/audit/entries/search": {
       "post": {
-        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.",
+        "description": "Needs audit.read. The rows of the caller's agency, and the jurisdiction's rows that belong to no agency (changes to the shared name and location index, system work), as the Logs page lists them, newest first by default. Entries recording reads of the audit log itself (category AuditRead), what the trail's own protection found (Integrity: verifications, breaks, alerts and their acknowledgements) and changes to the audit settings are listed only for holders of audit.manage. A POST, so a session id, an address or a record number never travels in a URL; it changes nothing, and is itself recorded as an audit read. Filters, each optional and matched exactly: category (Change, Access for every row that is not a change, or one kind: View, Search, List, Print, Export, Report, Admin, Reference, Command for a refused or failed change, Authentication, Account, AuditRead, Integrity), outcome (Succeeded, Denied, Rejected, NotFound, Conflict, Cancelled, Failed), source (Web, Api, System), severity, recordType and actionType (the row's own), userId, from and to (instants, with their offset), sessionId (to follow a session from its sign-in), correlationId (one request: its access entry and the changes its save wrote) and clientAddress. recordNumber finds the rows about a record: those naming it and those listing it among the records a search returned, an export contained or a request named, so who viewed, searched for, printed or exported it is one search. A record listed in a row is matched only when the caller may see it in full, so no entry is found because it listed a restricted record. subjectRecordType (given only with recordNumber: Incident, Arrest, Citation, Name, Location, PropertyItem, Vehicle, ProtectionOrder, Warrant, or another type the log names) says which record the number is (an incident from an arrest of the same number). messageContains is text the entry's message contains, in any letter case (never its payload), and needs from and to at most 31 days apart (errors[\"Request.SearchText\"]). identifier with identifierKind (one of SocialSecurityNumber, DriversLicenseNumber, StateIdNumber, FbiNumber, MiscellaneousNumber, DateOfBirth, Phone, Email, PlateNumber, SerialNumber, CourtDocumentNumber; a date of birth as yyyy-MM-dd) finds the entries holding that identifier's token: the searches that asked for it, the records' details that held it, the reasons typed with it. The identifier travels only in this body; the entry this search writes holds its token, never the value. Each user may look up 10 different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the same identifier again within its hour (the next page, another filter) is not counted again. Past the limit the search is a 429 audit-lookup-limit with limit and retryAfterSeconds, and is still recorded. page is from 1 (past the last, the last), pageSize from 1 to 200 (default 50), sort one of OccurredOnUtc, Severity, RecordType, ActionType, EventType, descending true by default. A value no entry can hold is a 400 under errors[\"Request.<Field>\"]. Each item says how the attempt ended (outcome), where it came from (source, clientAddress, sessionId) and its correlationId; a change's accessOutcome is the outcome of the access entry its request wrote, so a print's or export's \"prepared\" entry says whether the copy was handed over (Succeeded) or not. An entry about a record the caller may not see (restricted, deleted, or tied to a victim's pseudonym they may not read) keeps who did what to which record and when; its message and payload are withheld, and the flags say why. The available* lists name the severities, record types and actions the caller's rows hold, for a picker.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -35708,7 +35738,7 @@
         ]
       },
       "put": {
-        "description": "Needs audit.manage. A field left out or null is kept as it is; at least one must be given (errors.Settings). accessRetentionDays is a whole number of days from 365 (one year, the CJIS minimum) to 36500 (errors.AccessRetentionDays); a longer period applies at once, a shorter one at least 30 days after it is saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). recordReferenceReads also records successful reference reads. Each change is recorded in the audit log, shown only to audit managers.",
+        "description": "Needs audit.manage. A field left out or null is kept as it is; at least one must be given (errors.Settings). accessRetentionDays is a whole number of days from 365 (one year, the CJIS minimum) to 36500 (errors.AccessRetentionDays); a longer period applies at once, a shorter one at least 30 days after it is saved. purgeSuspended keeps every access entry while true (once false again, retention resumes 30 days later). recordReferenceReads also records successful reference reads. identifierLookupsPerHour is how many different identifiers each user may look up in an hour (POST /audit/entries/search with identifier), from 0 (the lookup is off) to 100 (errors.IdentifierLookupsPerHour), applied from the next lookup. Each change is recorded in the audit log, shown only to audit managers.",
         "requestBody": {
           "content": {
             "application/json": {
