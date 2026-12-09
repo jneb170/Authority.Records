@@ -121,8 +121,9 @@ No unbuilt dependency at `b3c335b`:
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
-- **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
-  its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
+- **Classic retirement:** classic B0a (the active agency on the session); its owner questions are answered
+  (`Documents/rulings/process.md`, 9 December, about 19:29 UTC), and classic A0, the deploy check, is built. A1 and
+  A2 wait for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
@@ -247,8 +248,8 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
 - **Classic B0a:** whether the active agency is one per signed-in session or one per browser tab
-  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). Not answered yet. Recommended: per session;
-  the other answer changes the design.
+  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). **Answered (9 December, about 19:29 UTC): per
+  session**, `Documents/rulings/process.md`; B0a can start.
 - **Classic A1 and A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first,
   so they wait for classic B0a and B0b.
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
@@ -558,7 +559,6 @@ packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [classic-A0](classic-A0.md) | the deploy check on the React app | S | Opus `high` |  | nothing unmerged |
 | [classic-B0a](classic-B0a.md) | the active agency on the session: the resolver, the switch and its audit rows, `/auth/me`, the `X-Active-Agency` rule, the classic header on the same value | M to L | Opus `xhigh` | proposed (B0a1, B0a2) | nothing unmerged |
 | [classic-B0b](classic-B0b.md) | choosing the agency in the React shell: the selector, other tabs, the not-found sentence, the `?agency=` prompt | M | Opus `xhigh` |  | classic B0a |
 | [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; classic B0a and B0b (the owner's ruling of 9 December) |

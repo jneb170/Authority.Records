@@ -16,7 +16,7 @@ agency, users and dataset as production.
 scripts/run-local-demo.sh --fresh          # install SDK if missing, publish, start on :8080, wait until ready
 node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone width, report errors, save screenshots
                                            # (SMOKE_STRICT=1: exit 1 if any page is flagged, as CI does)
-node scripts/demo-browser/review-flow.js   # supervisor review of incident reports (1.1): queue, return, approve, submit, withdraw; needs --fresh
+node scripts/demo-browser/check-deploy.js  # the post-deploy visitor check: React home, React incident list and incident, one classic page
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
@@ -68,7 +68,8 @@ a 404, and "Explore the live demo" lands there: open a classic page by its addre
   rows are `[role="row"][data-href]`; pick one with `:has-text("Not locked")` before testing Modify, because the demo
   seed holds locks on some incidents.
 * **Tests:** `cd web && npx playwright test` runs the app's end-to-end tests against this instance
-  (`E2E_BASE` overrides the address). The browser is the preinstalled one; do not run `playwright install`.
+  (`E2E_BASE` overrides the address). Supervisor review of incident reports (submit, withdraw, return, approve, amend) is
+  `web/e2e/incident-review.spec.ts` (`npx playwright test incident-review --trace off`). The browser is the preinstalled one; do not run `playwright install`.
 * **Rebuild** after changing `web/`: `scripts/run-local-demo.sh --stop`, then start it again (`--fresh` for clean
   data). Copying a new build over `$DEMO_WORK_DIR/pub/wwwroot/app/` is not enough: the published static-asset
   manifest does not know the new hashed file names, so the new CSS is not served. For quick iteration use

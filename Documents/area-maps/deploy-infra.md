@@ -81,7 +81,7 @@ State that assumes one process (1.6I PR 8):
 - **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`.
 - **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:983-989` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
 - **HTTP**: `GET /health`, `/health/live`, `/health/ready` (anonymous); `GET /mugshots/{id}` (signed in, `records.read`).
-- **Checks from outside**: `scripts/demo-browser/check-deploy.js:15-42` (`expectedRevision`, `checkHealth`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
+- **Checks from outside**: `scripts/demo-browser/check-deploy.js:23-147` (`expectedRevision`, `checkHealth`, `settleReact`, `reactProblem`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
 - **Locally**: `scripts/run-local-demo.sh` (lines 236 to 246 set the same settings the image does).
 - **Host configuration** is read as environment variables with `__` for nesting; agency settings (`SettingsCatalog`) are a different thing and are not part of this area.
 
