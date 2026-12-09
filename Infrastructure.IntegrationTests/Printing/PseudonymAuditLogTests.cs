@@ -74,10 +74,18 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
     }
 
     private async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(string? text = null) =>
-        (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)))).Items;
+        (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items;
 
     private static bool ShowsTrueName(AuditLogEntryDto row) =>
         row.Message.Contains(Surname, StringComparison.OrdinalIgnoreCase) || row.Payload.Contains(Surname, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Each of <paramref name="rows"/> (read in full by a holder) is not found by the reader acting now by its message.</summary>
+    private async Task NeverFoundByTheirMessageAsync(IReadOnlyList<AuditLogEntryDto> rows)
+    {
+        Assert.NotEmpty(rows);
+        foreach (var row in rows)
+            Assert.DoesNotContain(await RowsAsync(row.Message), r => r.Id == row.Id);
+    }
 
     /// <summary>The rows a holder reads that name the victim, other than the name record's own (its page keeps the true name).</summary>
     private async Task<IReadOnlyList<AuditLogEntryDto>> NamingRowsAsync()
@@ -118,14 +126,13 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
         Assert.Contains(rows.Values, r => r.RecordType == "Name" && r.AggregateId == report.VictimNameId && ShowsTrueName(r));
 
-        // A search for the true name does not find the withheld rows, only the name's own.
-        var found = await RowsAsync(Surname);
-        Assert.NotEmpty(found);
-        Assert.All(found, r => Assert.Equal("Name", r.RecordType));
+        // A search never finds a withheld row by its text: by its own message, the one text searched since roadmap 1.4 PR 6b2
+        // (the true name, in the payloads, was searched before).
+        await NeverFoundByTheirMessageAsync(naming);
     }
 
     [Fact]
-    public async Task A_holder_reads_the_rows_in_full_and_finds_them_by_the_true_name()
+    public async Task A_holder_reads_the_rows_in_full_and_finds_them_by_their_message()
     {
         var report = await ReportAsync();
         var naming = await NamingRowsAsync();
@@ -134,8 +141,8 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         var rows = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(ShowsTrueName(rows[r.Id])));
         Assert.DoesNotContain(rows.Values, r => r.VictimPseudonymWithheld);
-        var found = await RowsAsync(Surname);
-        Assert.Contains(found, r => r.AggregateId == report.IncidentId);
+        var incidentRow = naming.First(r => r.AggregateId == report.IncidentId);
+        Assert.Contains(await RowsAsync(incidentRow.Message), r => r.Id == incidentRow.Id);
     }
 
     [Fact]
@@ -148,7 +155,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         ActAs(UserB, AgencyA);
         var rows = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld));
-        Assert.All(await RowsAsync(Surname), r => Assert.Equal("Name", r.RecordType));
+        await NeverFoundByTheirMessageAsync(naming);
     }
 
     [Fact]
@@ -163,7 +170,8 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         ActWith(NonHolder);
         var before = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.Contains(before.Values, r => r.Payload.Contains("Neighbour Alma Pseudovictim") && !r.VictimPseudonymWithheld);
-        Assert.Contains(await RowsAsync("Neighbour Alma"), r => r.Payload.Contains("Neighbour Alma Pseudovictim"));
+        var neighbour = before.Values.First(r => r.Payload.Contains("Neighbour Alma Pseudovictim"));
+        Assert.Contains(await RowsAsync(neighbour.Message), r => r.Id == neighbour.Id);
 
         ActWith(Holder);
         await Send(new WithdrawVictimPseudonymCommand(report.PseudonymId, null, "Recorded in error."));
@@ -187,7 +195,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         var rows = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(ShowsTrueName(rows[r.Id]), $"{r.RecordType} {r.ActionType}"));
         Assert.DoesNotContain(rows.Values, r => r.VictimPseudonymWithheld);
-        Assert.Contains(await RowsAsync(Surname), r => r.RecordType != "Name");
+        Assert.Contains(await RowsAsync(naming[0].Message), r => r.Id == naming[0].Id);
 
         // Turned on, the rows are withheld as in Texas.
         ActWith(Holder);

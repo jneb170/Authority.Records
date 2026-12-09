@@ -67,6 +67,7 @@ public sealed class ApiProblemsTests
         Assert.Equal(StatusCodes.Status403Forbidden, StatusOf(new UnauthorizedAccessException("No.")));
         Assert.Equal(StatusCodes.Status409Conflict, StatusOf(new DbUpdateConcurrencyException("x")));
         Assert.Equal(StatusCodes.Status429TooManyRequests, StatusOf(new DemoLimitExceededException("Slow down.")));
+        Assert.Equal(StatusCodes.Status429TooManyRequests, StatusOf(new AuditLookupLimitExceededException(10, TimeSpan.FromMinutes(5))));
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(new BadHttpRequestException("bad json")));
     }
 

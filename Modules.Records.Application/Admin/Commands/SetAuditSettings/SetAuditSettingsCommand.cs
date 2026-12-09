@@ -13,8 +13,8 @@ namespace Modules.Records.Application.Admin.Commands.SetAuditSettings;
 
 /// <summary>
 /// Changes the agency's audit settings (roadmap 1.4, D6 and D20; <c>Documents/specs/1.4-complete-audit.md</c>): how long its
-/// access entries are kept, whether removing them is suspended, and whether successful reference reads are recorded. A value
-/// left null is kept as it is.
+/// access entries are kept, whether removing them is suspended, whether successful reference reads are recorded, and how many
+/// different identifiers each user may look up in an hour (PR 6b2). A value left null is kept as it is.
 /// </summary>
 /// <remarks>
 /// The only writer of the <see cref="SettingScope.Audit"/> settings: the agency settings commands, an import and setup refuse
@@ -27,7 +27,8 @@ namespace Modules.Records.Application.Admin.Commands.SetAuditSettings;
 public sealed record SetAuditSettingsCommand(
     int? AccessRetentionDays = null,
     bool? PurgeSuspended = null,
-    bool? RecordReferenceReads = null) : IRequest<AuditSettings>
+    bool? RecordReferenceReads = null,
+    int? IdentifierLookupsPerHour = null) : IRequest<AuditSettings>
 {
     /// <summary>The settings this command changes, with their values as stored.</summary>
     internal IEnumerable<(string Key, string Value)> Changes()
@@ -38,6 +39,8 @@ public sealed record SetAuditSettingsCommand(
             yield return (ConfigurationKeys.AuditPurgeSuspended, AuditSettingValues.Of(suspended));
         if (RecordReferenceReads is { } references)
             yield return (ConfigurationKeys.AuditRecordReferenceReads, AuditSettingValues.Of(references));
+        if (IdentifierLookupsPerHour is { } lookups)
+            yield return (ConfigurationKeys.AuditIdentifierLookupsPerHour, lookups.ToString(CultureInfo.InvariantCulture));
     }
 }
 
@@ -57,6 +60,14 @@ public sealed class SetAuditSettingsCommandValidator : AbstractValidator<SetAudi
                 if (days is { } value
                     && SettingsCatalog.Get(ConfigurationKeys.AuditAccessRetentionDays).Validate(value.ToString(CultureInfo.InvariantCulture)) is { } error)
                     context.AddFailure(nameof(SetAuditSettingsCommand.AccessRetentionDays), error);
+            });
+
+        RuleFor(x => x.IdentifierLookupsPerHour)
+            .Custom((lookups, context) =>
+            {
+                if (lookups is { } value
+                    && SettingsCatalog.Get(ConfigurationKeys.AuditIdentifierLookupsPerHour).Validate(value.ToString(CultureInfo.InvariantCulture)) is { } error)
+                    context.AddFailure(nameof(SetAuditSettingsCommand.IdentifierLookupsPerHour), error);
             });
     }
 }

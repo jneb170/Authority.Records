@@ -13,6 +13,14 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="SessionId">A session's id (the <c>sid</c> of the sign-in), to follow a session from its sign-in.</param>
 /// <param name="CorrelationId">One request: its access row and the change rows its save wrote.</param>
 /// <param name="ClientAddress">The client's address, as the rows hold it.</param>
+/// <param name="SearchText">Text the row's message contains, in any letter case (roadmap 1.4 PR 6b2: the message only, never the
+/// payload), within a range of <see cref="AuditLogSearchRequestValidator.MaxTextSearchDays"/> days at most, both ends given.
+/// Never kept: it may be an identifier.</param>
+/// <param name="IdentifierKind">The kind of <paramref name="Identifier"/> (<see cref="AuditIdentifierLookups"/>), by name.</param>
+/// <param name="Identifier">An identifier the investigator holds (roadmap 1.4 PR 6b2): the rows holding its token, under every
+/// identifier key the host can read, are found, so "who searched for this SSN?" is one filter. Sent only in a body, never in
+/// a URL; the row this search writes holds its token under its kind, never the value. Limited per user and hour
+/// (<c>AuditIdentifierLookupsPerHour</c>). The agency's log only: Super's search refuses it.</param>
 public sealed record AuditLogSearchRequest(
     string? Severity = null,
     string? RecordType = null,
@@ -35,4 +43,6 @@ public sealed record AuditLogSearchRequest(
     [property: AuditKeep] string? SubjectRecordType = null,
     [property: AuditKeep] string? SessionId = null,
     Guid? CorrelationId = null,
-    [property: AuditKeep] string? ClientAddress = null);
+    [property: AuditKeep] string? ClientAddress = null,
+    [property: AuditKeep] string? IdentifierKind = null,
+    [property: AuditRedact(AuditMask.Token, KindFrom = nameof(AuditLogSearchRequest.IdentifierKind))] string? Identifier = null);

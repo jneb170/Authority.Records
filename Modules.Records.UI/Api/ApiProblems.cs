@@ -68,7 +68,9 @@ namespace Modules.Records.UI.Api;
 /// <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
 /// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
-/// (<c>rate-limited</c>).</description></item>
+/// (<c>rate-limited</c>). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
+/// lookup switched off (<c>audit-lookup-limit</c>, roadmap 1.4 PR 6b2), with <c>limit</c> and <c>retryAfterSeconds</c>
+/// (null when the lookup is off).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
 /// <item><term>503</term><description>A read (view, search, list, print, export, audit read) whose access audit row
 /// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
@@ -93,6 +95,9 @@ public static class ApiProblems
     public const string ConcurrencyCode = "concurrency";
     public const string DemoLimitCode = "demo-limit";
     public const string RateLimitedCode = "rate-limited";
+
+    /// <summary>An identifier lookup in the audit log past the agency's hourly limit, or switched off (roadmap 1.4 PR 6b2).</summary>
+    public const string AuditLookupLimitCode = "audit-lookup-limit";
     public const string AntiforgeryCode = "antiforgery";
     public const string BadRequestCode = "bad-request";
     public const string MethodNotAllowedCode = "method-not-allowed";
@@ -207,6 +212,14 @@ public static class ApiProblems
             "Audit log unavailable", unavailable.Message),
 
         DemoLimitExceededException limit => Problem(StatusCodes.Status429TooManyRequests, DemoLimitCode, "Demo limit reached", limit.Message),
+
+        // Past the hourly limit of identifier lookups (roadmap 1.4 PR 6b2): when another may be made, so a client can say so.
+        AuditLookupLimitExceededException lookups => Problem(StatusCodes.Status429TooManyRequests, AuditLookupLimitCode,
+            "Identifier lookup limit reached", lookups.Message, new Dictionary<string, object?>
+            {
+                ["limit"] = lookups.Limit,
+                ["retryAfterSeconds"] = lookups.RetryAfter is { } wait ? (int)Math.Ceiling(wait.TotalSeconds) : null,
+            }),
 
         DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
             "The record was changed by another user since you read it. Read it again and reapply your change."),

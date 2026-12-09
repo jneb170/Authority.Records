@@ -902,6 +902,24 @@ public static class ConfigurationKeys
     /// </summary>
     public const string AuditRecordReferenceReads = "AuditRecordReferenceReads";
 
+    /// <summary>
+    /// How many different identifiers each user may look up in the audit log in an hour (roadmap 1.4 PR 6b2, the owner's
+    /// ruling of 6 December 2026): <see cref="MinAuditIdentifierLookupsPerHour"/> (none: the lookup is off) to
+    /// <see cref="MaxAuditIdentifierLookupsPerHour"/>, default <see cref="DefaultAuditIdentifierLookupsPerHour"/>. Each lookup
+    /// makes the application tokenize a value of the reader's choosing and test it against the whole trail, so the limit
+    /// bounds how fast someone can try guesses at a number with few possible values (a date of birth, a phone number).
+    /// </summary>
+    public const string AuditIdentifierLookupsPerHour = "AuditIdentifierLookupsPerHour";
+
+    /// <summary>Ten: an investigator's questions in an hour, not a guesser's.</summary>
+    public const int DefaultAuditIdentifierLookupsPerHour = 10;
+
+    /// <summary>None: an agency may switch the lookup off.</summary>
+    public const int MinAuditIdentifierLookupsPerHour = 0;
+
+    /// <summary>A hundred.</summary>
+    public const int MaxAuditIdentifierLookupsPerHour = 100;
+
     // ---- Sign-in and sessions (roadmap 1.5) ----
 
     /// <summary>

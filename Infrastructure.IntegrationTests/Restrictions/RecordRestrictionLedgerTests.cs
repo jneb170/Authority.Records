@@ -320,13 +320,13 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         var all = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items;
         Assert.All(all.Where(r => naming.Contains(r.Id)), r => Assert.True(r.RecordRestricted, r.ActionType));
         Assert.Contains(all, r => naming.Contains(r.Id) && r.AggregateId != incidentId); // the link's own row is among them
-        var byId = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: incidentId.ToString(), PageSize: 200)))).Items;
+        var byId = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: incidentId.ToString(), FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items;
         Assert.DoesNotContain(byId, r => naming.Contains(r.Id));
 
         async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(Guid user, string role, string? text = null)
         {
             As(user, role);
-            var result = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)));
+            var result = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)));
             return result.Items.Where(r => r.AggregateId == incidentId).ToList();
         }
 

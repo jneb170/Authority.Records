@@ -29,13 +29,14 @@ public sealed partial class ReleaseCopyFlowTests
     ];
 
     /// <summary>
-    /// Searches that match these rows' text for a reader who may read it, and the rows each finds: "releasecopy" a view's, a
-    /// print's and a refused change's message, "Release copy" the copies' own rows' messages, "victimpseudonym" the refused
-    /// withdrawal's, and "Exported" the file download's.
+    /// Searches that match these rows' messages for a reader who may read them, in any letter case (roadmap 1.4 PR 6b2), and
+    /// the rows each finds: "releasecopy" a view's, a print's and a refused change's message, and the file download's, which
+    /// names GetReleaseCopyFile; "Release copy" the copies' own rows' messages, "victimpseudonym" the refused withdrawal's, and
+    /// "Exported" the file download's.
     /// </summary>
     private static readonly (string Text, string[] Kinds)[] CopyAndPseudonymSearches =
     [
-        ("releasecopy", ["View", "View", "View", "Print", "Change"]),
+        ("releasecopy", ["View", "View", "View", "Print", "Change", "Export"]),
         ("Release copy", ["Prepared", "Decided", "Discarded", "Prepared", "Decided"]),
         ("victimpseudonym", ["Change"]),
         ("Exported", ["Export"]),
@@ -81,7 +82,7 @@ public sealed partial class ReleaseCopyFlowTests
 
     /// <summary>The rows about the copies or the pseudonym the reader finds in their agency's viewer, with the text searched for if any.</summary>
     private async Task<IReadOnlyList<AuditLogEntryDto>> CopyAndPseudonymRowsAsync(Guid[] ids, string? text = null) =>
-        (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)))).Items
+        (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items
             .Where(r => ids.Contains(r.AggregateId))
             .ToList();
 
@@ -159,7 +160,7 @@ public sealed partial class ReleaseCopyFlowTests
         ActInRole(RoleNames.Super);
         ActAs(UserB, Guid.Empty);
         async Task<IReadOnlyList<AuditLogEntryDto>> SuperRowsAsync(string? text = null) =>
-            (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)))).Items
+            (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items
                 .Where(r => ids.Contains(r.AggregateId))
                 .ToList();
         var super = await SuperRowsAsync();
