@@ -9,7 +9,8 @@ namespace Modules.Records.Domain.Factories;
 /// <summary>
 /// Starts a month's NIBRS submission (roadmap 1.15, D1, D18): created <see cref="NibrsSubmissionStatus.Preparing"/>, for the
 /// worker to build. The caller gives the agency's next sequence, the format from its state profile (D7), its ORI and
-/// cargo theft setting now (D8), and its local date.
+/// cargo theft setting now (D8), its local date, and what the clerk added (D3 (f)), which the submission keeps so a run
+/// after a crash builds the same items.
 /// </summary>
 public sealed class NibrsSubmissionFactory
 {
@@ -24,7 +25,9 @@ public sealed class NibrsSubmissionFactory
         bool reportsCargoTheft,
         bool zeroReportRequested,
         DateOnly agencyToday,
-        Guid userId)
+        Guid userId,
+        IReadOnlyCollection<NibrsReportSource>? include = null,
+        Guid? includeRejectedFrom = null)
     {
         if (jurisdictionId == Guid.Empty) throw new ArgumentException("A submission belongs to a jurisdiction.", nameof(jurisdictionId));
         if (agencyId == Guid.Empty) throw new ArgumentException("A submission belongs to an agency.", nameof(agencyId));
@@ -47,6 +50,6 @@ public sealed class NibrsSubmissionFactory
 
         return new NibrsSubmission(
             jurisdictionId, agencyId, reportingYear, reportingMonth, sequence, format, NibrsSettings.NormalizeOri(ori)!,
-            reportsCargoTheft, zeroReportRequested, userId);
+            reportsCargoTheft, zeroReportRequested, userId, include, includeRejectedFrom);
     }
 }
