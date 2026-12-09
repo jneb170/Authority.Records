@@ -37,7 +37,7 @@ Sizes S/M/L are for the port, not the removal.
 
 | Page | What it does | React parity | Permissions | Depends on it | Disposition |
 |---|---|---|---|---|---|
-| `IncidentList` (`/incidents`) | Search, list, delete list | Full (`IncidentListScreen`) | IncidentRead; also IncidentWrite, IncidentDelete, ArrestRead | A11Y, SMOKE, NAV, BASE, **`check-deploy.js` step "incident list" drives it** | REMOVE (rewrite check-deploy first) |
+| `IncidentList` (`/incidents`) | Search, list, delete list | Full (`IncidentListScreen`) | IncidentRead; also IncidentWrite, IncidentDelete, ArrestRead | A11Y, SMOKE, NAV, BASE, `check-deploy.js` drove it until A0 (#651), which moved the step to `/app/incidents` | REMOVE |
 | `IncidentCreate` (`/incidents/create`) | New report | Full (`IncidentCreateScreen`, duplicate check) | IncidentWrite | A11Y (with charge dialog), BASE | REMOVE |
 | `IncidentDetails` (`/incidents/{n}`) | Report editor under lock | Partial: NIBRS arrestees, Texas segments (family violence, drug seizure, sexual assault) and report status stay classic (`IncidentScreen.tsx:4`, `NibrsSection.tsx:525`) | IncidentRead; also IncidentArchive, IncidentDelete, ArrestRead/Write, CitationRead/Write, CaseRead | A11Y x4, SMOKE, BASE, RL x3, `Nibrs/*` bUnit (8 files), `check-deploy.js` | PORT-THEN-REMOVE, L: the three NIBRS panels. Overlaps packet 1.15-pr8 |
 | `IncidentRelationships` (`/incidents/{n}/relationships`) | Record graph | None; React links here (`IncidentScreen.tsx:888`) | IncidentRead | A11Y, RL | PORT-THEN-REMOVE (shared, see below) |
@@ -103,14 +103,15 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
 
 ## Dependencies that move with the pages
 
-- **`check-deploy.js`** gates deploy and rollback. Its steps "incident list" and "incident {n}" drive the classic
-  `/incidents` and `table tbody tr td a[href^="/incidents/"]`, and wait for the heading "Incident Report". Rewrite for
-  `/app/incidents` first; it is a precondition of the first removal. The nightly reset and the on-demand check run
+- **`check-deploy.js`** gates deploy and rollback. Its steps "incident list" and "incident {n}" drove the classic
+  `/incidents` and `table tbody tr td a[href^="/incidents/"]`, and waited for the heading "Incident Report". **Done in
+  A0 (#651):** it opens `/app/incidents`, the first incident in React and that incident's classic page (the one
+  classic step, kept until the last classic page goes). The nightly reset and the on-demand check run
   `master`'s copy against whatever is deployed (`demo-reset.yml`, `demo-check.yml`), so the rewritten check must pass
   on the image before the first removal and on the one after it.
 - **`review-flow.js`** drives the classic home's review queues and the classic incident page. No workflow runs it (the
   `run-demo` skill lists it) and `web/e2e/incident-review.spec.ts` covers the flow in React but for a reviewer's
-  approval: add that case there and delete the script, do not rewrite it.
+  approval: add that case there and delete the script, do not rewrite it. **Done in A0 (#651).**
 - **`a11y.js` `DEFAULT_PAGES`** has about 50 classic entries (lines 66 to 95) and `smoke.js` 20. Each removal deletes the
   entry and checks the React equivalent exists in the `/app` block. Only `/account/*`, `/Account/Login` and the 404 stay.
 - **`web/src/layout/navigation.tsx`** has about 14 entries that point at classic routes (`/names/duplicates`, `/admin/picklists`, `charges`, `configurations`, `read-model-rebuild`, `agencies`, `users`, `roles`, `hotkeys`, `nicknames`, `name-index-settings`, `location-settings`, `logs`). Each port repoints its own entry to the React route.
@@ -183,7 +184,7 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| A0 | Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**. Packet `classic-A0` | S | Opus high (it gates rollback) |
+| ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (#651): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
 | A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
@@ -469,13 +470,17 @@ Nothing was run: a finding that needs the running app says so.
    classic addresses? *Recommended:* accept, and record it in the audit item's rulings. The server writes a `Denied`
    row for every refused request for data; a route guard that sends no request has refused nothing the server knows
    of, and a row the browser reports could be forged or withheld.
+   **Answered (9 December, about 18:29 UTC): accepted**, `Documents/rulings/process.md` and `Documents/rulings/1.4.md`.
 3. **`CaseDetails` (finding 2).** Port the exceptional clearance into the React close forms (B17, Opus 5.5 `xhigh`,
    S to M) and then remove the page, or remove it now and leave the disposition to the API? *Recommended:* port
    first; a supervisor closing a case as cleared by exceptional means has no other screen.
+   **Answered (9 December, about 18:29 UTC): port first (B17)**, `Documents/rulings/process.md`.
 4. **The deploy check (finding 5).** Keep one classic step (today the incident page) in `check-deploy.js` until the
    last classic page is removed? *Recommended:* yes. It costs a few seconds per deploy and rolls back a deploy that breaks the pages
    NIBRS and administration still depend on.
+   **Answered (9 December, about 18:29 UTC): yes**, `Documents/rulings/process.md`; built in A0.
 5. **Bookmarks of the nested create forms (finding 7)** land on the incident, not on a new arrest or citation form.
    *Recommended:* yes; the alternative is a redirect that reads the record.
+   **Answered (9 December, about 18:29 UTC): yes**, `Documents/rulings/process.md`.
 
 Totals: 20 findings (1 blocker, 4 high, 8 medium, 7 low); 5 owner questions.

@@ -81,7 +81,7 @@ State that assumes one process (1.6I PR 8):
 - **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`.
 - **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:983-989` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
 - **HTTP**: `GET /health`, `/health/live`, `/health/ready` (anonymous); `GET /mugshots/{id}` (signed in, `records.read`).
-- **Checks from outside**: `scripts/demo-browser/check-deploy.js:15-42` (`expectedRevision`, `checkHealth`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
+- **Checks from outside**: `scripts/demo-browser/check-deploy.js:23-147` (`expectedRevision`, `checkHealth`, `settleReact`, `reactProblem`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
 - **Locally**: `scripts/run-local-demo.sh` (lines 236 to 246 set the same settings the image does).
 - **Host configuration** is read as environment variables with `__` for nesting; agency settings (`SettingsCatalog`) are a different thing and are not part of this area.
 
@@ -103,7 +103,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 - **`Modules.Records.UI/Program.cs`**: 1.6I PR 2 (the start-up block) and PR 4 (the Data Protection block, which 1.5 PR 5 also reads), against every PR that adds a data step there (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.3R PR 8b, 1.20 PR 4's restore check) or registers a hosted service there (1.12 PR 3, 1.13 PR 3b, 1.15 PR 5, 1.9 PR 7). A data step added after PR 2 goes into the prepare list, not beside `app.Run()`.
 - **`Shared.Infrastructure/DependencyInjection.cs`**: 1.6I PR 3, 4 and 8a, against any PR that registers a service (1.8 PR 2 among them).
 - **`Dockerfile`**: 1.6I PR 4 (the new project, the RDS certificate bundle) against 1.8 PR 2 (the attachments path).
-- **`Modules.Records.UI/Endpoints/HealthEndpoints.cs`**: 1.6I PR 3, 8a and 9, and 1.20 PR 4 (a readiness check for its restore check).
+- **`Modules.Records.UI/Endpoints/HealthEndpoints.cs`**: 1.6I PR 3 and 8a, 1.6 PR 6 (the scanner check), and 1.20 PR 4 (a readiness check for its restore check).
 - **1.20 PR 4** also keeps a journal file on a new compose volume and deletes files at both mugshot locations: on AWS the journal needs a home that outlives a task, and the delete is the S3 store's (1.6I, "Risks" and D23).
 - **A hosted service added by another item** after 1.6I PR 3 reports to the worker status, and after PR 8a waits for leadership; the packets of 1.8 PR 3 (the orphan sweeper), 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5 and 1.20 PR 4 name such services.
 
@@ -116,7 +116,7 @@ What the packets add (`Documents/build-packets/1.6I-*.md`):
 - **PR 6**: the five modules, both values files, the tests of both settings.
 - **PR 7**: `AWS development`, the deploy script, the nightly teardown, the first build.
 - **PR 8**: leadership for the workers and a shared activity stamp (8a); invalidation across tasks (8b).
-- **PR 9**: the ClamAV scanner.
+- **PR 9**: the ClamAV scanner, moved to 1.6 as its PR 6 (`Documents/build-packets/1.6-pr6.md`).
 
 ## Review pack
 

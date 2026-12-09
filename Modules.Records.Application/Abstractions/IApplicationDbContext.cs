@@ -134,6 +134,12 @@ public interface IApplicationDbContext
 
     /// <summary>The agency's evidence storage locations (roadmap 1.11, D10).</summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations { get; }
+
+    /// <summary>The agency's evidence items (roadmap 1.11, D1): never deleted; their state moves only with a custody event.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems { get; }
+
+    /// <summary>Evidence items' chains of custody (roadmap 1.11, D6): insert-only; the save refuses a change or a delete.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

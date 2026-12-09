@@ -164,6 +164,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceItem>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -317,6 +321,24 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         && OnRestrictionTable(ex.InnerException);
 
     private static readonly string[] RestrictionTables = ["RestrictedRecords", "RecordAccessGrants", "RecordRestrictionLedger", "RecordAccessListEntries"];
+
+    /// <summary>
+    /// True for two acts on one evidence item saved at once (roadmap 1.11, D9): the second's custody event takes a sequence number
+    /// the first has just taken. Depending on the order of the statements it shows as this collision or as the item's stale row
+    /// version; either is a conflict to read again and retry.
+    /// </summary>
+    internal static bool IsCustodySequenceRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == CustodySequenceIndex,
+            Microsoft.Data.Sqlite.SqliteException lite =>
+                lite.Message.Contains("EvidenceCustodyEvents.EvidenceItemId, EvidenceCustodyEvents.Sequence", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string CustodySequenceIndex = "IX_EvidenceCustodyEvents_EvidenceItemId_Sequence";
 
     /// <summary>
     /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
@@ -542,6 +564,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
+        // exemption, before anything else so a refused save writes nothing.
+        EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
         // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
@@ -659,6 +685,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             }
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsCustodySequenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else recorded an act on this evidence item at the same moment. Read it again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {
@@ -1326,6 +1357,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
+        // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The agencies queued for the NIBRS re-check after a setting change (roadmap 1.15 PR 5a): the same filters by hand.

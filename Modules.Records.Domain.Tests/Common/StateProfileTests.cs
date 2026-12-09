@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Domain.Tests.Common;
 
@@ -118,5 +119,21 @@ public class StateProfileTests
         Assert.Equal("Article 39.14, Code of Criminal Procedure", StateProfile.Texas.DisclosureLaw(" "));
         Assert.Equal("Rule 16", StateProfile.FromConfigValue("NM").DisclosureLaw(" Rule 16 "));
         Assert.Null(StateProfile.FromConfigValue("NM").DisclosureLaw(null));
+    }
+
+    [Fact]
+    public void Texas_records_why_a_firearm_was_seized_and_the_pawnshop_flag_and_another_or_an_unknown_state_neither()
+    {
+        // Roadmap 1.11 PR 3a, D2: the intake fields PR 3b enforces and PR 5b hangs the Texas disposal rules on.
+        Assert.Equal(
+            [EvidenceSeizureBasis.WeaponOffense, EvidenceSeizureBasis.EmergencyDetention, EvidenceSeizureBasis.Other],
+            StateProfile.Texas.EvidenceSeizureBases);
+        Assert.True(StateProfile.Texas.RecordsEvidencePawnshopFlag);
+
+        foreach (var other in new[] { StateProfile.FromConfigValue("OK"), StateProfile.Unknown })
+        {
+            Assert.Empty(other.EvidenceSeizureBases);
+            Assert.False(other.RecordsEvidencePawnshopFlag);
+        }
     }
 }
