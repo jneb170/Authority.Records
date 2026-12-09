@@ -316,16 +316,20 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public void TheRoutes_AreInTheDocument()
+    public async Task TheRoutes_AreInTheDocument_ForAnySignedInUser()
     {
-        // The routes the React screens and the audit tooling call (roadmap 1.4 PR 6): OpenApiSnapshotTests keeps their shape.
-        var endpoints = host.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
-            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
-            .Select(e => e.RoutePattern.RawText)
-            .ToList();
-        Assert.Contains("/api/v1/audit/status", endpoints);
-        Assert.Contains("/api/v1/audit/verifications", endpoints);
-        Assert.Contains("/api/v1/audit/alerts/{id:guid}/acknowledgements", endpoints);
-        Assert.Contains("/api/v1/audit/settings", endpoints);
+        // As the other routes are: the permission is enforced on the call, not on the document (spec, "Reading the audit log").
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: Guid.NewGuid());
+        using var client = await host.SignedInAsync(officer);
+        var paths = (await (await client.GetAsync("/api/v1/openapi.json")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json))
+            .GetProperty("paths");
+
+        Assert.True(paths.GetProperty("/api/v1/audit/status").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/v1/audit/verifications").TryGetProperty("post", out _));
+        var acknowledge = paths.GetProperty("/api/v1/audit/alerts/{id}/acknowledgements").GetProperty("post");
+        Assert.True(acknowledge.GetProperty("responses").TryGetProperty("204", out _));
+        var settings = paths.GetProperty("/api/v1/audit/settings");
+        Assert.True(settings.TryGetProperty("get", out _));
+        Assert.True(settings.TryGetProperty("put", out _));
     }
 }

@@ -44,8 +44,9 @@ public static class AuditApiEndpoints
                 + "trimmed by retention, its open and acknowledged breaks. sharedLogs names each log the agency shares with others "
                 + "(its jurisdiction's change log, the system's change and access logs, the integrity records, the audit trail as a "
                 + "whole) and says only whether it is healthy. alerts lists the open alerts on the agency's own access log, newest "
-                + "first; acknowledgeable says the agency may acknowledge one (POST /audit/alerts/{id}/acknowledgements), and "
-                + "recordAltered that its record in the accounts database does not check out, so only Super may close it. A break's "
+                + "first; acknowledgeable says the alert is the agency's to acknowledge, which needs audit.manage (POST "
+                + "/audit/alerts/{id}/acknowledgements), and recordAltered that its record in the accounts database does not check "
+                + "out, so only Super may close it. A break's "
                 + "or an alert's detail, and who acknowledged a break and why, are null unless the caller holds audit.manage. "
                 + "healthy is false while any log shown has an open break or alert. Audited as an audit read.");
 
