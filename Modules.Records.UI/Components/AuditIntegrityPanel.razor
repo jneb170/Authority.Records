@@ -125,9 +125,10 @@
 
             <details class="audit-integrity-details">
                 <summary>Logs@(ManagesAudit && !IsSuperView ? " and audit settings" : string.Empty)</summary>
-                <div class="table-responsive mt-2">
+                @* Scrolls sideways on a phone: focusable, so the keyboard can scroll it (axe, scrollable-region-focusable). *@
+                <div class="table-responsive position-relative mt-2" tabindex="0" role="region" aria-labelledby="@($"{_uid}-logs-caption")">
                     <table class="table table-sm align-middle mb-2">
-                        <caption class="visually-hidden">The audit logs shown in full</caption>
+                        <caption id="@($"{_uid}-logs-caption")" class="visually-hidden">The audit logs shown in full</caption>
                         <thead>
                             <tr>
                                 <th scope="col">Log</th>
