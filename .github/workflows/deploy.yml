@@ -52,6 +52,7 @@ jobs:
       web: ${{ steps.diff.outputs.web }}
       deploy: ${{ steps.diff.outputs.deploy }}
       image: ${{ steps.diff.outputs.image }}
+      maps: ${{ steps.diff.outputs.maps }}
     steps:
       # Draft state comes from the PR as it is now, not from the event payload. A push followed within
       # a second or two by "ready for review" starts a `synchronize` and a `ready_for_review` run in the
@@ -167,6 +168,12 @@ jobs:
           echo "Changed files:"
           cat "$changed_file"
 
+          # A change to an area map or the core files digest runs the citation check (the Area maps job)
+          # even when the rest of the change is docs only; the Build job runs it itself when dotnet is set.
+          if grep -qE '^(Documents/area-maps/|Documents/core-files-digest\.md$)' "$changed_file"; then
+            echo "maps=true" >> "$GITHUB_OUTPUT"
+          fi
+
           # Non-runtime docs and assistant config. Note: Documents/charges.*.json and Documents/dps/**
           # are shipped into the app (Dockerfile / Modules.Records.UI.csproj) and are intentionally NOT excluded.
           DOCS_RE='^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
@@ -222,6 +229,23 @@ jobs:
             echo "No web/, Dockerfile or deploy.yml changes: skipping Front end."
             echo "web=false" >> "$GITHUB_OUTPUT"
           fi
+
+  # ─────────────────────────────────────────────
+  # Area maps only: a PR that edits Documents/area-maps/ or the core files digest and nothing the build
+  # needs (the Changes job skips the build for .md files) still gets the citation check. When the build
+  # runs, its own step does the same check.
+  # ─────────────────────────────────────────────
+  area-maps:
+    name: Area maps
+    needs: changes
+    if: ${{ needs.changes.outputs.maps == 'true' && needs.changes.outputs.dotnet == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the area maps and the core files digest
+        run: python3 scripts/check-area-maps.py
 
   # ─────────────────────────────────────────────
   # Job 1a – Restore (with NuGet audit), Release build, and fast unit tests
