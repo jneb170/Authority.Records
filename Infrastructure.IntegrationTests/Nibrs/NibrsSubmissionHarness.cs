@@ -47,6 +47,10 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
     /// <summary>Midday in the agency's zone (18:00 UTC is 12:00 or 13:00 in Chicago): the same date there and in UTC.</summary>
     protected static DateTime At(DateOnly day) => day.ToDateTime(new TimeOnly(18, 0), DateTimeKind.Utc);
 
+    /// <summary>The UTC instant of <paramref name="time"/> on <paramref name="day"/> in the agency's zone (the default, Chicago).</summary>
+    protected static DateTime AtLocal(DateOnly day, TimeOnly time) =>
+        TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(time, DateTimeKind.Unspecified), AgencyTimeZone.FromConfigValue(null));
+
     protected static string StartMonth(DateOnly day) => NibrsSettings.StartMonth(FirstOfMonth(day));
 
     private static DateOnly FirstOfMonth(DateOnly day) => new(day.Year, day.Month, 1);
@@ -174,11 +178,11 @@ public abstract class NibrsSubmissionHarness : MasterIndexHarness
         await using var db = CreateDb();
         var sequence = await db.NibrsSubmissions.IgnoreQueryFilters().CountAsync(s => s.AgencyId == agency) + 1;
         // PR 3's note: the 0088 form when the setting is Yes or a submission already binds the agency to it.
-        var cargoTheft = (await AgencyNibrsSettings.GetAsync(db, agency, CancellationToken.None)).ReportsCargoTheft
-                         || await NibrsSubmissionFacts.CargoTheftLockedAsync(db, agency, CancellationToken.None);
+        var settings = await AgencyNibrsSettings.GetAsync(db, agency, CancellationToken.None);
+        var cargoTheft = settings.ReportsCargoTheft || await NibrsSubmissionFacts.CargoTheftLockedAsync(db, agency, CancellationToken.None);
         var submission = new NibrsSubmissionFactory().Prepare(
             JurisdictionId, agency, reporting.Year, reporting.Month, sequence, format, ori, cargoTheft, zeroReport,
-            DateOnly.FromDateTime(DateTime.UtcNow), UserA);
+            settings.Today(DateTime.UtcNow), UserA);
         db.NibrsSubmissions.Add(submission);
         await db.SaveChangesAsync();
         return submission.Id;

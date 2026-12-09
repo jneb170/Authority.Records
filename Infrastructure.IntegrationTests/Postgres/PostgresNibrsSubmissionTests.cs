@@ -32,6 +32,13 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
     private static readonly TimeSpan VolumeBudget = TimeSpan.FromMinutes(5);
 
     private const int VolumeIncidents = 5_000;
+    private const int VolumeArrests = 5_000;
+
+    /// <summary>
+    /// The window classification the due counts run on a request (D3 (b)): reads and groups, builds no report. Its budget is
+    /// a request's, not the worker's.
+    /// </summary>
+    private static readonly TimeSpan ClassifyBudget = TimeSpan.FromSeconds(30);
     private const string Ori = "TX0000000";
 
     private static readonly DateOnly Month = FirstOfMonth(DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-2));
@@ -135,6 +142,46 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
             await db.SaveChangesAsync();
         }
 
+        // And the arrests D3 (b)'s window classifies, which the due counts classify too on each request: a person's arrests
+        // spread over the month, none with a charge, so none is a report but every one is read and grouped.
+        var people = new List<Guid>();
+        await using (var db = Database.CreateAppContext())
+        {
+            for (var p = 0; p < VolumeArrests / 5; p++)
+            {
+                var name = new Name(Database.TenantId, Database.AgencyId, NameTypes.Person, $"VOLUME{p:D5}", "PAT", null, null, null,
+                    new DateTime(1980, 1, 1), null, null, null, null, null, null, null, null, null, null, null, true, null);
+                db.Names.Add(name);
+                people.Add(name.Id);
+            }
+            await db.SaveChangesAsync();
+        }
+        for (var batch = 0; batch < VolumeArrests / 500; batch++)
+        {
+            await using var db = Database.CreateAppContext();
+            for (var i = 0; i < 500; i++)
+            {
+                var n = batch * 500 + i;
+                var arrest = new Arrest(Database.TenantId, Database.AgencyId, people[n % people.Count],
+                    Month.AddDays(n % 28).ToDateTime(new TimeOnly(10, 0)), $"AR-V{n:D6}", null, AgencyTimeZone.FromConfigValue(null));
+                arrest.Open(new UserModificationContext(_user), new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
+                db.Arrests.Add(arrest);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Database.CreateAppContext())
+        {
+            var settings = await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, Database.AgencyId, CancellationToken.None);
+            var classify = Stopwatch.StartNew();
+            var set = await Modules.Records.Application.Nibrs.Arrestees.NibrsArresteeLoader.ForWindowAsync(
+                db, Database.TenantId, new DateOnly(Month.Year - 1, 1, 1), Month.AddMonths(1).AddDays(-1), settings, CancellationToken.None);
+            classify.Stop();
+            _output.WriteLine($"{VolumeArrests} arrests classified over D3 (b)'s window in {classify.Elapsed.TotalSeconds:F1} s ({set.Apprehensions.Count} apprehensions).");
+            Assert.Equal(VolumeArrests, set.Apprehensions.Sum(a => a.Apprehension.Records.Count));
+            Assert.True(classify.Elapsed < ClassifyBudget, $"Classifying {VolumeArrests} arrests took {classify.Elapsed}, over the budget of {ClassifyBudget}.");
+        }
+
         var watch = Stopwatch.StartNew();
         var submission = await PrepareAsync(sequence: 1);
         watch.Stop();
@@ -203,7 +250,7 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         await using var db = Database.CreateAppContext();
         var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
         var current = await NibrsReportSources.ForIncidentAsync(db, incident, CancellationToken.None);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = await AgencyTodayAsync(db);
         db.NibrsReportStates.Add(new NibrsReportStateFactory().Accept(
             Database.TenantId, Database.AgencyId, NibrsReportSourceKind.Incident, incidentId, incident.RecordNumber, current.Report!,
             current.Fingerprint!, today.AddDays(-1), null, today, _user, DateTime.UtcNow));
@@ -217,7 +264,7 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         {
             var submission = new NibrsSubmissionFactory().Prepare(
                 Database.TenantId, Database.AgencyId, Month.Year, Month.Month, sequence, NibrsSubmissionFormat.TexasDpsFlatFile, Ori,
-                reportsCargoTheft: false, zeroReportRequested: false, DateOnly.FromDateTime(DateTime.UtcNow), _user);
+                reportsCargoTheft: false, zeroReportRequested: false, await AgencyTodayAsync(db), _user);
             db.NibrsSubmissions.Add(submission);
             await db.SaveChangesAsync();
             id = submission.Id;
@@ -233,6 +280,10 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         await using (var db = Database.CreateAppContext())
             return await db.NibrsSubmissions.AsNoTracking().SingleAsync(s => s.Id == id);
     }
+
+    /// <summary>The agency's date now, not the UTC date: for some hours after UTC midnight the agency is on the day before.</summary>
+    private async Task<DateOnly> AgencyTodayAsync(Modules.Records.Application.Abstractions.IApplicationDbContext db) =>
+        (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, Database.AgencyId, CancellationToken.None)).Today(DateTime.UtcNow);
 
     private async Task DiscardAsync(Guid id)
     {

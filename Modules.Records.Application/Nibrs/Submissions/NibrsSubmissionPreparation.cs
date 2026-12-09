@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Application.Incidents.Review;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Common;
@@ -101,10 +102,17 @@ public static class NibrsSubmissionPreparation
         // 1. D19: the recent accepted reports, re-evaluated and saved, so the stored statuses read below are current.
         var recent = await NibrsDueReports.Recent(db, jurisdictionId, agencyId, window.RecentFrom)
             .OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(cancellationToken);
-        await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, agencyId, recent, logger, cancellationToken);
+        var (_, recheckFailed) = await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, agencyId, recent, logger, cancellationToken);
+        if (recheckFailed > 0)
+        {
+            // Each is logged by its ids; its stored status is left as it was, so it is taken as that status says.
+            logger.LogWarning("NIBRS submission {SubmissionId}: {Count} recent accepted reports could not be re-evaluated (D19).",
+                submissionId, recheckFailed);
+        }
 
         // 2. What is due (D3), leaving out what awaits an outcome at the state (D16).
-        var run = new Run(db, jurisdictionId, requested, settings, window, today, logger);
+        var review = await IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
+        var run = new Run(db, jurisdictionId, requested, settings, window, today, review.ApprovalRequired, logger);
         await run.FindDueAsync(inputs, cancellationToken);
 
         // 3. Each report built, checked and held or not.
@@ -202,7 +210,7 @@ public static class NibrsSubmissionPreparation
 
     private sealed class Run(
         IApplicationDbContext db, Guid jurisdictionId, Requested requested, NibrsSubmissionSettings settings, NibrsDueWindow window,
-        DateOnly today, ILogger logger)
+        DateOnly today, bool approvalRequired, ILogger logger)
     {
         private readonly Guid _agencyId = requested.AgencyId;
         private readonly List<Candidate> _candidates = [];
@@ -345,7 +353,7 @@ public static class NibrsSubmissionPreparation
                 .Select(r => new NibrsContributingRecord(NibrsReportSources.FromArrestKind(r.Kind), r.Id))
                 .Distinct()
                 .ToList();
-            return new BuiltReport(current, errors, contributing, AwaitsApproval: AwaitsApproval(incident.ReviewStatus));
+            return new BuiltReport(current, errors, contributing, AwaitsApproval: AwaitsApproval(incident));
         }
 
         private async Task<BuiltReport> BuildGroupBAsync(Candidate candidate, CancellationToken cancellationToken)
@@ -370,9 +378,16 @@ public static class NibrsSubmissionPreparation
             return new BuiltReport(current, errors, contributing, AwaitsApproval: false);
         }
 
-        /// <summary>D5: a report whose incident waits for a supervisor (review Pending, Returned, Reopened or Amended, 1.1).</summary>
-        private static bool AwaitsApproval(string reviewStatus) =>
-            reviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned or ReviewStatuses.Reopened or ReviewStatuses.Amended;
+        /// <summary>
+        /// D5: a report whose incident waits for a supervisor (1.1), as the incident's own close rule reads it
+        /// (<see cref="Incident.CloseNeedsApproval"/>): a review pending, whatever the policy; Returned, Reopened or Amended
+        /// only while the agency requires approval of incidents, since once it no longer does nobody approves them and they
+        /// close as they are. A voided incident is never reviewed again, so its delete is not held for one.
+        /// </summary>
+        private bool AwaitsApproval(Incident incident) =>
+            incident.Status != RecordStatus.Voided
+            && (incident.ReviewStatus == ReviewStatuses.Pending
+                || (approvalRequired && incident.ReviewStatus is ReviewStatuses.Returned or ReviewStatuses.Reopened or ReviewStatuses.Amended));
 
         /// <summary>What the submission does with one built report, and what holds it (D3 to D5, D21).</summary>
         private void Decide(Candidate candidate, BuiltReport built)
@@ -420,8 +435,9 @@ public static class NibrsSubmissionPreparation
                     candidate.Reasons.Add(NibrsHoldReasons.RejectedUnchanged);
             }
 
-            // D5: errors hold a report (never a delete, which carries only keys) when the agency says so.
-            if (candidate.Action != NibrsSubmissionAction.Delete && built.Errors.Count > 0 && settings.HoldsReportsWithErrors)
+            // D5: errors hold a report when the agency says so. A delete has none (its record is no longer that report, so the
+            // check has nothing to run on), and is never held for them: it carries only the accepted keys.
+            if (built.Errors.Count > 0 && settings.HoldsReportsWithErrors)
             {
                 candidate.Reasons.Add(NibrsHoldReasons.CheckErrors(built.Errors.Count));
                 candidate.Rules.AddRange(built.Errors.Select(e => e.ErrorNumber).Where(n => n.Length > 0));
@@ -515,6 +531,12 @@ public static class NibrsSubmissionPreparation
             }
 
             _zeroReport = file.ZeroReport is { IsWritten: true } zero ? zero : null;
+            if (zeroReport && _zeroReport is null)
+            {
+                // The writer's own refusal (its check over the file's entries), after the preparation's found none.
+                logger.LogInformation("NIBRS submission {SubmissionId}: the writer refused the zero report. {Reasons}", submissionId,
+                    string.Join(" ", file.ZeroReport?.Result.Refusals.Select(r => r.Reason) ?? []));
+            }
             return file;
         }
 
@@ -522,8 +544,10 @@ public static class NibrsSubmissionPreparation
 
         /// <summary>
         /// D20 over the month's own reports, held or not (a held report is still due, so the month is not empty): one dated in
-        /// M (028, 029), one recovering property in M (DE 17), or one that could not be built, whose date is unknown. A
-        /// delete does not count.
+        /// M (028, 029), one recovering property in M (DE 17), or one that could not be built, whose date is unknown. A delete
+        /// does not count here, as the writer counts none; but until the state deletes the report it still holds it, so
+        /// <see cref="NibrsDueReports.ZeroReportConflictAtStateAsync"/> refuses the zero report beside a delete of a report
+        /// accepted with a date in M (D20's "ever accepted": a zero report and that delete do not go in one file).
         /// </summary>
         private string? ZeroReportConflictHere()
         {

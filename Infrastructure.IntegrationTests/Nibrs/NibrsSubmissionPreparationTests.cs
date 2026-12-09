@@ -410,6 +410,11 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
         await RobberyAsync(At(Day(3)), "26-U0001");                                    // new, in the month
+        var sensitive = await RobberyAsync(At(Day(4)), "26-U0005");                    // new, restricted Sensitive
+        ActWith(new HashSet<string> { Permissions.IncidentRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new Modules.Records.Application.Restrictions.RestrictRecordCommand(
+            RestrictableRecordTypes.Incident, sensitive, Modules.Records.Application.Restrictions.RestrictionCategories.Sensitive, "Informant."));
+        ActWith(null);
         await RobberyAsync(At(Month.AddMonths(-3).AddDays(2)), "26-U0002");            // before the start month
         await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-3001"); // a new Group B report
         var changed = await RobberyAsync(At(Day(5)), "26-U0003");
@@ -421,18 +426,160 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
 
         var counts = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
         Assert.Equal(StartMonth(Month.AddMonths(-1)), counts.StartMonth);
-        Assert.Equal((1, 1, 1, 1, 1), (counts.NewGroupA, counts.NewGroupB, counts.Changed, counts.DeletionNeeded, counts.BeforeStartMonth));
+        Assert.Equal((2, 1, 1, 1, 1), (counts.NewGroupA, counts.NewGroupB, counts.Changed, counts.DeletionNeeded, counts.BeforeStartMonth));
 
-        // A reader who may not read arrests is told of no Group B report, as the work queue tells them of none.
+        // A reader who may not read arrests is told of no Group B report, as the work queue tells them of none, and one who
+        // does not qualify for Sensitive records is not told of the restricted robbery.
+        // Another user: the robberies' author keeps a grant to them.
+        ActAs(Guid.NewGuid(), AgencyA);
         ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead, Permissions.CitationRead });
         var narrower = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
         Assert.Equal((1, 0, 1, 1, 1), (narrower.NewGroupA, narrower.NewGroupB, narrower.Changed, narrower.DeletionNeeded, narrower.BeforeStartMonth));
         ActWith(null);
+        ActAs(UserA, AgencyA);
 
         // A report awaiting its outcome at the state is not due (D16).
         var submission = await PrepareAsync();
         await RecordSentAsync(submission.Id);
         var afterSending = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
         Assert.Equal((0, 0, 0, 0, 1), (afterSending.NewGroupA, afterSending.NewGroupB, afterSending.Changed, afterSending.DeletionNeeded, afterSending.BeforeStartMonth));
+    }
+
+    [Fact]
+    public async Task The_month_and_the_start_month_are_the_agencys_days_not_utcs()
+    {
+        await SetUpAgencyAsync(startMonth: Month);
+        // Late on the month's last day in Chicago is the next day in UTC; early on the first day of the next month is too.
+        var lastEvening = await RobberyAsync(AtLocal(MonthEnd, new TimeOnly(23, 30)), "26-T0001");
+        var nextMorning = await RobberyAsync(AtLocal(MonthEnd.AddDays(1), new TimeOnly(0, 30)), "26-T0002");
+        // The evening before the start month is before it; that month's first morning is in it.
+        var beforeStart = await RobberyAsync(AtLocal(Month.AddDays(-1), new TimeOnly(23, 30)), "26-T0003");
+        var firstMorning = await RobberyAsync(AtLocal(Month, new TimeOnly(0, 30)), "26-T0004");
+        // DE 42 is the arrest's own local date, as entered.
+        var lateArrest = await DisorderlyConductArrestAsync(MonthEnd.ToDateTime(new TimeOnly(23, 30)), "AR-26-4001");
+        var earlyArrest = await DisorderlyConductArrestAsync(MonthEnd.AddDays(1).ToDateTime(new TimeOnly(0, 30)), "AR-26-4002",
+            await CreateNameAsync("Lund", "Eva", new DateTime(1979, 2, 2)));
+
+        var counts = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal((2, 1, 1), (counts.NewGroupA, counts.NewGroupB, counts.BeforeStartMonth));
+
+        var submission = await PrepareAsync();
+        Assert.True(Carries(submission, lastEvening));
+        Assert.True(Carries(submission, firstMorning));
+        Assert.True(Carries(submission, lateArrest));
+        Assert.False(Carries(submission, nextMorning));
+        Assert.False(Carries(submission, beforeStart));
+        Assert.False(Carries(submission, earlyArrest));
+    }
+
+    [Fact]
+    public async Task Approval_holds_a_report_while_the_agency_requires_it_and_never_a_voided_incidents_delete()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var returned = await RobberyAsync(At(Day(3)), "26-J0001");
+        var pending = await RobberyAsync(At(Day(4)), "26-J0002");
+        var voided = await RobberyAsync(At(Day(5)), "26-J0003");
+        await AcceptIncidentAsync(voided);
+        await Send(new VoidIncidentCommand(voided, "Entered twice."));
+        await SetReviewStatusAsync(returned, ReviewStatuses.Returned);
+        await SetReviewStatusAsync(pending, ReviewStatuses.Pending);
+        await SetReviewStatusAsync(voided, ReviewStatuses.Reopened);
+
+        // The harness's agency requires no approval: a returned report is no longer waiting for anyone; a pending review is.
+        var free = await PrepareAsync();
+        Assert.False(ItemOf(free, returned).Held, ItemOf(free, returned).HoldReasons);
+        Assert.Equal(NibrsHoldReasons.AwaitsApproval, ItemOf(free, pending).HoldReasons);
+        Assert.False(ItemOf(free, voided).Held, ItemOf(free, voided).HoldReasons);
+        Assert.Equal(NibrsSubmissionAction.Delete, ItemOf(free, voided).Action);
+        await DiscardAsync(free.Id);
+
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Incident);
+        var required = await PrepareAsync();
+        Assert.Equal(NibrsHoldReasons.AwaitsApproval, ItemOf(required, returned).HoldReasons);
+        Assert.Equal(NibrsHoldReasons.AwaitsApproval, ItemOf(required, pending).HoldReasons);
+        Assert.False(ItemOf(required, voided).Held, ItemOf(required, voided).HoldReasons); // nobody reviews a voided record
+    }
+
+    [Fact]
+    public async Task A_report_that_cannot_be_built_is_held_and_one_the_state_holds_unread_or_as_a_standalone_segment_9_is_not_guessed()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var broken = await RobberyAsync(At(Day(6)), "26-K0001");
+        var unreadable = await RobberyAsync(At(Day(7)), "26-K0002");
+        var standalone = await RobberyAsync(At(Day(8)), "26-K0003");
+        foreach (var id in new[] { broken, unreadable, standalone })
+            await AcceptIncidentAsync(id);
+
+        await using (var db = CreateDb())
+        {
+            // A time no date can hold once its offset is added: the build throws. Marked changed by hand, as no event moved it.
+            var incident = await db.Incidents.SingleAsync(i => i.Id == broken);
+            db.Entry(incident).Property(nameof(Incident.OccurredOn)).CurrentValue = DateTime.MaxValue.AddMinutes(-30);
+            db.Entry(incident).Property(nameof(Incident.OccurredOnOffsetMinutes)).CurrentValue = (short)600;
+            var row = await db.NibrsReportStates.SingleAsync(s => s.SourceId == broken);
+            db.Entry(row).Property(nameof(NibrsReportState.Status)).CurrentValue = NibrsReportStatus.ChangedSinceAcceptance;
+
+            // A copy the state holds with no projection, voided since: a Texas Group A delete can't say what the state holds.
+            var noProjection = await db.NibrsReportStates.SingleAsync(s => s.SourceId == unreadable);
+            db.Entry(noProjection).Property(nameof(NibrsReportState.AcceptedProjection)).CurrentValue = "";
+
+            // Accepted as a standalone Texas Segment 9 (no Level 1 to delete, D12).
+            var asSegment9 = await db.NibrsReportStates.SingleAsync(s => s.SourceId == standalone);
+            var accepted = (NibrsIncidentReport)NibrsReportJson.TryRead(asSegment9.AcceptedProjection)!;
+            db.Entry(asSegment9).Property(nameof(NibrsReportState.AcceptedProjection)).CurrentValue = NibrsReportJson.Serialize(accepted with
+            {
+                Offenses = [],
+                TexasSexualAssault = [new TexasSexualAssaultSegment(1, 1, ["02"], null, null, null)],
+            });
+            await db.SaveChangesAsync();
+        }
+        await Send(new VoidIncidentCommand(unreadable, "Entered twice."));
+        await SetVictimAgeAsync(standalone, "41");
+
+        var submission = await PrepareAsync(zeroReport: true);
+
+        var notBuilt = ItemOf(submission, broken);
+        Assert.Equal(NibrsSubmissionAction.Replace, notBuilt.Action);
+        Assert.Equal(NibrsHoldReasons.NotBuilt, notBuilt.HoldReasons);
+        Assert.Equal(NibrsHoldReasons.AcceptedUnreadable, ItemOf(submission, unreadable).HoldReasons);
+        Assert.Equal(NibrsSubmissionAction.Delete, ItemOf(submission, unreadable).Action);
+        Assert.Contains("key the change in DPS's portal", ItemOf(submission, standalone).HoldReasons);
+        Assert.Null(ItemOf(submission, standalone).DeleteLine);
+        // The unbuilt report's date is unknown, so the month is not known to be empty.
+        Assert.DoesNotContain(submission.Items, i => i.Action == NibrsSubmissionAction.ZeroReport);
+    }
+
+    [Fact]
+    public async Task A_zero_report_is_refused_beside_a_report_awaiting_its_outcome_or_a_group_b_report_the_state_holds()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(9)), "26-I0001");
+        var arrest = await DisorderlyConductArrestAsync(Day(9).ToDateTime(new TimeOnly(10, 0)), "AR-26-5001");
+        var sent = await PrepareAsync();
+        Assert.All(sent.Items, i => Assert.False(i.Held, i.HoldReasons));
+        await RecordSentAsync(sent.Id);
+
+        // Both at the state with no answer (D16, a Group B report too): nothing is due, but the month is not empty.
+        var waiting = await PrepareAsync(zeroReport: true);
+        Assert.False(Carries(waiting, robbery));
+        Assert.False(Carries(waiting, arrest));
+        Assert.Empty(waiting.Items);
+        await DiscardAsync(waiting.Id);
+
+        // The state accepted the arrest only: a Group B report dated in the month (029).
+        await RecordOutcomeAsync(sent.Id, robbery, NibrsSubmissionOutcome.Rejected);
+        await RecordOutcomeAsync(sent.Id, arrest, NibrsSubmissionOutcome.Rejected);
+        await AcceptArrestAsync(arrest);
+        await DiscardAsync((await PrepareAsync()).Id); // nothing new: the robbery is listed, rejected and unchanged
+        Assert.Equal(ZeroReportRefusals.ArrestInMonth,
+            await NibrsDueReports.ZeroReportConflictAtStateAsync(CreateDb(), JurisdictionId, AgencyA, Month, MonthEnd, CancellationToken.None));
+    }
+
+    private async Task SetReviewStatusAsync(Guid incidentId, string status)
+    {
+        await using var db = CreateDb();
+        var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+        db.Entry(incident).Property(nameof(Incident.ReviewStatus)).CurrentValue = status;
+        await db.SaveChangesAsync();
     }
 }

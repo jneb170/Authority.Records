@@ -20,7 +20,9 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// report the check holds, or one rejected and unchanged, which the preparation lists rather than takes, is counted). Like
 /// the work queue, it counts only reports whose source record the caller's <c>nibrs.report</c> scope reaches and the caller
 /// may read; a Group B report is classified as the agency's, from every record its apprehension holds, then counted for the
-/// caller by its primary record.
+/// caller by its primary record. A date is read in the agency's days, from the incident's UTC instant: an incident recorded
+/// in another zone near midnight can count in the next or previous month, where the preparation reads its own DE 3. A report
+/// the state deleted is not counted: the preparation lists it for the clerk to add rather than taking it.
 /// </summary>
 [ScopeCheckedInHandler("Counts only the reports whose source record the user's nibrs.report scope covers, as the work queue lists them.")]
 [RequiresPermission(Permissions.NibrsReport)]
@@ -29,7 +31,7 @@ public sealed record GetNibrsDueCountsQuery(int Year, int Month) : IRequest<Nibr
 
 /// <summary>The counts for one month.</summary>
 /// <param name="StartMonth">The agency's first NIBRS month (YYYY-MM); null when it is not set, and then nothing new is counted (preparing is refused until it is set).</param>
-/// <param name="NewGroupA">Incidents reportable now, never accepted (or deleted at the state), dated from the start month to the month's last day, not awaiting an outcome at the state.</param>
+/// <param name="NewGroupA">Incidents reportable now, never accepted, dated from the start month to the month's last day, not awaiting an outcome at the state.</param>
 /// <param name="NewGroupB">Group B reports likewise, dated also no earlier than the previous calendar year's first day (D3 (b)).</param>
 /// <param name="Changed">Accepted reports whose record changed since (a replacement), not awaiting an outcome.</param>
 /// <param name="DeletionNeeded">Accepted reports the state must delete, not awaiting an outcome.</param>
@@ -85,7 +87,7 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
         var zone = settings.Nibrs.TimeZone;
 
         IQueryable<Incident> Incidents() => NibrsDueReports.ReportableIncidents(db, jurisdictionId, agencyId, settings.State)
-            .NotHeldByState(db, agencyId, deletedAtStateToo: true)
+            .NotHeldByState(db, agencyId, deletedAtStateToo: false)
             .NotAwaitingOutcome(db, agencyId)
             .WhereVisibleTo(access)
             .WhereInScope(access, scope, RestrictableRecordTypes.Incident, i => i.Id);
@@ -122,8 +124,8 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
                 .ToList();
             var ids = primaries.Select(p => p.Id).ToList();
             excluded = (await db.NibrsReportStates.AsNoTracking()
-                    .Where(s => s.AgencyId == agencyId && s.SourceKind != NibrsReportSourceKind.Incident && s.Status != NibrsReportStatus.Deleted
-                                && ids.Contains(s.SourceId))
+                    // Any report row: one the state holds is not new, and one it deleted is listed, not taken.
+                    .Where(s => s.AgencyId == agencyId && s.SourceKind != NibrsReportSourceKind.Incident && ids.Contains(s.SourceId))
                     .Select(s => new { s.SourceKind, s.SourceId })
                     .ToListAsync(cancellationToken))
                 .Select(s => (s.SourceKind, s.SourceId))
