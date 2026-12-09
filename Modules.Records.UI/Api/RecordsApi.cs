@@ -140,16 +140,19 @@ public static class RecordsApi
         : address.ToString();
 
     /// <summary>
-    /// For API requests the tenant and the user come from the authenticated principal alone (its agency and
-    /// jurisdiction claims): <see cref="HttpTenantProvider"/> and <see cref="HttpCurrentUserContext"/>. Nothing in a
-    /// header, the query string or the body can choose them. Everything else (pages, the Blazor circuit) keeps the
-    /// Blazor-aware providers, which follow the agency the user picked in the header.
+    /// For API requests the tenant and the user come from the signed-in session alone: <see cref="HttpTenantProvider"/> and
+    /// <see cref="HttpCurrentUserContext"/>, which read the jurisdiction claim and the agency the session works in
+    /// (<see cref="ActiveAgencyFeature"/>, classic B0, D4), resolved by <c>SessionStateMiddleware</c> from the server's
+    /// record of the session and checked against the account's agencies on every request. Nothing in a header, the query
+    /// string or the body can choose them. Everything else (pages, the Blazor circuit) keeps the Blazor-aware providers,
+    /// which follow the agency the user picked in the classic header.
     /// </summary>
     /// <remarks>
     /// The choice is made when a request's scope first asks for the service. A circuit's scope is created by the
     /// <c>/_blazor</c> connection, never by an API request, so a circuit never gets the API providers. A user who
-    /// belongs to several agencies acts in their primary agency through the API; choosing another is later work and
-    /// must come from the credential, not the request.
+    /// belongs to several agencies chooses one for the session with <c>PUT /api/v1/auth/active-agency</c>; a page states
+    /// the agency it was loaded for in <c>X-Active-Agency</c> (<see cref="ApiActiveAgencyFilter"/>), which can only cause
+    /// a refusal.
     /// </remarks>
     private static void AddPrincipalOnlyTenancy(IServiceCollection services)
     {
@@ -211,6 +214,8 @@ public static class RecordsApi
     {
         var api = endpoints.MapGroup(ApiRoutes.V1)
             .RequireAuthorization()
+            // In this order (classic B0, D13): a page loaded for another agency is refused as such, never as a stale token.
+            .AddEndpointFilter<ApiActiveAgencyFilter>()
             .AddEndpointFilter<ApiAntiforgeryFilter>();
 
         api.MapAuthApi();

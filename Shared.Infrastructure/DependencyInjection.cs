@@ -377,6 +377,8 @@ public static class DependencyInjection
         services.TryAddSingleton<ISessionStore, SessionStore>();
         services.TryAddSingleton<ISessionLimits, DefaultSessionLimits>();
         services.AddScoped<SessionValidator>();
+        // Classic B0 (D4 to D8): the agency each signed-in request works in, and the one way to change it.
+        services.AddScoped<ActiveAgencySwitcher>();
         // Antiforgery tokens are bound to the session, not only the user (D22).
         services.Replace(ServiceDescriptor.Singleton<
             Microsoft.AspNetCore.Antiforgery.IAntiforgeryAdditionalDataProvider, SessionAntiforgeryData>());

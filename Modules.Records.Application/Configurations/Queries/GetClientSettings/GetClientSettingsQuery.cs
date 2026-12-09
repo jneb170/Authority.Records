@@ -24,7 +24,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetClientSettings;
 [Audited(AuditKind.Reference)]
 public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 
-/// <param name="AgencyId">The agency the caller acts in (their primary agency through the API).</param>
+/// <param name="AgencyId">The agency the caller acts in (through the API, the one their session works in: classic B0).</param>
 /// <param name="AgencyName">That agency's name, or null when it cannot be read.</param>
 /// <param name="TimeZoneId">The agency's IANA time zone, such as <c>America/Chicago</c>.</param>
 /// <param name="State">The two-letter code of the state whose law the agency works under; empty when unknown.</param>

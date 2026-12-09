@@ -66,6 +66,8 @@ public sealed class MfaEnforcementMiddlewareTests
     [InlineData("GET", "/api/v1/incidents")]
     [InlineData("GET", "/api/v1/auth/me")]
     [InlineData("POST", "/api/v1/incidents")]
+    // Choosing the session's agency (classic B0, D6) needs the second factor, as every other signed-in route does.
+    [InlineData("PUT", "/api/v1/auth/active-agency")]
     public async Task PasswordOnlySession_ApiRequest_IsForbiddenWithProblem_NeverRedirected(string method, string path)
     {
         var (context, reachedNext) = await RunAsync(PasswordOnly("officer@example.test"), method, path);

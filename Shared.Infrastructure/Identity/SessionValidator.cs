@@ -27,31 +27,39 @@ public sealed class SessionValidator(
     ILogger<SessionValidator> logger)
 {
     /// <summary>True while <paramref name="principal"/>'s session is open. <paramref name="step"/> names the check in a row it writes.</summary>
-    public async Task<bool> IsOpenAsync(ClaimsPrincipal principal, string step, CancellationToken cancellationToken = default)
+    public async Task<bool> IsOpenAsync(ClaimsPrincipal principal, string step, CancellationToken cancellationToken = default) =>
+        await OpenSessionAsync(principal, step, cancellationToken) is not null;
+
+    /// <summary>
+    /// <paramref name="principal"/>'s session as this check read it, while it is open; null otherwise, as
+    /// <see cref="IsOpenAsync"/> answers false. The caller works out the request's agency from it (classic B0, D4) without
+    /// reading it again.
+    /// </summary>
+    public async Task<SessionState?> OpenSessionAsync(ClaimsPrincipal principal, string step, CancellationToken cancellationToken = default)
     {
         if (principal.Identity?.IsAuthenticated != true)
-            return false;
+            return null;
 
         var sessionId = principal.FindFirstValue(AuditClaims.SessionId);
         if (sessionId is null)
         {
             await RefusedUnknownAsync(principal, step, "it has no session id, so the server holds no record of it");
-            return false;
+            return null;
         }
 
         var session = await sessions.FindAsync(sessionId, cancellationToken);
         if (session is null || !string.Equals(session.UserId, principal.FindFirstValue(ClaimTypes.NameIdentifier), StringComparison.Ordinal))
         {
             await RefusedUnknownAsync(principal, step, "the server holds no record of it");
-            return false;
+            return null;
         }
 
         if (session.Ended)
-            return false;
+            return null;
 
         var limit = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
         if (time.GetUtcNow().UtcDateTime < session.SignedInUtc + limit)
-            return true;
+            return session;
 
         // Not the request's token: a client that goes away does not leave the session ended without its row.
         if (await sessions.EndAsync(sessionId, SessionEndReasons.Expired, CancellationToken.None))
@@ -59,7 +67,7 @@ public sealed class SessionValidator(
             await audit.RecordAsync(AuthenticationActions.SessionExpired, step, principal,
                 $"Session ended by the server: it reached its limit of {limit.TotalHours:0} hours after sign-in.");
         }
-        return false;
+        return null;
     }
 
     /// <summary>

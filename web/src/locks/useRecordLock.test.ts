@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { ApiProblem } from '../api/problems';
+import { sessionEvents } from '../auth/sessionEvents';
 import { lockEvents } from './lockEvents';
 import { useRecordLock, type LockRoutes } from './useRecordLock';
 
@@ -163,6 +164,26 @@ describe('useRecordLock', () => {
       '/api/v1/things/1/lock',
       expect.objectContaining({ method: 'DELETE', keepalive: true }),
     );
+  });
+
+  it("states the page's agency on the release it sends when the tab closes (classic B0, D12)", async () => {
+    sessionEvents.setUser(undefined);
+    sessionEvents.setUser('user-1', 'agency-a');
+    try {
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, routes()));
+      await act(() => result.current.startEditing());
+      window.dispatchEvent(new Event('pagehide'));
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/things/1/lock',
+        expect.objectContaining({
+          method: 'DELETE',
+          keepalive: true,
+          headers: expect.objectContaining({ 'X-Active-Agency': 'agency-a' }),
+        }),
+      );
+    } finally {
+      sessionEvents.setUser(undefined);
+    }
   });
 
   it('sends one release when Release is pressed and the screen is left before it answers', async () => {

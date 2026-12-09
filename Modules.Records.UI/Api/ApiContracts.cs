@@ -55,10 +55,22 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 public sealed record SignInOptionsResponse(bool DemoSignIn);
 
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
+/// <param name="AgencyId">
+/// The agency the session works in now (classic B0, D4): the one every request of the session reads and writes in, and the
+/// one a page sends back in <c>X-Active-Agency</c>. Null when the session works in no agency: a Super user's, or an
+/// account none of whose agencies is active and in its jurisdiction now.
+/// </param>
+/// <param name="Permissions">What the user may do in <paramref name="AgencyId"/>, by that agency's version of their roles.</param>
 /// <param name="SwitchedOffModules">
 /// The agency's modules it does not use (roadmap 1.3), so a screen can say "Arrests is switched off for this agency"
 /// rather than that the user's role lacks it. A module limited to units the user is not in is not listed: it is not
 /// switched off, and the user simply cannot read it.
+/// </param>
+/// <param name="AgencyName">The name of <paramref name="AgencyId"/>; null when the session works in no agency.</param>
+/// <param name="HomeAgencyId">The account's own agency; null for a Super user or a jurisdiction administrator.</param>
+/// <param name="Agencies">
+/// The agencies the session may switch to (<c>PUT /api/v1/auth/active-agency</c>), the active one included: those the
+/// account belongs to that are active and in its jurisdiction. Empty for a Super user.
 /// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
@@ -69,7 +81,16 @@ public sealed record CurrentUserResponse(
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
     bool IsDemoUser,
-    IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules);
+    IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules,
+    string? AgencyName,
+    Guid? HomeAgencyId,
+    IReadOnlyList<AgencyChoiceResponse> Agencies);
+
+/// <summary>An agency the session may work in: its id, name and code, and whether it is the account's own.</summary>
+public sealed record AgencyChoiceResponse(Guid Id, string Name, string Code, bool IsHome);
+
+/// <summary>The agency to move the session to (classic B0, D6): one of <see cref="CurrentUserResponse.Agencies"/>.</summary>
+public sealed record ActiveAgencyRequest(Guid AgencyId);
 
 /// <summary>A module the agency does not use: its key and name, and the module it needs that is off, when that is why.</summary>
 public sealed record SwitchedOffModuleResponse(string Key, string Name, string? DependsOn, string? DependsOnName);
