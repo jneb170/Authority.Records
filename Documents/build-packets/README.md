@@ -112,8 +112,8 @@ No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
-- **Next in a started item:** 1.15 PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
-  1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
+- **Next in a started item:** 1.15 PR 5a, 1.5 PR 4, PR 5, PR 6a, PR 7a and PR 8 (1.5 PR 3a
+  waits for classic B0a, see "Order between items"), 1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
@@ -121,8 +121,9 @@ No unbuilt dependency at `b3c335b`:
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
-- **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
-  its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
+- **Classic retirement:** classic B0a (the active agency on the session); its owner questions are answered
+  (`Documents/rulings/process.md`, 9 December, about 19:29 UTC), and classic A0, the deploy check, is built. A1 and
+  A2 wait for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
@@ -138,6 +139,14 @@ No unbuilt dependency at `b3c335b`:
 - **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
   after the other, roles and units before the first administrator.
+- **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
+  `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). Recommended order: classic
+  B0a (B0a1 is #652, then B0a2);
+  then classic B0b beside 1.5 PR 3a; then 1.5 PR 3b on PR 3a's branch, both merged in one window; then 1.6 PR 4
+  (4b). 1.5 PR 6b (6b-1) is the plan's C1; recommended before the plan's B1 (the Users screen), question 2 of the
+  notes. 1.5 PR 7b's prompt on that screen and PR 8's column come after B1. 1.23 PR 9 (9c), if the owner has it built, would measure the sign-in
+  page with its notice, `/account/unlock` and `/account/set-password`, so it follows 1.5 PR 3a, PR 4 and 6b-1. 1.5
+  PR 7a can start today and is best after 3a and 6b-1. The reasons are in [1.5-attack-notes](1.5-attack-notes.md).
 - **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
   command, which covers 1.3R's new commands and screens whichever lands first.
 - **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
@@ -183,7 +192,8 @@ No unbuilt dependency at `b3c335b`:
 
 The Nightly run is off, so each of these waits for a deploy the owner asks for:
 
-- **1.5 PR 3a and 3b** go out in one deploy (3a alone loses unsaved work at the lock).
+- **1.5 PR 3a and 3b** go out in one deploy (3a alone loses unsaved work at the lock): 3b is built on 3a's branch
+  and both merge in one window (`Documents/rulings/1.5.md`).
 - **1.3R PR 8b** only after PR 8a has been deployed (runbook, "Migrations", rule 3).
 - **1.12 PR 11** only after PR 10 has been deployed.
 - **#134 step 5** is three releases (5a, 5b, 5c), each after the one before is deployed, and the first
@@ -238,8 +248,8 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
 - **Classic B0a:** whether the active agency is one per signed-in session or one per browser tab
-  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). Not answered yet. Recommended: per session;
-  the other answer changes the design.
+  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). **Answered (9 December, about 19:29 UTC): per
+  session**, `Documents/rulings/process.md`; B0a can start.
 - **Classic A1 and A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first,
   so they wait for classic B0a and B0b.
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
@@ -249,8 +259,10 @@ builder takes the recommendation and notes it in the PR. These should be answere
   citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
 - **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
   fails otherwise). Recommended: cover them.
-- **1.5 PR 3a:** the idle lock as specified refuses the demo seeder's requests (a user with no session).
-  Recommended: gate only requests that come from a browser.
+- **1.5 PR 3a and 3b:** what is still built on the frozen classic pages ([1.5-attack-notes](1.5-attack-notes.md),
+  question 1). Recommended: the activity script and leaving for the unlock page at the lock time, and no classic
+  lock screen or warnings. (The seeder question was answered on #620: only requests from a browser are gated,
+  `Documents/rulings/1.5.md`.)
 - **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
   the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
   Recommended: 1.14's, and correct the 1.19 wording.
@@ -337,16 +349,18 @@ Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and 
 
 Spec `Documents/specs/1.5-session-and-password-hardening.md`. One PR at a time on the accounts database (and not beside 1.3R PR 5b, 5c or 8b).
 
+Attacked before PR 3a (9 December), against classic B0, the classic retirement plan and 1.6: [1.5-attack-notes](1.5-attack-notes.md), with what changed in these packets and the spec, the build order across the three, and the questions open for the owner. It goes when the last 1.5 packet does.
+
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.5-pr3a](1.5-pr3a.md) | the idle lock on the server | L | Opus `xhigh` | optional | nothing unmerged; merge with 3b |
-| [1.5-pr3b](1.5-pr3b.md) | the lock screen and warnings | M | Opus `xhigh` |  | 1.5 PR 3a, same window |
+| [1.5-pr3a](1.5-pr3a.md) | the idle lock on the server | L | Opus `xhigh` | optional | classic B0a; merge with 3b |
+| [1.5-pr3b](1.5-pr3b.md) | the lock screen and warnings | M | Opus `xhigh` |  | 1.5 PR 3a (on its branch), same window; best after classic B0b |
 | [1.5-pr4](1.5-pr4.md) | the logon notice | M | Opus `xhigh` |  | nothing unmerged |
 | [1.5-pr5](1.5-pr5.md) | the second factor | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.5-pr6a](1.5-pr6a.md) | password rules and the banned list | M | Opus `xhigh` |  | nothing unmerged |
 | [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
 | [1.5-pr7a](1.5-pr7a.md) | sign-in throttling and host settings | M | Opus `xhigh` |  | nothing unmerged (best after 3a and 6b) |
-| [1.5-pr7b](1.5-pr7b.md) | re-authentication for privileged functions | M | Opus `xhigh` |  | 1.5 PR 3a |
+| [1.5-pr7b](1.5-pr7b.md) | re-authentication for privileged functions | M | Opus `xhigh` |  | 1.5 PR 3a (the Users prompt: the plan's B1) |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
 | [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
 
@@ -524,7 +538,7 @@ Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control
 |---|---|---|---|---|---|
 | [1.6-pr2](1.6-pr2.md) | the control matrix and its checker | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6-pr3](1.6-pr3.md) | field protection for Social Security numbers | L | Opus `xhigh` | proposed | 3a: nothing. 3b: 3a deployed |
-| [1.6-pr4](1.6-pr4.md) | operational events, ending every session, the encrypted hop | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.6-pr4](1.6-pr4.md) | operational events, ending every session, the encrypted hop | L | Opus `xhigh` | proposed | 4a, 4c: nothing unmerged. 4b: 1.5 PR 3a |
 | [1.6-pr5](1.6-pr5.md) | the installation notice and the vulnerability reporting channel | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6-pr6](1.6-pr6.md) | the malware scanner | L | Opus `xhigh` | proposed | 1.8 PR 2, 3, 4a; 1.6I PR 6 |
 | [1.6-pr7](1.6-pr7.md) | the foundations for real environments | L | Opus `xhigh` |  | 1.6I PR 5; question 1 answered |
@@ -544,7 +558,6 @@ packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [classic-A0](classic-A0.md) | the deploy check on the React app | S | Opus `high` |  | nothing unmerged |
 | [classic-B0a](classic-B0a.md) | the active agency on the session: the resolver, the switch and its audit rows, `/auth/me`, the `X-Active-Agency` rule, the classic header on the same value | M to L | Opus `xhigh` | proposed (B0a1, B0a2) | nothing unmerged |
 | [classic-B0b](classic-B0b.md) | choosing the agency in the React shell: the selector, other tabs, the not-found sentence, the `?agency=` prompt | M | Opus `xhigh` |  | classic B0a |
 | [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; classic B0a and B0b (the owner's ruling of 9 December) |
