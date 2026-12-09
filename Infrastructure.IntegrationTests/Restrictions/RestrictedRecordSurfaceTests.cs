@@ -77,7 +77,7 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         ActWith(Officer);
-        var incidentNum = "26-" + Random.Shared.Next(100000, 999999);
+        var incidentNum = NextIncidentNumber("26-");
         var incidentId = await CreateIncidentWithCfsAsync(incidentNum, Cfs(incidentNum));
 
         ActAs(Contributor, AgencyA);
@@ -105,7 +105,7 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
         var duplicate = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
-        var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+        var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], NextIncidentNumber("AR-"), incidentId));
         ActWith(null);
         var caseId = await Send(new OpenCaseCommand(incidentId));
 

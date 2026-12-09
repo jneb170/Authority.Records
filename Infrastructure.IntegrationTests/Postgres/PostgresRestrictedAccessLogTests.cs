@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using System.Text.Json;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class PostgresRestrictedAccessLogTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private readonly PostgresTestDatabase? _database;
 
     public PostgresRestrictedAccessLogTests()
@@ -57,7 +59,7 @@ public sealed class PostgresRestrictedAccessLogTests : IDisposable
         {
             JurisdictionId = Database.TenantId,
             AgencyId = Database.AgencyId,
-            Details = new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Restricted", LocalNum = string.Empty },
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("26-"), Description = "Restricted", LocalNum = string.Empty },
         });
         app.Incidents.Add(incident);
         await app.SaveChangesAsync();

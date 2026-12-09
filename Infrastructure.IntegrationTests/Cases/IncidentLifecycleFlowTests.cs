@@ -229,7 +229,7 @@ public sealed partial class CaseManagementFlowTests
     {
         // The arrest page edits its narratives only in edit mode, which a closed arrest refuses; the commands agree.
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
-        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), _numbers.Next("AR-"));
         await using (var db = CreateDb())
         {
             db.Arrests.Add(arrest);
@@ -256,7 +256,7 @@ public sealed partial class CaseManagementFlowTests
     public async Task An_arrests_narratives_are_changed_only_by_a_user_who_may_edit_arrests_and_not_once_it_is_deleted()
     {
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
-        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999));
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow.AddHours(-2), _numbers.Next("AR-"));
         await using (var db = CreateDb())
         {
             db.Arrests.Add(arrest);
@@ -491,7 +491,7 @@ public sealed partial class CaseManagementFlowTests
             AgencyId = AgencyA,
             Details = new IncidentDetails
             {
-                IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+                IncidentNum = _numbers.Next("26-"),
                 LocalNum = "",
                 Description = "Burglary of a business",
                 CFSNum = "",
@@ -517,7 +517,7 @@ public sealed partial class CaseManagementFlowTests
 
         await Send(new SaveIncidentPageCommand(
             incidentId,
-            new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
+            new IncidentDetails { IncidentNum = _numbers.Next("26-"), LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
             LocationId: location.Id,
             OccurredOn: new DateTime(2026, 11, 17, 18, 43, 0)));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial report", narrative));

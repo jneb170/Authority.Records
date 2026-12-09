@@ -47,7 +47,7 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
     private async Task<Guid> CreateArrestAsync(Guid nameId, Guid agencyId)
     {
         await using var db = CreateDb();
-        var arrest = new Arrest(JurisdictionId, agencyId, nameId, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999), null);
+        var arrest = new Arrest(JurisdictionId, agencyId, nameId, DateTime.UtcNow.AddHours(-2), NextIncidentNumber("AR-"), null);
         db.Arrests.Add(arrest);
         await db.SaveChangesAsync();
         return arrest.Id;

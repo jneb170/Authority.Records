@@ -110,7 +110,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         var duplicate = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
-        var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+        var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], NextIncidentNumber("AR-"), incidentId));
         // A photo of the juvenile, on their name record.
         byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
         await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, juvenile, "photo.png", "image/png", png, MakePrimary: true));
@@ -366,7 +366,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         var today = DateTime.UtcNow.Date;
         var arrestee = await CreateNameAsync("NEARLY", "GROWN" + Suffix(), today.AddYears(-17).AddMonths(-2));
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
-        await Send(new CreateArrestCommand(arrestee, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+        await Send(new CreateArrestCommand(arrestee, arrestedAt, [], NextIncidentNumber("AR-"), incidentId));
 
         async Task<bool> OutsiderFindsAsync()
         {
@@ -379,7 +379,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         }
         async Task CorrectOccurredOnAsync(DateTime on) =>
             await Send(new UpdateIncidentDetailsCommand(incidentId,
-                new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Corrected", LocalNum = string.Empty },
+                new IncidentDetails { IncidentNum = NextIncidentNumber("26-"), Description = "Corrected", LocalNum = string.Empty },
                 null, on, null));
         Assert.True(await OutsiderFindsAsync());
 

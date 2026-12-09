@@ -31,6 +31,7 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 /// </summary>
 public sealed class AgencyIsolationTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyA = Guid.NewGuid();
     private static readonly Guid AgencyB = Guid.NewGuid();
@@ -192,7 +193,7 @@ public sealed class AgencyIsolationTests : IDisposable
         {
             JurisdictionId = JurisdictionId,
             AgencyId = AgencyA,
-            Details = new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "A's incident", LocalNum = "" }
+            Details = new IncidentDetails { IncidentNum = _numbers.Next("26-"), Description = "A's incident", LocalNum = "" }
         });
         var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId: null, DateTime.UtcNow, "AR-1");
         var citation = new Modules.Records.Domain.Entities.Citation(JurisdictionId, AgencyA, "Speeding", DateTime.UtcNow, "CT-1");

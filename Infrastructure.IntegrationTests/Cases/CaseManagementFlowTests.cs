@@ -36,6 +36,7 @@ namespace Infrastructure.IntegrationTests.Cases;
 /// </summary>
 public sealed partial class CaseManagementFlowTests : IDisposable
 {
+    private readonly RecordNumberCounter _numbers = new();
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyA = Guid.NewGuid();
     private static readonly Guid AgencyB = Guid.NewGuid();
@@ -300,7 +301,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
             AgencyId = AgencyA,
             Details = new IncidentDetails
             {
-                IncidentNum = "26-" + Random.Shared.Next(100000, 999999),
+                IncidentNum = _numbers.Next("26-"),
                 LocalNum = "",
                 Description = "Burglary of a business",
                 CFSNum = "",

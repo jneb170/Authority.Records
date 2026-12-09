@@ -263,7 +263,7 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         var nameId = await CreateNameAsync("RIVERA", "JO" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-15).AddDays(-10));
         var today = DateTime.UtcNow.Date;
         var number = await Send(new CreateArrestCommand(nameId, new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1),
-            [], "AR-" + Random.Shared.Next(100000, 999999)));
+            [], NextIncidentNumber("AR-")));
         Guid arrestId;
         await using (var db = CreateDb())
         {
