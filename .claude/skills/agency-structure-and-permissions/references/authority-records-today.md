@@ -379,9 +379,13 @@ user, agency and jurisdiction management services (PR 4b). Since PR 4c a refusal
 any request runs is a `Denied` row as well: a page's or endpoint's `[Authorize]` policy, and the
 router refusing a page (`PageRefusalAuditRecorder`). A new page, endpoint or file stream loads its
 data through an audited request; `UiDataAccessArchitectureTests` lists the only UI code that may
-take a database context. Tamper evidence (1.4 PR 5a) and the retention of access rows behind
-checkpoints (PR 5d) are built; alerting and audit search are later slices of
-`Documents/specs/1.4-complete-audit.md`.
+take a database context. Tamper evidence (1.4 PR 5a), the retention of access rows behind
+checkpoints (PR 5d), alerting (PR 5e), the audit search over `/api/v1/audit` (PR 6a to 6b2) and the
+Logs pages' viewer (PR 6c) are built (`Documents/specs/1.4-complete-audit.md`). Who sees what of the
+log: `audit.read` reads it (Command and Admin by default) and sees the integrity status and the
+alert banner; only `audit.manage` (Admin; Super: `super.audit-manage`) sees the `AuditRead` and
+`Integrity` rows, a break's or an alert's detail, acknowledges an alert and changes the audit
+settings (D20, CJIS AU-9(4)).
 
 ## Gaps against an agency's needs
 

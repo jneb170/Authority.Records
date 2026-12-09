@@ -332,6 +332,10 @@ The owner answered "All as recommended" on 9 December (about 05:01 UTC), recorde
 
 The owner answered "All as recommended" on 9 December (about 04:55 UTC), recorded in `Documents/specs/1.10N-nibrs-property-segment.md` ("Owner decisions"), on #619's question (1.10N PR 5a, merged): past three seized drugs, Segment 8's overflow is written in code order, as D7 writes Segment 3's two, so reordering the agency's drug list around an incident's chosen drugs no longer marks an accepted Texas report changed (built in 1.10N PR 5b, #624); and #619 merged with its round-3 nit fixes not reviewed again (accepted).
 
+## Owner decisions (9 December, about 07:15 UTC)
+
+No reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec, recorded in `Documents/specs/1.4-complete-audit.md` ("Owner decisions") by 1.4 PR 6c, on #622's (1.4 PR 6b2's) questions: (1) a refused lookup (past the limit or failing validation) keeps its token, as refusals keep their criteria; (2) the hourly lookup count stays in process memory for the single host, made durable before a second host; (3) the lookup needs no date range, added in a follow-up only if a lookup proves slow; (4) the setting's minimum stays 0 (lookup off); (5) #622 merged with its round-3 docs/help-text fixes unreviewed.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
