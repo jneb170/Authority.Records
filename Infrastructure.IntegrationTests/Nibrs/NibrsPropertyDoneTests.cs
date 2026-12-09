@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -85,11 +86,12 @@ public sealed class NibrsPropertyDoneTests : MasterIndexHarness
         new(await RoleAsync(PicklistTypes.DrugType, type), quantity, await RoleAsync(PicklistTypes.DrugMeasurement, measurement));
 
     /// <summary>
-    /// The incident's NIBRS view, after asserting it has no finding at all; a failure lists every finding with its segment
-    /// and item.
+    /// Opens the report the officer entered as a draft, then returns its NIBRS view after asserting it has no finding at
+    /// all; a failure lists every finding with its segment and item.
     /// </summary>
     private async Task<IncidentNibrsDto> PassingAsync(Guid incidentId)
     {
+        await Send(new OpenIncidentCommand(incidentId));
         var dto = await Send(new GetIncidentNibrsQuery(incidentId));
         Assert.True(dto.Findings.Count == 0, "Expected no finding, got: " + string.Join("; ",
             dto.Findings.Select(f => $"{f.ErrorNumber} ({f.Segment}) {f.ItemLabel}: {f.Message}")));
@@ -189,10 +191,10 @@ public sealed class NibrsPropertyDoneTests : MasterIndexHarness
             StyleCode = "4D", PrimaryColorCode = "SIL", VehicleTypeCode = VehicleTypes.Automobile,
         }))).Id;
         var car = await ItemAsync("03", identifiable: true, vehicleId: vehicle);
-        await LinkAsync(incidentId, car, Stolen, 9000);
-        await LinkAsync(incidentId, car, Recovered, 6500, on: new DateTime(2026, 6, 18));
+        await LinkAsync(incidentId, car, Stolen, 3500);
+        await LinkAsync(incidentId, car, Recovered, 2800, on: new DateTime(2026, 6, 18));
 
         var dto = await PassingAsync(incidentId);
-        Assert.Equal(["5 03=6500@2026-06-18 recovered vehicles 1", "7 03=9000 stolen vehicles 1"], Segments(dto));
+        Assert.Equal(["5 03=2800@2026-06-18 recovered vehicles 1", "7 03=3500 stolen vehicles 1"], Segments(dto));
     }
 }
