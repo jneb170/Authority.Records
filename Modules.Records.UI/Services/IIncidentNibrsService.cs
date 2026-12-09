@@ -44,4 +44,16 @@ public interface IIncidentNibrsService
     Task UpdateTexasSexOffenseAsync(Guid incidentId, Guid lineId, TexasSexOffenseLine line);
 
     Task RemoveTexasSexOffenseAsync(Guid incidentId, Guid lineId);
+
+    /// <summary>
+    /// An offense's property answer (roadmap 1.10N, D8): 1 = None, 8 = Unknown, or null to clear it; for a 35A answered None,
+    /// the drug types not seized (D10), replacing those stored (null or none clears them).
+    /// </summary>
+    Task SetOffensePropertyLossAsync(Guid incidentId, Guid offenseId, string? propertyLoss, IReadOnlyList<string>? drugTypesNotSeized);
+
+    /// <summary>The incident's choice of the drug types reported first past three drug entries (D7): up to two DE 20 codes, none to follow the agency.</summary>
+    Task SetDrugPriorityAsync(Guid incidentId, IReadOnlyList<string> drugTypes);
+
+    /// <summary>The Texas drug seizure (DPS Segment 8: fields and gardens, labs, precursors; D17), or null to clear it. Texas agencies only.</summary>
+    Task SetTexasDrugSeizureAsync(Guid incidentId, TexasDrugSeizure? seizure);
 }

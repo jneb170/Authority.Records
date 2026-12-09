@@ -67,6 +67,8 @@ const DEFAULT_PAGES = [
   { route: '/' },
   { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
+  // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
+  { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
   { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
   { route: '/incidents/10000/case' }, { route: '/cases' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
