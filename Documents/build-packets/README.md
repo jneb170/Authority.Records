@@ -395,7 +395,7 @@ Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 an
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.11-pr3a](1.11-pr3a.md) | the evidence item and its chain, domain and persistence | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.11-pr3a](1.11-pr3a.md) | the evidence item and its chain, domain and persistence | L | Opus `xhigh` | 3a-1 built (#648); 3a-2 left | nothing unmerged |
 | [1.11-pr3b](1.11-pr3b.md) | intake and custody acts over the API | L | Opus `xhigh` | proposed | 1.11 PR 3a |
 | [1.11-pr3c](1.11-pr3c.md) | visibility, report guards and the demo | M | Opus `xhigh` |  | 1.11 PR 3b |
 | [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |

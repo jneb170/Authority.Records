@@ -99,6 +99,7 @@ public sealed class CourtOrderStoreCatalogTests
             "ProtectionOrderModifications.WithdrawReason", "ProtectionOrderServiceEntries.WithdrawReason",
             "ProtectionOrderTerminations.WithdrawReason", // protection orders are not a scope line yet (Out of Scope)
             "ReleaseRequests.RequesterContact",  // the requester's details, removed with the request when the clerk deletes it
+            "EvidenceItems.LocationPath", "EvidenceCustodyEvents.FromLocationPath", "EvidenceCustodyEvents.ToLocationPath", // locations' codes and names
         };
         CourtOrderStoreClass[] holdsRecords =
         [

@@ -196,11 +196,25 @@ internal static class EvidenceLocationRules
     }
 
     /// <summary>
-    /// Whether the location, or one beneath it, holds an evidence item now (D10). No evidence item exists before 1.11 PR 3a,
-    /// which adds the items and counts them here; until then no location holds one.
+    /// Whether the location, or one beneath it, holds an evidence item now (D10): an item of the agency, not disposed of, whose
+    /// current location is in the subtree. An item checked out is in no location; a submission waiting in a drop locker is in that
+    /// locker. An item on its way to someone from a location in the subtree counts too: a withdrawn hand-off puts it back there (D7).
     /// </summary>
-    public static Task<bool> HoldsItemsAsync(EvidenceStorageLocation location, CancellationToken cancellationToken)
-        => Task.FromResult(false);
+    public static Task<bool> HoldsItemsAsync(
+        IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation location, CancellationToken cancellationToken)
+    {
+        var path = location.Path;
+        var subtree = db.EvidenceStorageLocations
+            .Where(l => l.AgencyId == agencyId && l.Path.StartsWith(path))
+            .Select(l => l.Id);
+        return db.EvidenceItems.AnyAsync(
+            i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed
+                && ((i.LocationId != null && subtree.Contains(i.LocationId.Value))
+                    || (i.Status == EvidenceStatus.InTransit && db.EvidenceCustodyEvents.Any(e =>
+                        e.EvidenceItemId == i.Id && e.Id == i.PendingHandOffEventId
+                        && e.FromLocationId != null && subtree.Contains(e.FromLocationId.Value)))),
+            cancellationToken);
+    }
 
     /// <summary>The agency's locations beneath <paramref name="location"/> (by path), tracked so a move can rewrite their paths.</summary>
     public static Task<List<EvidenceStorageLocation>> DescendantsAsync(
@@ -306,7 +320,7 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
             return location.Version;
 
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
-        location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
+        location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
         // The new parent is written too, so two moves that cross (X under Y while Y goes under X), each checked against the
         // other's old path, both write both locations and the second conflicts instead of making a cycle; and a deactivation
         // or move of the parent saved meanwhile conflicts instead of leaving a stale path.
@@ -326,7 +340,7 @@ public sealed class DeactivateEvidenceLocationHandler(IApplicationDbContext db, 
         var location = await EvidenceLocationRules.FindAsync(db, agencyId, request.LocationId, cancellationToken);
         var hasActiveChildren = await db.EvidenceStorageLocations
             .AnyAsync(l => l.AgencyId == agencyId && l.ParentId == location.Id && l.IsActive, cancellationToken);
-        location.Deactivate(hasActiveChildren, await EvidenceLocationRules.HoldsItemsAsync(location, cancellationToken));
+        location.Deactivate(hasActiveChildren, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
         await EvidenceLocationRules.SaveAsync(db, cancellationToken);
     }
 }
