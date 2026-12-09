@@ -72,7 +72,8 @@ public static class AuditApiEndpoints
                 + "there, is another agency's, is on a log the agency shares, or whose own record does not check out (recordAltered "
                 + "in the status: only Super may close it) is a 404. The acknowledgement is written to the audit "
                 + "log first: when it cannot be, the call is a 503 audit-unavailable and nothing is acknowledged. A verification "
-                + "recording the same break further at that moment makes it a 409 concurrency: read the status and try again.");
+                + "recording the same break further at that moment makes it a 409 concurrency: nothing is acknowledged, though its "
+                + "entry stays in the audit log (written first), so read the status and try again.");
 
         audit.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAuditSettingsQuery(), ct))
             .WithSummary("The agency's audit settings, each with its range or choices, its default, the stored value and the value used")

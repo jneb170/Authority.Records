@@ -146,6 +146,11 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         var verified = await (await commandClient.PostAsync("/api/v1/audit/verifications")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.True(verified.GetProperty("verified").GetBoolean(), verified.GetRawText());
+        // The verification's own answer holds back what was found from Command, as the status does.
+        var answered = verified.GetProperty("status");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(Assert.Single(answered.GetProperty("logs").EnumerateArray())
+            .GetProperty("openBreaks").EnumerateArray()).GetProperty("detail").ValueKind);
+        Assert.All(answered.GetProperty("alerts").EnumerateArray(), a => Assert.Equal(JsonValueKind.Null, a.GetProperty("detail").ValueKind));
 
         // Command (audit.read alone): the break and its alert are there; what was found is not.
         var forCommand = await StatusAsync(commandClient);
@@ -161,7 +166,12 @@ public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.Null, alert.GetProperty("detail").ValueKind);
         var alertId = alert.GetProperty("id").GetGuid();
 
-        // The audit manager sees what was found.
+        // The audit manager sees what was found, in the status and in a verification's answer (the agency's minute has not
+        // passed, so none runs: the answer is the status as it stands).
+        var adminVerified = await (await adminClient.PostAsync("/api/v1/audit/verifications")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.False(adminVerified.GetProperty("verified").GetBoolean());
+        Assert.NotEqual(JsonValueKind.Null, Assert.Single(Assert.Single(adminVerified.GetProperty("status").GetProperty("logs").EnumerateArray())
+            .GetProperty("openBreaks").EnumerateArray()).GetProperty("detail").ValueKind);
         var forAdmin = await StatusAsync(adminClient);
         Assert.NotEqual(JsonValueKind.Null,
             Assert.Single(Assert.Single(forAdmin.GetProperty("logs").EnumerateArray()).GetProperty("openBreaks").EnumerateArray())
