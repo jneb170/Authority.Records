@@ -286,10 +286,12 @@ jobs:
           print(f"Verified all {len(known)} solution test projects are wired in CI.")
           PY
 
-      # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
-      - name: Test the master-skip rule and the draft check (scripts/ci)
-        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py
+      # Runs whenever the Changes job sets dotnet (a scripts/ change does, and so does a change to the
+      # solution or test folders, which test-affected's own tests read), so it needs no gate of its own.
+      - name: Test the master-skip rule, the draft check and test-affected (scripts/ci)
+        run: python3 -m unittest scripts/ci/test_master_skip.py scripts/ci/test_draft_state.py scripts/ci/test_test_affected.py
 
+      # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
       - name: Run unit tests (Api, Domain, Application)
         run: |
           set -euo pipefail
