@@ -171,6 +171,14 @@ test('a reviewer approves a submitted report, which opens it', async ({ page, br
     const incident = (await (await reviewer.request.get(`/api/v1/incidents/${id}`)).json()) as { status: string };
     expect(incident.status).toBe('Open');
     noErrors();
+
+    // Leaves no approved report at the top of the list: later specs (incidents.spec.ts) open the newest Draft or Open
+    // report nobody holds and press Modify, which on an approved report asks why first. Voiding takes it out of them.
+    const voided = await reviewer.request.post(`/api/v1/incidents/${id}/void`, {
+      headers: await antiforgery(reviewer),
+      data: { reason: 'Written by the review e2e; voided so later specs do not open it.' },
+    });
+    expect(voided.ok(), `void: ${voided.status()} ${await voided.text()}`).toBe(true);
   } finally {
     await withdrawIfPending(page, id);
     await reviewer.context().close();
