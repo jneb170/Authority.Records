@@ -29,7 +29,7 @@ public static class TexasNibrsAvailability
         if (!state.HasTexasNibrsAddendum)
         {
             throw new DomainException(UnavailableCode,
-                $"The family violence and sexual assault segments are part of the Texas DPS NIBRS addendum and apply only to Texas agencies. "
+                $"The family violence, drug seizure and sexual assault segments are part of the Texas DPS NIBRS addendum and apply only to Texas agencies. "
                 + $"This agency's state is {state.Name} (setting {ConfigurationKeys.AgencyState}).");
         }
     }
@@ -60,6 +60,95 @@ public sealed class SetTexasFamilyViolenceHandler(IApplicationDbContext db, ITen
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         await TexasNibrsAvailability.EnsureAsync(db, incident.AgencyId, cancellationToken);
         incident.SetTexasFamilyViolence(request.FamilyViolence, context);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// Replaces the incident's Texas drug seizure data (DPS Segment 8; roadmap 1.10N, D17 and D16): marijuana fields and gardens,
+/// clandestine labs and precursor chemicals; null or nothing entered clears it. Texas agencies only. Segment 8's drug
+/// overflow is not entered here: it comes from the report's seized drugs (D19). Under the incident's lock and lifecycle rules,
+/// and the review freeze, as every segment edit.
+/// </summary>
+[RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
+public sealed record SetTexasDrugSeizureCommand(Guid IncidentId, TexasDrugSeizure? Seizure) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
+
+/// <summary>
+/// The field errors of a drug seizure the save refuses (<see cref="TexasDrugSeizure.Normalized"/>), so a client sees them
+/// on their fields: T-830, T-831, T-836 and T-837 for the fields and gardens, T-838 and T-839 for the labs, T-832 to T-835
+/// and T-883 for the precursors.
+/// </summary>
+public sealed class SetTexasDrugSeizureValidator : AbstractValidator<SetTexasDrugSeizureCommand>
+{
+    public SetTexasDrugSeizureValidator()
+    {
+        RuleFor(x => x.IncidentId).NotEmpty();
+        When(x => x.Seizure is not null, () =>
+        {
+            RuleFor(x => x.Seizure!.MarijuanaFieldType).InclusiveBetween(1, TexasNibrsCodes.MarijuanaFieldType.Codes.Count)
+                .When(x => x.Seizure!.MarijuanaFieldType is not null)
+                .WithMessage("The type of marijuana field or garden is 1 Gardens, 2 Wild Fields, 3 Cultivated Fields or 4 Greenhouses.");
+            RuleFor(x => x.Seizure!.MarijuanaFieldCount).InclusiveBetween(1, TexasNibrsCodes.MaxSeizureCount)
+                .When(x => x.Seizure!.MarijuanaFieldCount is not null)
+                .WithMessage("The number of marijuana fields or gardens seized is 1 to 9.");
+            RuleFor(x => x.Seizure!.MarijuanaFieldCount)
+                .Must((x, count) => x.Seizure!.MarijuanaFieldType is null == count is null)
+                .WithMessage("Enter the type of marijuana field or garden and how many were seized together, or neither.");
+
+            RuleFor(x => x.Seizure!.MethamphetamineLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+            RuleFor(x => x.Seizure!.AmphetamineLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+            RuleFor(x => x.Seizure!.P2pLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+            RuleFor(x => x.Seizure!.PcpLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+            RuleFor(x => x.Seizure!.CrackCocaineLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+            RuleFor(x => x.Seizure!.OtherLabs).Must(BeALabCount).WithMessage(LabCountMessage);
+
+            // A client that sends null for the list means none; refuse it here rather than read it as a clear.
+            RuleFor(x => x.Seizure!.Precursors).Cascade(CascadeMode.Stop)
+                .NotNull().WithMessage("Send the precursor chemicals as a list, empty for none.")
+                .Must(p => p.Count <= TexasNibrsCodes.MaxPrecursors)
+                .WithMessage($"Enter up to {TexasNibrsCodes.MaxPrecursors} precursor chemicals, one per measurement.")
+                .Must(p => p.Where(c => c is not null).Select(c => Measurement(c.Measurement)).Distinct(StringComparer.Ordinal).Count()
+                           == p.Count(c => c is not null))
+                .WithMessage("Enter each precursor measurement once, with the total measured in it.");
+            When(x => x.Seizure!.Precursors is not null, () =>
+                RuleForEach(x => x.Seizure!.Precursors)
+                    .NotNull().WithMessage("Each precursor chemical needs a quantity and a measurement.")
+                    .SetValidator(new TexasPrecursorChemicalValidator()));
+        });
+    }
+
+    private const string LabCountMessage = "The number of clandestine labs seized for a drug type is 1 to 9; leave it blank when none were.";
+
+    private static bool BeALabCount(int? count) => count is null or (>= 1 and <= TexasNibrsCodes.MaxSeizureCount);
+
+    internal static string Measurement(string? value) => value?.Trim().ToUpperInvariant() ?? string.Empty;
+}
+
+/// <summary>One precursor chemical's fields (T-832 to T-835), each refused on its own field.</summary>
+internal sealed class TexasPrecursorChemicalValidator : AbstractValidator<TexasPrecursorChemical>
+{
+    public TexasPrecursorChemicalValidator()
+    {
+        RuleFor(x => x.Quantity).InclusiveBetween(1, TexasNibrsCodes.MaxPrecursorQuantity)
+            .WithMessage("A precursor chemical's quantity is a whole number, 1 to 9,999,999. For more, use a larger unit.");
+        RuleFor(x => x.Measurement).Must(m => TexasNibrsCodes.PrecursorMeasurement.Contains(SetTexasDrugSeizureValidator.Measurement(m)))
+            .WithMessage("A precursor chemical's measurement is GM, KG, OZ, LB, ML, LT, FO or GL.");
+    }
+}
+
+public sealed class SetTexasDrugSeizureHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext context)
+    : IRequestHandler<SetTexasDrugSeizureCommand>
+{
+    public async Task Handle(SetTexasDrugSeizureCommand request, CancellationToken cancellationToken)
+    {
+        var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        await TexasNibrsAvailability.EnsureAsync(db, incident.AgencyId, cancellationToken);
+        incident.SetTexasDrugSeizure(request.Seizure, context);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

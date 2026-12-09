@@ -13,7 +13,8 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// What a screen needs to edit an incident's NIBRS segments without holding a NIBRS rule of its own (roadmap 1.2; the
 /// React incident's NIBRS section, <c>Documents/specs/web-incidents.md</c>): the FBI code lists with their meanings,
 /// which fields each Group A offense uses, how many values each multi-valued element takes and which values stand
-/// alone, and, for an agency whose state has the Texas DPS addendum only, the Segment 9 sex offense codes. Everything is
+/// alone, and, for an agency whose state has the Texas DPS addendum only, the Segment 9 sex offense codes and Segment 8's
+/// drug seizure codes. Everything is
 /// read from the domain's tables (<see cref="NibrsCodes"/>, <see cref="NibrsOffenseFields"/>,
 /// <see cref="NibrsCodeRules"/>, <see cref="TexasNibrsCodes"/>), the ones the saves and <see cref="NibrsIncidentCheck"/>
 /// apply, so the screen and the server cannot disagree. The incident's own findings stay the check's
@@ -279,20 +280,32 @@ public sealed record NibrsSegmentRulesDto(
     int ClearanceReasonMaxLength,
     IReadOnlyList<string> ExceptionalClearanceConditions);
 
-/// <summary>The Texas DPS addendum's codes (Segment 9), for an agency whose state has it.</summary>
+/// <summary>The Texas DPS addendum's codes (Segments 8 and 9), for an agency whose state has it.</summary>
 /// <param name="SexOffense">The Texas sex offense codes, with the Penal Code section DPS gives for each.</param>
 /// <param name="ExtendedCodes">The codes whose line carries its own victim and offender data, the extended block (T-935).</param>
 /// <param name="MaxExtendedWeapons">How many weapons the extended block takes.</param>
 /// <param name="MaxExtendedInjuries">How many injuries the extended block takes.</param>
 /// <param name="MaxExtendedSuspectedOfUsing">How many "offender suspected of using" values the extended block takes.</param>
 /// <param name="MaxExtendedBias">How many bias motivations the extended block takes.</param>
+/// <param name="MarijuanaFieldType">Segment 8's T4, the type of marijuana field or garden seized (roadmap 1.10N, D17).</param>
+/// <param name="LabDrugType">Segment 8's T7, the drug types a lab count (T6) is entered for, in the order of the drug seizure's six lab fields.</param>
+/// <param name="PrecursorMeasurement">Segment 8's T9, a precursor chemical's measurement.</param>
+/// <param name="MaxSeizureCount">The largest number of fields or gardens (T5) and of labs of one drug type (T6).</param>
+/// <param name="MaxPrecursors">How many precursor chemicals the drug seizure takes, one per measurement.</param>
+/// <param name="MaxPrecursorQuantity">The largest precursor quantity (T8), a whole number.</param>
 public sealed record NibrsTexasCodeListsDto(
     NibrsCodeListDto SexOffense,
     IReadOnlyList<string> ExtendedCodes,
     int MaxExtendedWeapons,
     int MaxExtendedInjuries,
     int MaxExtendedSuspectedOfUsing,
-    int MaxExtendedBias);
+    int MaxExtendedBias,
+    NibrsCodeListDto MarijuanaFieldType,
+    NibrsCodeListDto LabDrugType,
+    NibrsCodeListDto PrecursorMeasurement,
+    int MaxSeizureCount,
+    int MaxPrecursors,
+    int MaxPrecursorQuantity);
 
 public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetNibrsCodeListsQuery, NibrsCodeListsDto>
@@ -312,7 +325,13 @@ public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantPr
         TexasNibrsCodes.MaxExtendedWeapons,
         TexasNibrsCodes.MaxExtendedInjuries,
         TexasNibrsCodes.MaxExtendedSuspectedOfUsing,
-        TexasNibrsCodes.MaxExtendedBias);
+        TexasNibrsCodes.MaxExtendedBias,
+        NibrsCodeListDto.From(TexasNibrsCodes.MarijuanaFieldType),
+        NibrsCodeListDto.From(TexasNibrsCodes.LabDrugType),
+        NibrsCodeListDto.From(TexasNibrsCodes.PrecursorMeasurement),
+        TexasNibrsCodes.MaxSeizureCount,
+        TexasNibrsCodes.MaxPrecursors,
+        TexasNibrsCodes.MaxPrecursorQuantity);
 
     private static NibrsCodeListsDto Build() => new(
         NibrsOffenseFields.IncidentOffenses.Select(NibrsOffenseFieldsDto.From).ToList(),

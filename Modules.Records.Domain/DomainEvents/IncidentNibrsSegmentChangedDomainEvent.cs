@@ -21,6 +21,9 @@ public static class IncidentNibrsSegments
 
     /// <summary>A Texas DPS Segment 9 (sexual assault) line, roadmap 1.2.</summary>
     public const string TexasSexualAssault = "TexasSexualAssault";
+
+    /// <summary>Texas DPS Segment 8's drug seizure data: fields and gardens, clandestine labs, precursor chemicals (roadmap 1.10N, D17).</summary>
+    public const string TexasDrugSeizure = "TexasDrugSeizure";
 }
 
 /// <summary>How a NIBRS segment of an incident changed.</summary>

@@ -499,6 +499,7 @@ Modules.Records.Application.Nibrs.Arrestees.SetArrestLinkReportingCommand	Admin,
 Modules.Records.Application.Nibrs.Arrestees.SetCitationLinkReportingCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	citations
 Modules.Records.Application.Nibrs.Arrestees.UpdateArrestNibrsCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Nibrs.Arrestees.UpdateCitationNibrsCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	citations
+Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasDrugSeizureCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasFamilyViolenceCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.AddTexasSexOffenseCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.UpdateTexasSexOffenseCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
