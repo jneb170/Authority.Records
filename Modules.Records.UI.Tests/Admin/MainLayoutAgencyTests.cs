@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
@@ -26,6 +27,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
 
     private readonly BunitContext _context = new();
     private readonly FakeAgency _agency = new();
+    private readonly FakeState _state = new();
 
     public MainLayoutAgencyTests()
     {
@@ -41,6 +43,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
             new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
+        _context.Services.AddSingleton<IAgencyStateService>(_state);
         _context.AddAuthorization().SetAuthorized("officer");
     }
 
@@ -104,6 +107,19 @@ public sealed class MainLayoutAgencyTests : IDisposable
 
         Assert.Equal([Orchard], _agency.Chosen);
         layout.WaitForAssertion(() => Assert.Single(FullLoads()));
+        // If a page with unsaved changes stops the load, the circuit does not keep the old agency's state settings.
+        Assert.Equal(1, _state.Resets);
+    }
+
+    [Fact]
+    public void A_choice_whose_switch_failed_reloads_the_page_rather_than_ending_the_circuit()
+    {
+        _agency.Failure = new InvalidOperationException("The accounts database is unavailable.");
+        var layout = RenderLayout();
+
+        layout.Find("#active-agency-selector").Change(Orchard.ToString());
+
+        layout.WaitForAssertion(() => Assert.Single(FullLoads()));
     }
 
     [Fact]
@@ -126,6 +142,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
         public bool Matches { get; set; } = true;
         public bool Locked { get; set; }
         public AgencySelectionResult Answer { get; set; } = AgencySelectionResult.Reload;
+        public Exception? Failure { get; set; }
         public int MatchChecks { get; private set; }
         public List<Guid> Chosen { get; } = [];
 
@@ -143,7 +160,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
         public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId)
         {
             Chosen.Add(agencyId);
-            return Task.FromResult(Answer);
+            return Failure is null ? Task.FromResult(Answer) : Task.FromException<AgencySelectionResult>(Failure);
         }
 
         public Task<bool> MatchesSessionAsync()
@@ -153,6 +170,14 @@ public sealed class MainLayoutAgencyTests : IDisposable
         }
 
         public IDisposable AcquireSelectionLock() => throw new NotSupportedException();
+    }
+
+    private sealed class FakeState : IAgencyStateService
+    {
+        public int Resets { get; private set; }
+        public AgencyStateSettings Current => AgencyStateSettings.Unknown;
+        public Task<AgencyStateSettings> GetAsync() => Task.FromResult(AgencyStateSettings.Unknown);
+        public void Reset() => Resets++;
     }
 
     private sealed class FakeUser : ICurrentUserContext
