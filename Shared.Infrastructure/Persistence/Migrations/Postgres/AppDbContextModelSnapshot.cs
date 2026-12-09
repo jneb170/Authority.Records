@@ -5270,8 +5270,32 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("TexasAmphetamineLabs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasCrackCocaineLabs")
+                        .HasColumnType("integer");
+
                     b.Property<bool?>("TexasFamilyViolenceOverride")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("TexasMarijuanaFieldCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasMarijuanaFieldType")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasMethamphetamineLabs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasOtherLabs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasP2pLabs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("TexasPcpLabs")
+                        .HasColumnType("integer");
 
                     b.Property<string>("TimeZoneId")
                         .HasMaxLength(64)
@@ -11462,6 +11486,36 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentTexasPrecursor", "TexasPrecursors", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Measurement")
+                                .IsRequired()
+                                .HasMaxLength(2)
+                                .HasColumnType("character varying(2)");
+
+                            b1.Property<int>("Quantity")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "Measurement")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentTexasPrecursors", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentTexasSexOffense", "TexasSexOffenses", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -11664,6 +11718,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("ReopenRequests");
 
                     b.Navigation("Reviews");
+
+                    b.Navigation("TexasPrecursors");
 
                     b.Navigation("TexasSexOffenses");
 

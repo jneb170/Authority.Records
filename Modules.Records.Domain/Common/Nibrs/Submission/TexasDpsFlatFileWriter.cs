@@ -17,6 +17,13 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
     private protected override void WriteStateSegments(NibrsSubmissionHeader header, NibrsIncidentReport report, List<string> lines, List<NibrsWriteRefusal> refusals)
     {
         var administrative = report.Administrative;
+        if (report.TexasDrugSeizure is not null)
+        {
+            // D10 and D25: Segment 8's drug part (1.10N PR 5's projection) is written by 1.15 PR 7, at 318 characters. Until
+            // then a report that has it is held rather than sent without it.
+            refusals.Add(new(null, "The file can't carry Texas Segment 8's drug seizure part yet, so a report with it is held until it can."));
+        }
+
         if (report.TexasFamilyViolence is { } familyViolence)
         {
             // One Segment 8 per incident (T-810), its DE 2 as Level 1 writes it (T-815 to T-817).
@@ -34,7 +41,7 @@ public sealed class TexasDpsFlatFileWriter : FbiFlatFileWriter
     {
         // DPS: a standalone Segment 9 is sent "without any NIBRS segments levels (1-7)", and Segment 8 only "as part of a
         // complete incident".
-        if (report.TexasFamilyViolence is not null)
+        if (report.TexasFamilyViolence is not null || report.TexasDrugSeizure is not null)
             refusals.Add(new(null, "Texas Segment 8 is sent only with a complete incident, and a standalone Segment 9 has none."));
         if (report.TexasSexualAssault.Any(l => l.ArrestTransactionNumber is not null || l.ArresteeSequenceNumber is not null))
             refusals.Add(new("T-943", "A standalone Texas Segment 9 line carries no arrest transaction or arrestee sequence number."));

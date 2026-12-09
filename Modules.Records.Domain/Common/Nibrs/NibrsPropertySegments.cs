@@ -144,6 +144,20 @@ public static class NibrsPropertySegments
     }
 
     /// <summary>
+    /// The seized drug entries Texas Segment 8 carries past the two the Seized segment reports beside X (D19), in the order of
+    /// the incident's choice and then <paramref name="drugPriority"/>, the agency's order (D7). Empty with three entries or
+    /// fewer, and when no completed 35A is on the incident.
+    /// </summary>
+    public static IReadOnlyList<NibrsDrugEntry> TexasDrugOverflow(
+        Incident incident, IReadOnlyList<NibrsPropertyEntry> entries, IReadOnlyList<string> drugPriority)
+    {
+        ArgumentNullException.ThrowIfNull(drugPriority);
+        return NibrsPropertyDrugs.TexasOverflow(
+            SeizedDrugEntries(incident, entries),
+            NibrsDrugPriorities.Effective(incident.NibrsDrugPriorityCodes, drugPriority));
+    }
+
+    /// <summary>
     /// The entries a description of <paramref name="segment"/> reports (D2, D18): those of the segment's loss type under the
     /// description's code, and for 77 Other also those whose code the segment folded into it. None for a None or Unknown
     /// segment, whose descriptions are none. In report item order.

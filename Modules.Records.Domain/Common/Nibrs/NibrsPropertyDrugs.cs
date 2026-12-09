@@ -121,6 +121,21 @@ public static class NibrsPropertyDrugs
     }
 
     /// <summary>
+    /// The drug entries Texas Segment 8 carries (D19, DPS: "Up to an additional fourteen drug types can be captured in Segment
+    /// Level 8"; T-840, T-841): past three entries, every entry after the two <see cref="Reported"/> reports beside X, in the
+    /// order of <see cref="Ranked"/>, up to <see cref="TexasOverflowMax"/> (more is RMS-017); none with three or fewer, which
+    /// Segment 3 reports whole. So X is in Segment 3 exactly when the overflow has an entry.
+    /// </summary>
+    public static IReadOnlyList<NibrsDrugEntry> TexasOverflow(IReadOnlyList<NibrsDrugEntry> entries, IReadOnlyList<string> priority)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(priority);
+        return entries.Count <= MaxReported
+            ? []
+            : Ranked(entries, priority).Skip(MaxReported - 1).Take(TexasOverflowMax).ToList();
+    }
+
+    /// <summary>
     /// The drug types a 35A answered None did not seize (D10), as DE 20 occurrences with no quantity or measurement
     /// (error 352), in code order, which puts an X third.
     /// </summary>
