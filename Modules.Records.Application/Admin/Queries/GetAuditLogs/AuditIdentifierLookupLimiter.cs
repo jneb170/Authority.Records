@@ -31,6 +31,13 @@ public sealed class AuditIdentifierLookupLimiter(TimeProvider? time = null)
     public bool TryTake(Guid userId, string token, int limit, out TimeSpan? retryAfter)
     {
         ArgumentNullException.ThrowIfNull(token);
+        // Off: none at all, an identifier looked up before it was switched off included.
+        if (limit <= 0)
+        {
+            retryAfter = null;
+            return false;
+        }
+
         var now = _time.GetUtcNow().UtcDateTime;
         var taken = _users.GetOrAdd(userId, static _ => new Dictionary<string, DateTime>(StringComparer.Ordinal));
         lock (taken)

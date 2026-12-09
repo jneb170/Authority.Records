@@ -178,6 +178,16 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
         Assert.All(rows, x => Assert.Equal(((long?)recordNumber, $"/incidents/{recordNumber}", true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted)));
         Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: recordNumber, PageSize: 200)))).Items,
             x => x.AggregateId == incidentId);
+
+        // Its text goes with its number: a search of the messages finds its rows for the holder, and never for the auditor,
+        // whom the page tells only that the record was deleted (roadmap 1.4 PR 6b2).
+        GetJurisdictionAuditLogsQuery ByMessage(string text) => new(new AuditLogSearchRequest(
+            SearchText: text, FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200));
+        foreach (var row in rows)
+            Assert.Contains((await Send(ByMessage(row.Message))).Items, x => x.Id == row.Id);
+        ActWith(auditor);
+        foreach (var row in rows)
+            Assert.DoesNotContain((await Send(ByMessage(row.Message))).Items, x => x.Id == row.Id);
     }
 
     [Fact]

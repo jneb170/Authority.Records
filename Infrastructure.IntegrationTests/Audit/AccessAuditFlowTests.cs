@@ -200,7 +200,8 @@ public sealed class AccessAuditFlowTests : IDisposable
         await using var command = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Command);
         await using var manager = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Admin);
 
-        await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789")));
+        await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789",
+            FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15))));
         var commandSees = await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
         var reads = await AccessRowsAsync(AuditCategories.AuditRead);
         var managerSees = await SendWith(manager, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
