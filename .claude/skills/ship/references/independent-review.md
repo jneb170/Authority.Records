@@ -71,9 +71,9 @@ cannot open the file runs `git diff` once and saves the result itself.
 
 **Area maps.** When the diff touches NIBRS or state submission, audit, permissions, record
 visibility or restrictions, roles or assignments, evidence or property custody, locations and
-GIS, or the React app's shared parts (`web/src/theme`, `components`, `layout`, `locks`, the crawl under
+GIS, deploying and hosting (`deploy/`, `infra/`, the workflows, the `Dockerfile`, health, start-up, file storage, Data Protection), or the React app's shared parts (`web/src/theme`, `components`, `layout`, `locks`, the crawl under
 `scripts/demo-browser`), name the matching map in the brief (`Documents/area-maps/nibrs-reporting.md`,
-`audit-access.md`, `evidence-property-custody.md`, `roles-assignments.md`, `locations-gis.md`, `web-layout.md`,
+`audit-access.md`, `evidence-property-custody.md`, `roles-assignments.md`, `locations-gis.md`, `deploy-infra.md`, `web-layout.md`,
 all in `Documents/area-maps/`) and ask the
 reviewer to read its "Review pack" section with the saved diff, before the code around the hunks.
 The pack lists the area's invariants, each with the code or test that enforces it: the reviewer
