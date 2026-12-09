@@ -6,7 +6,7 @@
 **Review:** up to three rounds (`xhigh` list): round 1 Sonnet 5.5 `high`, at least one round Opus 5.5 `xhigh`; `security-review` in self-review; the spec's independent review of every slice
 **Size:** M
 **Depends on:** PR 5 (same folder and the same save; build it first, as the queue orders them). No server change.
-**Collides with:** web-citations PR 5 and PR 8 (`web/src/features/citations/CitationEditing.tsx`, `web/src/features/citations/CitationScreen.tsx`, `web/src/features/citations/CitationListScreen.tsx`, `web/src/features/citations/listSearch.ts`); PR 8 moves the location screen's own `unlessDeleted` into `web/src/api/deletedRecords.ts`, which this PR starts using for citations
+**Collides with:** web-citations PR 5 and PR 8 (`web/src/features/citations/CitationEditing.tsx`, `web/src/features/citations/CitationScreen.tsx`, `web/src/features/citations/CitationListScreen.tsx`, `web/src/features/citations/listSearch.ts`); `web/src/api/deletedRecords.ts` and `web/src/features/locations/api.ts` (the gate's move, PR 8's line, recommended here), which the Incidents (web) screens use too
 
 ## Scope
 - **Issue** ([Issue and delete (PR 7)](../specs/web-citations.md#issue-and-delete-pr-7)): offered for `citation.write`, on a pending citation, in Modify only (the server needs the caller's lock). With unsaved changes it saves first through the same save as Save (a failed save sends no Issue, the error shown, the edit kept); then reads `issue-check` again and asks "Issue citation {number}? …", listing that fresh check's problems. A 422 `citation.issue.incomplete` puts its `problems` in the checklist, in the server's words, with focus there. After it: "Issued.", the record and checklist read again, the lock released.
@@ -24,7 +24,7 @@
 - `web/src/features/arrests/lifecycle.ts:99-156` (`arrestActions`, `restoreArrest`, `HistoryState`): which actions are offered when, the restore call, the deleted record in the history state (never the URL).
 - `web/src/features/arrests/ArrestListScreen.tsx:336-396` (`DeletedNotice`): "deleted" with Undo, shown once.
 - `web/src/features/locations/LocationScreen.tsx:216-285` (`deleteOnceReleased`, `sendDelete`): releasing the own lock before the delete, and why.
-- `web/src/api/deletedRecords.ts:1-12` (`unlessDeleted`): reads `isDeleted` from the cached detail. `CitationDto` has no `isDeleted`, so the delete must set it on the cached detail (or follow the arrests' mark, `web/src/features/arrests/api.ts:60-82` (`markArrestDeleted`)); say which in the PR.
+- `web/src/api/deletedRecords.ts:1-12` (`unlessDeleted`): reads `isDeleted` from the cached detail, which only `IncidentDto` carries; `CitationDto`, like `LocationDto` and `ArrestDto`, has none. `web/src/features/locations/api.ts:76-84` (`beingDeleted`, `locationDeletion`) and the arrests' mark, `web/src/features/arrests/api.ts:60-82` (`markArrestDeleted`), are the two ways around it. Recommended: do PR 8's last item here (move the location's being-deleted gate into `deletedRecords.ts`, keyed by record path, and use it for citations), since this PR is the first to need it; tick it in the spec.
 - `web/src/locks/lockEvents.ts:21-63` (`confirmBeforeWrite`): the automatic renewal.
 - `web/src/features/citations/listSearch.ts:54-61` (`HistoryState`) and `web/src/features/citations/CitationListScreen.tsx:158-176` (`PageHeader`): where the notice goes.
 
@@ -37,6 +37,7 @@
 - `web/src/features/citations/CitationScreen.tsx:224-238` (`actions`), `:586-643` (`IssueChecklist`): the actions; the 422's problems shown in the checklist with focus; every sub-read (`issueCheckQuery`, charges, incidents, corrections, narratives) gated with `unlessDeleted`; `:521-526` (`asideNote`): drop "issued" from the classic-view note.
 - `web/src/features/citations/CitationListScreen.tsx:158-176` (`PageHeader`): the deleted notice with Undo, after the arrests' `DeletedNotice`.
 - `web/src/features/citations/api.ts:52-62` (`citationKeys`): the issue, delete and restore calls if not in `lifecycle.ts`.
+- `web/src/api/deletedRecords.ts:1-12` (`unlessDeleted`) and `web/src/features/locations/api.ts:76-84` (`locationDeletion`), with `web/src/features/locations/LocationScreen.tsx:243-262` (`sendDelete`): the shared being-deleted gate (recommended above).
 - `scripts/demo-browser/a11y.js:116-122` (`citation correcting`): a pending citation's record with Issue offered, if the crawl can reach one (the demo seeds issued citations only).
 
 ## Owner rulings
