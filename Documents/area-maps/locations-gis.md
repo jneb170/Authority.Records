@@ -29,7 +29,7 @@ Under `Modules.Records.Application/`:
 | `Locations/Validators/CreateLocationCommandValidator.cs` | 6-45 | `CreateLocationCommandValidator` | Street and city required, lengths; `UpdateLocationDetailsCommandValidator.cs` copies it. **No coordinate format or range.** |
 | `Locations/Queries/GetLocationsPage/GetLocationsPageHandler.cs` | 22-86 | `Handle` (22), `Sort` (67) | The list: lower-cased contains on street, "number street", place, city; ZIP prefix. |
 | `Locations/Queries/SearchLocations/SearchLocationsHandler.cs` | 22-56 | `Handle` (22) | Classic modal: plain `Contains`, **case-sensitive on PostgreSQL**; 100 rows. |
-| `Locations/LocationAddressFormatter.cs` | 14-89 | `StreetLine` (17), `ShortAddress` (40), `FullAddress` (43), `ToDtosAsync` (55) | The one way an address is written. `StreetParser.cs` splits a route string. |
+| `Locations/LocationAddressFormatter.cs` | 14-89 | `StreetLine` (17), `ShortAddress` (40), `FullAddress` (43), `ToDtosAsync` (55) | The one way an address is written. |
 | `Locations/DomainEventHandlers/LocationReadModelSync.cs` | 14-55 | `SyncAsync` (16) | The row copied from the record as it stands; none for a deleted one. |
 | `ReadModels/LocationReadModel.cs` | 6-89 | `ContentVersion` (39), `From` (47), `Refresh` (58), `ToDto` (85) | The one mapping, to `LocationDto.cs`. The read-model rebuild skips locations. |
 | `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (exact number, street, city, unit, ZIP); else constructs a `Location` (65). |
@@ -54,7 +54,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
 - **MediatR** (`Modules.Records.Application/Locations/`). `location.write`: `CreateLocationCommand`, `UpdateLocationDetailsCommand`, `AcquireLocationLockCommand` and its `Renew`, `Release` and `TakeOver` siblings. `location.delete`: `SoftDeleteLocationCommand`, `RestoreLocationCommand`. `location.read`: `GetLocationByIdQuery`, `GetLocationByRecordNumberQuery`, `GetLocationsPageQuery`, `GetLocationsByJurisdictionQuery`, `SearchLocationsQuery`, `GetLocationMapSettingsQuery`. Elsewhere: `ExportLocationListCommand`, `LinkLocationInvolvementCommand`.
 - **HTTP**, registered at `Modules.Records.UI/Api/RecordsApi.cs:227` (`MapLocationApi`): `GET` and `POST /api/v1/locations`; `POST /api/v1/locations/search` (the list, filters in the body, so no address in a URL); `GET /api/v1/locations/map-settings`; `GET /api/v1/locations/by-number/{recordNumber}`; `GET`, `PUT`, `DELETE /api/v1/locations/{id}`; `POST /api/v1/locations/{id}/restore`; `/api/v1/locations/{id}/lock` and, below it, `renew` and `take-over`. `POST /api/v1/locations/export`: `OutputApiEndpoints.cs`.
-- **Classic pages** (`Modules.Records.UI/Pages/Locations/`): `/locations`, `/locations/create`, `/locations/{RecordNumber}` and its `/relationships`; `LocationSearchModal.razor` (search and inline create on the report and name pages). Through `LocationService.cs`; the map is `IGoogleMapsInterop` over `googleMaps.js`.
+- **Classic pages** (`Modules.Records.UI/Pages/Locations/`): `/locations`, `/locations/create`, `/locations/{RecordNumber}` and its `/relationships`; `LocationSearchModal.razor` (search and inline create on other pages). Through `LocationService.cs`; the map is `IGoogleMapsInterop` over `googleMaps.js`.
 - **React** (`web/src/features/locations/`, `routes.tsx`): `/app/locations` (`LocationListScreen.tsx`), `/app/locations/new` (`LocationNewScreen.tsx`), `/app/locations/$locationId` (`LocationScreen.tsx`). Form: `locationForm.ts:15-116` (`toLocationRequest`, `parseCoordinates`). Map and **geocoding, in the browser by Google's Geocoder**: `map/LocationMap.tsx:58-69` (`fromGeocoder`), `map/placeFields.ts:31-71` (`formatCoordinates`). `PossibleMatches.tsx`: an advisory, client-side check over the list. On other screens: `LocationPicker.tsx`, `NewLocationDialog.tsx`. No geofile, area, note or review screen.
 
 ## Tests
@@ -62,8 +62,8 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 - `Modules.Records.Domain.Tests/`: `Entities/LocationTests.cs`; the hundred block in `Common/ReportClassificationTests.cs`.
 - `Modules.Records.Application.Tests/Locations/`; `Modules.Records.Application.Tests/Common/Queries/GetMapMarkers/`; `Reports/PublicOutputRulesTests.cs`.
 - `Infrastructure.IntegrationTests/`: `MasterIndices/LocationListPagingFlowTests.cs`, `MasterIndices/DriversLicenseScanFlowTests.cs`, `Projections/SoftDeleteRestoreProjectionTests.cs`, `Projections/ProjectionReplayTests.cs`, `AgencyIsolation/ParentIdQueryGuardTests.cs`, `Reports/PublicOutputTests.cs`.
-- `Modules.Records.UI.Tests/`: `Api/LocationApiTests.cs`, `Api/IndexRecordLifecycleApiTests.cs`, `Api/ScreenSupportApiTests.cs` (map settings), `Postgres/PostgresQuerySweepTests.cs`.
-- Web: a test beside each file of the feature; `web/e2e/locations.spec.ts`.
+- `Modules.Records.UI.Tests/`: `Api/LocationApiTests.cs`, `Api/IndexRecordLifecycleApiTests.cs`, `Api/ScreenSupportApiTests.cs`, `Postgres/PostgresQuerySweepTests.cs`.
+- Web: tests beside the feature's files; `web/e2e/locations.spec.ts`.
 
 ## Shared files
 
@@ -75,7 +75,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 - **1.17 PR 4a and PR 6**: whichever lands second stamps areas on field contacts (D19).
 - **1.25 cleanup B and PR 10**: B makes `expectedVersion` required on `UpdateLocationDetailsCommand`, which PR 10 deletes.
 - **PR 11 only after PR 10 has deployed.**
-- Every server PR: the records migration snapshot, `CourtOrderStoreCatalog.cs`, `RequestRolesBaseline.tsv`, `web/openapi/v1.json` (regenerate), `ARCHITECTURE.md`. Also `SettingsCatalog.cs`, `ConfigurationKeys.cs` (2, 4, 6, 7), the three permission files (5), `AppDbContext.cs` (2, 5, 6, 7).
+- Every server PR: the records migration snapshot, `CourtOrderStoreCatalog.cs`, `RequestRolesBaseline.tsv`, `web/openapi/v1.json`, `ARCHITECTURE.md`. Also `SettingsCatalog.cs`, `ConfigurationKeys.cs` (2, 4, 6, 7), the three permission files (5), `AppDbContext.cs` (2, 5, 6, 7).
 
 What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR):
 
@@ -96,14 +96,14 @@ The Review pack of [audit and access](audit-access.md) also applies; its items a
 
 - [ ] **One way in.** No factory: `new Location(` is in `CreateLocationHandler.Handle` and `AddLicenseAddressToNameHandler.Handle` only; no test fails on a third. A rule on create (PR 2's kinds, PR 4's keys) covers both.
 - [ ] **Shared in the jurisdiction, never beyond.** `LocationApiTests.Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction`. An agency's own data (areas, hazard notes: D8, D17, D18) stays off the shared record: nothing enforces it yet (PRs 5, 7).
-- [ ] **Parent-id guard.** A query by a `LocationId` shows nothing of another agency's records; one that answers with the location itself is listed in `SharedIndexQueries`. `ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing`.
+- [ ] **Parent-id guard.** A query by a `LocationId` shows nothing of another agency's records (the location itself is jurisdiction-wide): `ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing`.
 - [ ] **Records at a location are filtered as themselves**: `GetRecordRelationshipsHandler.LoadLocationAsync`; `RestrictedRecordSurfaceTests.The_map_shows_a_juvenile_reports_marker_only_to_those_who_qualify`. An area stamp is read only through its report (D20): no code yet (PR 6).
 - [ ] **Edits under the lock and the version read.** `LocationTests.UpdateDetails_WhenLockedByOtherUser_Throws`, `LocationApiTests.WhileAnotherUserHoldsTheLock_SaveAndReleaseReturn409NamingTheHolder`. A stale `expectedVersion` on a location has only an e2e test.
-- [ ] **One way to write an address; nothing is standardised on save.** `LocationAddressFormatterTests.StreetLine_DoesNotRepeatAStreetTypeAlreadyInTheName`, `LocationStreetLineTests.Queries_ResolveDirectionsAndStreetType`. Stored match keys: PR 4 (D31). Create and save share their field rules: `UpdateLocationDetailsCommandValidatorTests.CreateAndUpdate_RefuseTheSameOverlongValues`.
+- [ ] **One way to write an address; nothing is standardised on save.** `LocationAddressFormatterTests.StreetLine_DoesNotRepeatAStreetTypeAlreadyInTheName`. Stored match keys: PR 4 (D31). Create and save share their field rules: `UpdateLocationDetailsCommandValidatorTests.CreateAndUpdate_RefuseTheSameOverlongValues`.
 - [ ] **The projection writes the record as it stands.** `ProjectionReplayTests.A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content`, `LocationSoftDeleteProjectionTests.Restore_RebuildsLocationReadModel`. A backfill writes the read model itself (D11).
 - [ ] **Duplicates.** Only the licence scan's exact rule: `DriversLicenseScanFlowTests.LicenceAddress_AlreadyInTheIndex_IsReused`. Create checks nothing (PR 4); no merge exists.
 - [ ] **Search ignores case.** The list: `LocationListPagingFlowTests.LocationsPage_FiltersIgnoringCase_AndSortsByCity`. `SearchLocationsHandler` does not on PostgreSQL; no test says so (PR 4).
-- [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`, `SortField`); a typed address goes by `POST /api/v1/locations/search`.
+- [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`, `SortField`).
 - [ ] **Coordinates are valid.** Not enforced: validators check length, `MarkerCoordinates.TryParse` no range (`GetMapMarkersHandlerTests.Handle_ExcludesRecordsWithoutParseableCoordinates`). Ranges, both or neither: PR 3.
 - [ ] **The geocoder** is Google's, in the browser, with the jurisdiction's key (`ScreenSupportApiTests.MapSettings_GiveEachJurisdictionItsOwnKey`); the server sends it no address (D29). Not a per-agency setting; no packet makes it one.
 - [ ] **No Texas assumption.** State is a picklist id; a new location defaults to the agency's state. No test enforces it.
