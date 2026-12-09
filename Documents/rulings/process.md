@@ -76,4 +76,4 @@ Source: the conductor, on who writes the B0 specification
 
 - The B0 specification is written on Fable (the owner's answer), with its build packets, in one docs-only PR. Carried
   out in: `Documents/specs/classic-B0-active-agency.md`, `Documents/build-packets/classic-B0a.md` and
-  `Documents/build-packets/classic-B0b.md`. The builds themselves are Opus 5.5 `xhigh` (access and tenancy).
+  `Documents/build-packets/classic-B0b.md`.
