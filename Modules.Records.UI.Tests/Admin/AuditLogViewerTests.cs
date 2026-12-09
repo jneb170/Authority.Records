@@ -3,6 +3,7 @@ using Bunit;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
@@ -69,7 +70,11 @@ public sealed class AuditLogViewerTests : IDisposable
         };
     }
 
-    public void Dispose() => _context.Dispose();
+    public void Dispose()
+    {
+        EmptyAnswers.Users = null;
+        _context.Dispose();
+    }
 
     private IRenderedComponent<AuditLogViewer> Render(bool super = false) =>
         _context.Render<AuditLogViewer>(p => p.Add(v => v.IsSuperView, super));
@@ -162,6 +167,18 @@ public sealed class AuditLogViewerTests : IDisposable
 
         Assert.Empty(viewer.FindAll(".audit-log-modal-payload"));
         Assert.Contains("Withheld.", viewer.Find(".audit-log-detail").TextContent);
+    }
+
+    [Fact]
+    public void Escape_closes_the_detail()
+    {
+        _entries = [Entry()];
+        var viewer = Render();
+
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+        viewer.Find(".audit-log-modal-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+
+        Assert.Empty(viewer.FindAll(".audit-log-detail"));
     }
 
     [Fact]
@@ -344,6 +361,70 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void A_verification_that_ran_shows_the_status_after_it_and_the_banner_takes_it()
+    {
+        _commands = request => request is VerifyAuditIntegrityCommand
+            ? new AuditVerificationView(true, new DateTime(2026, 12, 9, 7, 1, 0, DateTimeKind.Utc), AuditStatuses.Status(AuditStatuses.Alert("A break was found")))
+            : throw new NotSupportedException(request.GetType().Name);
+        var viewer = Render();
+
+        viewer.FindAll("button").First(b => b.TextContent.Contains("Verify now")).Click();
+
+        Assert.Contains("Verified the entries added since the last verification", viewer.Find(".audit-integrity-message").TextContent);
+        Assert.Contains("A break was found", viewer.Find(".audit-integrity-alert").TextContent);
+        Assert.Contains("A break was found",
+            Assert.Single(_context.Services.GetRequiredService<AuditStatusState>().Current(super: false)!.Alerts).Description);
+        Assert.Single(_sender.SentOf<GetAuditStatusQuery>());
+    }
+
+    [Fact]
+    public void A_manager_sees_a_logs_breaks_and_who_acknowledged_one_and_why()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        var by = Guid.NewGuid();
+        var open = new AuditBreakView(Guid.NewGuid(), "AlteredRow", 40, null, AuditStatuses.Checked.AddHours(-3), "Row 40's MAC does not match.",
+            null, null, null, RecordAltered: false);
+        var known = new AuditBreakView(Guid.NewGuid(), "MissingRows", 10, 12, AuditStatuses.Checked.AddDays(-2), null,
+            AuditStatuses.Checked.AddDays(-1), by, "Restored from the backup of 7 December.", RecordAltered: false);
+        var log = AuditStatuses.Status().Logs[0] with { Healthy = false, OpenBreaks = [open], AcknowledgedBreaks = [known] };
+        _status = AuditStatuses.Status() with { Healthy = false, Logs = [log] };
+        _commands = request => request is GetAuditSettingsQuery ? Settings() : throw new NotSupportedException(request.GetType().Name);
+        EmptyAnswers.Users = [new UserDto(by.ToString(), "lee@demo.test", "Lee", "Grant", "Lee Grant", true, Guid.Empty, Guid.Empty, [], [])];
+
+        var viewer = Render();
+
+        viewer.WaitForAssertion(() => Assert.Contains("Altered row at entry 40", viewer.Find(".audit-integrity-details").TextContent));
+        var details = viewer.Find(".audit-integrity-details").TextContent;
+        Assert.Contains("Row 40's MAC does not match.", details);
+        Assert.Contains("Missing rows at entries 10 to 12", details);
+        Assert.Contains("Restored from the backup of 7 December.", details);
+        Assert.Contains("by Lee Grant", details);
+        Assert.Contains("Needs attention", viewer.Find(".audit-integrity-health").TextContent);
+    }
+
+    [Fact]
+    public void An_acknowledgement_lost_to_a_verification_at_the_same_moment_says_to_try_again()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        _status = AuditStatuses.Status(AuditStatuses.Alert());
+        _commands = request => request switch
+        {
+            GetAuditSettingsQuery => Settings(),
+            AcknowledgeAuditAlertCommand => throw new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("row changed"),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.Single(viewer.FindAll(".audit-integrity-alert")));
+
+        viewer.FindAll("button").First(b => b.TextContent.Contains("Acknowledge…")).Click();
+        viewer.Find("textarea[id$='-reason']").Input("Known outage of the audit store.");
+        viewer.FindAll("button").First(b => b.TextContent == "Acknowledge").Click();
+
+        Assert.Contains("nothing was acknowledged. Try again.", viewer.Find(".audit-integrity-acknowledge-error").TextContent);
+        Assert.DoesNotContain("row changed", viewer.Markup);
+    }
+
+    [Fact]
     public void A_throttled_verification_says_when_the_agency_may_verify_again()
     {
         _commands = request => request is VerifyAuditIntegrityCommand
@@ -378,6 +459,26 @@ public sealed class AuditLogViewerTests : IDisposable
         var sent = Assert.Single(_sender.SentOf<SetAuditSettingsCommand>());
         Assert.Equal(new SetAuditSettingsCommand(IdentifierLookupsPerHour: 5), sent);
         Assert.Equal(2, _sender.SentOf<GetAuditSettingsQuery>().Count());
+    }
+
+    [Fact]
+    public void A_shorter_retention_saved_says_it_applies_thirty_days_later()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        _commands = request => request switch
+        {
+            GetAuditSettingsQuery => Settings(),
+            SetAuditSettingsCommand => new AuditSettings(400, false, false, 10),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.Contains("Audit settings", viewer.Markup));
+
+        viewer.Find($"input[id$='-setting-{ConfigurationKeys.AuditAccessRetentionDays}']").Change("400");
+        viewer.FindAll("button").First(b => b.TextContent == "Save audit settings").Click();
+
+        Assert.Equal(new SetAuditSettingsCommand(AccessRetentionDays: 400), Assert.Single(_sender.SentOf<SetAuditSettingsCommand>()));
+        Assert.Contains("applies 30 days after it is saved", viewer.Find(".audit-integrity-message").TextContent);
     }
 
     [Fact]
@@ -422,11 +523,16 @@ public sealed class AuditLogViewerTests : IDisposable
     /// <summary>A service the viewer reads only for its pickers: empty lists, empty ids.</summary>
     public class EmptyAnswers : DispatchProxy
     {
+        /// <summary>The users the page lists (none unless a test says).</summary>
+        public static List<UserDto>? Users;
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var type = targetMethod!.ReturnType;
             if (type == typeof(Guid))
                 return Guid.Empty;
+            if (type == typeof(Task<List<UserDto>>) && Users is { } users)
+                return Task.FromResult(users);
             if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Task<>)
                 && type.GetGenericArguments()[0] is { IsGenericType: true } list && list.GetGenericTypeDefinition() == typeof(List<>))
             {

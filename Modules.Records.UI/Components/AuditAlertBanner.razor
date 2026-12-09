@@ -4,7 +4,7 @@
    page, where they are acknowledged. Every status read is an audit-read row, never coalesced (D18), so the status is read
    once the circuit starts, never while prerendering, and again at most every five minutes as the reader moves between
    pages (AuditStatusState), or taken from the Logs page's own reads. A banner never stops a page: a status that cannot be
-   read shows none. *@
+   read leaves the alerts last read (none, if none was), and is asked for again a minute later. *@
 @using Modules.Records.Application.Admin.Queries.GetAuditStatus
 @implements IDisposable
 @inject AuditStatusState Status
@@ -87,8 +87,9 @@
         }
         catch (Exception)
         {
-            // A banner must never stop a page (the status may be refused with a 503 when the audit store is down).
-            status = null;
+            // A banner must never stop a page (the status may be refused with a 503 when the audit store is down). The alerts
+            // last read stay shown: a store that cannot be read is no reason to hide them (AU-5).
+            status = Status.Current(IsSuperView);
             _failedAt = Time.GetUtcNow();
         }
         Show(status);

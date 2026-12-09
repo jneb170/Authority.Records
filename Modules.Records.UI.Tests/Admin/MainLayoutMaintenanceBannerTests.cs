@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditStatus;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
@@ -83,6 +84,20 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     }
 
     [Fact]
+    public void Super_sees_its_own_audit_alert_banner_on_its_pages()
+    {
+        _context.AddAuthorization().SetAuthorized("super").SetRoles(RoleNames.Super).SetPolicies(Permissions.SuperAuditRead);
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/super/logs");
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("1 open alert.", layout.Find(".audit-alert-banner").TextContent));
+        Assert.Equal("/super/logs", layout.Find(".audit-alert-banner a").GetAttribute("href"));
+        Assert.Equal(1, _sender.SuperStatusReads);
+        Assert.Equal(0, _sender.StatusReads);
+    }
+
+    [Fact]
     public void A_user_without_audit_read_sees_no_audit_alert_banner_and_no_status_is_read()
     {
         _context.AddAuthorization().SetAuthorized("officer");
@@ -97,9 +112,15 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
     private sealed class NoticeSender : ISender
     {
         public int StatusReads { get; private set; }
+        public int SuperStatusReads { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is GetSuperAuditStatusQuery)
+            {
+                SuperStatusReads++;
+                return Task.FromResult((TResponse)(object)AuditStatuses.Status(AuditStatuses.Alert()));
+            }
             if (request is GetAuditStatusQuery)
             {
                 StatusReads++;

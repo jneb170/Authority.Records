@@ -39,10 +39,13 @@
         {
             <div class="alert alert-danger mb-2" role="alert">@_statusError</div>
         }
-        @if (_message is not null)
-        {
-            <div class="alert alert-info mb-2 audit-integrity-message" role="status">@_message</div>
-        }
+        @* Always present, so a screen reader announces what is put in it. *@
+        <div role="status">
+            @if (_message is not null)
+            {
+                <div class="alert alert-info mb-2 audit-integrity-message">@_message</div>
+            }
+        </div>
         @if (_status is null)
         {
             @if (_statusError is null)
@@ -95,7 +98,7 @@
                                         <textarea id="@($"{_uid}-reason")" class="form-control form-control-sm" rows="2"
                                                   maxlength="@AuditAcknowledgementRules.MaximumReason"
                                                   aria-describedby="@($"{_uid}-reason-help")"
-                                                  @bind="_reason" @bind:event="oninput"></textarea>
+                                                  @bind="_reason" @bind:event="oninput" @ref="_reasonBox"></textarea>
                                         <div id="@($"{_uid}-reason-help")" class="form-text">
                                             @AuditAcknowledgementRules.MinimumReason to @AuditAcknowledgementRules.MaximumReason characters, recorded in the
                                             audit log. Name no one in it.
@@ -274,6 +277,8 @@
     private AuditSettingsView? _settings;
     private string? _settingsError;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private ElementReference _reasonBox;
+    private bool _focusReason;
 
     /// <summary>Whether the reader manages this log: sees the detail, acknowledges, and (the agency's) changes the settings.</summary>
     private bool ManagesAudit => CurrentUser.HasPermission(IsSuperView ? Permissions.SuperAuditManage : Permissions.AuditManage);
@@ -281,11 +286,27 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // Never while prerendering (OnAfterRender does not run then): that pass would write audit-read rows of its own.
+        if (_focusReason)
+        {
+            _focusReason = false;
+            try
+            {
+                await _reasonBox.FocusAsync();
+            }
+            catch (Exception)
+            {
+                // The circuit is gone or the box was removed meanwhile: nothing to focus.
+            }
+        }
         if (!firstRender) return;
         await LoadStatusAsync(AuditStatusState.PanelInterval);
-        if (ManagesAudit && !IsSuperView)
-            await LoadSettingsAsync();
+        // The status first, then the settings: a slow settings read never holds the status back.
         StateHasChanged();
+        if (ManagesAudit && !IsSuperView)
+        {
+            await LoadSettingsAsync();
+            StateHasChanged();
+        }
     }
 
     private async Task LoadStatusAsync(TimeSpan maxAge)
@@ -346,6 +367,8 @@
 
     private void StartAcknowledge(AuditAlertView alert)
     {
+        // The button that opened the box is gone: the keyboard goes on in the box (after this render).
+        _focusReason = true;
         _acknowledging = alert.Id;
         _reason = string.Empty;
         _acknowledgeError = null;
@@ -375,8 +398,12 @@
             // A new read, never one held: the banner takes it too.
             await LoadStatusAsync(TimeSpan.Zero);
             // The status could not be read again: the alert just acknowledged is no longer open, so it is not offered again.
+            // The banner is told the same.
             if (_statusError is not null && _status is not null && _status.Alerts.Any(a => a.Id == alert.Id))
+            {
                 _status = _status with { Alerts = _status.Alerts.Where(a => a.Id != alert.Id).ToList() };
+                StatusState.Publish(_status, IsSuperView);
+            }
         }
         catch (Exception ex)
         {

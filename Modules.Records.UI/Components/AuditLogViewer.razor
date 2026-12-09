@@ -313,6 +313,7 @@ else if (_result is not null)
                                 <button type="button"
                                         class="btn btn-sm btn-outline-secondary"
                                         aria-label="@($"Details of the entry of {Clock.Format(item.OccurredOnUtc, Clock.DateTimePattern, withZone: true)}")"
+                                        @ref="_detailButtons[item.Id]"
                                         @onclick="() => OpenDetail(item)">
                                     Details
                                 </button>
@@ -344,7 +345,7 @@ else if (_result is not null)
        see (deleted, restricted, or tied to a victim's pseudonym they may not read) has its message and payload withheld by
        the query: nothing more is shown here. *@
     <div class="modal fade show d-block audit-log-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
-         aria-labelledby="@($"{_uid}-detail-title")">
+         aria-labelledby="@($"{_uid}-detail-title")" @onkeydown="OnDetailKey">
         <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
             <div class="modal-content audit-log-detail">
                 <div class="modal-header">
@@ -355,7 +356,7 @@ else if (_result is not null)
                             &middot; @Clock.Format(entry.OccurredOnUtc, Clock.DateTimePattern, withZone: true)
                         </div>
                     </div>
-                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDetail"></button>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDetail" @ref="_detailClose"></button>
                 </div>
                 <div class="modal-body">
                     <dl class="row small mb-3">
@@ -713,6 +714,8 @@ else if (_result is not null)
         _loading = true;
         _error = null;
         _selectedLogEntry = null;
+        _focusAfterRender = null;
+        _detailButtons.Clear();
 
         try
         {
@@ -793,11 +796,51 @@ else if (_result is not null)
     private static long? ParseLong(string? value) =>
         long.TryParse(value, out var parsed) && parsed > 0 ? parsed : null;
 
-    private void OpenDetail(AuditLogEntryDto entry) =>
-        _selectedLogEntry = entry;
+    // The detail is a dialog: focus moves into it when it opens, Escape closes it, and focus goes back to the row's button.
+    private readonly Dictionary<Guid, ElementReference> _detailButtons = [];
+    private ElementReference _detailClose;
+    private Guid? _focusAfterRender;
+    private bool _focusDetail;
 
-    private void CloseDetail() =>
+    private void OpenDetail(AuditLogEntryDto entry)
+    {
+        _selectedLogEntry = entry;
+        _focusDetail = true;
+    }
+
+    private void CloseDetail()
+    {
+        _focusAfterRender = _selectedLogEntry?.Id;
         _selectedLogEntry = null;
+    }
+
+    private void OnDetailKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            CloseDetail();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_focusDetail && _selectedLogEntry is not null)
+            {
+                _focusDetail = false;
+                await _detailClose.FocusAsync();
+            }
+            else if (_focusAfterRender is { } row)
+            {
+                _focusAfterRender = null;
+                if (_detailButtons.TryGetValue(row, out var button))
+                    await button.FocusAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // The element is gone (the list reloaded) or the circuit is: nothing to focus.
+        }
+    }
 
     /// <summary>A user's name from the users the page lists, for the integrity panel (who acknowledged a break).</summary>
     private string? UserName(Guid userId) =>

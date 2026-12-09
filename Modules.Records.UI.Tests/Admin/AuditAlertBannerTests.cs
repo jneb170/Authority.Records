@@ -18,12 +18,13 @@ public sealed class AuditAlertBannerTests : IDisposable
     private readonly BunitContext _context = new();
     private readonly AuditSender _sender = new();
     private readonly MovableTime _time = new(new DateTimeOffset(2026, 12, 9, 7, 0, 0, TimeSpan.Zero));
+    private readonly SwitchableAgency _agency = new();
 
     public AuditAlertBannerTests()
     {
         _context.JSInterop.Mode = JSRuntimeMode.Loose;
         _context.Services.AddSingleton<ISender>(_sender);
-        _context.Services.AddSingleton<IActiveAgencyContext>(new MainLayoutMaintenanceBannerTests.FakeAgencyContext());
+        _context.Services.AddSingleton<IActiveAgencyContext>(_agency);
         _context.Services.AddSingleton<TimeProvider>(_time);
         _context.Services.AddScoped<IAdminService, AdminService>();
         _context.Services.AddScoped<AuditStatusState>();
@@ -116,6 +117,39 @@ public sealed class AuditAlertBannerTests : IDisposable
     }
 
     [Fact]
+    public void The_alerts_last_read_stay_shown_when_a_later_read_fails()
+    {
+        _sender.Answer = _ => AuditStatuses.Status(AuditStatuses.Alert());
+        var banner = _context.Render<AuditAlertBanner>();
+        var nav = _context.Services.GetRequiredService<NavigationManager>();
+
+        // The audit store goes down: the next read is refused.
+        _sender.Answer = _ => throw new AuditUnavailableException(new InvalidOperationException("audit store down"));
+        _time.Advance(TimeSpan.FromMinutes(6));
+        nav.NavigateTo("/incidents");
+
+        banner.WaitForAssertion(() => Assert.Equal(2, _sender.SentOf<GetAuditStatusQuery>().Count()));
+        Assert.Contains("1 open alert.", banner.Find(".audit-alert-banner").TextContent);
+    }
+
+    [Fact]
+    public void A_reader_who_switches_agency_is_never_shown_the_other_agencys_alerts()
+    {
+        _sender.Answer = _ => AuditStatuses.Status(AuditStatuses.Alert());
+        var banner = _context.Render<AuditAlertBanner>();
+        Assert.Contains("1 open alert.", banner.Find(".audit-alert-banner").TextContent);
+
+        // Another agency, with none: its status is read at once, not the first agency's held for five minutes.
+        _agency.ActiveAgencyId = Guid.NewGuid();
+        _sender.Answer = _ => AuditStatuses.Status();
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("/incidents");
+
+        banner.WaitForAssertion(() => Assert.Empty(banner.FindAll(".audit-alert-banner")));
+        Assert.Equal(2, _sender.SentOf<GetAuditStatusQuery>().Count());
+        Assert.Null(_context.Services.GetRequiredService<AuditStatusState>().Current(super: true));
+    }
+
+    [Fact]
     public void Takes_a_status_the_logs_page_read_without_reading_one_itself()
     {
         _sender.Answer = _ => AuditStatuses.Status(AuditStatuses.Alert());
@@ -128,6 +162,23 @@ public sealed class AuditAlertBannerTests : IDisposable
 
         banner.WaitForAssertion(() => Assert.Empty(banner.FindAll(".audit-alert-banner")));
         Assert.Equal(2, _sender.SentOf<GetAuditStatusQuery>().Count());
+    }
+
+    private sealed class SwitchableAgency : IActiveAgencyContext
+    {
+        public event Action? Changed { add { } remove { } }
+        public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
+        public Guid ActiveAgencyId { get; set; } = Guid.NewGuid();
+        public Guid DefaultAgencyId => ActiveAgencyId;
+        public string? ActiveAgencyName => "Demo PD";
+        public bool HasLoaded => true;
+        public bool HasAvailableAgencies => true;
+        public bool HasSelectedAgency => true;
+        public bool IsSelectionLocked => false;
+        public Task EnsureLoadedAsync() => Task.CompletedTask;
+        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public IDisposable AcquireSelectionLock() => new Noop();
+        private sealed class Noop : IDisposable { public void Dispose() { } }
     }
 
     private sealed class MovableTime(DateTimeOffset start) : TimeProvider
