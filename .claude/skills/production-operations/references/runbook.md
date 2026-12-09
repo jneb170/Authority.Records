@@ -527,7 +527,9 @@ refused, and it is retried every few minutes at most. The NIBRS re-check worker 
 1.15 PR 5a) re-evaluates an agency's accepted NIBRS reports after a change of a setting they follow, which the save
 queues in `NibrsRecheckQueue`; a row that stays with `Attempts` above zero, beside a warning line "could not be rebuilt"
 and an error line naming the report row, is an agency with a record its report can't be built from: once the record is
-put right the next try (after a wait that doubles up to six hours) clears it. The `Api` project is a worker host for the same outbox
+put right the next try (after a wait that doubles up to six hours) clears it. Before 1.15 PR 5a the re-check ran in the outbox delivery
+itself; a dead-lettered `AgencyConfigurationSetDomainEvent` for a NIBRS setting from then is not queued again, so run
+`POST /api/v1/nibrs/reports/recheck` for that agency (owner ruling on #654, Q2). The `Api` project is a worker host for the same outbox
 processing and is not deployed in the Lightsail stack.
 
 If list pages are stale: check for dead-lettered events, then run the read-model rebuild
