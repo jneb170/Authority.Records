@@ -180,8 +180,12 @@ public sealed class PrepareNibrsSubmissionHandler(IApplicationDbContext db, ITen
         catch (DbUpdateException)
         {
             // Two preparations at once: the filtered unique index (IX_NibrsSubmissions_AgencyId_Unsent) or the agency's
-            // running number refused the second. Its discards went with it.
-            if (await AnotherUnsentAsync(jurisdictionId, agencyId, cancellationToken))
+            // running number refused the second, or a prepared one changed under its discard. Its discards went with it.
+            // Read afresh, the refusal a new request would get: a downloaded file first (D17), then one in progress.
+            var unsentNow = await UnsentNowAsync(jurisdictionId, agencyId, cancellationToken);
+            if (unsentNow.Any(s => s.Status == NibrsSubmissionStatus.Prepared && s.Downloaded))
+                throw NibrsSubmission.UnsentFileDownloaded();
+            if (unsentNow.Count > 0)
                 throw NibrsSubmissionCommandSupport.InProgress();
             throw;
         }
@@ -189,14 +193,17 @@ public sealed class PrepareNibrsSubmissionHandler(IApplicationDbContext db, ITen
         return submission.Id;
     }
 
-    /// <summary>Whether another request's unsent submission is saved now, read afresh after a refused save.</summary>
-    private async Task<bool> AnotherUnsentAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    /// <summary>The agency's unsent submissions saved now, read afresh after a refused save.</summary>
+    private async Task<List<(NibrsSubmissionStatus Status, bool Downloaded)>> UnsentNowAsync(
+        Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
         db.DetachAllTracked();
-        return await db.NibrsSubmissions.AsNoTracking().AnyAsync(
-            s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
-                 && (s.Status == NibrsSubmissionStatus.Preparing || s.Status == NibrsSubmissionStatus.Prepared),
-            cancellationToken);
+        var rows = await db.NibrsSubmissions.AsNoTracking()
+            .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
+                        && (s.Status == NibrsSubmissionStatus.Preparing || s.Status == NibrsSubmissionStatus.Prepared))
+            .Select(s => new { s.Status, Downloaded = s.FileDownloadedAtUtc != null })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => (r.Status, r.Downloaded)).ToList();
     }
 }
 

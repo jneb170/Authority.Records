@@ -413,7 +413,7 @@ public static class NibrsSubmissionPreparation
         /// <summary>
         /// D5 for a Group B report (owner ruling 4 on #634), by the same policy rule as an incident's
         /// (<see cref="AwaitsApproval(Incident)"/>, <see cref="Arrest.CloseNeedsApproval"/>): an arrest behind it whose review
-        /// is pending, whatever the policy; or Returned or Amended while the agency requires approval of arrest reports
+        /// is pending, whatever the policy; or open and Returned or Amended while the agency requires approval of arrest reports
         /// (<c>ReportApprovalRequired</c> naming Arrest). An arrest is never reopened, and a citation has no review. Its
         /// delete is held too, as an incident's is: what the review decides may make it a report again.
         /// </summary>
@@ -421,12 +421,14 @@ public static class NibrsSubmissionPreparation
         {
             if (arrestIds.Count == 0)
                 return false;
-            var statuses = await db.Arrests.AsNoTracking()
+            var arrests = await db.Arrests.AsNoTracking()
                 .Where(a => arrestIds.Contains(a.Id) && a.JurisdictionId == jurisdictionId && a.AgencyId == _agencyId)
-                .Select(a => a.ReviewStatus)
+                .Select(a => new { a.Status, a.ReviewStatus })
                 .ToListAsync(cancellationToken);
-            return statuses.Any(status => status == ReviewStatuses.Pending
-                                          || (arrestApprovalRequired && status is ReviewStatuses.Returned or ReviewStatuses.Amended));
+            // Arrest.CloseNeedsApproval's rule: a closed arrest left Returned while the agency did not review is never trapped.
+            return arrests.Any(a => a.ReviewStatus == ReviewStatuses.Pending
+                                    || (arrestApprovalRequired && a.Status == RecordStatus.Open
+                                        && a.ReviewStatus is ReviewStatuses.Returned or ReviewStatuses.Amended));
         }
 
         /// <summary>

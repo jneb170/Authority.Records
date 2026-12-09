@@ -398,22 +398,36 @@ public static class NibrsHeldDetail
     public static bool IsPropertyRule(string rule) => PropertyWriterRules.Contains(rule) || SegmentOf(rule) == "Property";
 
     /// <summary>
-    /// Whether a held reason is about an arrestee: the arrest awaiting approval, or a writer refusal naming an arrest, an
-    /// arrestee or the arrest levels (a Level 6 or 7 field, DE 41 or DE 42, a Segment 9 line's arrest numbers).
+    /// Whether a held reason is about an arrestee: the arrest awaiting approval, or a writer refusal on a Level 6 or 7 field
+    /// (its layout's name begins it) or naming an arrest or an arrestee (DE 41 or DE 42, a Segment 9 line's arrest numbers).
     /// </summary>
     public static bool IsArresteeReason(string reason) =>
         reason == NibrsHoldReasons.ArrestAwaitsApproval
-        || (!FixedReasons.Contains(reason) && !reason.StartsWith(NibrsHoldReasons.CheckErrorsPrefix, StringComparison.Ordinal)
-            && reason.Contains("arrest", StringComparison.OrdinalIgnoreCase));
+        || (IsWriterRefusal(reason)
+            && (ArresteeLayouts.Any(l => reason.StartsWith(l, StringComparison.Ordinal))
+                || reason.Contains("arrest", StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>Whether a held reason is a writer refusal about property: Level 3, a recovery date, Segment 8's drug part.</summary>
+    /// <summary>
+    /// Whether a held reason is a writer refusal about property: on a Level 3 or Texas Segment 8 field (its layout's name
+    /// begins it, whatever the field), or naming property, a recovery or Segment 8's drug part.
+    /// </summary>
     public static bool IsPropertyReason(string reason) =>
-        !FixedReasons.Contains(reason) && reason != NibrsHoldReasons.ArrestAwaitsApproval
-        && !reason.StartsWith(NibrsHoldReasons.CheckErrorsPrefix, StringComparison.Ordinal)
-        && (reason.StartsWith("Level 3", StringComparison.Ordinal)
+        IsWriterRefusal(reason) && reason != NibrsHoldReasons.ArrestAwaitsApproval
+        && (PropertyLayouts.Any(l => reason.StartsWith(l, StringComparison.Ordinal))
             || PropertyWords.Any(w => reason.Contains(w, StringComparison.OrdinalIgnoreCase)));
 
-    private static readonly string[] PropertyWords = ["property", "recovered", "drug", "precursor", "lab count"];
+    /// <summary>Not one of the preparation's own reasons, which name no value and are shown as they are.</summary>
+    private static bool IsWriterRefusal(string reason) =>
+        !FixedReasons.Contains(reason) && !reason.StartsWith(NibrsHoldReasons.CheckErrorsPrefix, StringComparison.Ordinal);
+
+    /// <summary>How the writers begin a refusal on a field of these segments (<c>"{layout}: {field} ..."</c>) or name them.</summary>
+    private static readonly string[] ArresteeLayouts =
+        [NibrsSegmentLayouts.Arrestee.Layout.Name, NibrsSegmentLayouts.GroupBArrest.Layout.Name, "Level 6", "Level 7"];
+
+    private static readonly string[] PropertyLayouts =
+        [NibrsSegmentLayouts.Property.Layout.Name, NibrsSegmentLayouts.TexasSegment8.Layout.Name, "Level 3", "Texas Segment 8", "Texas Segment Level 8"];
+
+    private static readonly string[] PropertyWords = ["property", "recovered", "drug", "precursor", "lab count", "seizure"];
 
     private static string? SegmentOf(string rule) => NibrsRules.All.FirstOrDefault(r => r.Number == rule)?.Segment;
 

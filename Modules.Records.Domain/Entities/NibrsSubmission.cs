@@ -33,6 +33,10 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The most reports the clerk can add to one preparation by name (<see cref="IncludedReports"/>).</summary>
     public const int MaxIncludedReports = 1000;
 
+    /// <summary>D17's refusal for a prepared submission whose file was downloaded: it may be at the state.</summary>
+    public static DomainException UnsentFileDownloaded() => new("nibrs.submission.unsent-file-downloaded",
+        "This submission's file was downloaded, so it may be at the state. Record it as sent, or discard it confirming it was not uploaded.");
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
 
@@ -279,8 +283,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
             throw StatusRefusal("Only a prepared or failed submission, never sent, can be discarded.");
         if (Status == NibrsSubmissionStatus.Prepared && FileDownloadedAtUtc is not null && !confirmedNotUploaded)
         {
-            throw new DomainException("nibrs.submission.unsent-file-downloaded",
-                "This submission's file was downloaded, so it may be at the state. Record it as sent, or discard it confirming it was not uploaded.");
+            throw UnsentFileDownloaded();
         }
 
         var downloaded = FileDownloadedAtUtc is not null;

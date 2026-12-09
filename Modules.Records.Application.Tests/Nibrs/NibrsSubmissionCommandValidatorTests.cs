@@ -1,5 +1,6 @@
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Tests.Nibrs;
@@ -146,5 +147,20 @@ public sealed class NibrsSubmissionCommandValidatorTests
     {
         Assert.Equal(arrestee, NibrsHeldDetail.IsArresteeReason(reason));
         Assert.Equal(property, NibrsHeldDetail.IsPropertyReason(reason));
+    }
+
+    [Fact]
+    public void A_refusal_on_any_field_of_a_property_or_arrest_segment_is_withheld_by_its_segment_whatever_the_field_is_called()
+    {
+        // The writers word a field's refusal "{layout}: {field} {problem}" (NibrsFlatFileLayout), so a field whose name says
+        // neither property nor arrest (Segment 8's "Number of Meth Labs") is still classified, and a new field with it.
+        static IEnumerable<string> Refusals(NibrsSegmentLayout layout) => layout.Fields.Select(f => $"{layout.Name}: {f.Name} is not valid.");
+
+        Assert.All(Refusals(NibrsSegmentLayouts.Property.Layout).Concat(Refusals(NibrsSegmentLayouts.TexasSegment8.Layout)),
+            r => Assert.True(NibrsHeldDetail.IsPropertyReason(r), r));
+        Assert.All(Refusals(NibrsSegmentLayouts.Arrestee.Layout).Concat(Refusals(NibrsSegmentLayouts.GroupBArrest.Layout)),
+            r => Assert.True(NibrsHeldDetail.IsArresteeReason(r), r));
+        Assert.All(Refusals(NibrsSegmentLayouts.Offense.Layout).Concat(Refusals(NibrsSegmentLayouts.Victim.Layout)),
+            r => Assert.False(NibrsHeldDetail.IsPropertyReason(r) || NibrsHeldDetail.IsArresteeReason(r), r));
     }
 }

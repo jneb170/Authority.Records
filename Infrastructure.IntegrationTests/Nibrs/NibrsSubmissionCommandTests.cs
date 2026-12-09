@@ -329,32 +329,130 @@ public sealed class NibrsSubmissionCommandTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task Items_follow_the_readers_scopes_and_an_arrest_hidden_from_them_reduces_what_holds_the_incident()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(3)), "26-C0701");
+        var arrest = await DisorderlyConductArrestAsync(At(Day(5)), "26-C0702");
+
+        // Written by user A: the incident held by an arrestee rule, with the arrest behind it; the arrest's Group B report held
+        // for its review.
+        const string arresteeRefusal = "DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports.";
+        Guid id;
+        await using (var db = CreateDb())
+        {
+            var submission = new NibrsSubmissionFactory().Prepare(
+                JurisdictionId, AgencyA, Month.Year, Month.Month, 1, NibrsSubmissionFormat.TexasDpsFlatFile, Ori, false, false,
+                MonthEnd.AddDays(5), UserA);
+            submission.AddItem(new NibrsSubmissionEntry
+            {
+                Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Incident, SourceId = robbery, SourceRecordNumber = 1,
+                ContributingRecords = [new NibrsContributingRecord(NibrsReportSourceKind.Arrest, arrest)],
+                HoldReasons = [NibrsHoldReasons.CheckErrors(2), arresteeRefusal],
+                HeldRules = ["101", "605"],
+            });
+            submission.AddItem(new NibrsSubmissionEntry
+            {
+                Action = NibrsSubmissionAction.Report, SourceKind = NibrsReportSourceKind.Arrest, SourceId = arrest, SourceRecordNumber = 2,
+                HoldReasons = [NibrsHoldReasons.ArrestAwaitsApproval],
+            });
+            submission.MarkPrepared(null, DateTime.UtcNow);
+            db.NibrsSubmissions.Add(submission);
+            await db.SaveChangesAsync();
+            id = submission.Id;
+        }
+
+        var reads = new HashSet<string>
+        {
+            Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.PropertyRead,
+        };
+        async Task<List<NibrsSubmissionItemDto>> ItemsAsync() => (await Send(new GetNibrsSubmissionItemsQuery(id))).Items.ToList();
+        async Task<(int Shown, int NotShown)> CountsAsync()
+        {
+            var page = await Send(new GetNibrsSubmissionQuery(id));
+            return (page.ItemsShown, page.ItemsNotShown);
+        }
+
+        // Another user of the agency, every read agency-wide: both, the arrestee rule shown.
+        ActAs(UserB, AgencyA);
+        ActWith(reads);
+        var all = await ItemsAsync();
+        Assert.Equal(2, all.Count);
+        Assert.Equal(["101", "605"], all.Single(i => i.SourceId == robbery).HeldRules);
+
+        // Their nibrs.report held for their own records only: none of user A's items, each counted.
+        ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.NibrsReport] = PermissionScope.Own });
+        Assert.Empty(await ItemsAsync());
+        Assert.Equal((0, 2), await CountsAsync());
+
+        // Their incident read scope their own: the arrest's item only.
+        ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.Equal([arrest], (await ItemsAsync()).Select(i => i.SourceId));
+        Assert.Equal((1, 1), await CountsAsync());
+
+        // Their arrest read scope their own: the incident's item only, and what the arrest behind it says is withheld.
+        ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.ArrestRead] = PermissionScope.Own });
+        var outOfScope = Assert.Single(await ItemsAsync());
+        Assert.Equal(robbery, outOfScope.SourceId);
+        Assert.Equal([NibrsHoldReasons.CheckErrors(2), NibrsHeldDetail.ArresteeWithheld], outOfScope.HoldReasons);
+        Assert.Equal(["101"], outOfScope.HeldRules);
+        Assert.Equal(1, outOfScope.HeldRulesNotShown);
+
+        // The arrest restricted (sensitive) by user A: every read agency-wide, but the arrest hidden from user B all the same.
+        ActAs(UserA, AgencyA);
+        ActWith(new HashSet<string> { Permissions.ArrestRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new Modules.Records.Application.Restrictions.RestrictRecordCommand(
+            RestrictableRecordTypes.Arrest, arrest, Modules.Records.Application.Restrictions.RestrictionCategories.Sensitive, "Informant."));
+        ActAs(UserB, AgencyA);
+        ActWith(reads);
+        var restricted = Assert.Single(await ItemsAsync());
+        Assert.Equal(robbery, restricted.SourceId);
+        Assert.Equal([NibrsHoldReasons.CheckErrors(2), NibrsHeldDetail.ArresteeWithheld], restricted.HoldReasons);
+        Assert.Equal(["101"], restricted.HeldRules);
+        Assert.Equal((1, 1), await CountsAsync());
+        ActWith(null);
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
     public async Task A_group_b_report_is_held_while_its_arrest_awaits_review_by_the_agencys_policy()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
         var pending = await DisorderlyConductArrestAsync(At(Day(5)), "26-C0601");
         var returned = await DisorderlyConductArrestAsync(At(Day(6)), "26-C0602",
             person: await CreateNameAsync("Okafor", "Ada", new DateTime(1985, 3, 3)));
+        var amended = await DisorderlyConductArrestAsync(At(Day(7)), "26-C0603",
+            person: await CreateNameAsync("Lindqvist", "Per", new DateTime(1979, 7, 7)));
+        var closedReturned = await DisorderlyConductArrestAsync(At(Day(8)), "26-C0604",
+            person: await CreateNameAsync("Moreau", "Elise", new DateTime(1992, 9, 9)));
         await SetArrestReviewStatusAsync(pending, ReviewStatuses.Pending);
         await SetArrestReviewStatusAsync(returned, ReviewStatuses.Returned);
+        await SetArrestReviewStatusAsync(amended, ReviewStatuses.Amended);
+        // Closed while the agency reviewed no arrest reports, left Returned: no approval can come, so it is never held for one.
+        await SetArrestReviewStatusAsync(closedReturned, ReviewStatuses.Returned, RecordStatus.Closed);
 
         // The harness's agency reviews no arrest reports: a pending review still holds; a returned one waits for no one.
         var free = await PrepareAsync();
         Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, ItemOf(free, pending).HoldReasons);
         Assert.False(ItemOf(free, returned).Held, ItemOf(free, returned).HoldReasons);
+        Assert.False(ItemOf(free, amended).Held, ItemOf(free, amended).HoldReasons);
         await DiscardAsync(free.Id);
 
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, $"{ReportApprovalTypes.Incident},{ReportApprovalTypes.Arrest}");
         var required = await PrepareAsync();
         Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, ItemOf(required, pending).HoldReasons);
         Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, ItemOf(required, returned).HoldReasons);
+        Assert.Equal(NibrsHoldReasons.ArrestAwaitsApproval, ItemOf(required, amended).HoldReasons);
+        Assert.False(ItemOf(required, closedReturned).Held, ItemOf(required, closedReturned).HoldReasons);
     }
 
-    private async Task SetArrestReviewStatusAsync(Guid arrestId, string status)
+    private async Task SetArrestReviewStatusAsync(Guid arrestId, string status, RecordStatus? recordStatus = null)
     {
         await using var db = CreateDb();
         var arrest = await db.Arrests.SingleAsync(a => a.Id == arrestId);
         db.Entry(arrest).Property(nameof(Arrest.ReviewStatus)).CurrentValue = status;
+        if (recordStatus is { } closed)
+            db.Entry(arrest).Property(nameof(Arrest.Status)).CurrentValue = closed;
         await db.SaveChangesAsync();
     }
 }
