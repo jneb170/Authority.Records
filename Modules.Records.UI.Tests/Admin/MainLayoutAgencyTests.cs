@@ -112,6 +112,75 @@ public sealed class MainLayoutAgencyTests : IDisposable
     }
 
     [Fact]
+    public void The_reload_after_a_choice_is_not_held_up_by_the_check_before_navigations()
+    {
+        // The circuit is behind the session (as it is for a moment after the choice): the reload still goes, once.
+        _agency.Matches = false;
+        var layout = RenderLayout();
+
+        layout.Find("#active-agency-selector").Change(Orchard.ToString());
+
+        layout.WaitForAssertion(() => Assert.Single(FullLoads()));
+        Assert.Equal(0, _agency.MatchChecks);
+        Assert.DoesNotContain(Navigation.History, h => h.State == NavigationState.Prevented);
+    }
+
+    [Fact]
+    public async Task After_a_load_from_the_server_that_did_not_happen_the_next_link_followed_is_checked_again()
+    {
+        var browser = new StoppedLoads();
+        _context.Services.AddSingleton<NavigationManager>(browser);
+        _agency.Matches = false;
+        var layout = RenderLayout();
+
+        await layout.InvokeAsync(() => browser.NavigateTo("/incidents"));
+        Assert.Equal(["http://localhost/incidents"], browser.FullLoads);
+
+        // The load did not happen (a page's unsaved-changes prompt was cancelled), and the user follows a link.
+        Assert.False(await layout.InvokeAsync(() => browser.FollowLinkAsync("http://localhost/arrests")));
+
+        Assert.Equal(["http://localhost/incidents", "http://localhost/arrests"], browser.FullLoads);
+        Assert.Equal(2, _agency.MatchChecks);
+    }
+
+    /// <summary>
+    /// A browser as Blazor Server drives it: a navigation in code asks every location-changing handler first, a full load
+    /// too; here every full load is then stopped (a page's unsaved-changes prompt, cancelled), so the circuit stays put.
+    /// </summary>
+    private sealed class StoppedLoads : NavigationManager
+    {
+        public StoppedLoads() => Initialize("http://localhost/", "http://localhost/");
+
+        public List<string> FullLoads { get; } = [];
+
+        public async Task<bool> FollowLinkAsync(string uri)
+        {
+            if (!await NotifyLocationChangingAsync(uri, null, isNavigationIntercepted: true))
+                return false;
+            Uri = uri;
+            NotifyLocationChanged(isInterceptedLink: true);
+            return true;
+        }
+
+        protected override void SetNavigationLockState(bool value) { }
+
+        protected override void NavigateToCore(string uri, NavigationOptions options)
+        {
+            var absolute = ToAbsoluteUri(uri).AbsoluteUri;
+            var allowed = NotifyLocationChangingAsync(absolute, null, isNavigationIntercepted: false).AsTask().GetAwaiter().GetResult();
+            if (!allowed)
+                return;
+            if (options.ForceLoad)
+            {
+                FullLoads.Add(absolute);
+                return;
+            }
+            Uri = absolute;
+            NotifyLocationChanged(isInterceptedLink: false);
+        }
+    }
+
+    [Fact]
     public void A_choice_whose_switch_failed_reloads_the_page_rather_than_ending_the_circuit()
     {
         _agency.Failure = new InvalidOperationException("The accounts database is unavailable.");

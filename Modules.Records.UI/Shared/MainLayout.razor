@@ -152,7 +152,11 @@
     <AuthorizeView>
         <Authorized>
             <ApplicationActivityHandler />
-            <KeyboardShortcutHandler />
+            @* After the agency has loaded, as the page is: the shortcuts are read, and kept, for the agency it works in. *@
+            @if (_clockReady)
+            {
+                <KeyboardShortcutHandler />
+            }
         </Authorized>
     </AuthorizeView>
 }
@@ -172,6 +176,7 @@
     private int _agencySelectorVersion;
     private string? _agencySwitchProblem;
     // Set once the page is loading from the server: that navigation passes the check below too, and must not be stopped.
+    // Cleared by the next link the user follows, or a navigation completed in the circuit: then the load did not happen.
     private bool _loadingFromServer;
     // Same page plus the fragment: a bare "#main-content" resolves against <base href="/"> and would go home.
     private string SkipLinkHref => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main-content";
@@ -276,6 +281,10 @@
     // until a later navigation, so what it saves is where its header says.
     private async ValueTask FollowSessionAgencyAsync(LocationChangingContext context)
     {
+        // The load from the server is a navigation in code, which passes this check too and is let through. A link the user
+        // follows never is that load: the load did not happen (a page with unsaved changes stopped it), so this one is checked.
+        if (context.IsNavigationIntercepted)
+            _loadingFromServer = false;
         if (_loadingFromServer || AgencyContext.IsSelectionLocked)
             return;
 

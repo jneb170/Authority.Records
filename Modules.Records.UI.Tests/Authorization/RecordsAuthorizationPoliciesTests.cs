@@ -115,7 +115,7 @@ public sealed class RecordsAuthorizationPoliciesTests
         Assert.True(active.HasLoaded);
     }
 
-    /// <summary>An active-agency context that, like the real one, answers with the primary agency until loaded.</summary>
+    /// <summary>An active-agency context whose tenant answers another agency until it is loaded.</summary>
     private sealed class ActiveAgencyNotYetLoaded(Guid primary, Guid chosen)
         : Modules.Records.UI.Services.IActiveAgencyContext, Modules.Records.Domain.Abstractions.ITenantProvider
     {

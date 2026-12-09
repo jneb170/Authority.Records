@@ -224,6 +224,49 @@ public sealed class ActiveAgencyContextTests(ApiTestHost host) : IClassFixture<A
     }
 
     [Fact]
+    public async Task A_circuit_reads_only_its_own_principals_open_session()
+    {
+        var f = await TwoAgencyAccountAsync();
+        var stranger = await host.CreateUserAsync(RoleNames.Officer, f.Other);
+        using var client = await host.SignedInAsync(f.Account);
+        using var strangerClient = await host.SignedInAsync(stranger);
+        await SwitchThroughTheApiAsync(client, f.Other);
+        var sessionId = await SessionIdAsync(f.Account);
+        var strangersSession = await SessionIdAsync(stranger);
+
+        await using var scope = host.Services.CreateAsyncScope();
+        var switcher = scope.ServiceProvider.GetRequiredService<ActiveAgencySwitcher>();
+        async Task<ClaimsPrincipal> PrincipalAsync(TestAccount account, string? session)
+        {
+            var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(account.Email);
+            var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user!);
+            if (session is not null)
+                ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuditClaims.SessionId, session));
+            return principal;
+        }
+
+        // Its own session: the agency it works in, and where it may go.
+        var own = await switcher.CurrentAsync(await PrincipalAsync(f.Account, sessionId), "Test", CancellationToken.None);
+        Assert.Equal(f.Other, own!.AgencyId);
+        Assert.Equal([f.Home, f.Other], own.Agencies.Select(a => a.Id));
+
+        // Another account's session id, or none: no agency, never the other session's or the account's own.
+        foreach (var principal in new[] { await PrincipalAsync(stranger, sessionId), await PrincipalAsync(f.Account, null),
+                     await PrincipalAsync(f.Account, strangersSession) })
+        {
+            var none = await switcher.CurrentAsync(principal, "Test", CancellationToken.None);
+            Assert.Equal(Guid.Empty, none!.AgencyId);
+            Assert.Empty(none.Agencies);
+        }
+
+        // A principal that works in no agency (Super: no agency claim) gets no answer at all.
+        var super = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, f.Account.UserId.ToString()), new Claim(ClaimTypes.Role, RoleNames.Super),
+             new Claim(AuditClaims.SessionId, sessionId)], "Test"));
+        Assert.Null(await switcher.CurrentAsync(super, "Test", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Work_the_host_runs_as_a_user_with_no_session_keeps_the_accounts_own_agency()
     {
         // The demo seeder signs a scope in as an account, with no session: it works in the account's own agency, as before.
