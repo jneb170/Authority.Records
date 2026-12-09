@@ -70,4 +70,425 @@ Rules the format carries (a checker enforced them when the packets were written)
 - Links to a specification go to a heading (`../specs/<file>.md#<heading>`), never to line numbers.
 - Model families and efforts are named as the specifications name them; no model identifiers.
 
-<!-- INDEX -->
+## Index
+
+103 packets, checked at `1e9daa9` (9 December 2026). In flight then, and so not packeted: **1.4 PR 6b**
+(draft #618) and **1.10N PR 5a** (draft #619); the packets that build on them say which ranges to check
+again once they merge. Items are listed in a suggested build order: the wrap-up's queue
+(`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
+packeting. Within an item the rows are in build order.
+
+Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
+specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
+packet proposes smaller PRs; the conductor decides whether to take the split. **After** is what must be on
+`master` first ("nothing unmerged" means it can start today).
+
+### What can start today
+
+No unbuilt dependency at `1e9daa9`:
+
+- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.10N PR 7, 1.25 PR 8, PR 13, PR 14 and cleanup A,
+  web-citations PR 5.
+- **Next in a started item:** 1.15 PR 4 (4a) and PR 5a, 1.5 PR 3a, PR 4, PR 5, PR 6a, PR 7a and PR 8,
+  1.11 PR 3a, 1.20 PR 4 (4a).
+- **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
+  1.14 PR 2, 1.17 PR 2.
+- **When #618 merges:** 1.4 PR 6c (and PR 6b2 with the owner's yes), and 1.20 PR 7a. **When #619 merges:** 1.10N PR 5b
+  and PR 6, then 1.15 PR 7 after 5b, and 1.13 PR 6.
+
+### Order between items
+
+- **1.3 PR 7 before most of 1.3R.** 1.3R PR 4 (its preview half), 5a, 5b, 5c, 6, 7 and 8a need its
+  separation catalogue and `SetUserRolesCommand`.
+- **1.10N PR 5a and 5b before 1.15 PR 7**, and PR 7 early: until it merges every report with a Property
+  Segment is held out of a prepared file.
+- **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
+  4b is to carry the protected-name exclusion (otherwise whichever lands second adds it).
+- **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
+  December). Neither waits for the other; whichever lands second wires the call.
+- **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
+  screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest.
+- **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
+- **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
+  after the other, roles and units before the first administrator.
+- **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
+  command, which covers 1.3R's new commands and screens whichever lands first.
+- **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
+- **1.8** is not needed by 1.11 PR 8 (a digital evidence reference is a link, not a file); 1.22 and
+  3.2's attachments do wait for it.
+
+### Steps that wait for a deploy
+
+The Nightly run is off, so each of these waits for a deploy the owner asks for:
+
+- **1.5 PR 3a and 3b** go out in one deploy (3a alone loses unsaved work at the lock).
+- **1.3R PR 8b** only after PR 8a has been deployed (runbook, "Migrations", rule 3).
+- **1.12 PR 11** only after PR 10 has been deployed.
+- **#134 step 5** is three releases (5a, 5b, 5c), each after the one before is deployed, and the first
+  needs a deploy snapshot holding the finished backfill.
+- **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change is on the host.
+
+### Shared files: what cannot run blind in parallel
+
+Whichever of two PRs merges second regenerates (snapshots, `web/openapi/v1.json`) or re-applies its lines.
+Counts are packets whose "Files" list names the file.
+
+| Shared file | Packets | Which |
+|---|---|---|
+| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight |
+| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal) |
+| `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #618 and #619, in flight |
+| `Modules.Records.UI/Api/ApiContracts.cs` | 28 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a |
+| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b; 1.4 PR 6b2; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
+| `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
+| `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 6 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7; 1.3R PR 2, 3a |
+| `RecordAccess.cs` | 7 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.3R PR 5a; 1.8 PR 4a |
+| `AgencyScopeExtensions.cs` | 6 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 3, 6; 1.20 PR 6, 7 |
+| `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
+| Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |
+| `deploy/aws/` | 6 | 1.5 PR 3a, 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4 (4c, the journal volume) |
+| `ARCHITECTURE.md`, the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue |
+
+Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
+**access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
+**audit** (1.4 PR 6c and 6b2; 1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
+**new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
+**leftovers** (1.25, 1.9 PR 7, web-citations, #134). Two PRs with a records migration can still run side
+by side: the second to merge regenerates its migration (runbook, "Migrations", "Regenerating a migration").
+
+### Questions that hold a PR back
+
+79 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
+builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
+
+- **1.11 PR 4 (4b):** retention counts from when a report was last closed, but incidents, arrests and
+  citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
+- **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
+  fails otherwise). Recommended: cover them.
+- **1.5 PR 3a:** the idle lock as specified refuses the demo seeder's requests (a user with no session).
+  Recommended: gate only requests that come from a browser.
+- **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
+  the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
+  Recommended: 1.14's, and correct the 1.19 wording.
+- **1.20 PR 9:** the 1.4 specification says audit rows are never edited or deleted by a redaction; the 3.3
+  specification replaces a tombstoned row's subject rows. Recommended: update the subject rows in place.
+- **1.20 PR 4 (4c) and 1.3R PR 8a:** state kept in the accounts database survives the demo reset while
+  the records database does not; each needs a rule so a reset does not undo an order or a revocation.
+- **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
+  migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps.
+- **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
+  coordinate text needs a home before PR 11 drops the column.
+- **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
+- **1.4 PR 6b2:** the PR itself is a proposal.
+- **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
+  differ (the specification's open question 5).
+
+### 1.4 Complete audit
+
+Spec `Documents/specs/1.4-complete-audit.md`. PR 6b is in flight (#618); both packets build on it and say which ranges to check again when it merges. PR 6b2 is a proposal that waits for the owner.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.4-pr6b2](1.4-pr6b2.md) | the identifier lookup and the free-text rule | M | Opus `xhigh` |  | 1.4 PR 6b (#618); the owner's yes |
+| [1.4-pr6c](1.4-pr6c.md) | the Blazor viewer | M | Opus `xhigh` |  | 1.4 PR 6b (#618) |
+
+### 1.10N NIBRS property segment
+
+Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PR 5a is in flight (#619). PR 7 can start now.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.10N-pr5b](1.10N-pr5b.md) | the Texas drug seizure rules | S | Opus `xhigh` |  | 1.10N PR 5a (#619) |
+| [1.10N-pr6](1.10N-pr6.md) | the classic incident page | M | Opus `high` |  | 1.10N PR 5a (#619); not 5b |
+| [1.10N-pr7](1.10N-pr7.md) | the React incident editor | M | Opus `high` |  | nothing unmerged |
+
+### 1.3 Permissions model
+
+Spec `Documents/specs/1.3-permissions-remaining.md`. The last PR; 1.3R PR 4, 5a, 5b, 6 and 7 wait for it, so it goes early.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.3-pr7](1.3-pr7.md) | separation of duties and user roles | L | Opus `xhigh` | proposed | nothing unmerged |
+
+### 1.25 HTTP API
+
+Spec `Documents/specs/1.25-http-api-remaining.md`. Less is left than the Progress list says: the packets cite what is already on `master`.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.25-pr8](1.25-pr8.md) | Arrests to page parity (what is left: the deleted-arrests list) | S | Opus `xhigh` |  | nothing unmerged |
+| [1.25-pr13](1.25-pr13.md) | Slice F, what is left (the relationship graph) | S | Opus `xhigh` |  | nothing unmerged |
+| [1.25-pr14](1.25-pr14.md) | Slice G, administration no other track owns | M | Opus `xhigh` | proposed | nothing unmerged |
+| [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A, B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
+
+### 1.9 Vehicle index
+
+Spec `Documents/specs/1.9-vehicle-index.md`. The last PR.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.9-pr7](1.9-pr7.md) | the citation's vehicle as a snapshot of an index record | L | Opus `xhigh` | proposed | nothing unmerged |
+
+### React citation screens
+
+Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7).
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [web-citations-pr5](web-citations-pr5.md) | charges and incidents, under the lock | M | Opus `high` |  | nothing unmerged |
+| [web-citations-pr7](web-citations-pr7.md) | issue and delete | M | Opus `xhigh` |  | web-citations PR 5 |
+| [web-citations-pr8](web-citations-pr8.md) | narratives, print and export | S to M | Opus `xhigh` |  | web-citations PR 5 and 7 |
+
+### 1.15 Texas NIBRS submission
+
+Spec `Documents/specs/1.15-nibrs-submission.md`. Until PR 7 the writer refuses every report with a Property Segment, so run PR 7 as soon as 1.10N PR 5b merges, not last.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.15-pr4](1.15-pr4.md) | preparing a month | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.15-pr5](1.15-pr5.md) | sending and responses | L | Opus `xhigh` | 5a, 5b, 5c | nothing unmerged (5a first; 5c after 5b) |
+| [1.15-pr6](1.15-pr6.md) | the HTTP API | L | Opus `xhigh` | proposed | 1.15 PR 4 and 5 |
+| [1.15-pr7](1.15-pr7.md) | Level 3 and Segment 8's drug part | M | Opus `xhigh` |  | 1.10N PR 5a (#619) and 5b |
+| [1.15-pr8](1.15-pr8.md) | the React screens | L | Opus `high` | 8a, 8b (8b Sonnet `medium`) | 1.15 PR 6 |
+
+### 1.5 Session and password hardening
+
+Spec `Documents/specs/1.5-session-and-password-hardening.md`. One PR at a time on the accounts database (and not beside 1.3R PR 5b, 5c or 8b).
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.5-pr3a](1.5-pr3a.md) | the idle lock on the server | L | Opus `xhigh` | optional | nothing unmerged; merge with 3b |
+| [1.5-pr3b](1.5-pr3b.md) | the lock screen and warnings | M | Opus `xhigh` |  | 1.5 PR 3a, same window |
+| [1.5-pr4](1.5-pr4.md) | the logon notice | M | Opus `xhigh` |  | nothing unmerged |
+| [1.5-pr5](1.5-pr5.md) | the second factor | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.5-pr6a](1.5-pr6a.md) | password rules and the banned list | M | Opus `xhigh` |  | nothing unmerged |
+| [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
+| [1.5-pr7a](1.5-pr7a.md) | sign-in throttling and host settings | M | Opus `xhigh` |  | nothing unmerged (best after 3a and 6b) |
+| [1.5-pr7b](1.5-pr7b.md) | re-authentication for privileged functions | M | Opus `xhigh` |  | 1.5 PR 3a |
+| [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
+| [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
+
+### 1.3R Role editor and unit setup
+
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2, 3a and 10 can start now; most of the rest waits for 1.3 PR 7.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.3R-pr2](1.3R-pr2.md) | the structure screens | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.3R-pr3a](1.3R-pr3a.md) | roles as data | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.3R-pr3b](1.3R-pr3b.md) | custom roles wherever a role is named | M | Opus `xhigh` |  | 1.3R PR 3a |
+| [1.3R-pr4](1.3R-pr4.md) | preview, comparison, pending defaults, and confirmation on the structure | L | Opus `xhigh` | proposed | 1.3R PR 2 and 3a; 1.3 PR 7 (4a needs only 2 and 3a) |
+| [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | 1.3R PR 3a (best after 3b); 1.3 PR 7 |
+| [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
+| [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
+| [1.3R-pr6](1.3R-pr6.md) | the roles screens | L | Opus `xhigh` | proposed | 1.3R PR 2, 3a and 4; 1.3 PR 7 |
+| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` | if 5b leaves the server half | 1.3R PR 2, 5b, 5c and 6 |
+| [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
+| [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
+| [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
+| [1.3R-pr10](1.3R-pr10.md) | the restriction screens | M | Opus `xhigh` |  | nothing unmerged |
+
+### 1.20 Sealing, nondisclosure and expunction
+
+Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is built to the 3.3 specification). One of the four hardest designs: one review round may be on Fable.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.20-pr4](1.20-pr4.md) | Remove | L | Opus `xhigh` | 4a, 4b, 4c | nothing unmerged |
+| [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
+| [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
+| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing; build 7a on 1.4 PR 6b (#618) |
+| [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
+| [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows) |
+| [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
+| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
+| [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
+
+### 1.11 Property and evidence custody
+
+Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 and 9 are independent of each other.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.11-pr3a](1.11-pr3a.md) | the evidence item and its chain, domain and persistence | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.11-pr3b](1.11-pr3b.md) | intake and custody acts over the API | L | Opus `xhigh` | proposed | 1.11 PR 3a |
+| [1.11-pr3c](1.11-pr3c.md) | visibility, report guards and the demo | M | Opus `xhigh` |  | 1.11 PR 3b |
+| [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |
+| [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4 |
+| [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |
+| [1.11-pr6](1.11-pr6.md) | audits and inventories | M | Opus `xhigh` |  | 1.11 PR 3c |
+| [1.11-pr7a](1.11-pr7a.md) | labels and receipts | M | Opus `xhigh` |  | 1.11 PR 3c (5b for the conditional return lines) |
+| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b, 6 and 7a |
+| [1.11-pr8](1.11-pr8.md) | digital evidence references | M | Opus `xhigh` |  | 1.11 PR 3c |
+| [1.11-pr9](1.11-pr9.md) | React screens, part 1 | L | Opus `high` | optional | 1.11 PR 3c |
+| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 6, 7a, 7b, 8 and 9 |
+
+### 1.8 Attachments on any record
+
+Spec `Documents/specs/1.8-attachments.md`. The `deploy.sh` half of PR 8 (8a) should land before PR 5 makes uploads reachable on the public demo.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.8-pr2](1.8-pr2.md) | the file store and the file checks | M | Opus `xhigh` |  | nothing unmerged |
+| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs | M | Opus `xhigh` |  | 1.8 PR 2 |
+| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit | L | Opus `xhigh` | proposed | 1.8 PR 3 |
+| [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule | L | Opus `xhigh` | optional | 1.8 PR 4a |
+| [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
+| [1.8-pr6](1.8-pr6.md) | the React attachments section | M | Opus `high` |  | 1.8 PR 5 |
+| [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice | L | Opus `xhigh` | proposed | 1.8 PR 4b (5 and 6 for the route and screen) |
+| [1.8-pr8](1.8-pr8.md) | the demo | M | Opus `xhigh` | proposed | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
+
+### 1.12 Location index upgrade
+
+Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.12-pr2](1.12-pr2.md) | location kinds and the new identity fields | L | Opus `xhigh` |  | nothing unmerged |
+| [1.12-pr3](1.12-pr3.md) | numeric coordinates and the legacy rows | M | Opus `xhigh` |  | 1.12 PR 2 |
+| [1.12-pr4](1.12-pr4.md) | matching and search | L | Opus `xhigh` | proposed | 1.12 PR 2 and 3 |
+| [1.12-pr5](1.12-pr5.md) | the geofile | L | Opus `xhigh` | proposed | 1.12 PR 3 and 4 |
+| [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | 1.12 PR 5 |
+| [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 2, 3 and 5 (after 6 in the Progress order) |
+| [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 2 to 7 |
+| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 5 and 6 |
+| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 2 to 9 |
+| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
+
+### 1.13 Organization index
+
+Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` and the location screen with 1.12: run one of the two items at a time, or accept the re-applies the packets name.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.13-pr2](1.13-pr2.md) | the organization type and the retired picklists | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.13-pr3a](1.13-pr3a.md) | names over time, premises and identifiers | M | Opus `xhigh` |  | 1.13 PR 2 |
+| [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a |
+| [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
+| [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
+| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2; 1.10N PR 5a (#619) |
+
+### 1.14 Search across all indices
+
+Spec `Documents/specs/1.14-search-across-indices.md`. PR 6 waits for 1.13 PR 3b.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.14-pr2](1.14-pr2.md) | the search indexes (PostgreSQL) | M | Opus `xhigh` |  | nothing unmerged |
+| [1.14-pr3a](1.14-pr3a.md) | the query, the term reader, reports, locations, vehicles and property | L | Opus `xhigh` | optional | 1.14 PR 2 |
+| [1.14-pr3b](1.14-pr3b.md) | persons and organizations, with juveniles and pseudonyms | L | Opus `xhigh` |  | 1.14 PR 3a |
+| [1.14-pr4](1.14-pr4.md) | the HTTP API | S to M | Opus `xhigh` |  | 1.14 PR 3b |
+| [1.14-pr5](1.14-pr5.md) | the React screen and the command palette | M | Opus `high` |  | 1.14 PR 4 |
+| [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.14 PR 3b, 4 and 5; 1.13 PR 2 and 3b |
+
+### 1.17 Field interviews and field contacts
+
+Spec `Documents/specs/1.17-field-interviews.md`. PR 9 waits for 1.14 PR 3a.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.17-pr2](1.17-pr2.md) | the record, its module, permissions and settings | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | 1.17 PR 2 |
+| [1.17-pr4a](1.17-pr4a.md) | entry and name merges | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |
+| [1.17-pr4b](1.17-pr4b.md) | reads, search, the index sections and the export | L | Opus `xhigh` | proposed | 1.17 PR 4a (1.14 PR 3b first, for the protected-name exclusion) |
+| [1.17-pr5](1.17-pr5.md) | stop data | M | Opus `xhigh` |  | 1.17 PR 4a |
+| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal | L | Opus `xhigh` |  | 1.17 PR 4b and 5 (calls 1.20 PR 9's tombstones if merged) |
+| [1.17-pr7](1.17-pr7.md) | the HTTP API | M | Opus `xhigh` |  | 1.17 PR 4a to 6 |
+| [1.17-pr8](1.17-pr8.md) | the React screens | L | Opus `high` | proposed | 1.17 PR 7 |
+| [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | 1.14 PR 3a; 1.17 PR 3 |
+
+### Tier 0, #134: time handling, step 5
+
+`Documents/time-handling-decision.md`, "Migration plan". Gated on deploys the owner asks for.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [0.134-step5](0.134-step5.md) | drop the old wall-clock columns | L | Opus `xhigh` | 5a, 5b, 5c (three releases) | a deploy the owner asks for, and a snapshot holding the finished backfill; three releases |
+
+## Not packeted, and why
+
+- **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
+- **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the
+  "Item finished" lines of `web-arrests`, `web-cases` and `web-incidents`: small documentation and
+  report lines, done by whoever next touches the folder.
+- **Report lines** (1.4, 1.21, 1.20's): a message to the conductor, not a PR. Where an item's last PR
+  carries its Report, the packet says so (1.5 PR 9, 1.20 PR 12, 1.25 cleanup B).
+- **1.8's "Later, with 1.6I"** line (the S3 file store): it belongs to 1.6I, below.
+
+## Core items with no specification yet
+
+No packet can be written for these: each needs its specification first (one docs-only PR, attacked by a
+fresh agent, as the other tier 1 specifications were). The paragraph says what that specification must
+settle. Model and effort for the specification PR follow `.claude/skills/next-steps/SKILL.md`.
+
+- **1.22 Booking record** (L; specification: Opus 5.5 `xhigh`, because it carries statutory deadlines).
+  Settle: whether a booking is its own aggregate or a stage of `Arrest`, and its lifecycle (booked,
+  held, released, transferred); which agencies get it (a module, off by default, for agencies with a
+  holding facility) and its permissions; prisoner property and how it relates to 1.11's evidence items
+  (a prisoner's property is not evidence, but both are received, stored and returned with a signature);
+  the screening questions as an agency picklist or form; the Texas magistration and release-deadline
+  timers as settings whose defaults come from the state profile (the `texas-arrest-to-court` skill has
+  the statutes and their verification status), and what a missed timer does; juveniles (separate
+  custody rules); what 1G.4 will need on the booking (TRN, TRS, fingerprint status); where the line
+  with tier 6's jail management system falls. It is "later stage with 1.8" (booking photographs and
+  documents are attachments; mugshots exist today).
+- **1.23 Field-usable layout on tablets and phones** (M; specification: Opus 5.5 `high`). Settle: the
+  list of entry screens and the widths that count (in-car laptop, tablet, phone), and whether both
+  front ends are in scope or only the React app (new screens are React only; the classic pages may be
+  left as they are); the touch-target, no-horizontal-scroll and keyboard-path rules as checks the axe
+  crawl or Playwright can run at each width, so "usable" is a test and not an opinion; which patterns
+  change in the shared components (tables to cards, the sticky save bar, section navigation) so it is
+  done once in `web/src` and not screen by screen; and the split into PRs by shared component, then by
+  feature folder. It is online only: offline is 3.10 and decision D1, which this specification must not
+  pre-empt.
+- **1.24 Administrative modules** (L each; build only when a pilot agency needs one). The roadmap's own
+  answer is "by integration". A specification is written per module (personnel and training,
+  equipment, fleet, permits and licensing, civil process) when an agency asks, and must settle first
+  whether the module is built or met by an interface to the city's system; then its aggregate,
+  permissions and module entry. Nothing to brief now.
+- **1.6I AWS platform as code, deployed to development** (L; planning and first slice: Opus 5.5
+  `xhigh`, on the `xhigh` list as production and CJIS readiness). The roadmap section is close to a
+  specification already. Before any build PR it must settle: decision D3 (region, one shared deployment
+  or a stack per agency, Terraform), which is the owner's; the reference
+  `.claude/skills/production-operations/references/terraform-aws.md` the roadmap asks for (module
+  layout, state storage and locking, OIDC from GitHub Actions, development against production settings,
+  the CJIS evidence each resource gives), every statement marked verified or not; the application
+  changes and their order (a file store behind an interface, which 1.8 PR 2 builds on disk and leaves an
+  S3 version for this item; Data Protection keys shared across instances; migrations as a deploy step
+  instead of at start-up; a health endpoint covering the database and the background workers; settings
+  from Secrets Manager); what the cloud sessions can and cannot do (they have no AWS access, so who
+  runs `terraform apply`, and what CI checks without credentials); and the budget alarm. The
+  specification proposes no environment or network change by itself: enabling a Terraform plugin or
+  host is the owner's decision.
+- **1.6 Production readiness for real criminal justice information** (L; Opus 5.5 `xhigh`). Builds on
+  1.6I and starts when a pilot agency is near. Its specification must settle: the recovery time and
+  recovery point targets and the backup interval that meets them; encryption at rest per store
+  (databases, mugshots, attachments, backups, Data Protection keys) and field-level protection for
+  SSNs and similar identifiers (which columns, which key, how search still works); the release process
+  through staging with notice to users (2.9 is built); restricted administrative access; the failover
+  test's script and pass mark; and the CJIS evidence package's shape (each Security Policy control
+  marked met by the application, met by the hosting, or the agency's responsibility), which draws on
+  1.4, 1.5 and the `ncic-cjis` skill. #133 is its "before go-live" dependency.
+- **0.1 Always-on public demo** (M, in progress; no specification, the roadmap section lists the
+  scope). Left: the external uptime monitor (an owner setup step in `Documents/aws-deployment-guide.md`,
+  not a PR), feature switches and the landing page. Before a PR, check what is already met: the demo
+  agency's modules are switched with `Demo:DisabledModules` (`Modules.Records.UI/Demo/DemoModules.cs`)
+  since 1.3, and the sign-in page gained an overview in #486. What remains is likely one small PR
+  (Sonnet 5.5 `medium`, or Opus 5.5 `xhigh` if it touches `deploy/` or a workflow) plus the owner's
+  monitor; the owner should confirm that the remaining scope is still wanted.
+- **#211** (tier 0, parked): nothing to build until other work lands (a real agency's data, 3.2).
+- **Tier 1G (1G.1 to 1G.6).** None has a specification, and each is gated by an outside party. What we
+  control now is a port, a fake and the data shape; a specification for one must settle the port's
+  interface and what the fake returns, the code tables, the fields the RMS must already hold, and what
+  the outside party's test cycle will ask for.
+  - **1G.3 Texas NIBRS certification** follows 1.15 (PRs 4 to 8 are packeted here) and 1.10N; its
+    specification is the DPS test plan and the list of test cases mapped to incidents the demo can
+    produce.
+  - **1G.4 Criminal history reporting** needs the TRN and TRS fields on arrests (the
+    `texas-arrest-to-court` skill); fingerprints come through a Livescan interface, and booking is 1.22.
+  - **1G.1 NCIC, TCIC and TLETS** needs the message switch port and its audit rules (the `ncic-cjis`
+    skill), and 1.16 and 1.18 already hold the entry fields.
+  - **1G.2 CAD** starts with 4.6 (file import) over the HTTP API (1.25).
+  - **1G.5 CRIS** is a crash identifier on the incident.
+  - **1G.6 Electronic filing** builds on the filing packet, which 1.8 PR 7 extends with attachments.
