@@ -8,6 +8,8 @@
 @inject IJurisdictionManagementService JurisdictionService
 @inject ITenantProvider TenantProvider
 
+<AuditIntegrityPanel IsSuperView="@IsSuperView" UserName="UserName" />
+
 <div class="card list-filter-card mb-3">
     <div class="card-header list-filter-card-header" @onclick="() => _filterExpanded = !_filterExpanded">
         <span class="list-filter-card-title">
@@ -151,6 +153,47 @@
                 }
             </div>
 
+            @* Roadmap 1.4 PR 6b's filters: how an attempt ended, where it came from, and the session, request and address that
+               tie entries together (a sign-in and what its session did; an access entry and the changes its request saved). *@
+            <div class="row g-2 mt-1">
+                <div class="col-sm-6 col-lg-2">
+                    <label for="@($"{_uid}-outcome")" class="form-label mb-1">Outcome</label>
+                    <select id="@($"{_uid}-outcome")" class="form-select form-select-sm" @bind="_outcome">
+                        <option value="">All</option>
+                        @foreach (var outcome in AuditLogSearchRequestValidator.Outcomes)
+                        {
+                            <option value="@outcome">@outcome</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label for="@($"{_uid}-source")" class="form-label mb-1">Source</label>
+                    <select id="@($"{_uid}-source")" class="form-select form-select-sm" @bind="_source">
+                        <option value="">All</option>
+                        @foreach (var source in AuditLogSearchRequestValidator.Sources)
+                        {
+                            <option value="@source">@source</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label for="@($"{_uid}-session")" class="form-label mb-1">Session</label>
+                    <input id="@($"{_uid}-session")" class="form-control form-control-sm" @bind="_sessionId"
+                           autocomplete="off" spellcheck="false" maxlength="64" />
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label for="@($"{_uid}-correlation")" class="form-label mb-1">Request</label>
+                    <input id="@($"{_uid}-correlation")" class="form-control form-control-sm" @bind="_correlationIdText"
+                           autocomplete="off" spellcheck="false" maxlength="36" aria-describedby="@($"{_uid}-correlation-help")" />
+                    <div id="@($"{_uid}-correlation-help")" class="form-text">A request's id: its access entry and the changes it saved.</div>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label for="@($"{_uid}-address")" class="form-label mb-1">Address</label>
+                    <input id="@($"{_uid}-address")" class="form-control form-control-sm" @bind="_clientAddress"
+                           autocomplete="off" spellcheck="false" maxlength="64" />
+                </div>
+            </div>
+
             <div class="list-filter-actions">
                 <button class="btn btn-sm btn-primary" @onclick="RunSearchAsync">Search</button>
                 <button class="btn btn-sm btn-outline-secondary" @onclick="ClearFiltersAsync">Clear</button>
@@ -195,6 +238,9 @@ else if (_result is not null)
                                               CurrentSortColumn="@_sortField" SortAscending="@(!_sortDescending)" OnSort="SortBy" />
                         <SortableColumnHeader ColumnKey="@AuditLogSortFields.Severity" Label="Level"
                                               CurrentSortColumn="@_sortField" SortAscending="@(!_sortDescending)" OnSort="SortBy" />
+                        <th>Kind</th>
+                        <th>Outcome</th>
+                        <th>Source</th>
                         @if (IsSuperView)
                         {
                             <th>Jurisdiction</th>
@@ -221,6 +267,26 @@ else if (_result is not null)
                                     @item.Severity
                                 </span>
                             </td>
+                            <td>@CategoryLabel(item.Category)</td>
+                            <td class="audit-log-outcome-cell">
+                                <span class="badge @OutcomeBadge(item.Outcome)">@item.Outcome</span>
+                                @* A change its request's access entry speaks for: a print's or export's "prepared" row says
+                                   through it whether the copy was handed over (PR 4b part 1's access review). *@
+                                @if (item.AccessOutcome is not null)
+                                {
+                                    <div class="small audit-log-access-outcome">
+                                        Request: <span class="badge @OutcomeBadge(item.AccessOutcome)">@item.AccessOutcome</span>
+                                        @if (item.CorrelationId is { } request)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline audit-log-correlation"
+                                                    title="@($"Show the entries of request {request}")"
+                                                    aria-label="@($"Show the entries of request {request}")"
+                                                    @onclick="() => FilterOnAsync(correlationId: request)">@ShortId(request)</button>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                            <td>@item.Source</td>
                             @if (IsSuperView)
                             {
                                 <td>@FormatJurisdiction(item.JurisdictionId)</td>
@@ -246,8 +312,9 @@ else if (_result is not null)
                             <td class="audit-log-details-cell">
                                 <button type="button"
                                         class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenPayloadModal(item)">
-                                    View payload
+                                        aria-label="@($"Details of the entry of {Clock.Format(item.OccurredOnUtc, Clock.DateTimePattern, withZone: true)}")"
+                                        @onclick="() => OpenDetail(item)">
+                                    Details
                                 </button>
                             </td>
                         </tr>
@@ -270,41 +337,125 @@ else if (_result is not null)
     }
 }
 
-@if (_selectedLogEntry is not null)
+@if (_selectedLogEntry is { } entry)
 {
-    <div class="modal fade show d-block audit-log-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true">
+    @* The entry's detail (roadmap 1.4 PR 6c): where it came from and how it ended, so a reviewer can follow a session from its
+       sign-in or a request from its access entry to its changes; and its criteria. A row about a record the reader may not
+       see (deleted, restricted, or tied to a victim's pseudonym they may not read) has its message and payload withheld by
+       the query: nothing more is shown here. *@
+    <div class="modal fade show d-block audit-log-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="@($"{_uid}-detail-title")">
         <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
-            <div class="modal-content">
+            <div class="modal-content audit-log-detail">
                 <div class="modal-header">
                     <div>
-                        <h5 class="modal-title mb-1">Log payload</h5>
+                        <h3 id="@($"{_uid}-detail-title")" class="modal-title h5 mb-1">Log entry</h3>
                         <div class="small text-muted">
-                            @_selectedLogEntry.RecordType @(_selectedLogEntry.RecordNumber?.ToString() ?? (_selectedLogEntry.RecordDeleted ? "(deleted record)" : string.Empty))
-                            &middot; @_selectedLogEntry.ActionType
-                            &middot; @Clock.Format(_selectedLogEntry.OccurredOnUtc, Clock.DateTimePattern, withZone: true)
+                            @CategoryLabel(entry.Category) &middot; @entry.ActionType
+                            &middot; @Clock.Format(entry.OccurredOnUtc, Clock.DateTimePattern, withZone: true)
                         </div>
                     </div>
-                    <button type="button" class="btn-close" aria-label="Close" @onclick="ClosePayloadModal"></button>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDetail"></button>
                 </div>
                 <div class="modal-body">
                     <dl class="row small mb-3">
-                        <dt class="col-sm-2">User</dt>
-                        <dd class="col-sm-10">@_selectedLogEntry.ActorDisplayName</dd>
+                        <dt class="col-sm-3">User</dt>
+                        <dd class="col-sm-9">@entry.ActorDisplayName</dd>
 
-                        <dt class="col-sm-2">Event</dt>
-                        <dd class="col-sm-10">@_selectedLogEntry.EventType</dd>
+                        <dt class="col-sm-3">Outcome</dt>
+                        <dd class="col-sm-9 audit-log-detail-outcome">
+                            @entry.Outcome
+                            @if (entry.AccessOutcome is not null)
+                            {
+                                <div>Its request's access entry: @entry.AccessOutcome@(IsPrepared(entry) ? (entry.AccessOutcome == "Succeeded" ? " (the copy was handed over)" : " (the copy was not handed over)") : string.Empty)</div>
+                            }
+                        </dd>
 
-                        <dt class="col-sm-2">Message</dt>
-                        <dd class="col-sm-10">@_selectedLogEntry.Message</dd>
+                        <dt class="col-sm-3">Source</dt>
+                        <dd class="col-sm-9 audit-log-detail-source">@entry.Source</dd>
 
-                        <dt class="col-sm-2">Aggregate</dt>
-                        <dd class="col-sm-10">@_selectedLogEntry.AggregateId</dd>
+                        <dt class="col-sm-3">Address</dt>
+                        <dd class="col-sm-9 audit-log-detail-address">
+                            @if (entry.ClientAddress is { } address)
+                            {
+                                <span>@address</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => FilterOnAsync(clientAddress: address)">Entries from this address</button>
+                            }
+                            else
+                            {
+                                <span class="text-muted">none recorded</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-3">Session</dt>
+                        <dd class="col-sm-9 audit-log-detail-session">
+                            @if (entry.SessionId is { } session)
+                            {
+                                <span class="text-break">@session</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => FilterOnAsync(sessionId: session)">Follow this session</button>
+                            }
+                            else
+                            {
+                                <span class="text-muted">none recorded</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-3">Request</dt>
+                        <dd class="col-sm-9 audit-log-detail-request">
+                            @if (entry.CorrelationId is { } request)
+                            {
+                                <span>@request</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => FilterOnAsync(correlationId: request)">Entries of this request</button>
+                            }
+                            else
+                            {
+                                <span class="text-muted">none recorded</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-3">Record</dt>
+                        <dd class="col-sm-9 audit-log-detail-record">
+                            @entry.RecordType
+                            @if (entry.RecordNumber is { } number)
+                            {
+                                @if (!string.IsNullOrWhiteSpace(entry.NavigationUrl))
+                                {
+                                    <a href="@entry.NavigationUrl">@number</a>
+                                }
+                                else
+                                {
+                                    <span>@number</span>
+                                }
+                                @if (Modules.Records.Application.Abstractions.Audit.AuditSubjects.All.Contains(entry.RecordType))
+                                {
+                                    <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline"
+                                            @onclick="() => FilterOnAsync(recordNumber: number, recordType: entry.RecordType)">Entries about this record</button>
+                                }
+                            }
+                            else if (entry.RecordDeleted)
+                            {
+                                <span class="text-muted fst-italic">(deleted record)</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-3">Event</dt>
+                        <dd class="col-sm-9">@entry.EventType</dd>
+
+                        <dt class="col-sm-3">Message</dt>
+                        <dd class="col-sm-9">@entry.Message</dd>
+
+                        <dt class="col-sm-3">Aggregate</dt>
+                        <dd class="col-sm-9">@entry.AggregateId</dd>
                     </dl>
 
-                    <pre class="small mb-0 audit-log-modal-payload">@_selectedLogEntry.Payload</pre>
+                    @if (!string.IsNullOrEmpty(entry.Payload))
+                    {
+                        <h4 class="h6">@PayloadLabel(entry.Category)</h4>
+                        <pre class="small mb-0 audit-log-modal-payload" tabindex="0">@Indented(entry.Payload)</pre>
+                    }
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="ClosePayloadModal">Close</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDetail">Close</button>
                 </div>
             </div>
         </div>
@@ -360,6 +511,14 @@ else if (_result is not null)
     private string _searchText = string.Empty;
     private string _identifierKind = string.Empty;
     private string _identifier = string.Empty;
+    private string _outcome = string.Empty;
+    private string _source = string.Empty;
+    private string _sessionId = string.Empty;
+    private string _correlationIdText = string.Empty;
+    private string _clientAddress = string.Empty;
+    // Set only by "Entries about this record" in an entry's detail: which record the ID is. Typing another ID drops it.
+    private string? _subjectRecordType;
+    private string? _subjectRecordNumberText;
     private string _scope = AuditLogScopes.All;
     private string _selectedJurisdictionIdText = string.Empty;
     private string _sortField = AuditLogSortFields.OccurredOnUtc;
@@ -460,10 +619,54 @@ else if (_result is not null)
         _searchText = string.Empty;
         _identifierKind = string.Empty;
         _identifier = string.Empty;
+        ResetLinkFilters();
         _selectedJurisdictionIdText = string.Empty;
         _scope = IsSuperView ? AuditLogScopes.All : AuditLogScopes.Jurisdiction;
         _sortField = AuditLogSortFields.OccurredOnUtc;
         _sortDescending = true;
+        _pageNumber = 1;
+        await LoadAsync();
+    }
+
+    private void ResetLinkFilters()
+    {
+        _outcome = string.Empty;
+        _source = string.Empty;
+        _sessionId = string.Empty;
+        _correlationIdText = string.Empty;
+        _clientAddress = string.Empty;
+        _subjectRecordType = null;
+        _subjectRecordNumberText = null;
+    }
+
+    /// <summary>
+    /// From an entry's detail: the entries of its session, its request, its address or its record, of every kind (a sign-in
+    /// and what its session did, an access entry and the changes it saved), with no other filter. The scope and sort stay.
+    /// </summary>
+    private async Task FilterOnAsync(string? sessionId = null, Guid? correlationId = null, string? clientAddress = null,
+        long? recordNumber = null, string? recordType = null)
+    {
+        _category = string.Empty;
+        _severity = string.Empty;
+        _recordType = string.Empty;
+        _actionType = string.Empty;
+        _selectedUserIdText = string.Empty;
+        _fromLocal = null;
+        _toLocal = null;
+        _searchText = string.Empty;
+        _identifierKind = string.Empty;
+        _identifier = string.Empty;
+        ResetLinkFilters();
+        _sessionId = sessionId ?? string.Empty;
+        _correlationIdText = correlationId?.ToString() ?? string.Empty;
+        _clientAddress = clientAddress ?? string.Empty;
+        _recordNumberText = recordNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        if (recordNumber is not null && recordType is not null)
+        {
+            _subjectRecordType = recordType;
+            _subjectRecordNumberText = _recordNumberText;
+        }
+        _filterExpanded = true;
         _pageNumber = 1;
         await LoadAsync();
     }
@@ -507,11 +710,23 @@ else if (_result is not null)
 
         try
         {
+            Guid? correlationId = null;
+            if (!string.IsNullOrWhiteSpace(_correlationIdText))
+            {
+                if (!Guid.TryParse(_correlationIdText.Trim(), out var parsed))
+                {
+                    _error = "Request is a request's id, as an entry's detail shows it.";
+                    return;
+                }
+                correlationId = parsed;
+            }
+
+            var recordNumber = ParseLong(_recordNumberText);
             var request = new AuditLogSearchRequest(
                 Category: NullIfEmpty(_category),
                 Severity: NullIfEmpty(_severity),
                 RecordType: NullIfEmpty(_recordType),
-                RecordNumber: ParseLong(_recordNumberText),
+                RecordNumber: recordNumber,
                 ActionType: NullIfEmpty(_actionType),
                 UserId: ParseGuid(_selectedUserIdText),
                 FromUtc: DateTimeLocalInputHelper.ToUtc(_fromLocal, Clock),
@@ -527,7 +742,14 @@ else if (_result is not null)
                     : null,
                 // A kind chosen with no value yet is not a lookup: the other filters, sorting and paging still run.
                 IdentifierKind: IsSuperView || string.IsNullOrWhiteSpace(_identifier) ? null : NullIfEmpty(_identifierKind),
-                Identifier: IsSuperView || string.IsNullOrEmpty(_identifierKind) ? null : NullIfEmpty(_identifier));
+                Identifier: IsSuperView || string.IsNullOrEmpty(_identifierKind) ? null : NullIfEmpty(_identifier),
+                Outcome: NullIfEmpty(_outcome),
+                Source: NullIfEmpty(_source),
+                SessionId: NullIfEmpty(_sessionId),
+                CorrelationId: correlationId,
+                ClientAddress: NullIfEmpty(_clientAddress),
+                // Which record the ID is, while it is still the one "Entries about this record" set.
+                SubjectRecordType: recordNumber is not null && _recordNumberText == _subjectRecordNumberText ? _subjectRecordType : null);
 
             _result = IsSuperView
                 ? await AdminService.GetSuperAuditLogsAsync(request)
@@ -565,9 +787,62 @@ else if (_result is not null)
     private static long? ParseLong(string? value) =>
         long.TryParse(value, out var parsed) && parsed > 0 ? parsed : null;
 
-    private void OpenPayloadModal(AuditLogEntryDto entry) =>
+    private void OpenDetail(AuditLogEntryDto entry) =>
         _selectedLogEntry = entry;
 
-    private void ClosePayloadModal() =>
+    private void CloseDetail() =>
         _selectedLogEntry = null;
+
+    /// <summary>A user's name from the users the page lists, for the integrity panel (who acknowledged a break).</summary>
+    private string? UserName(Guid userId) =>
+        _users.FirstOrDefault(u => Guid.TryParse(u.Id, out var id) && id == userId)?.FullName;
+
+    private static string CategoryLabel(string category) => category switch
+    {
+        AuditCategories.Change => "Change",
+        AuditCategories.Command => "Refused or failed change",
+        AuditCategories.AuditRead => "Audit log read",
+        _ => category,
+    };
+
+    private static string PayloadLabel(string category) => category switch
+    {
+        AuditCategories.Change => "Payload",
+        AuditCategories.Authentication or AuditCategories.Account or AuditCategories.Integrity => "Details",
+        _ => "Criteria",
+    };
+
+    private static string OutcomeBadge(string outcome) => outcome switch
+    {
+        AuditOutcomes.Succeeded => "text-bg-success",
+        AuditOutcomes.NotFound or AuditOutcomes.Cancelled => "text-bg-secondary",
+        _ => "text-bg-warning",
+    };
+
+    // A change row whose request prepared a copy (a print, an export, a release copy): its access entry says whether the
+    // copy was handed over.
+    private static bool IsPrepared(AuditLogEntryDto entry) => entry.ActionType == "Prepared";
+
+    private static string ShortId(Guid id) => id.ToString()[..8];
+
+    /// <summary>The payload as indented JSON when it is JSON, as stored otherwise.</summary>
+    private static string Indented(string payload)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(payload);
+            return System.Text.Json.JsonSerializer.Serialize(document.RootElement, IndentedJson);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return payload;
+        }
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions IndentedJson = new()
+    {
+        WriteIndented = true,
+        // As stored: an apostrophe or an accented letter stays readable (the page encodes the text it shows).
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 }

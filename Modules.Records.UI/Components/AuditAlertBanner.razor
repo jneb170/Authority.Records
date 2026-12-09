@@ -1,0 +1,95 @@
+@* The audit alert banner (roadmap 1.4 PR 6c; the spec's "Alerting (PR 5)", "Notification"): on every classic page for a
+   holder of audit.read (Super: super.audit-read; the layout decides, as the Logs pages' policies do) while the logs the
+   reader sees in full have open alerts (the status's alerts, the owner's ruling of 9 December), with a link to the Logs
+   page, where they are acknowledged. Every status read is an audit-read row, never coalesced (D18), so the status is read
+   once the circuit starts, never while prerendering, and again at most every five minutes as the reader moves between
+   pages (AuditStatusState), or taken from the Logs page's own reads. A banner never stops a page: a status that cannot be
+   read shows none. *@
+@using Modules.Records.Application.Admin.Queries.GetAuditStatus
+@implements IDisposable
+@inject AuditStatusState Status
+@inject NavigationManager Nav
+@inject Modules.Records.UI.Services.IActiveAgencyContext AgencyContext
+
+@if (_alerts > 0)
+{
+    <div class="alert alert-danger audit-alert-banner d-flex align-items-start gap-2" role="status">
+        <span><i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i><strong>Audit alert.</strong>
+            The audit trail has @_alerts open alert@(_alerts == 1 ? "" : "s").
+            <a href="@LogsHref">Review @(_alerts == 1 ? "it" : "them") on the Logs page</a></span>
+    </div>
+}
+
+@code {
+    /// <summary>Super's status (every log, every open alert) and its Logs page, rather than the agency's.</summary>
+    [Parameter] public bool IsSuperView { get; set; }
+
+    private int _alerts;
+    private bool _rendered;
+
+    private string LogsHref => IsSuperView ? "/super/logs" : "/admin/logs";
+
+    private bool? _shownView;
+
+    protected override void OnInitialized()
+    {
+        Status.Changed += OnStatusChanged;
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    // The layout learns who the reader is as it starts: a change of view reads that view's status.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_rendered && _shownView != IsSuperView)
+            await RefreshAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Never while prerendering (OnAfterRender does not run then): that pass would write a second audit-read row.
+        if (!firstRender) return;
+        _rendered = true;
+        await RefreshAsync();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(RefreshAsync);
+
+    private void OnStatusChanged() => _ = InvokeAsync(() =>
+    {
+        Show(Status.Current(IsSuperView));
+        StateHasChanged();
+    });
+
+    private async Task RefreshAsync()
+    {
+        if (!_rendered) return;
+        AuditStatusView? status;
+        try
+        {
+            // The agency's status is the active agency's: wait for it, as the layout does.
+            if (!IsSuperView)
+                await AgencyContext.EnsureLoadedAsync();
+            status = await Status.ReadAsync(IsSuperView, AuditStatusState.BannerInterval);
+        }
+        catch (Exception)
+        {
+            // A banner must never stop a page (the status may be refused with a 503 when the audit store is down).
+            status = null;
+        }
+        Show(status);
+        StateHasChanged();
+    }
+
+    private void Show(AuditStatusView? status)
+    {
+        _alerts = status?.Alerts.Count ?? 0;
+        _shownView = IsSuperView;
+    }
+
+    public void Dispose()
+    {
+        Status.Changed -= OnStatusChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

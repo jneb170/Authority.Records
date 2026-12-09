@@ -124,6 +124,12 @@
                     <MaintenanceBanner />
                 </Authorized>
             </AuthorizeView>
+            @* Open audit alerts (roadmap 1.4 PR 6c), for those who may read the Logs page it links to. *@
+            <AuthorizeView Policy="@(_isSuper ? Permissions.SuperAuditRead : Permissions.AuditRead)" Context="auditAlerts">
+                <Authorized>
+                    <AuditAlertBanner IsSuperView="@_isSuper" />
+                </Authorized>
+            </AuthorizeView>
         }
         <main id="main-content" class="main-content">
             @* Wait for the agency time zone so pages can format timestamps synchronously (issue #95). *@
