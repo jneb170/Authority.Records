@@ -281,6 +281,33 @@ public sealed class AuditLogViewerTests : IDisposable
     }
 
     [Fact]
+    public void An_alert_acknowledged_is_not_offered_again_when_the_status_cannot_be_read_after_it()
+    {
+        _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];
+        var alert = AuditStatuses.Alert();
+        _status = AuditStatuses.Status(alert);
+        _commands = request => request switch
+        {
+            GetAuditSettingsQuery => Settings(),
+            AcknowledgeAuditAlertCommand => new AuditAlertAcknowledged(alert.Id, alert.Kind, null, Now.UtcDateTime),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
+        var viewer = Render();
+        viewer.WaitForAssertion(() => Assert.Single(viewer.FindAll(".audit-integrity-alert")));
+
+        viewer.FindAll("button").First(b => b.TextContent.Contains("Acknowledge…")).Click();
+        viewer.Find("textarea[id$='-reason']").Input("Known outage of the audit store.");
+        _sender.Answer = request => request is GetAuditStatusQuery
+            ? throw new AuditUnavailableException(new InvalidOperationException("audit store down"))
+            : _commands(request);
+        viewer.FindAll("button").First(b => b.TextContent == "Acknowledge").Click();
+
+        Assert.Empty(viewer.FindAll(".audit-integrity-alert"));
+        Assert.Contains("could not be read", viewer.Markup);
+        Assert.Contains("Acknowledged", viewer.Find(".audit-integrity-message").TextContent);
+    }
+
+    [Fact]
     public void A_refused_acknowledgement_shows_its_message()
     {
         _user.Permissions = [Permissions.AuditRead, Permissions.AuditManage];

@@ -97,6 +97,25 @@ public sealed class AuditAlertBannerTests : IDisposable
     }
 
     [Fact]
+    public void A_status_that_cannot_be_read_is_asked_again_only_after_a_minute()
+    {
+        _sender.Answer = _ => throw new InvalidOperationException("database timeout");
+        var banner = _context.Render<AuditAlertBanner>();
+        var nav = _context.Services.GetRequiredService<NavigationManager>();
+
+        nav.NavigateTo("/incidents");
+        nav.NavigateTo("/arrests");
+        Assert.Single(_sender.SentOf<GetAuditStatusQuery>());
+
+        _sender.Answer = _ => AuditStatuses.Status(AuditStatuses.Alert());
+        _time.Advance(TimeSpan.FromMinutes(1));
+        nav.NavigateTo("/names");
+
+        banner.WaitForAssertion(() => Assert.Contains("1 open alert.", banner.Find(".audit-alert-banner").TextContent));
+        Assert.Equal(2, _sender.SentOf<GetAuditStatusQuery>().Count());
+    }
+
+    [Fact]
     public void Takes_a_status_the_logs_page_read_without_reading_one_itself()
     {
         _sender.Answer = _ => AuditStatuses.Status(AuditStatuses.Alert());

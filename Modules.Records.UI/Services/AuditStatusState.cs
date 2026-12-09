@@ -66,8 +66,8 @@ public sealed class AuditStatusState(IAdminService admin, IActiveAgencyContext a
         try
         {
             var status = await reading;
-            // A later read may have been published meanwhile: an older answer never replaces it.
-            if (!(_latestFor == key && _latestAt > now))
+            // A later read may have been published meanwhile, for this view or another: an older answer never replaces it.
+            if (_latest is null || _latestAt <= now)
                 Hold(status, key, now);
             return status;
         }

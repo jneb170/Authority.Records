@@ -10,6 +10,7 @@
 @inject AuditStatusState Status
 @inject NavigationManager Nav
 @inject Modules.Records.UI.Services.IActiveAgencyContext AgencyContext
+@inject TimeProvider Time
 
 @if (_alerts > 0)
 {
@@ -24,8 +25,15 @@
     /// <summary>Super's status (every log, every open alert) and its Logs page, rather than the agency's.</summary>
     [Parameter] public bool IsSuperView { get; set; }
 
+    /// <summary>
+    /// How long the banner waits after a status it could not read before it asks again: each attempt is an audit-read row
+    /// (a failed one too), so moving between pages does not write one a page.
+    /// </summary>
+    public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(1);
+
     private int _alerts;
     private bool _rendered;
+    private DateTimeOffset? _failedAt;
 
     private string LogsHref => IsSuperView ? "/super/logs" : "/admin/logs";
 
@@ -64,6 +72,7 @@
     private async Task RefreshAsync()
     {
         if (!_rendered) return;
+        if (_failedAt is { } failed && _shownView == IsSuperView && Time.GetUtcNow() - failed < RetryAfterFailure) return;
         AuditStatusView? status;
         try
         {
@@ -71,11 +80,16 @@
             if (!IsSuperView)
                 await AgencyContext.EnsureLoadedAsync();
             status = await Status.ReadAsync(IsSuperView, AuditStatusState.BannerInterval);
+            // A later status published while this read was under way (the panel's, after an acknowledgement) is the one
+            // to show: this read's older answer was not held.
+            status = Status.Current(IsSuperView) ?? status;
+            _failedAt = null;
         }
         catch (Exception)
         {
             // A banner must never stop a page (the status may be refused with a 503 when the audit store is down).
             status = null;
+            _failedAt = Time.GetUtcNow();
         }
         Show(status);
         StateHasChanged();

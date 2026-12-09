@@ -374,6 +374,9 @@
             _message = $"Acknowledged: {alert.Description}. The acknowledgement and its reason are recorded in the audit log.";
             // A new read, never one held: the banner takes it too.
             await LoadStatusAsync(TimeSpan.Zero);
+            // The status could not be read again: the alert just acknowledged is no longer open, so it is not offered again.
+            if (_statusError is not null && _status is not null && _status.Alerts.Any(a => a.Id == alert.Id))
+                _status = _status with { Alerts = _status.Alerts.Where(a => a.Id != alert.Id).ToList() };
         }
         catch (Exception ex)
         {
@@ -438,7 +441,7 @@
     private bool Changed(string key) =>
         _settings!.Settings.FirstOrDefault(s => s.Key == key) is { } setting
         && _values.TryGetValue(key, out var value)
-        && !string.Equals(value.Trim(), setting.EffectiveValue ?? setting.DefaultValue, StringComparison.Ordinal);
+        && !string.Equals(value.Trim(), setting.EffectiveValue ?? setting.DefaultValue ?? string.Empty, StringComparison.Ordinal);
 
     private Exception NotAWholeNumber(string key) =>
         new InvalidOperationException($"{_settings!.Settings.First(s => s.Key == key).Title}: give a whole number.");
