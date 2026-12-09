@@ -113,8 +113,8 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
-- **Classic retirement:** classic B0a (the active agency on the session) once its question below is answered
-  (classic A0, the deploy check, is built). A1 and A2 wait for B0a and B0b: the owner ruled that B0 comes before
+- **Classic retirement:** classic B0a (the active agency on the session); its owner questions are answered
+  (`Documents/rulings/process.md`, 9 December, about 19:29 UTC), and classic A0, the deploy check, is built. A1 and A2 wait for B0a and B0b: the owner ruled that B0 comes before
   any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
@@ -209,8 +209,8 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
 - **Classic B0a:** whether the active agency is one per signed-in session or one per browser tab
-  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). Not answered yet. Recommended: per session;
-  the other answer changes the design.
+  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). **Answered (9 December, about 19:29 UTC): per
+  session**, `Documents/rulings/process.md`; B0a can start.
 - **Classic A1 and A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first,
   so they wait for classic B0a and B0b.
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of

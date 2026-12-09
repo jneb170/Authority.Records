@@ -71,7 +71,7 @@ Source: #646 (the classic retirement plan, `Documents/classic-retirement-plan.md
 ## Owner decisions (9 December, about 18:29 UTC)
 
 Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
-Source: #647 (the attack on the classic retirement plan, `Documents/classic-retirement-plan.md`, "Attack notes", owner question 1), relayed by the conductor
+Source: #647 (the attack on the classic retirement plan, `Documents/classic-retirement-plan.md`, "Attack notes", owner questions 1 to 5), relayed by the conductor
 
 - The choice of agency for the API and the React shell (B0) is built before any record page is removed: classic A1 and
   A2 wait for it; A0 does not. Carried out in: the plan's rows A1 and B0; `Documents/build-packets/README.md`

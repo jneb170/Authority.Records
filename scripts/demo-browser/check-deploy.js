@@ -47,6 +47,16 @@ async function checkHealth() {
   throw new Error(`/health did not report ${expectedRevision ? `revision ${expectedRevision}` : 'Healthy'}: ${last}`);
 }
 
+/**
+ * Lets a React screen finish what it loads after its first content: the incident screen asks for
+ * about a dozen sections at once, and a 5xx or page error among them must fail the step, not be
+ * cut off by the next navigation. The React app keeps no socket open, so the network goes quiet.
+ */
+async function settleReact(page) {
+  await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(500);
+}
+
 /** What a React page shows instead of its screen, if anything: its error screen, or its heading. */
 async function reactProblem(page) {
   const crash = page.getByText('Something went wrong!');
@@ -92,6 +102,7 @@ async function checkVisitorFlow() {
       await first.waitFor({ timeout: 20000 }).catch(async () => {
         throw new Error(`no incident row showed${await reactProblem(t.page)}`);
       });
+      await settleReact(t.page);
       // Text content, not innerText: the headers are upper-cased by CSS. A header carries its sort
       // arrow, and a cell its phone-width label (hidden at this width), so both are matched loosely.
       const headers = await t.page.getByRole('columnheader').allTextContents();
@@ -110,15 +121,17 @@ async function checkVisitorFlow() {
     await step(`React incident ${row.title || row.recordNumber}`, async () => {
       await t.page.goto(BASE + row.href, { waitUntil: 'load' });
       // The screen's heading is the incident number, or "Incident {ID}" for a report without one
-      // (which the list shows as "ID {ID}").
-      const heading = !row.title || /^ID \d+$/.test(row.title) ? `Incident ${row.recordNumber}` : row.title;
+      // (which the list shows as "ID {ID}"). Either is accepted: a visitor may type "ID 12" as a number.
+      const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const names = [row.title, `Incident ${row.recordNumber}`].filter(Boolean).map(escape);
       await t.page
         .getByRole('heading', { level: 1 })
-        .filter({ hasText: heading })
+        .filter({ hasText: new RegExp(`^\\s*(${names.join('|')})\\s*$`) })
         .waitFor({ timeout: 20000 })
         .catch(async () => {
           throw new Error(`the incident did not open${await reactProblem(t.page)}`);
         });
+      await settleReact(t.page);
     });
 
     await step(`classic incident /incidents/${row.recordNumber}`, async () => {
