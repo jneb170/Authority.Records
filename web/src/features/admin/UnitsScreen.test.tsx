@@ -209,16 +209,17 @@ describe('the units screen', () => {
     show('north');
     await u.click(await screen.findByRole('button', { name: 'Change details' }));
     const dialog = await screen.findByRole('dialog', { name: 'Change "North"' });
-    // Someone else gives it a code (version 6) while this dialog is open.
-    mock.units.mockResolvedValue(units.map((x) => (x.id === 'north' ? { ...x, code: 'N', version: 6 } : x)));
+    // Someone else renames it and gives it a code (version 6) while this dialog is open.
+    mock.units.mockResolvedValue(units.map((x) => (x.id === 'north' ? { ...x, name: 'North side', code: 'N', version: 6 } : x)));
     const name = within(dialog).getByRole('textbox', { name: /^Name/ });
     await u.clear(name);
     await u.type(name, 'North district');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText(meanwhile)).toBeInTheDocument();
     await u.click(await within(dialog).findByRole('button', { name: 'Show the newest version' }));
-    expect(name).toHaveValue('North');
+    expect(name).toHaveValue('North side');
     expect(name).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'Change "North side"' })).toBe(dialog);
     expect(within(dialog).getByRole('textbox', { name: /^Code/ })).toHaveValue('N');
     await u.clear(name);
     await u.type(name, 'North district');
@@ -261,6 +262,8 @@ describe('the units screen', () => {
     const u = userEvent.setup();
     show('north');
     await u.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    // Read again after the refusal, the unit is now inactive (someone else deactivated it): the message still names what was asked.
+    mock.units.mockResolvedValue(units.map((x) => (x.id === 'north' ? { ...x, isActive: false, version: 5 } : x)));
     expect(await screen.findByText('Could not deactivate the unit')).toBeInTheDocument();
     expect(screen.getByText('End or cancel the assignments to this unit first.')).toBeInTheDocument();
     expect(mock.deactivate).toHaveBeenCalledWith('north');
@@ -272,6 +275,11 @@ describe('the units screen', () => {
     await u.click(await screen.findByRole('button', { name: 'Reactivate' }));
     await waitFor(() => expect(mock.reactivate).toHaveBeenCalledWith('old'));
     expect(await screen.findByText('Old unit is active again.')).toBeInTheDocument();
+    // A later refused change does not stand beside the earlier success.
+    mock.reactivate.mockRejectedValue(refusal(422, 'unit.parent-inactive', 'Reactivate the unit above it first.'));
+    await u.click(screen.getByRole('button', { name: 'Reactivate' }));
+    expect(await screen.findByText('Reactivate the unit above it first.')).toBeInTheDocument();
+    expect(screen.queryByText('Old unit is active again.')).toBeNull();
   });
 
   it('adds a unit under the selected one, and selects it', async () => {

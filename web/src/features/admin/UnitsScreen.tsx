@@ -94,6 +94,7 @@ export function UnitsScreen({ selected }: { selected: string | undefined }) {
                 unit={current}
                 units={units}
                 onChanged={changed}
+                onStarted={() => setNotice(undefined)}
                 onRefused={() => void refresh()}
               />
             ) : (
@@ -117,6 +118,7 @@ export function UnitsScreen({ selected }: { selected: string | undefined }) {
           mode={{ kind: 'create', parentId: current?.isActive ? current.id : undefined }}
           units={units}
           onCancel={() => setCreating(false)}
+          onStarted={() => setNotice(undefined)}
           onSaved={async (id, name) => {
             setCreating(false);
             await changed(`${name} is added.`);

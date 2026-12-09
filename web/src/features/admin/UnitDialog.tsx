@@ -50,6 +50,7 @@ export function UnitDialog({
   units,
   onCancel,
   onSaved,
+  onStarted,
   onRefused,
 }: {
   mode: UnitDialogMode;
@@ -57,6 +58,8 @@ export function UnitDialog({
   onCancel: () => void;
   /** After a save: the unit's id and the name it now has. */
   onSaved: (id: string, name: string) => Promise<void> | void;
+  /** A save is under way. */
+  onStarted?: () => void;
   /**
    * After a refusal other than a field's: the list is read again, and when the unit changed meanwhile the dialog offers
    * its newest version to start again from.
@@ -88,7 +91,13 @@ export function UnitDialog({
     formRef.current?.querySelector<HTMLElement>('input, button')?.focus();
   };
 
-  const server = serverErrors(problem, serverFields);
+  // Only the fields this dialog shows: a refusal naming another goes to the messages under them, never nowhere.
+  const shownFields = Object.fromEntries(
+    Object.entries(serverFields).filter(([, f]) =>
+      f === 'parent' ? mode.kind !== 'details' : mode.kind !== 'move',
+    ),
+  ) as Record<string, keyof UnitValues>;
+  const server = serverErrors(problem, shownFields);
   const fieldError = (field: keyof UnitValues) => errors[field] ?? server?.fields[field];
 
   const choices = parentChoices(units, latest);
@@ -110,6 +119,7 @@ export function UnitDialog({
     }
     setBusy(true);
     setProblem(undefined);
+    onStarted?.();
     try {
       if (base) {
         await updateUnit(base.id, toUpdateUnit(values, base));
@@ -120,7 +130,7 @@ export function UnitDialog({
       }
     } catch (err) {
       setProblem(err);
-      const server = serverErrors(err, serverFields);
+      const server = serverErrors(err, shownFields);
       if (!server) onRefused?.();
       else if (Object.keys(server.fields).length) focusFirstInvalid();
     } finally {
@@ -129,7 +139,7 @@ export function UnitDialog({
   };
 
   const title =
-    mode.kind === 'create' ? 'New unit' : mode.kind === 'move' ? `Move "${mode.unit.name}"` : `Change "${mode.unit.name}"`;
+    !base ? 'New unit' : mode.kind === 'move' ? `Move "${base.name}"` : `Change "${base.name}"`;
   const other = problem !== undefined && !server ? problem : undefined;
   const showDetails = mode.kind !== 'move';
   const showParent = mode.kind !== 'details';

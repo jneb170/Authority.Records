@@ -61,6 +61,7 @@ export function ShiftsScreen() {
     if (busy) return;
     setBusy(shift.id);
     setProblem(undefined);
+    setNotice(undefined);
     try {
       await (shift.isActive ? deactivateShift(shift.id) : reactivateShift(shift.id));
       await refresh();
@@ -140,6 +141,7 @@ export function ShiftsScreen() {
           shift={editing === 'new' ? undefined : editing}
           latest={editing === 'new' ? undefined : data?.find((s) => s.id === editing.id)}
           onCancel={() => setEditing(null)}
+          onStarted={() => setNotice(undefined)}
           onRefused={() => void refresh()}
           onSaved={async (name) => {
             setEditing(null);
@@ -160,6 +162,7 @@ function ShiftDialog({
   latest: listed,
   onCancel,
   onSaved,
+  onStarted,
   onRefused,
 }: {
   shift: Shift | undefined;
@@ -167,6 +170,8 @@ function ShiftDialog({
   latest: Shift | undefined;
   onCancel: () => void;
   onSaved: (name: string) => Promise<void>;
+  /** A save is under way. */
+  onStarted: () => void;
   onRefused: () => void;
 }) {
   // The version the form began from: every save sends it, so a shift changed meanwhile is refused until the user takes
@@ -195,6 +200,7 @@ function ShiftDialog({
     }
     setBusy(true);
     setProblem(undefined);
+    onStarted();
     try {
       await (base ? updateShift(base.id, toUpdateShift(values, base)) : createShift(toCreateShift(values)));
       await onSaved(values.name.trim());
@@ -220,7 +226,7 @@ function ShiftDialog({
   const overnight = crossesMidnight(values.startsAt, values.endsAt);
 
   return (
-    <FormDialog isOpen title={shift ? `Change "${shift.name}"` : 'New shift'} onCancel={onCancel}>
+    <FormDialog isOpen title={base ? `Change "${base.name}"` : 'New shift'} onCancel={onCancel}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <TextField
           label="Name"

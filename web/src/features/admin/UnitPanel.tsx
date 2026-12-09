@@ -39,10 +39,13 @@ export function UnitPanel({
   unit,
   units,
   onChanged,
+  onStarted,
   onRefused,
 }: {
   unit: OrgUnit;
   units: readonly OrgUnit[];
+  /** A change is under way: an earlier success notice no longer stands beside what it may answer. */
+  onStarted: () => void;
   /** After a change: the units are read again and the notice shown. */
   onChanged: (notice: string) => Promise<void>;
   /** After a refusal: the units are read again, so the next try starts from what the unit is now. */
@@ -50,23 +53,26 @@ export function UnitPanel({
 }) {
   const user = useCurrentUser();
   const [dialog, setDialog] = useState<UnitDialogMode>();
-  const [problem, setProblem] = useState<unknown>();
+  // The refusal and what was asked: the units are read again after it, so the unit's state may have changed since.
+  const [problem, setProblem] = useState<{ error: unknown; deactivating: boolean }>();
   const [busy, setBusy] = useState(false);
   const headingId = `unit-${unit.id}-heading`;
 
   const toggle = async () => {
     if (busy) return;
+    const deactivating = unit.isActive;
     setBusy(true);
     setProblem(undefined);
+    onStarted();
     try {
-      await (unit.isActive ? deactivateUnit(unit.id) : reactivateUnit(unit.id));
+      await (deactivating ? deactivateUnit(unit.id) : reactivateUnit(unit.id));
       await onChanged(
-        unit.isActive
+        deactivating
           ? `${unit.name} is deactivated: it keeps its history, and takes no new people or units.`
           : `${unit.name} is active again.`,
       );
     } catch (e) {
-      setProblem(e);
+      setProblem({ error: e, deactivating });
       onRefused();
     } finally {
       setBusy(false);
@@ -104,15 +110,15 @@ export function UnitPanel({
           {unit.isActive ? 'Deactivate' : 'Reactivate'}
         </Button>
       </div>
-      {problem !== undefined && (
+      {problem && (
         <ProblemMessage
-          error={problem}
-          action={unit.isActive ? 'Could not deactivate the unit' : 'Could not reactivate the unit'}
+          error={problem.error}
+          action={problem.deactivating ? 'Could not deactivate the unit' : 'Could not reactivate the unit'}
           onDismiss={() => setProblem(undefined)}
         />
       )}
       {hasPermission(user, Permissions.recordRestrict) && (
-        <DefaultRestriction key={`${unit.id}-${unit.version}`} unit={unit} onChanged={onChanged} />
+        <DefaultRestriction key={`${unit.id}-${unit.version}`} unit={unit} onStarted={onStarted} onChanged={onChanged} />
       )}
       <UnitMembers unit={unit} />
       {dialog && (
@@ -120,6 +126,7 @@ export function UnitPanel({
           mode={dialog}
           units={units}
           onCancel={() => setDialog(undefined)}
+          onStarted={onStarted}
           onRefused={onRefused}
           onSaved={async (_, name) => {
             const moved = dialog.kind === 'move';
@@ -143,7 +150,15 @@ const categoryPermission: Record<string, string> = {
  * clearing it needs record.restrict and the permission of each category it sets or lifts, so only those are offered;
  * a reason is required either way, and records already created keep what they carry.
  */
-function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (notice: string) => Promise<void> }) {
+function DefaultRestriction({
+  unit,
+  onStarted,
+  onChanged,
+}: {
+  unit: OrgUnit;
+  onStarted: () => void;
+  onChanged: (notice: string) => Promise<void>;
+}) {
   const user = useCurrentUser();
   const current = unit.defaultRestriction ?? '';
   const held = restrictionCategories.filter((c) => hasPermission(user, categoryPermission[c] ?? ''));
@@ -196,6 +211,7 @@ function DefaultRestriction({ unit, onChanged }: { unit: OrgUnit; onChanged: (no
     }
     setBusy(true);
     setProblem(undefined);
+    onStarted();
     try {
       await setUnitDefaultRestriction(unit.id, toDefaultRestriction(values));
       await onChanged(

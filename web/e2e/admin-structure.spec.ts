@@ -73,7 +73,8 @@ test('the administrator adds a unit under another, moves it, and deactivates bot
   // Put back: the squad, then the task force, both inactive and still in the tree.
   await deactivate(page, squad);
   await deactivate(page, force);
-  await expect(forceItem).toContainText('Inactive');
+  // The task force's own row, not the squad's nested beneath it.
+  await expect(forceItem.locator(':scope > div')).toContainText('Inactive');
   noErrors();
 });
 
