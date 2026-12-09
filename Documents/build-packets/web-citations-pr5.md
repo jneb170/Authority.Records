@@ -35,12 +35,12 @@
 **Change**
 - `web/src/features/citations/CitationEditing.tsx:101-300` (`save`) and `:404-418` (`unsaved`): staged state, the fresh read of the links, the refusals, unsaved; return the two sections (the hook's `CitationEditing` interface, `:70-99`, `parts`).
 - `web/src/features/citations/citationForm.ts:550-630` (`toUpdateCitationRequest`): take the reconciled lists.
-- `web/src/features/citations/CitationScreen.tsx:484-485` (`ChargesSection`, `IncidentsSection`), `:521-526` (`asideNote`), `:1-9` (`CitationScreen`'s header comment): the editing sections in place; the note keeps only what is still classic (removing the defendant, issue, print).
+- `web/src/features/citations/CitationScreen.tsx:484-485` (`ChargesSection`, `IncidentsSection`), `:521-526` (`asideNote`), `:1-9` (the file's header comment): the editing sections in place; the note keeps only what is still classic (removing the defendant, issue, print).
 - The header comments of `CitationEditing.tsx:1-13` (`PR 4`) and the spec's Progress line (ticked).
 
 ## Owner rulings
 - Delete, issue and narratives are not in this PR (PR 7, PR 8). The issue checklist is re-read after every save ([Decisions taken](../specs/web-citations.md#decisions-taken): "Issue requirements").
-- The owner's rule of 27 November (via the conductor, recorded in [API gaps](../specs/web-citations.md#api-gaps), 8): a link to a voided or archived incident is refused; a link already there stays.
+- The conductor's ruling of 27 November 2026 (#317, [API gaps](../specs/web-citations.md#api-gaps), 8; `IncidentLinkRules`): a link added to or removed from a voided or archived incident is refused; a link already there stays.
 
 ## Tests
 - Vitest: extend `web/src/features/citations/CitationEditing.test.tsx` (`describe('editing a citation')` is the model): add a charge and link an incident in Modify, saved together with every other part as read; a staged add someone else linked meanwhile is dropped, a remove no longer linked is dropped; Undo of a staged remove; Release with only staged links asks first; `incident.link.voided` shown on the Incidents section naming the incident, everything kept; no Charges section without `charge.read`, no Incidents section without `incident.read`; axe on the sections in Modify. `web/src/features/citations/citationForm.test.ts`: the body carries the reconciled lists, and empty ones when nothing is staged. `citationLinks.ts`: after `web/src/features/arrests/links.test.ts`.
