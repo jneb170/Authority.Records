@@ -80,7 +80,7 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
     /// </summary>
     private async Task<Report> ReportAsync(string description = Described, bool open = true)
     {
-        var incidentId = await CreateIncidentAsync(open, number: $"26-PST{Random.Shared.Next(10000, 99999)}");
+        var incidentId = await CreateIncidentAsync(open, number: NextIncidentNumber("26-PST"));
         var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,

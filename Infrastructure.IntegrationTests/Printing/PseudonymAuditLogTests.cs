@@ -41,7 +41,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
     /// </summary>
     private async Task<Report> ReportAsync()
     {
-        var incidentId = await CreateIncidentAsync(number: $"26-PAL{Random.Shared.Next(10000, 99999)}");
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PAL"));
         var victim = await CreateNameAsync(Surname, "Alma", Adult);
         var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
@@ -163,7 +163,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
     {
         var report = await ReportAsync();
         // Another report naming the same person, with no pseudonym: its rows are not tied to the protected incident.
-        var other = await CreateIncidentAsync(number: $"26-PAO{Random.Shared.Next(10000, 99999)}");
+        var other = await CreateIncidentAsync(number: NextIncidentNumber("26-PAO"));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, other, "Neighbour Alma Pseudovictim saw nothing", "Canvass."));
         var naming = await NamingRowsAsync();
 

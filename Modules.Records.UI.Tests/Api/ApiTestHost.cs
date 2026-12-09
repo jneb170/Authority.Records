@@ -67,6 +67,11 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("About:Enabled", "false");
 
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+
+        // A test's accounts are made and signed in by the thousand, and nothing here is about what a password hash costs
+        // to compute: at Identity's own count (100,000 rounds of PBKDF2) hashing was about a sixth of these tests'
+        // processor time. The format, and everything else about sign-in, is the host's own.
+        builder.ConfigureTestServices(services => services.Configure<PasswordHasherOptions>(options => options.IterationCount = 1));
     }
 
     private static SqliteConnection Open(string connectionString)

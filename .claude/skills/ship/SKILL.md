@@ -62,11 +62,15 @@ dotnet test ./Authority.Records.sln --no-build -c Release
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
 
-**Which tests, when.** While iterating and between review rounds, run only the affected
-test project with a `FullyQualifiedName` filter, and the local PostgreSQL tests
-(`scripts/test-postgres.sh`) only when the change touches persistence, migrations or
-queries. Run the full suite, with PostgreSQL, once before the push that opens or readies
-the PR, and again only if a later fix touches more than one project.
+**Which tests, when.** While iterating and between review rounds, run
+`scripts/test-affected.py` after the build: it reads what the branch and the working tree
+changed, runs only the test projects and classes filed under those files, and adds the
+PostgreSQL tests (through `scripts/test-postgres.sh`) when persistence, migrations or
+entity configurations changed. `--dry-run` prints its plan; `--postgres` adds the
+PostgreSQL tests when a query changed. A filter that selects no test fails the run. It
+selects by name, so it is not proof. Run the
+full suite, with PostgreSQL (`scripts/test-affected.py --full`), once before the push that
+opens or readies the PR, and again only if a later fix touches more than one project.
 
 If the change touches a page, a form or navigation, use the `run-demo` skill to start
 the local demo and check the change in a browser at desktop and phone width. Stop the

@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Text.Json;
@@ -49,7 +50,8 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
         var ssnToken = Assert.Single(await host.Services.GetRequiredService<IAuditIdentifierTokenLookup>()
             .TokensForAsync(AuditIdentifier.SocialSecurityNumber, "123-45-6789", default));
         Assert.Equal($"Eye Color [SSN:{ssnToken}]", JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("PicklistType").GetString());
-        Assert.DoesNotContain("6789", row.Payload + row.Message + row.RequestName);
+        IdentifierLeakAssert.NotInJson(row.Payload, "6789"); // not a bare DoesNotContain: a payload's ids are random
+        IdentifierLeakAssert.NotInText(row.Message + row.RequestName, "6789");
         Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
     }
 

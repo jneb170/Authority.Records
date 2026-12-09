@@ -27,7 +27,17 @@ namespace Modules.Records.UI.Tests.Services;
 /// </summary>
 public sealed class RequestScopeDrainTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// A guard against hanging, not a limit the tests hold the host to: everything waited for with it happens in a
+    /// working host, however slowly. It was ten seconds, which the first request through the real host (the pipeline
+    /// built, the first render compiled) outran when the run shared its processors with the other test assemblies, and
+    /// the tests failed with nothing wrong ("No request 0 was started"). What they prove is an order of events, so the
+    /// order is waited for and only a host that never gets there fails, after this long.
+    /// </summary>
+    private static readonly TimeSpan Wait = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long a pipeline that has returned is given to go on and dispose its scope, if it is going to.</summary>
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(200);
 
     private WebApplication _app = default!;
     private HttpClient _client = default!;
@@ -91,7 +101,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         var response = _client.GetAsync("/page");
         var run = await _abandoned.EnteredAsync(0);
 
-        await Task.Delay(200);
+        await PipelineReturnedAsync(run, response);
         Assert.False(run.Probe.Disposed, "The request's scope was disposed while a request in it was still running.");
         Assert.False(response.IsCompleted, "The request ended without waiting for the request running in its scope.");
 
@@ -110,7 +120,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         var statusPage = await _abandoned.EnteredAsync(1);
         Assert.NotSame(record.Probe, statusPage.Probe); // a scope of its own
 
-        await Task.Delay(200);
+        await PipelineReturnedAsync(statusPage, response);
         Assert.False(statusPage.Probe.Disposed, "The status page's scope was disposed while a request in it was still running.");
 
         statusPage.Release();
@@ -140,7 +150,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         var response = _client.GetAsync("/boom");
         var run = await _abandoned.EnteredAsync(0);
 
-        await Task.Delay(200);
+        await PipelineReturnedAsync(run, response);
         Assert.False(run.Probe.Disposed, "The failed request's scope was disposed while a request in it was still running.");
         Assert.False(response.IsCompleted, "The failed request went on to its error page without waiting for its scope's request.");
 
@@ -162,7 +172,7 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         var response = client.GetAsync("/drain-test/page");
         var run = await host.Abandoned.EnteredAsync(0);
 
-        await Task.Delay(200);
+        await PipelineReturnedAsync(run, response);
         Assert.False(run.Probe.Disposed, "Program.cs no longer waits for a request's scope before disposing it.");
 
         run.Release();
@@ -185,7 +195,8 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         Assert.True(entered == host.Notice.Entered.Task,
             $"The not-found page did not ask for the maintenance notice (answered {(response.IsCompleted ? response.Result.StatusCode : "nothing")}).");
 
-        await Task.Delay(200);
+        // Nothing marks the moment this render returns (the notice's scope is the status page's own), so it is only given time.
+        await Task.Delay(Settle);
         Assert.False(response.IsCompleted, "The not-found page's request ended while the notice was still reading in its scope.");
         host.Notice.Release.SetResult();
 
@@ -194,14 +205,34 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         Assert.Equal("read", await host.Notice.Outcome.Task.WaitAsync(Wait));
     }
 
+    /// <summary>
+    /// Waits until the pipeline has come back to the drain, which closes the scope's requests before it waits for them,
+    /// then gives it <see cref="Settle"/> to go further if it is going to. A fixed delay from the moment the request was
+    /// sent said nothing on a busy machine: the pipeline might not have returned yet, and a host that disposed the scope
+    /// early would have passed. A host with no drain shows the fault itself instead (the scope disposed, or the response
+    /// ended), and that ends the wait too, so the assertions after it name what went wrong.
+    /// </summary>
+    private static async Task PipelineReturnedAsync(Run run, Task response)
+    {
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (!run.Requests.Closed && !run.Probe.Disposed && !response.IsCompleted)
+        {
+            Assert.True(waited.Elapsed < Wait, "The pipeline never came back from the page: its scope's requests were not closed.");
+            await Task.Delay(10);
+        }
+        await Task.Delay(Settle);
+    }
+
     /// <summary>Scoped; records that its scope was disposed.</summary>
     public sealed class ScopeProbe : IAsyncDisposable
     {
-        public bool Disposed { get; private set; }
+        private volatile bool _disposed; // read by the test's thread while the host's disposes the scope
+
+        public bool Disposed => _disposed;
 
         public ValueTask DisposeAsync()
         {
-            Disposed = true;
+            _disposed = true;
             return ValueTask.CompletedTask;
         }
     }
