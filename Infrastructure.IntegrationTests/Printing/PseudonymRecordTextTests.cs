@@ -235,7 +235,9 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         {
             Assert.DoesNotContain("Pseudovictim", summary);
             Assert.DoesNotContain("June", summary);
-            Assert.DoesNotContain("512", summary);
+            // The phone's digit groups with their spaces: the record's own number is random digits (26-PST45123 holds "512").
+            Assert.DoesNotContain("512 555", summary);
+            Assert.DoesNotContain("555 0147", summary);
             Assert.Contains("[A.B.], born " + PseudonymText.Withheld, summary);
         }
     }
