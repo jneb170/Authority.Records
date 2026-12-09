@@ -162,6 +162,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceItem>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -540,6 +544,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
+        // exemption, before anything else so a refused save writes nothing.
+        EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
         // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
@@ -1324,6 +1332,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<NibrsSubmissionResult>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
+        // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // An issued public output's file (roadmap 1.21, D40): not an AggregateRoot either, so the same filters by hand.

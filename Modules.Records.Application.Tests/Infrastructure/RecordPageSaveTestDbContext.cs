@@ -87,6 +87,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AgencyModule> AgencyModules { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts { get; set; } = null!;
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
@@ -127,6 +129,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceItem>().OwnsOne(x => x.IntakeCopy);
 
         // Unused here, and its JSON-converted values need the production mapping.
 
