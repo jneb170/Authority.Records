@@ -479,7 +479,7 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 | [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a |
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
 | [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
-| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2; 1.10N PR 5a (#619) |
+| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
 
 ### 1.14 Search across all indices
 
