@@ -354,14 +354,23 @@ public static class NibrsReportJson
     }
 
     /// <summary>The report kept in <paramref name="json"/>, or null when it cannot be read as this projection version's.</summary>
-    public static INibrsReport? TryRead(string? json)
+    public static INibrsReport? TryRead(string? json) => Read(json, anyVersion: false);
+
+    /// <summary>
+    /// The report kept in <paramref name="json"/> read as this version's records whatever version it was kept with, or null
+    /// when its shape cannot be read so. Only for what a version leaves alone (roadmap 1.15: whether the state holds a
+    /// standalone Texas Segment 9, the dates property was recovered), never to compare segments or fingerprints.
+    /// </summary>
+    public static INibrsReport? TryReadAnyVersion(string? json) => Read(json, anyVersion: true);
+
+    private static INibrsReport? Read(string? json, bool anyVersion)
     {
         if (string.IsNullOrWhiteSpace(json))
             return null;
         try
         {
             var envelope = JsonSerializer.Deserialize<Envelope>(json, Options);
-            if (envelope is null || envelope.Version != NibrsReportProjection.ProjectionVersion)
+            if (envelope is null || (!anyVersion && envelope.Version != NibrsReportProjection.ProjectionVersion))
                 return null;
             return envelope.ReportType switch
             {

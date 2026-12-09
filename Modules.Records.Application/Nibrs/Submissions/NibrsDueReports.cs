@@ -135,9 +135,10 @@ public static class NibrsDueReports
     }
 
     /// <summary>
-    /// The latest item each source had in a submission that went to the state (sent, closed or withdrawn), for D3's "listed,
-    /// not taken": a report whose latest item was rejected (or the rejection marked resolved) and whose report is still the
-    /// one sent gets the same error again.
+    /// The latest item each source had in a submission the state answered or is answering (sent or closed), for D3's
+    /// "listed, not taken": a report whose latest item was rejected (or the rejection marked resolved) and whose report is
+    /// still the one sent gets the same error again. A withdrawn submission never reached the state, so an earlier
+    /// rejection stands behind it.
     /// </summary>
     public static async Task<Dictionary<(NibrsReportSourceKind Kind, Guid Id), NibrsEarlierItem>> LatestSentItemsAsync(
         IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken)
@@ -146,8 +147,7 @@ public static class NibrsDueReports
         foreach (var page in sourceIds.Distinct().Chunk(500))
         {
             var rows = await db.NibrsSubmissions.AsNoTracking()
-                .Where(s => s.AgencyId == agencyId
-                            && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed || s.Status == NibrsSubmissionStatus.Withdrawn))
+                .Where(s => s.AgencyId == agencyId && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
                 .SelectMany(s => s.Items, (s, i) => new { s.Sequence, i.Held, i.SourceKind, i.SourceId, i.Action, i.Outcome, i.Fingerprint })
                 .Where(i => !i.Held && i.SourceId != null && page.Contains(i.SourceId.Value))
                 .ToListAsync(cancellationToken);
@@ -179,7 +179,7 @@ public static class NibrsDueReports
     /// D20 beyond the file's own entries: why a zero report for M would contradict what the state already holds, or null
     /// when nothing does. A report the state holds dated in M (DE 3 or DE 42, as accepted; 028, 029), or one whose accepted
     /// projection recovered property in M (DE 17, 1.10N; owner ruling 4 on #625), read from the stored projection
-    /// (<see cref="NibrsReportJson.TryRead"/>). A report the state deleted is not on its database, so it does not count. Only
+    /// (<see cref="NibrsReportJson.TryReadAnyVersion"/>, whatever version it was kept with). A report the state deleted is not on its database, so it does not count. Only
     /// a projection accepted on or after M's first day can carry a recovery dated in M (a recovery is entered once it
     /// happens), which bounds the projections read.
     /// </summary>
@@ -210,7 +210,8 @@ public static class NibrsDueReports
                 .Where(s => page.Contains(s.Id))
                 .Select(s => s.AcceptedProjection)
                 .ToListAsync(cancellationToken);
-            if (projections.Select(NibrsReportJson.TryRead).Any(r => RecoversIn(r, monthStart, monthEnd)))
+            // Whatever projection version it was accepted under: a recovery date is the same in any.
+            if (projections.Select(NibrsReportJson.TryReadAnyVersion).Any(r => RecoversIn(r, monthStart, monthEnd)))
                 return ZeroReportRefusals.RecoveryInMonth;
         }
 

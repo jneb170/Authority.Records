@@ -585,9 +585,9 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
             var row = await db.NibrsReportStates.SingleAsync(s => s.SourceId == broken);
             db.Entry(row).Property(nameof(NibrsReportState.Status)).CurrentValue = NibrsReportStatus.ChangedSinceAcceptance;
 
-            // A copy the state holds with no projection, voided since: a Texas Group A delete can't say what the state holds.
+            // A projection that can't be read in any version, voided since: a Texas Group A delete can't say what the state holds.
             var noProjection = await db.NibrsReportStates.SingleAsync(s => s.SourceId == unreadable);
-            db.Entry(noProjection).Property(nameof(NibrsReportState.AcceptedProjection)).CurrentValue = "";
+            db.Entry(noProjection).Property(nameof(NibrsReportState.AcceptedProjection)).CurrentValue = "{\"Version\":1,\"ReportType\":";
 
             // Accepted as a standalone Texas Segment 9 (no Level 1 to delete, D12).
             var asSegment9 = await db.NibrsReportStates.SingleAsync(s => s.SourceId == standalone);
@@ -647,5 +647,71 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
         db.Entry(incident).Property(nameof(Incident.ReviewStatus)).CurrentValue = status;
         await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_texas_incidents_state_copy_is_held_not_guessed_and_a_report_accepted_under_another_version_is_replaced()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var copied = await RobberyAsync(At(Day(17)), "26-Q0101");
+        var older = await RobberyAsync(At(Day(18)), "26-Q0102");
+        var sent = await PrepareAsync();
+        await RecordSentAsync(sent.Id);
+        await RecordOutcomeAsync(sent.Id, copied, NibrsSubmissionOutcome.Rejected);
+        await RecordOutcomeAsync(sent.Id, older, NibrsSubmissionOutcome.Accepted);
+        await AcceptIncidentAsync(older);
+
+        await using (var db = CreateDb())
+        {
+            // 056 on the first: the state holds a copy, with keys and no projection, so its shape is not known.
+            var today = (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, AgencyA, CancellationToken.None))
+                .Today(DateTime.UtcNow);
+            var keys = (await LoadAsync(sent.Id)).Items.Single(i => i.SourceId == copied).ReadReport()!.Keys;
+            db.NibrsReportStates.Add(new NibrsReportStateFactory().RecordStateCopy(JurisdictionId, AgencyA, NibrsReportSourceKind.Incident, copied,
+                ItemOf(sent, copied).SourceRecordNumber!.Value, keys, today, today, sent.Id, UserA, DateTime.UtcNow));
+
+            // The second accepted under an earlier projection version: unreadable as this version's, its shape the same.
+            var row = await db.NibrsReportStates.SingleAsync(s => s.SourceId == older);
+            var json = row.AcceptedProjection;
+            var at = json.IndexOf("\"Version\":1", StringComparison.Ordinal);
+            Assert.Equal(1, at); // the envelope's own version comes first
+            db.Entry(row).Property(nameof(NibrsReportState.AcceptedProjection)).CurrentValue = json[..at] + "\"Version\":0" + json[(at + 11)..];
+            await db.SaveChangesAsync();
+        }
+        Assert.Null(NibrsReportJson.TryRead((await StoredAsync(NibrsReportSourceKind.Incident, older))!.AcceptedProjection));
+        await SetVictimAgeAsync(older, "41");
+
+        var submission = await PrepareAsync();
+
+        var copy = ItemOf(submission, copied);
+        Assert.Equal(NibrsSubmissionAction.Replace, copy.Action);
+        Assert.Equal(NibrsHoldReasons.StateCopyShapeUnknown, copy.HoldReasons);
+        var replaced = ItemOf(submission, older);
+        Assert.Equal(NibrsSubmissionAction.Replace, replaced.Action);
+        Assert.False(replaced.Held, replaced.HoldReasons);
+        Assert.NotNull(replaced.DeleteLine);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_submission_leaves_the_earlier_rejection_standing()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(19)), "26-Q0201");
+        var first = await PrepareAsync();
+        await RecordSentAsync(first.Id);
+        await RecordOutcomeAsync(first.Id, robbery, NibrsSubmissionOutcome.Rejected);
+
+        // Added and sent as it is, then withdrawn: the state never received it.
+        var again = await PrepareAsync(inputs: new NibrsPreparationInputs([new NibrsSourceRef(NibrsReportSourceKind.Incident, robbery)], null));
+        Assert.False(ItemOf(again, robbery).Held, ItemOf(again, robbery).HoldReasons);
+        await RecordSentAsync(again.Id);
+        await using (var db = CreateDb())
+        {
+            (await db.NibrsSubmissions.SingleAsync(s => s.Id == again.Id)).Withdraw(UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        var next = await PrepareAsync();
+        Assert.Equal(NibrsHoldReasons.RejectedUnchanged, ItemOf(next, robbery).HoldReasons);
     }
 }

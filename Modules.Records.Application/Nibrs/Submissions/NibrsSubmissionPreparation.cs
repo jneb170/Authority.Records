@@ -112,9 +112,18 @@ public static class NibrsSubmissionPreparation
             catch (DbUpdateConcurrencyException)
             {
                 // The tracker saved one of the page's rows meanwhile (a user changed its record): that save made the row
-                // current, and the rows are read again below. The page's own changes are let go, not retried.
+                // current. The page's changes are let go and the page re-evaluated once, read afresh; a second conflict
+                // leaves its rows as the tracker keeps them.
                 db.DetachAllTracked();
-                recheckFailed += page.Length;
+                try
+                {
+                    recheckFailed += (await NibrsReportRecheck.ApplyAsync(db, jurisdictionId, agencyId, page, logger, cancellationToken)).Failed;
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    db.DetachAllTracked();
+                    recheckFailed += page.Length;
+                }
             }
         }
         if (recheckFailed > 0)
@@ -396,10 +405,11 @@ public static class NibrsSubmissionPreparation
         }
 
         /// <summary>
-        /// D5: a report whose incident waits for a supervisor (1.1), as the incident's own close rule reads it
-        /// (<see cref="Incident.CloseNeedsApproval"/>): a review pending, whatever the policy; Returned, Reopened or Amended
-        /// only while the agency requires approval of incidents, since once it no longer does nobody approves them and they
-        /// close as they are. A voided incident is never reviewed again, so its delete is not held for one.
+        /// D5: a report whose incident waits for a supervisor (1.1), for the four review statuses D5 names, with the policy
+        /// as the incident's close rule applies it (<see cref="Incident.CloseNeedsApproval"/>): a review pending, whatever
+        /// the policy; Returned, Reopened or Amended only while the agency requires approval of incidents, since once it no
+        /// longer does nobody approves them and they close as they are. A voided incident is never reviewed again, so its
+        /// delete is not held for one.
         /// </summary>
         private bool AwaitsApproval(Incident incident) =>
             incident.Status != RecordStatus.Voided
@@ -514,11 +524,13 @@ public static class NibrsSubmissionPreparation
         /// </summary>
         private (NibrsAcceptedReport? Accepted, string? Held) AcceptedOf(NibrsReportState state)
         {
-            var projection = NibrsReportJson.TryRead(state.AcceptedProjection);
+            // Read whatever projection version it was accepted under: a version raised since marks every accepted report
+            // "resubmit it whole" (1.10N D13), and only its shape is needed here.
+            var projection = NibrsReportJson.TryReadAnyVersion(state.AcceptedProjection);
             if (projection is not null)
                 return (new NibrsAcceptedReport(state.ReportType, state.Keys, NibrsAcceptedReport.IsStandaloneSegment9(projection)), null);
             if (state.ReportType == NibrsReportType.GroupAIncident && requested.Format == NibrsSubmissionFormat.TexasDpsFlatFile)
-                return (null, NibrsHoldReasons.AcceptedUnreadable);
+                return (null, state.AcceptedProjection.Length == 0 ? NibrsHoldReasons.StateCopyShapeUnknown : NibrsHoldReasons.AcceptedUnreadable);
             return (new NibrsAcceptedReport(state.ReportType, state.Keys, StandaloneSegment9: false), null);
         }
 
@@ -706,6 +718,9 @@ public static class NibrsHoldReasons
 
     public const string DeletedAtState =
         "The state deleted this report and the record is reportable again (an incident referred to another agency stays reportable). Add it to report it again.";
+
+    public const string StateCopyShapeUnknown =
+        "The state holds a copy of this report that this agency did not record (056, 759), so whether it is a standalone Texas Segment 9 is unknown. Key the replacement in DPS's portal, or resolve it with the state program.";
 
     public const string AcceptedUnreadable =
         "What the state accepted for this report can't be read back, so whether it holds it as a standalone Texas Segment 9 is unknown. Resolve it with the state program.";
