@@ -364,7 +364,7 @@ On #631 (no reply in 15 minutes, taken as recommended under the owner's standing
 
 ## Owner decisions (9 December, about 13:55 UTC)
 
-On #633 (no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec):
+On #633 (no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 December):
 
 - The area maps at about 16 KB each are accepted.
 - A Sonnet test-only PR lists the places that write role rows outside `AgencyRoleWriter`.
@@ -374,10 +374,10 @@ On #633 (no reply in 15 minutes; taken as recommended under the owner's standing
 - 1.12 PR 10 is one migration with no schema change (the spec line is corrected when it is built).
 - 1.11 PR 3a writes the custody digest (D21).
 - No bulk refresh of the build packets.
-- This docs PR (the packet shared-files table, the review brief's five maps, the area-map check on map-only PRs).
+- This docs PR is built: it corrects the packet shared-files table, names the five maps in the review brief, and runs the area-map check on map-only PRs.
 - 1.3R PR 7 declares `AssignmentEndingNoticeDays`.
 
-On #632: the checker gaps are accepted; #632 merged with its round-2 fixes unreviewed.
+On #632 (the area-map checker): its known gaps (what it does not check) are accepted, and #632 merged with its round-2 fixes unreviewed.
 
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
