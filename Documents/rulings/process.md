@@ -45,3 +45,46 @@ Source: #639 (tests for two access invariants)
 - `MediaBlotter`'s `ReadToDecide` allow-list entry is kept for now. A small follow-up (Opus 5.5 `xhigh`) is queued to print
   those values from the visible fact rows and drop the entry.
 - Rule 3 of `ReadToDecideCoverageTests` (the census) is kept.
+
+## Owner decisions (9 December, about 17:30 UTC)
+
+Answered by: the owner
+Source: #646 (the classic retirement plan, `Documents/classic-retirement-plan.md`, "Owner questions" 1 to 6), relayed by the conductor
+
+- Everything moves to the React app (`web/`, `/app/`) and the classic Blazor pages are removed as soon as practical
+  (the owner, about 17:25 UTC); the plan's six recommendations are approved, as the bullets below. Carried out in: the
+  plan, whose "Owner questions" now say "answered".
+- Test Data is retired without a port: `Admin/TestDataGeneration` is deleted with no React screen. Carried out in:
+  the plan's PR A3.
+- The read-model rebuild becomes a small React screen, one button and its status, under the same permission, not an
+  operator command. Carried out in: the plan's PR B16.
+- The classic pages are frozen from now: security fixes only, as the conductor relayed it (the plan's question 3,
+  which the owner approved, reads "security and data-loss fixes only"); no new field and no new panel. A queued packet
+  that edits a classic page is rewritten before it starts, and an edit a removal PR needs in a page that stays (a link
+  or a navigation that pointed at the removed page) is part of the removal, not a breach of the freeze. Carried out
+  in: the plan's "Packets to rewrite"; `Documents/build-packets/README.md`, "Order between items".
+- The classic-URL redirect map is kept indefinitely, after the last classic page is deleted too: printed record
+  numbers and bookmarks outlive the pages. Carried out in: `Documents/build-packets/classic-A1.md` (the table) and the
+  plan's PR C3.
+- Sign-in, the second factor, sign-out, access denied, the error page, `/account/set-password` and the two PDFs stay
+  server-rendered Razor Pages. Carried out in: the plan's "Stays on the server" and PR C1.
+- The classic home's counts, activity feed and map stay dropped (already the decision in `web/e2e/home.spec.ts`).
+  Carried out in: `Documents/build-packets/classic-A1.md` (the home requests are deleted with `Index`).
+
+## Owner decisions (9 December, about 18:29 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #647 (the attack on the classic retirement plan, `Documents/classic-retirement-plan.md`, "Attack notes", owner question 1), relayed by the conductor
+
+- The choice of agency for the API and the React shell (B0) is built before any record page is removed: classic A1 and
+  A2 wait for it; A0 does not. Carried out in: the plan's rows A1 and B0; `Documents/build-packets/README.md`
+  ("What can start today", the classic rows' "After" column).
+
+## Owner decisions (9 December, about 18:35 UTC)
+
+Answered by: the owner
+Source: the conductor, on who writes the B0 specification
+
+- The B0 specification is written on Fable (the owner's answer), with its build packets, in one docs-only PR. Carried
+  out in: `Documents/specs/classic-B0-active-agency.md`, `Documents/build-packets/classic-B0a.md` and
+  `Documents/build-packets/classic-B0b.md`.

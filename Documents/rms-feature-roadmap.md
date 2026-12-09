@@ -561,17 +561,15 @@ SQLite and SQL Server migration folders are deleted.
 
 ### 1.6I AWS platform as code, deployed to development
 
-Effort L · Value 5 · Status: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3, 1.6D
+Effort L · Value 5 · Status: specified (`Documents/specs/1.6I-aws-platform.md`, see its Progress list); nothing built: single Lightsail instance running Docker Compose behind Caddy · Depends on: builds on decision D3 (answered 9 December 2026), 1.6D
 
-**Before starting.** Planning this item also adds
-`.claude/skills/production-operations/references/terraform-aws.md`, linked from that
-skill: module layout, state storage and locking, how GitHub Actions authenticates through
-OIDC, how the development setting differs from production, and what CJIS hosting evidence
-each resource gives. Every statement is marked verified in this repository, verified in
-AWS or Terraform documentation (page cited), or unverified. The plan also says whether a
-Terraform plugin or MCP server would help and which network hosts the cloud environment
-would have to allow for it; enabling it is the owner's decision. Delete this paragraph
-when the reference exists.
+**Specification.** `Documents/specs/1.6I-aws-platform.md` has the decisions, the pull requests in order and the
+owner's questions; `.claude/skills/production-operations/references/terraform-aws.md` has the Terraform conventions,
+state and identity setup and the CJIS evidence by resource, each statement marked verified or not. The specification
+refines two rows of the table below: development has subnets in two zones (a load balancer and a database subnet
+group need two) with everything running in one, and an idle development environment is destroyed, not stopped. It
+also found that two app tasks need more than the five changes listed (the background workers and three permission
+caches assume one process): its PR 8.
 
 **Why.** Lightsail suits the demo, not real records: it is not offered in GovCloud, gives
 little control over networking, keys and audit, and runs everything on one host. This
@@ -1216,7 +1214,7 @@ These choices affect many items above. Making them late means rework.
 | D0 | Technology stack | Stay on .NET and Blazor; keep the .NET back end and move the front end to TypeScript; rewrite everything | D1, 1.25, every new screen | **Decided 2026-11-24:** keep the .NET back end; if the Blazor front end is rewritten, it moves to a React + TypeScript single-page app (Vite, TanStack Query, React Hook Form + Zod) over an ASP.NET Core API, with a new visual theme and workflows where they improve the app. Build 1.25 early. See `Documents/frontend-stack-decision.md` |
 | D1 | Field client | Online-only Blazor Server; or a separate offline-capable client (Blazor WebAssembly or a progressive web app with a sync queue) | 1.23, 3.10, every new entry screen | Decide after D0 and before 1.16 to 1.18. If rural agencies are the target, plan the offline client and keep entry logic in the application layer so both clients share it |
 | D2 | Database | SQLite, SQL Server or PostgreSQL | 1.6D, 1.6I, 3.9, analytics | **Decided 2026-11-23:** PostgreSQL for production and the demo; in-memory SQLite for tests only; retire SQL Server unless a pilot agency's IT department requires it. See 1.6D |
-| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | Defaults to confirm: GovCloud for staging and production, a commercial region for development; one shared deployment, with a dedicated stack from the same code for large agencies that want one; Terraform; the public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
+| D3 | Hosting model | Region (GovCloud or a commercial region); one shared deployment or a stack per agency; Terraform or AWS CDK; also whether to offer agency-hosted installs | 1.6I, 1.6, 3.9 | **Decided 2026-12-09 for development:** the commercial region `us-east-2`; one shared deployment, agencies isolated in the application; Terraform (`Documents/rulings/1.6I.md`). Still to confirm, with 1.6: GovCloud for staging and production; a dedicated stack from the same code for large agencies that want one. The public demo stays on Lightsail. Agency-hosted remains possible with the container image and PostgreSQL. Ask Texas DPS whether a commercial region under an AWS CJIS agreement is acceptable |
 | D4 | AI provider and data handling | Which model provider, where it runs, what data leaves the system | 3.5, 3.6 | A provider whose hosting meets the CJIS Security Policy (for example a government-cloud deployment). Send the minimum data needed, keep no data with the provider, and audit every request |
 | D5 | Permissions model shape | Extend the fixed roles in code; or configurable roles built from module permissions with scopes; or a custom rules engine | 1.3, 1.3R and every new module | **Decided 2026-11-23:** configurable roles. Permissions are grouped by module, roles are data each agency can edit or create (1.3R), modules can be limited to units, and every agency starts from a default role set. A custom rules engine is ruled out: very large effort, hard to audit, and not asked for |
 

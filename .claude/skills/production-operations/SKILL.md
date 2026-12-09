@@ -32,6 +32,7 @@ application in three ways:
 | What separates the demo deployment from one a department could run; what the database gives an agency; hosting for CJIS; a readiness checklist | `references/agency-readiness.md` |
 | PostgreSQL or Npgsql: adding a `DateTime` property, an index filter, raw SQL in a migration, a text search or sort; a failing PostgreSQL step in `Build & Test`; anything in roadmap item 1.6D | `references/postgresql.md`, and the plan in `Documents/specs/1.6D-postgresql.md` |
 | Loading an agency's existing records from its old system | `references/legacy-data-import.md` |
+| Terraform, the AWS platform of roadmap item 1.6I, anything under `infra/`, the `AWS development` or `Infrastructure checks` workflows, OIDC roles, Terraform state, what a resource gives as CJIS hosting evidence | `references/terraform-aws.md`, and the decisions in `Documents/specs/1.6I-aws-platform.md` |
 
 Source documents in the repo, which win over this skill when they disagree:
 `Documents/aws-deployment-guide.md`, `.github/workflows/deploy.yml`, `Dockerfile`,
