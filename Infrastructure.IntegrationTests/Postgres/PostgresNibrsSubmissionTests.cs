@@ -286,7 +286,7 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         {
             var submission = new NibrsSubmissionFactory().Prepare(
                 Database.TenantId, Database.AgencyId, Month.Year, Month.Month, sequence, NibrsSubmissionFormat.TexasDpsFlatFile, Ori,
-                reportsCargoTheft: false, zeroReportRequested: false, await AgencyTodayAsync(db), _user);
+                reportsCargoTheft: false, zeroReportRequested: false, await AgencyTodayAsync(db), _user, inputs?.Include, inputs?.IncludeRejectedFrom);
             db.NibrsSubmissions.Add(submission);
             await db.SaveChangesAsync();
             id = submission.Id;
@@ -294,8 +294,7 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
 
         await using (var db = Database.CreateAppContext())
         {
-            var result = await NibrsSubmissionPreparation.RunAsync(
-                db, Database.TenantId, id, inputs ?? NibrsPreparationInputs.None, NullLogger.Instance, CancellationToken.None);
+            var result = await NibrsSubmissionPreparation.RunAsync(db, Database.TenantId, id, NullLogger.Instance, CancellationToken.None);
             Assert.Equal(NibrsPreparationOutcome.Prepared, result.Outcome);
         }
 

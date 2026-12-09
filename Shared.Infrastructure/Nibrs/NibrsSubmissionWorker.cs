@@ -23,7 +23,7 @@ public sealed class NibrsSubmissionWorkerOptions
 }
 
 /// <summary>
-/// Builds the NIBRS submissions agencies ask for (roadmap 1.15, D18): <c>PrepareNibrsSubmissionCommand</c> (PR 4b) creates
+/// Builds the NIBRS submissions agencies ask for (roadmap 1.15, D18): <see cref="PrepareNibrsSubmissionCommand"/> creates
 /// a submission <see cref="NibrsSubmissionStatus.Preparing"/> and returns at once, and this worker finds it and runs
 /// <see cref="NibrsSubmissionPreparation"/>, which reads every record of the agency in system mode, with no user, pinned to
 /// the submission's agency. One scope per submission. An exception marks the submission
@@ -115,9 +115,8 @@ public sealed class NibrsSubmissionWorker : BackgroundService
             scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(submission.JurisdictionId);
             var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
 
-            // The clerk's additions (D3 (f)) are stored with the request by PR 4b's command; until then, none.
-            var result = await NibrsSubmissionPreparation.RunAsync(
-                db, submission.JurisdictionId, submission.Id, NibrsPreparationInputs.None, _logger, cancellationToken);
+            // The clerk's additions (D3 (f)) are read from the submission, where the command kept them.
+            var result = await NibrsSubmissionPreparation.RunAsync(db, submission.JurisdictionId, submission.Id, _logger, cancellationToken);
             foreach (var failure in result.Failures)
             {
                 _logger.LogError(failure.Error,

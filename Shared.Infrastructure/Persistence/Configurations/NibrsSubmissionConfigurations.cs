@@ -28,6 +28,10 @@ public sealed class NibrsSubmissionConfiguration : IEntityTypeConfiguration<Nibr
         builder.Ignore(x => x.ReportingMonthStart);
         builder.Ignore(x => x.ReportingMonthEnd);
         builder.Ignore(x => x.HasFile);
+        builder.Ignore(x => x.IncludedReportList);
+        // The clerk's additions (D3 (f)), kept with the request (owner ruling 2 on #634): at most MaxIncludedReports
+        // sources of about 45 characters each, so unbounded text.
+        builder.Property(x => x.IncludedReports);
 
         // One unsent submission per agency (D17): a second preparation while one is preparing or prepared is refused by
         // the database as well as by the handler.
