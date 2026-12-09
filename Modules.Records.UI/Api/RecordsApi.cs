@@ -247,6 +247,7 @@ public static class RecordsApi
         api.MapPublicOutputApi();
         api.MapReleaseApi();
         api.MapCourtOrderApi();
+        api.MapAuditApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

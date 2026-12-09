@@ -1,0 +1,331 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Audit.Integrity;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The audit trail's integrity and settings through <c>/api/v1/audit</c> (roadmap 1.4 PR 6a), over the real host: the status
+/// with its alerts as each reader is allowed to see them (the owner's rulings of 6 and 8 December 2026), the on-demand
+/// verification and its throttle, acknowledging an alert with a reason, and the audit settings, with the refusals the same
+/// requests give every caller. Each test works in an agency of its own (and a jurisdiction of its own where the shared logs
+/// matter), so the alerts one opens and the verification throttle are not another's.
+/// </summary>
+public sealed class AuditApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string GoodReason = "Checked with the vendor: the database was restarted during the write.";
+
+    private static string AccessLog(Guid jurisdictionId, Guid agencyId) => $"access:{jurisdictionId}:{agencyId}";
+
+    /// <summary>Opens an alert as the host's monitor would, and returns its id.</summary>
+    private async Task<Guid> OpenAlertAsync(string? chainId, string kind = AuditAlertKinds.WriteFailed, string detail = "A write failed: disk full.")
+    {
+        var (alert, opened) = await host.Services.GetRequiredService<AuditAlertBook>()
+            .OpenOrRefreshAsync(kind, chainId, null, detail, CancellationToken.None);
+        Assert.True(opened);
+        return alert.Id;
+    }
+
+    private static async Task<JsonElement> StatusAsync(ApiClient client)
+    {
+        var response = await client.GetAsync("/api/v1/audit/status");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+    }
+
+    private static JsonElement? AlertIn(JsonElement status, Guid id) =>
+        status.GetProperty("alerts").EnumerateArray().Cast<JsonElement?>().SingleOrDefault(a => a!.Value.GetProperty("id").GetGuid() == id);
+
+    private static string Acknowledgements(Guid alertId) => $"/api/v1/audit/alerts/{alertId}/acknowledgements";
+
+    [Fact]
+    public async Task AnAuditManager_SeesTheAlertInFull_AcknowledgesIt_AndItLeavesTheStatus()
+    {
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency));
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        using var client = await host.SignedInAsync(admin);
+
+        var status = await StatusAsync(client);
+        Assert.False(status.GetProperty("healthy").GetBoolean());
+        var alert = AlertIn(status, alertId)!.Value;
+        Assert.Equal(AuditAlertKinds.WriteFailed, alert.GetProperty("kind").GetString());
+        Assert.Equal("the agency's access log", alert.GetProperty("log").GetString());
+        Assert.Equal("A write failed: disk full.", alert.GetProperty("detail").GetString());
+        Assert.True(alert.GetProperty("acknowledgeable").GetBoolean());
+        Assert.False(alert.GetProperty("recordAltered").GetBoolean());
+
+        var acknowledged = await client.PostAsync(Acknowledgements(alertId), new { reason = GoodReason });
+        Assert.Equal(HttpStatusCode.NoContent, acknowledged.StatusCode);
+        Assert.Null(AlertIn(await StatusAsync(client), alertId));
+
+        // Twice is refused, under the alert, and changes nothing.
+        var again = await Problem.ReadAsync(await client.PostAsync(Acknowledgements(alertId), new { reason = GoodReason }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(again));
+        Assert.Contains("already acknowledged", again.GetProperty("errors").GetProperty("AlertId")[0].GetString());
+    }
+
+    [Fact]
+    public async Task AReaderWithoutAuditManage_IsToldTheAlertIsThere_NotWhatWasFound_AndCannotAcknowledgeIt()
+    {
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency), detail: "Secret detail of the failure.");
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+
+        var raw = await (await client.GetAsync("/api/v1/audit/status")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Secret detail", raw);
+        var alert = AlertIn(JsonDocument.Parse(raw).RootElement, alertId)!.Value;
+        Assert.Equal(JsonValueKind.Null, alert.GetProperty("detail").ValueKind);
+
+        var refused = await Problem.ReadAsync(await client.PostAsync(Acknowledgements(alertId), new { reason = GoodReason }), HttpStatusCode.Forbidden);
+        Assert.Equal("forbidden", Problem.Code(refused));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await client.GetAsync("/api/v1/audit/settings"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync("/api/v1/audit/settings", new { purgeSuspended = true }), HttpStatusCode.Forbidden)));
+
+        // Still open: the refusal changed nothing.
+        Assert.NotNull(AlertIn(await StatusAsync(client), alertId));
+    }
+
+    [Fact]
+    public async Task ARoleWithoutAuditRead_Is403_OnEveryRoute_AndSignedOut401()
+    {
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency));
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: agency);
+        using var client = await host.SignedInAsync(officer);
+
+        foreach (var response in new[]
+                 {
+                     await client.GetAsync("/api/v1/audit/status"),
+                     await client.PostAsync("/api/v1/audit/verifications"),
+                     await client.PostAsync(Acknowledgements(alertId), new { reason = GoodReason }),
+                     await client.GetAsync("/api/v1/audit/settings"),
+                     await client.PutAsync("/api/v1/audit/settings", new { recordReferenceReads = true }),
+                 })
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+
+        using var anonymous = host.NewClient();
+        await anonymous.RefreshAntiforgeryTokenAsync();
+        foreach (var response in new[]
+                 {
+                     await anonymous.GetAsync("/api/v1/audit/status"),
+                     await anonymous.PostAsync("/api/v1/audit/verifications"),
+                     await anonymous.PostAsync(Acknowledgements(alertId), new { reason = GoodReason }),
+                     await anonymous.GetAsync("/api/v1/audit/settings"),
+                     await anonymous.PutAsync("/api/v1/audit/settings", new { recordReferenceReads = true }),
+                 })
+            Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Unauthorized)));
+    }
+
+    [Fact]
+    public async Task AnotherAgencysAlert_ASharedLogsAlert_AndNoAlert_Are404s_ThatSayNothingOfThem()
+    {
+        // A jurisdiction of its own, so the shared change log's alert is this test's alone.
+        var jurisdiction = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var othersAlert = await OpenAlertAsync(AccessLog(jurisdiction, other), detail: "The other agency's failure.");
+        var sharedAlert = await OpenAlertAsync($"records:{jurisdiction}", detail: "The shared log's failure.");
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency, jurisdictionId: jurisdiction);
+        using var client = await host.SignedInAsync(admin);
+
+        // The status: neither alert is listed; the shared log is named only as unhealthy.
+        var raw = await (await client.GetAsync("/api/v1/audit/status")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain(othersAlert.ToString(), raw);
+        Assert.DoesNotContain(sharedAlert.ToString(), raw);
+        Assert.DoesNotContain(other.ToString(), raw);
+        Assert.DoesNotContain("failure", raw);
+        var status = JsonDocument.Parse(raw).RootElement;
+        Assert.Empty(status.GetProperty("alerts").EnumerateArray());
+        var changeLog = status.GetProperty("sharedLogs").EnumerateArray()
+            .Single(l => l.GetProperty("name").GetString() == "The jurisdiction's change log");
+        Assert.False(changeLog.GetProperty("healthy").GetBoolean());
+        Assert.False(status.GetProperty("healthy").GetBoolean());
+
+        foreach (var id in new[] { othersAlert, sharedAlert, Guid.NewGuid() })
+        {
+            var response = await client.PostAsync(Acknowledgements(id), new { reason = GoodReason });
+            var body = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
+            Assert.Equal("not-found", Problem.Code(body));
+            var text = Problem.WithoutTrace(body.GetRawText());
+            Assert.DoesNotContain(other.ToString(), text);
+            Assert.DoesNotContain("failure", text);
+        }
+
+        // The other agency's audit manager still finds theirs open.
+        var otherAdmin = await host.CreateUserAsync(RoleNames.Admin, agencyId: other, jurisdictionId: jurisdiction);
+        using var otherClient = await host.SignedInAsync(otherAdmin);
+        Assert.NotNull(AlertIn(await StatusAsync(otherClient), othersAlert));
+    }
+
+    [Fact]
+    public async Task AReasonOutOfBounds_IsA400UnderReason_AndAnIdentifierTypedIntoIt_IsNeverStored()
+    {
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency));
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        using var client = await host.SignedInAsync(admin);
+
+        foreach (var body in new object[] { new { reason = "Too short" }, new { reason = new string('x', 501) }, new { } })
+        {
+            var refused = await Problem.ReadAsync(await client.PostAsync(Acknowledgements(alertId), body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(refused));
+            Assert.True(refused.GetProperty("errors").TryGetProperty("Reason", out _), refused.GetRawText());
+        }
+
+        var notJson = await Problem.ReadAsync(await client.PostAsync(Acknowledgements(alertId),
+            new StringContent("{\"reason\": 12", System.Text.Encoding.UTF8, "application/json")), HttpStatusCode.BadRequest);
+        Assert.Equal("bad-request", Problem.Code(notJson));
+
+        const string ssn = "078-05-1120";
+        var withSsn = await client.PostAsync(Acknowledgements(alertId), new { reason = $"Called the subject, SSN {ssn}, about the gap." });
+        Assert.Equal(HttpStatusCode.NoContent, withSsn.StatusCode);
+        Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
+        Assert.Equal(0, await host.AuditRowsContainingAsync("078051120"));
+    }
+
+    [Fact]
+    public async Task UnsafeMethods_NeedTheAntiforgeryToken()
+    {
+        var agency = Guid.NewGuid();
+        var alertId = await OpenAlertAsync(AccessLog(ApiTestHost.JurisdictionId, agency));
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        using var client = await host.SignedInAsync(admin);
+
+        foreach (var response in new[]
+                 {
+                     await client.SendAsync(HttpMethod.Post, "/api/v1/audit/verifications", null, withToken: false),
+                     await client.SendAsync(HttpMethod.Post, Acknowledgements(alertId), new { reason = GoodReason }, withToken: false),
+                     await client.SendAsync(HttpMethod.Put, "/api/v1/audit/settings", new { purgeSuspended = true }, withToken: false),
+                 })
+            Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+
+        // Nothing happened: the alert is open and the setting unchanged.
+        Assert.NotNull(AlertIn(await StatusAsync(client), alertId));
+        var settings = await (await client.GetAsync("/api/v1/audit/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.False(settings.GetProperty("effective").GetProperty("purgeSuspended").GetBoolean());
+    }
+
+    [Fact]
+    public async Task AVerification_RunsOnce_ThenWaitsAMinute_AndAnswersTheStatus()
+    {
+        var agency = Guid.NewGuid();
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: agency);
+        using var client = await host.SignedInAsync(command);
+
+        var first = await client.PostAsync("/api/v1/audit/verifications");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var ran = await first.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(ran.GetProperty("verified").GetBoolean());
+        Assert.True(ran.GetProperty("status").TryGetProperty("sharedLogs", out _));
+
+        var second = await (await client.PostAsync("/api/v1/audit/verifications")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.False(second.GetProperty("verified").GetBoolean());
+        Assert.True(second.GetProperty("nextAllowedUtc").GetDateTime() > DateTime.UtcNow.AddSeconds(30));
+
+        // The throttle is the agency's: another agency verifies at once.
+        var elsewhere = await host.CreateUserAsync(RoleNames.Command, agencyId: Guid.NewGuid());
+        using var elsewhereClient = await host.SignedInAsync(elsewhere);
+        var theirs = await (await elsewhereClient.PostAsync("/api/v1/audit/verifications")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(theirs.GetProperty("verified").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheSettings_AreRead_Changed_AndRefused_InTheCallersAgencyOnly()
+    {
+        var agency = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: agency);
+        var otherAdmin = await host.CreateUserAsync(RoleNames.Admin, agencyId: other);
+        using var client = await host.SignedInAsync(admin);
+        using var otherClient = await host.SignedInAsync(otherAdmin);
+
+        var view = await (await client.GetAsync("/api/v1/audit/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(ConfigurationKeys.DefaultAuditAccessRetentionDays, view.GetProperty("effective").GetProperty("accessRetentionDays").GetInt32());
+        var keys = view.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).ToList();
+        Assert.Equal([ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.AuditPurgeSuspended, ConfigurationKeys.AuditRecordReferenceReads], keys);
+        var retention = view.GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("key").GetString() == ConfigurationKeys.AuditAccessRetentionDays);
+        Assert.Equal("WholeNumber", retention.GetProperty("kind").GetString());
+        Assert.Equal(ConfigurationKeys.MinAuditAccessRetentionDays, retention.GetProperty("minimum").GetInt32());
+
+        var changed = await client.PutAsync("/api/v1/audit/settings", new { accessRetentionDays = 800, purgeSuspended = true });
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        var effective = await changed.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(800, effective.GetProperty("accessRetentionDays").GetInt32());
+        Assert.True(effective.GetProperty("purgeSuspended").GetBoolean());
+        Assert.False(effective.GetProperty("recordReferenceReads").GetBoolean());
+
+        // A field left out is kept.
+        var kept = await (await client.PutAsync("/api/v1/audit/settings", new { recordReferenceReads = true }))
+            .Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(800, kept.GetProperty("accessRetentionDays").GetInt32());
+        Assert.True(kept.GetProperty("purgeSuspended").GetBoolean());
+        Assert.True(kept.GetProperty("recordReferenceReads").GetBoolean());
+
+        var stored = (await (await client.GetAsync("/api/v1/audit/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json))
+            .GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("key").GetString() == ConfigurationKeys.AuditAccessRetentionDays);
+        Assert.Equal("800", stored.GetProperty("storedValue").GetString());
+
+        // The other agency's are its own.
+        var theirs = await (await otherClient.GetAsync("/api/v1/audit/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(ConfigurationKeys.DefaultAuditAccessRetentionDays, theirs.GetProperty("effective").GetProperty("accessRetentionDays").GetInt32());
+        Assert.False(theirs.GetProperty("effective").GetProperty("purgeSuspended").GetBoolean());
+
+        var nothing = await Problem.ReadAsync(await client.PutAsync("/api/v1/audit/settings", new { }), HttpStatusCode.BadRequest);
+        Assert.True(nothing.GetProperty("errors").TryGetProperty("Settings", out _), nothing.GetRawText());
+
+        var tooShort = await Problem.ReadAsync(await client.PutAsync("/api/v1/audit/settings",
+            new { accessRetentionDays = ConfigurationKeys.MinAuditAccessRetentionDays - 1 }), HttpStatusCode.BadRequest);
+        Assert.True(tooShort.GetProperty("errors").TryGetProperty("AccessRetentionDays", out _), tooShort.GetRawText());
+
+        var notABoolean = await Problem.ReadAsync(await client.PutAsync("/api/v1/audit/settings", new { purgeSuspended = "yes" }), HttpStatusCode.BadRequest);
+        Assert.Equal("bad-request", Problem.Code(notABoolean));
+
+        // The audit settings are not reachable through the agency settings routes.
+        var viaConfiguration = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.AuditPurgeSuspended}", new { value = "false" }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(viaConfiguration));
+    }
+
+    [Fact]
+    public async Task EachCall_IsAnAuditReadRow_FromTheApi()
+    {
+        // AgencyA, whose rows the host's audit read model reads.
+        var command = await host.CreateUserAsync(RoleNames.Command, agencyId: ApiTestHost.AgencyA);
+        using var client = await host.SignedInAsync(command);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/audit/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/audit/settings")).StatusCode);
+
+        var rows = await host.AuditRowsForAsync(command.UserId);
+        var read = Assert.Single(rows, r => r.RequestName == "GetAuditStatusQuery");
+        Assert.Equal(AuditCategories.AuditRead, read.Category);
+        Assert.Equal(AuditSources.Api, read.Source);
+        Assert.Equal(AuditOutcomes.Succeeded, read.Outcome);
+        var refused = Assert.Single(rows, r => r.RequestName == "GetAuditSettingsQuery");
+        Assert.Equal(AuditOutcomes.Denied, refused.Outcome);
+        Assert.Equal(AuditSources.Api, refused.Source);
+    }
+
+    [Fact]
+    public void TheRoutes_AreInTheDocument()
+    {
+        // The routes the React screens and the audit tooling call (roadmap 1.4 PR 6): OpenApiSnapshotTests keeps their shape.
+        var endpoints = host.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Select(e => e.RoutePattern.RawText)
+            .ToList();
+        Assert.Contains("/api/v1/audit/status", endpoints);
+        Assert.Contains("/api/v1/audit/verifications", endpoints);
+        Assert.Contains("/api/v1/audit/alerts/{id:guid}/acknowledgements", endpoints);
+        Assert.Contains("/api/v1/audit/settings", endpoints);
+    }
+}
