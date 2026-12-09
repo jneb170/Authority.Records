@@ -27,9 +27,9 @@ namespace Infrastructure.IntegrationTests.Nibrs;
 /// <summary>
 /// The roadmap's done test for 1.10N (specification, "Acceptance criteria" and "Testing plan", PR 4e): a burglary with
 /// stolen and recovered items, a robbery, a 35A and 35B seizure with drug lines and a pipe, and a completed 240 with its
-/// vehicle, each entered through the commands a user's entry sends (the incident, its NIBRS segments, the property items
-/// and their links), pass every NIBRS rule: no finding in any segment, error or warning, and the Property Segments the
-/// projection reports are the expected ones.
+/// vehicle, each entered through the commands a user's entry sends (the incident with its location, date and narrative,
+/// its NIBRS segments, the property items and their links) and then opened, pass every NIBRS rule: no finding in any
+/// segment, error or warning, and the Property Segments the projection reports are the expected ones.
 /// </summary>
 public sealed class NibrsPropertyDoneTests : MasterIndexHarness
 {
@@ -184,7 +184,7 @@ public sealed class NibrsPropertyDoneTests : MasterIndexHarness
     [Fact]
     public async Task A_completed_motor_vehicle_theft_with_its_vehicle_passes_every_rule()
     {
-        var incidentId = await NewIncidentAsync("Car stolen from an apartment parking lot; recovered stripped three days later.");
+        var incidentId = await NewIncidentAsync("Car stolen from an apartment parking lot; recovered three days later with a broken window and a damaged ignition.");
         await Send(new SaveIncidentOffenseCommand(incidentId, null, "240", Completed("18")));
         await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
         {
