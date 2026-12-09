@@ -214,10 +214,14 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   (CJIS AC-11) is item 1.5's.
 - **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the
   sign-in screen.
-- **Multi-agency users**: the API always acts in the user's primary agency, while Blazor
-  has an agency selector. The header shows the agency the app is acting in, with a note
-  for users who have more than one that the agency is chosen in the classic interface's
-  account settings and that this preview uses the primary one.
+- **Multi-agency users** (classic B0, `classic-B0-active-agency.md`): the API acts in the
+  agency the signed-in session works in, which `/auth/me` names (`agencyId`, `agencyName`,
+  with `homeAgencyId` and the `agencies` it may switch to) and `PUT /api/v1/auth/active-agency`
+  changes. The client states the agency its page loaded for in `X-Active-Agency` on every
+  request, and starts the app afresh at `/app/` when the server answers 409 `agency-changed`
+  or `/auth/me` names another agency (B0a). The selector in the header, the notice for a tab
+  that is editing and the `?agency=` prompt come with B0b; until then the classic header
+  keeps its own choice (B0a2 puts it on the session's).
 - **Permissions in the UI**: navigation entries and actions are shown from the
   `permissions` list in `/auth/me`. That only hides what the server would refuse; the
   server's 403 is still handled everywhere (a role edit can land mid-session).

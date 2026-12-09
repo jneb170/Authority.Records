@@ -24,10 +24,18 @@ grep -rn "HasPermission\|IsInRole(" --include=*.cs --include=*.razor .
 aggregate: soft delete, jurisdiction (`JurisdictionId == CurrentTenantId`), and for
 `IAgencyOwned` types (incidents, arrests, citations) the active agency. Names and
 locations are a shared index across agencies in a jurisdiction by design (issue #118).
-The user's jurisdiction and primary agency are claims added by
-`RecordsUserClaimsPrincipalFactory`; additional agencies come from `UserAgencies`, and
-`ActiveAgencyContext` holds the one in use. `BlazorTenantProvider` supplies tenant ids
-inside circuits where `HttpContext` is unavailable.
+The user's jurisdiction and primary (home) agency are claims added by
+`RecordsUserClaimsPrincipalFactory`; additional agencies come from `UserAgencies`. Since
+classic B0 (`Documents/specs/classic-B0-active-agency.md`) the agency a signed-in session
+works in is the server's: `UserSession.ActiveAgencyId`, chosen with
+`PUT /api/v1/auth/active-agency` (`ActiveAgencySwitcher`, audited in both agencies) and
+checked on every request against the account's agencies now (a membership, active, in its
+jurisdiction: `ActiveAgency.Resolve`), so an agency the account has left is never acted in.
+Requests under `/api` read it (`HttpTenantProvider`, `HttpCurrentUserContext`: an agency
+permission is the active agency's version of the user's roles, a jurisdiction-level one
+follows the home agency). The classic pages still keep their own per-circuit choice in
+`ActiveAgencyContext` until B0a2 moves them onto the session's; `BlazorTenantProvider`
+supplies tenant ids inside circuits where `HttpContext` is unavailable.
 
 **Roles (flat, editable per agency).** Nine ASP.NET Identity roles, constants in
 `Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Command`, `Supervisor`,
