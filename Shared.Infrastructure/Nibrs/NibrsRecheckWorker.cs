@@ -61,18 +61,34 @@ public sealed class NibrsRecheckWorker : BackgroundService
         if (!_options.Enabled || !await WaitForStartAsync(stoppingToken))
             return;
 
-        try
+        while (!stoppingToken.IsCancellationRequested)
         {
-            while (!stoppingToken.IsCancellationRequested)
+            try
             {
                 await RunOnceAsync(stoppingToken);
                 await Task.Delay(_options.PollInterval, stoppingToken);
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Shutting down: the rows stay queued, and the agency is re-checked after the next start (pages saved meanwhile
-            // are found already right).
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Shutting down: the rows stay queued, and the agency is re-checked after the next start (pages saved meanwhile
+                // are found already right).
+                return;
+            }
+            catch (Exception ex)
+            {
+                // Anything else (a cancellation that is not the host's, such as a timed-out command) must not end the loop:
+                // the host ignores a background service's failure, so the worker would stop for good and nothing queued
+                // would be re-checked until the next restart.
+                _logger.LogError(ex, "The NIBRS re-check worker's pass failed. It will try again at the next interval.");
+                try
+                {
+                    await Task.Delay(_options.PollInterval, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
         }
     }
 
@@ -94,7 +110,7 @@ public sealed class NibrsRecheckWorker : BackgroundService
                 .Select(g => new Due(g.Key.JurisdictionId, g.Key.AgencyId, g.Min(q => q.QueuedAtUtc)))
                 .ToListAsync(cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "The NIBRS re-check worker could not list the agencies queued. It will try again at the next interval.");
             return 0;
@@ -136,26 +152,34 @@ public sealed class NibrsRecheckWorker : BackgroundService
         {
             throw;
         }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            // Another save of a report row between the page's read and its save: nothing to put right, so the agency is
+            // tried again after the first wait, uncounted.
+            _logger.LogWarning(ex, "The NIBRS re-check of agency {AgencyId} met another save of a report; it is tried again shortly.", agency.AgencyId);
+            await MarkFailedAsync(agency, now, conflict: true, cancellationToken);
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "The NIBRS re-check of agency {AgencyId} stopped with an error; it is tried again later.", agency.AgencyId);
         }
 
-        await MarkFailedAsync(agency, now, cancellationToken);
+        await MarkFailedAsync(agency, now, conflict: false, cancellationToken);
         return false;
     }
 
     /// <summary>Counts the pass failed in a scope of its own, so nothing of the failed pass is saved with it.</summary>
-    private async Task MarkFailedAsync(Due agency, DateTime passStartedAtUtc, CancellationToken cancellationToken)
+    private async Task MarkFailedAsync(Due agency, DateTime passStartedAtUtc, bool conflict, CancellationToken cancellationToken)
     {
         try
         {
             using var scope = _services.CreateScope();
             scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(agency.JurisdictionId);
             var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
-            await NibrsRecheckQueueWork.MarkFailedAsync(db, agency.JurisdictionId, agency.AgencyId, passStartedAtUtc, _retry, cancellationToken);
+            await NibrsRecheckQueueWork.MarkFailedAsync(db, agency.JurisdictionId, agency.AgencyId, passStartedAtUtc, _retry, conflict, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             // Left as it was: due again at the next poll.
             _logger.LogError(ex, "The NIBRS re-check of agency {AgencyId} could not be marked failed; the next pass tries it again.", agency.AgencyId);

@@ -189,14 +189,16 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         }
 
         await StopReportingCargoTheftAsync();
+        var before = DateTime.UtcNow;
         Assert.Equal(0, await RunNibrsRecheckQueueAsync());
+        var after = DateTime.UtcNow;
 
         // The good report was re-checked; the broken one is left as it was; the row stays, counted, with a later try.
         Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(good)).Status);
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(broken)).Status);
         var row = Assert.Single(await QueueAsync());
         Assert.Equal(1, row.Attempts);
-        Assert.InRange(row.RetryAtUtc!.Value - DateTime.UtcNow, TimeSpan.FromSeconds(30), NibrsRecheckRetry.Default.First);
+        Assert.InRange(row.RetryAtUtc!.Value, before + NibrsRecheckRetry.Default.First, after + NibrsRecheckRetry.Default.First);
 
         // Not due yet: the next poll leaves it.
         Assert.Equal(0, await RunNibrsRecheckQueueAsync());
@@ -206,10 +208,12 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         await using (var db = CreateDb())
             Assert.Equal(1, await db.NibrsRecheckQueue.IgnoreQueryFilters()
                 .ExecuteUpdateAsync(u => u.SetProperty(q => q.RetryAtUtc, DateTime.UtcNow.AddSeconds(-1))));
+        before = DateTime.UtcNow;
         Assert.Equal(0, await RunNibrsRecheckQueueAsync());
+        after = DateTime.UtcNow;
         row = Assert.Single(await QueueAsync());
         Assert.Equal(2, row.Attempts);
-        Assert.InRange(row.RetryAtUtc!.Value - DateTime.UtcNow, NibrsRecheckRetry.Default.After(2) - TimeSpan.FromSeconds(30), NibrsRecheckRetry.Default.After(2));
+        Assert.InRange(row.RetryAtUtc!.Value, before + NibrsRecheckRetry.Default.After(2), after + NibrsRecheckRetry.Default.After(2));
 
         // A change saved while the row waits is due at once, and the one re-check answers both rows: once the record is
         // put right, both go.
@@ -236,6 +240,18 @@ public sealed class NibrsRecheckQueueTests : MasterIndexHarness
         var row = Assert.Single(await QueueAsync());
         Assert.Equal(1, row.Attempts);
         Assert.NotNull(row.RetryAtUtc);
+
+        // A pass stopped by another save of a report row in between (a conflict) is tried again after the first wait, its
+        // count left as it was: nothing needs putting right.
+        ActAs(Guid.Empty, Guid.Empty);
+        var before = DateTime.UtcNow;
+        await using (var db = CreateDb())
+            await NibrsRecheckQueueWork.MarkFailedAsync(db, JurisdictionId, AgencyA, DateTime.UtcNow, NibrsRecheckRetry.Default, conflict: true, CancellationToken.None);
+        var after = DateTime.UtcNow;
+        ActAs(UserA, AgencyA);
+        row = Assert.Single(await QueueAsync());
+        Assert.Equal(1, row.Attempts);
+        Assert.InRange(row.RetryAtUtc!.Value, before + NibrsRecheckRetry.Default.First, after + NibrsRecheckRetry.Default.First);
     }
 
     [Theory]

@@ -85,10 +85,11 @@ public sealed record NibrsRecheckPass(int Rows, int Changed, int Failed, DateTim
 /// A row is added only after its setting is saved, so every row it read is answered by settings the re-check sees, and a
 /// change saved meanwhile adds a row it did not read, left for the next pass.</para>
 /// <para>A report that cannot be rebuilt is logged and left as it was, the rest are re-checked, and the rows stay with their
-/// attempts counted and a later time to try again (<see cref="NibrsRecheckRetry"/>). A pass that stops with an error (the
-/// database refused a page, which another save of the same report can cause) saves nothing of the queue; the worker then
-/// marks the rows failed in a scope of its own (<see cref="MarkFailedAsync"/>). The re-check is idempotent: a page saved
-/// before the error is found already right next time.</para>
+/// attempts counted and a later time to try again (<see cref="NibrsRecheckRetry"/>). A pass that stops with an error saves
+/// nothing of the queue; the worker then marks the rows failed in a scope of its own (<see cref="MarkFailedAsync"/>):
+/// counted, as a report that can't be rebuilt is, unless the error was another save of the same report row in between (a
+/// conflict), which nothing needs putting right for, so the rows are tried again after the first wait, uncounted. The
+/// re-check is idempotent: a page saved before the error is found already right next time.</para>
 /// </remarks>
 public static class NibrsRecheckQueueWork
 {
@@ -120,18 +121,20 @@ public static class NibrsRecheckQueueWork
     }
 
     /// <summary>
-    /// After a pass for the agency stopped with an error: its rows queued by <paramref name="passStartedAtUtc"/> are counted
-    /// failed and tried again later. Run in a context of its own, so nothing of the failed pass is saved with it.
+    /// After a pass for the agency stopped with an error: its rows queued by <paramref name="passStartedAtUtc"/> are tried
+    /// again later, counted failed unless <paramref name="conflict"/> (another save of a report row in between: tried again
+    /// after the first wait, the count left as it was). Run in a context of its own, so nothing of the failed pass is saved
+    /// with it.
     /// </summary>
     public static async Task<DateTime?> MarkFailedAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, DateTime passStartedAtUtc, NibrsRecheckRetry retry,
-        CancellationToken cancellationToken)
+        bool conflict, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
         var rows = await QueuedAsync(db, jurisdictionId, agencyId, passStartedAtUtc, cancellationToken);
         if (rows.Count == 0)
             return null;
-        var retryAt = Fail(rows, DateTime.UtcNow, retry);
+        var retryAt = conflict ? Retry(rows, DateTime.UtcNow + retry.First) : Fail(rows, DateTime.UtcNow, retry);
         await db.SaveChangesAsync(cancellationToken);
         Release(db, rows);
         return retryAt;
@@ -149,10 +152,15 @@ public static class NibrsRecheckQueueWork
     private static DateTime Fail(IReadOnlyList<NibrsRecheckQueueEntry> rows, DateTime nowUtc, NibrsRecheckRetry retry)
     {
         var attempts = rows.Max(r => r.Attempts) + 1;
-        var retryAt = nowUtc + retry.After(attempts);
+        return Retry(rows, nowUtc + retry.After(attempts), attempts);
+    }
+
+    private static DateTime Retry(IReadOnlyList<NibrsRecheckQueueEntry> rows, DateTime retryAtUtc, int? attempts = null)
+    {
+        attempts ??= rows.Max(r => r.Attempts);
         foreach (var row in rows)
-            row.Failed(attempts, retryAt);
-        return retryAt;
+            row.Failed(attempts.Value, retryAtUtc);
+        return retryAtUtc;
     }
 
     private static void Release(IApplicationDbContext db, IEnumerable<NibrsRecheckQueueEntry> rows)
