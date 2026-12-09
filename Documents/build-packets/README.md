@@ -94,6 +94,8 @@ packeting. Within an item the rows are in build order.
 Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`.
+Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
+(`Documents/specs/classic-B0-active-agency.md`).
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -111,8 +113,9 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
-- **Classic retirement:** classic A0 (the deploy check). A1 and A2 wait for it and for the owner's answer on users of
-  several agencies (`Documents/classic-retirement-plan.md`, Attack notes, question 1).
+- **Classic retirement:** classic A0 (the deploy check) and classic B0a (the active agency on the session). A1 and A2
+  wait for A0 and for B0a and B0b: the owner ruled that B0 comes before any record page is removed
+  (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
 
@@ -205,9 +208,10 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **Classic A1 and A2:** whether a user of several agencies gets the choice of agency in the React app (B0) before
-  any record page is removed: `Documents/classic-retirement-plan.md`, Attack notes, question 1. Recommended: B0
-  first; A0 does not wait.
+- **Classic B0a:** whether the active agency is one per signed-in session or one per browser tab
+  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). Recommended: per session; the other answer
+  changes the design. (Answered, 9 December: B0 is built before any record page is removed, so classic A1 and A2
+  wait for B0a and B0b.)
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
   the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
   questions 1 to 3. Recommended: each as the notes say.
@@ -460,13 +464,16 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 ### Classic retirement: the first PRs
 
 Plan `Documents/classic-retirement-plan.md` ("Proposed PR sequence", group A) and its "Attack notes". No specification:
-the plan is the authority, and each packet strikes its row in it. The later rows (A3, A4, B0 to B17, C1 to C3) are not
-packeted; B0 needs a short specification first.
+the plan is the authority, and each packet strikes its row in it. B0 has a short specification of its own
+(`Documents/specs/classic-B0-active-agency.md`) and two packets. The later rows (A3, A4, B1 to B17, C1 to C3) are not
+packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [classic-A0](classic-A0.md) | the deploy check on the React app | S | Opus `high` |  | nothing unmerged |
-| [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; the owner's answer to the Attack notes' question 1 (or B0) |
+| [classic-B0a](classic-B0a.md) | the active agency on the session: the resolver, the switch and its audit rows, `/auth/me`, the `X-Active-Agency` rule, the classic header on the same value | M to L | Opus `xhigh` | proposed (B0a1, B0a2) | nothing unmerged |
+| [classic-B0b](classic-B0b.md) | choosing the agency in the React shell: the selector, other tabs, the not-found sentence, the `?agency=` prompt | M | Opus `xhigh` |  | classic B0a |
+| [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; classic B0a and B0b (the owner's ruling of 9 December) |
 | [classic-A2](classic-A2.md) | location list and create, case list, name create removed | M | Opus `xhigh` |  | classic A1 (A1a) |
 
 ### Tier 0, #134: time handling, step 5
