@@ -135,14 +135,14 @@ public sealed class RolesPageScopeTests : IDisposable
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
         public Guid ActiveAgencyId { get; } = Guid.NewGuid();
-        public Guid DefaultAgencyId => ActiveAgencyId;
         public string? ActiveAgencyName => "Test PD";
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => false;
         public bool HasSelectedAgency => true;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
-        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(AgencySelectionResult.Unchanged);
+        public Task<bool> MatchesSessionAsync() => Task.FromResult(true);
         public IDisposable AcquireSelectionLock() => new Nothing();
 
         private sealed class Nothing : IDisposable

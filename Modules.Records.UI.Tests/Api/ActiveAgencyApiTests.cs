@@ -14,7 +14,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// Classic B0 (Documents/specs/classic-B0-active-agency.md), the API half: a session works in one agency at a time, the
 /// one the server stored for it and checked against the account's agencies on every request; the client can only state
 /// which agency its page was loaded for, never choose one. The cases are the specification's "How the tests prove no
-/// cross-agency read" 1 to 11; the classic header (D19, case 13) is B0a2's.
+/// cross-agency read" 1 to 11, with case 2's pages outside <c>/api</c> (D19); the classic header itself (case 13) is in
+/// <c>ActiveAgencyContextTests</c> and <c>MainLayoutAgencyTests</c>.
 /// </summary>
 /// <remarks>
 /// The fixture, per test: an account whose home agency is H and which also belongs to O, both in the test jurisdiction
@@ -164,6 +165,48 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var homeList = await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync();
         Assert.DoesNotContain("Orchard report", homeList);
         Assert.DoesNotContain(otherIncident.ToString(), homeList, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_pages_and_images_outside_the_api_follow_the_session_too()
+    {
+        // The classic citation PDF page and the mugshot endpoint are not under /api: their agency was the account's own
+        // until the classic header followed the session (D19). Now they answer the session's agency's records only.
+        var f = await TwoAgencyAccountAsync();
+        using var client = await host.SignedInAsync(f.Account);
+        client.StateAgency(f.Home);
+        var (homeCitation, homeMugshot) = await CitationAndMugshotAsync(client, "Harbor citation");
+        await SwitchAsync(client, f.Other);
+        var (otherCitation, otherMugshot) = await CitationAndMugshotAsync(client, "Orchard citation");
+
+        async Task AnswersAsync(long served, string servedImage, long refused, string refusedImage)
+        {
+            var pdf = await client.GetAsync($"/citations/{served}/texas-pdf");
+            Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+            Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(servedImage)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/citations/{refused}/texas-pdf")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(refusedImage)).StatusCode);
+        }
+
+        await AnswersAsync(otherCitation, otherMugshot, homeCitation, homeMugshot);
+        await SwitchAsync(client, f.Home);
+        await AnswersAsync(homeCitation, homeMugshot, otherCitation, otherMugshot);
+    }
+
+    /// <summary>A citation's record number and the address of an arrest's mugshot, both made where the session works.</summary>
+    private static async Task<(long Citation, string Mugshot)> CitationAndMugshotAsync(ApiClient client, string description)
+    {
+        var citation = await CreateCitationAsync(client, description);
+        var number = (await JsonAsync(await client.GetAsync($"/api/v1/citations/{citation}"))).GetProperty("recordNumber").GetInt64();
+        var form = new System.Net.Http.MultipartFormDataContent();
+        var png = new System.Net.Http.ByteArrayContent([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52]);
+        png.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        form.Add(png, "file", "front.png");
+        var uploaded = await JsonAsync(await client.PostAsync($"/api/v1/arrests/{await CreateArrestAsync(client)}/mugshots", form),
+            HttpStatusCode.Created);
+        var mugshot = Assert.Single(uploaded.GetProperty("mugshots").EnumerateArray()).GetProperty("publicUrl").GetString()!;
+        return (number, mugshot);
     }
 
     [Fact]

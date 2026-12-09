@@ -5,7 +5,6 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IActiveAgencyContext AgencyContext
 @inject IAgencyClock AgencyClock
-@inject IAgencyStateService AgencyState
 @inject IJSRuntime JS
 @inject ICurrentUserContext CurrentUser
 @inject IConfiguration Configuration
@@ -42,7 +41,9 @@
                             {
                                 <div class="top-header-agency">
                                     <label class="top-header-agency-label" for="active-agency-selector">Agency</label>
-                                    <select id="active-agency-selector"
+                                    @* Keyed, so a switch that did not happen puts back the agency the session works in. *@
+                                    <select @key="_agencySelectorVersion"
+                                            id="active-agency-selector"
                                             class="form-select form-select-sm top-header-agency-select"
                                             value="@ActiveAgencyValue"
                                             @onchange="OnActiveAgencyChanged"
@@ -60,6 +61,10 @@
                                         }
                                     </select>
                                     <span class="top-header-agency-note">@AgencySelectorNote</span>
+                                    @if (_agencySwitchProblem is not null)
+                                    {
+                                        <span class="top-header-agency-note" role="alert">@_agencySwitchProblem</span>
+                                    }
                                 </div>
                             }
                             @* Roadmap 5.4: the same ar.theme choice the React app stores; js/theme.js applies it. *@
@@ -162,6 +167,11 @@
     private string? _agencyName;
     private string? _role;
     private string _initials = "?";
+    private IDisposable? _sessionAgencyCheck;
+    private int _agencySelectorVersion;
+    private string? _agencySwitchProblem;
+    // Set once the page is loading from the server: that navigation passes the check below too, and must not be stopped.
+    private bool _loadingFromServer;
     // Same page plus the fragment: a bare "#main-content" resolves against <base href="/"> and would go home.
     private string SkipLinkHref => "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main-content";
     private string CurrentWorkspaceLabel => GetWorkspaceLabel(new Uri(Nav.Uri).AbsolutePath);
@@ -184,6 +194,7 @@
     {
         _sourceUrl = Modules.Records.UI.Pages.Account.LoginModel.AboutPanel.FromConfiguration(Configuration).GitHubUrl;
         Nav.LocationChanged += OnLocationChanged;
+        _sessionAgencyCheck = Nav.RegisterLocationChangingHandler(FollowSessionAgencyAsync);
         AgencyContext.Changed += HandleAgencyContextChanged;
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
@@ -218,24 +229,55 @@
         }
     }
 
+    // Classic B0, D19: the header moves the session itself, through the switch the React app uses, audited in both agencies.
     private async Task OnActiveAgencyChanged(ChangeEventArgs args)
     {
         if (args.Value is not string value || !Guid.TryParse(value, out var agencyId))
             return;
 
-        var previouslySelectedAgencyId = AgencyContext.ActiveAgencyId;
-        var changed = await AgencyContext.SetActiveAgencyAsync(agencyId);
-        _agencyName = AgencyContext.ActiveAgencyName;
-
-        if (changed && previouslySelectedAgencyId != agencyId)
+        _agencySwitchProblem = null;
+        switch (await AgencyContext.SetActiveAgencyAsync(agencyId))
         {
-            // Agencies can have different time zones and be in different states. Reloaded here, awaited, so the
-            // page refreshes with the new agency's clock, and not from AgencyContext.Changed (see below).
-            AgencyClock.Reset();
-            AgencyState.Reset();
-            await AgencyClock.EnsureLoadedAsync();
-            Nav.Refresh();
+            case AgencySelectionResult.Reload:
+                // Agencies differ in time zone, state and settings, and every circuit service may hold the old one's: the
+                // page loads again from the server, in the agency the session works in now.
+                _loadingFromServer = true;
+                Nav.Refresh(forceReload: true);
+                return;
+            case AgencySelectionResult.NotRecorded:
+                _agencySwitchProblem = "The agency was not changed: the change could not be recorded. Try again.";
+                break;
         }
+
+        _agencySelectorVersion++;
+        _agencyName = AgencyContext.ActiveAgencyName;
+    }
+
+    // Classic B0, D19: the session's agency is shared with the React app and every other tab. Before each navigation in the
+    // circuit, if the session works in another agency than this page (or in none now) and no page is editing, the page
+    // loads from the server instead, in the session's agency. A page that holds the selection lock keeps the agency it shows
+    // until a later navigation, so what it saves is where its header says.
+    private async ValueTask FollowSessionAgencyAsync(LocationChangingContext context)
+    {
+        if (_loadingFromServer || AgencyContext.IsSelectionLocked)
+            return;
+
+        bool matches;
+        try
+        {
+            matches = await AgencyContext.MatchesSessionAsync();
+        }
+        catch (Exception)
+        {
+            // The session could not be read here: the server answers where it works.
+            matches = false;
+        }
+
+        if (matches || _loadingFromServer || context.CancellationToken.IsCancellationRequested || AgencyContext.IsSelectionLocked)
+            return;
+        context.PreventNavigation();
+        _loadingFromServer = true;
+        Nav.NavigateTo(context.TargetLocation, forceLoad: true);
     }
 
     private void ToggleSidebar() => _sidebarOpen = !_sidebarOpen;
@@ -330,6 +372,7 @@
     public void Dispose()
     {
         Nav.LocationChanged -= OnLocationChanged;
+        _sessionAgencyCheck?.Dispose();
         AgencyContext.Changed -= HandleAgencyContextChanged;
     }
 }

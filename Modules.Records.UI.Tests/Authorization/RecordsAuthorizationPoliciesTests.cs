@@ -122,14 +122,14 @@ public sealed class RecordsAuthorizationPoliciesTests
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<Modules.Records.UI.Services.ActiveAgencyOption> AvailableAgencies => [];
         public Guid ActiveAgencyId => HasLoaded ? chosen : Guid.Empty;
-        public Guid DefaultAgencyId => primary;
         public string? ActiveAgencyName => null;
         public bool HasLoaded { get; private set; }
         public bool HasAvailableAgencies => true;
         public bool HasSelectedAgency => HasLoaded;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() { HasLoaded = true; return Task.CompletedTask; }
-        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public Task<Modules.Records.UI.Services.AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(Modules.Records.UI.Services.AgencySelectionResult.Unchanged);
+        public Task<bool> MatchesSessionAsync() => Task.FromResult(true);
         public IDisposable AcquireSelectionLock() => new MemoryStream();
 
         public Guid GetJurisdictionId() => Guid.Empty;

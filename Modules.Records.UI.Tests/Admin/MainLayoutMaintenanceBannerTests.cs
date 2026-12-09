@@ -159,14 +159,14 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
         public Guid ActiveAgencyId => Guid.Empty;
-        public Guid DefaultAgencyId => Guid.Empty;
         public string? ActiveAgencyName => "Demo PD";
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => false;
         public bool HasSelectedAgency => true;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
-        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(AgencySelectionResult.Unchanged);
+        public Task<bool> MatchesSessionAsync() => Task.FromResult(true);
         public IDisposable AcquireSelectionLock() => new Noop();
         private sealed class Noop : IDisposable { public void Dispose() { } }
     }
