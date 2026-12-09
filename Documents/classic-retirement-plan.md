@@ -184,7 +184,7 @@ bUnit test covered.
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
 | A0 | Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**. Packet `classic-A0` | S | Opus high (it gates rollback) |
-| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0, or the owner's ruling on question 1 of the Attack notes | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
+| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
 | A4 | Remove `LocationDetails`, after port B3 | S | Opus high |
@@ -193,7 +193,7 @@ bUnit test covered.
 
 | PR | Content | Packets unblocked | Size | Model / effort |
 |---|---|---|---|---|
-| B0 | The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Needs a short specification first | every removal | M | Opus xhigh (tenant resolution, sessions, audit) |
+| B0 | The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
 | B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users` | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |
@@ -243,6 +243,8 @@ bUnit test covered.
   changes is every other request: the two PDF Razor Pages (they send MediatR requests), the mugshot endpoints, the
   status pages and the redirects, which today get `BlazorTenantProvider` and with it the agency chosen in the classic
   header. C2 only, after every page is gone and after B0, with `ApiTenancyTests` rewritten for the one provider.
+  (After B0 that provider is no longer claims-only: it answers the session's active agency, checked against
+  membership, `Documents/specs/classic-B0-active-agency.md`, D4.)
 - **Queued packets editing pages that are going.** Rewrite the packets above before they start; a packet that edits `Users.razor`
   and a removal of it will collide.
 - **Demo and sign-in landing.** `/` currently serves the classic home to anyone not redirected; check-deploy and the nightly
@@ -420,7 +422,8 @@ Nothing was run: a finding that needs the running app says so.
     page, which stays until B6.
 15. The two PDF Razor Pages send MediatR requests (`TexasCitationPdf.cshtml.cs`, `FilingPacketPdf.cshtml.cs`) and get
     `BlazorTenantProvider` today (`RecordsApi.cs:154-171`; `ApiTenancyTests`, "everything else the Blazor one"). C2
-    moves them to the claims-only pair, after B0.
+    moves them to the claims-only pair, after B0. (B0 itself makes these requests follow the session's active
+    agency, and the pair then reads that, not the claim alone: the B0 specification, D4 and D19.)
 16. The packet folder has 109 files, not 101; 24 to 26 name a `.razor` file or a classic page, depending on the
     pattern. Re-count when the packets are rewritten.
 17. `smoke.js` follows a redirect and prints the React page as a pass; the crawl would run a classic entry's
@@ -460,6 +463,8 @@ Nothing was run: a finding that needs the running app says so.
    B0? *Recommended:* B0 first. A0 can go today; B0 needs a short specification (the choice carried by the credential
    and audited, as the 1.25 specification's follow-up says) and is Opus 5.5 `xhigh`; A1 follows it. The other way
    round, a user can write a report into the wrong agency without the screen saying so.
+   **Answered (9 December, about 18:29 UTC): B0 first**, `Documents/rulings/process.md`. The specification is
+   `Documents/specs/classic-B0-active-agency.md`.
 2. **A refused React route writes no audit row (finding 4).** Accept it, with the redirects keeping the row for the
    classic addresses? *Recommended:* accept, and record it in the audit item's rulings. The server writes a `Denied`
    row for every refused request for data; a route guard that sends no request has refused nothing the server knows

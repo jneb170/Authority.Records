@@ -59,3 +59,21 @@ Source: #646 (the classic retirement plan, `Documents/classic-retirement-plan.md
   server-rendered Razor Pages. Carried out in: the plan's "Stays on the server" and PR C1.
 - The classic home's counts, activity feed and map stay dropped (already the decision in `web/e2e/home.spec.ts`).
   Carried out in: `Documents/build-packets/classic-A1.md` (the home requests are deleted with `Index`).
+
+## Owner decisions (9 December, about 18:29 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #647 (the attack on the classic retirement plan, `Documents/classic-retirement-plan.md`, "Attack notes", owner question 1), relayed by the conductor
+
+- The choice of agency for the API and the React shell (B0) is built before any record page is removed: classic A1 and
+  A2 wait for it; A0 does not. Carried out in: the plan's rows A1 and B0; `Documents/build-packets/README.md`
+  ("What can start today", the classic rows' "After" column).
+
+## Owner decisions (9 December, about 18:35 UTC)
+
+Answered by: the owner
+Source: the conductor, on who writes the B0 specification
+
+- The B0 specification is written on Fable (the owner's answer), with its build packets, in one docs-only PR. Carried
+  out in: `Documents/specs/classic-B0-active-agency.md`, `Documents/build-packets/classic-B0a.md` and
+  `Documents/build-packets/classic-B0b.md`.

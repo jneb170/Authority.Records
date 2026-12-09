@@ -94,6 +94,8 @@ packeting. Within an item the rows are in build order.
 Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`.
+Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
+(`Documents/specs/classic-B0-active-agency.md`).
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -111,8 +113,9 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
-- **Classic retirement:** classic A0 (the deploy check). A1 and A2 wait for it and for the owner's answer on users of
-  several agencies (`Documents/classic-retirement-plan.md`, Attack notes, question 1).
+- **Classic retirement:** classic A0 (the deploy check), and classic B0a (the active agency on the session) once
+  its question below is answered. A1 and A2 wait for A0 and for B0a and B0b: the owner ruled that B0 comes before
+  any record page is removed (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
 
 ### Order between items
 
@@ -172,9 +175,9 @@ Counts are packets whose "Files" list names the file.
 | Shared file | Packets | Which |
 |---|---|---|
 | Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight |
-| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal) |
-| `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #619, in flight |
-| `Modules.Records.UI/Api/ApiContracts.cs` | 28 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a |
+| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 8 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); classic B0a |
+| `web/openapi/v1.json` | 49 | every PR that adds or changes a route or contract (classic B0a among them). Also #619, in flight |
+| `Modules.Records.UI/Api/ApiContracts.cs` | 29 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 3a, 4, 7a; classic B0a |
 | `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 28 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b, 7; 1.5 PR 3a, 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
@@ -188,7 +191,7 @@ Counts are packets whose "Files" list names the file.
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
 | `Modules.Records.UI/Endpoints/ClassicRedirects.cs` and its tests | 1, and every later removal | created by classic A1; each removal adds its rows |
 | `scripts/demo-browser/check-deploy.js` | 1 | classic A0; the PR that removes the classic page its last step opens repoints that step |
-| The web shell and shared components (`web/src/theme/`, `web/src/components/`, `web/src/layout/`, `web/src/locks/`) | 6 of 1.23, and any React PR that changes one | classic A1 (`AppShell.tsx`, `NoScreensScreen.tsx`, `NotFoundScreen.tsx`: links to `/` removed; `AppShell.tsx` is also in 1.3R PR 5a and 1.5 PR 7a); 1.23 PR 3 (tokens, `fields.tsx`, `AppShell.tsx`), PR 4 (`AppFrame.tsx`, every modal), PR 5 (`DataTable.tsx`), PR 6 (`AppFrame.tsx`, `LockBanner.tsx`, the command palette, the modals), PR 7 (`NarrativesSection.tsx`), PR 8 (the pickers, `NewLocationDialog.tsx`); 1.5 PR 3a and 3b (`AppShell.tsx`, a cover over `AppFrame`, `FormDialog.tsx`) |
+| The web shell and shared components (`web/src/theme/`, `web/src/components/`, `web/src/layout/`, `web/src/locks/`) | 6 of 1.23, and any React PR that changes one | classic A1 (`AppShell.tsx`, `NoScreensScreen.tsx`, `NotFoundScreen.tsx`: links to `/` removed; `AppShell.tsx` is also in 1.3R PR 5a and 1.5 PR 7a); classic B0a (`locks/useRecordLock.ts`) and B0b (`AppShell.tsx`, `AppFrame.module.css`, `NotFoundScreen.tsx`, a new guard hook under `components/` that every `useBlocker` call site moves to); 1.23 PR 3 (tokens, `fields.tsx`, `AppShell.tsx`), PR 4 (`AppFrame.tsx`, every modal), PR 5 (`DataTable.tsx`), PR 6 (`AppFrame.tsx`, `LockBanner.tsx`, the command palette, the modals), PR 7 (`NarrativesSection.tsx`), PR 8 (the pickers, `NewLocationDialog.tsx`); 1.5 PR 3a and 3b (`AppShell.tsx`, a cover over `AppFrame`, `FormDialog.tsx`) |
 | `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md`, the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue |
 
@@ -205,9 +208,11 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **Classic A1 and A2:** whether a user of several agencies gets the choice of agency in the React app (B0) before
-  any record page is removed: `Documents/classic-retirement-plan.md`, Attack notes, question 1. Recommended: B0
-  first; A0 does not wait.
+- **Classic B0a:** whether the active agency is one per signed-in session or one per browser tab
+  (`Documents/specs/classic-B0-active-agency.md`, owner question 1). Not answered yet. Recommended: per session;
+  the other answer changes the design.
+- **Classic A1 and A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first,
+  so they wait for classic B0a and B0b.
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
   the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
   questions 1 to 3. Recommended: each as the notes say.
@@ -460,13 +465,16 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 ### Classic retirement: the first PRs
 
 Plan `Documents/classic-retirement-plan.md` ("Proposed PR sequence", group A) and its "Attack notes". No specification:
-the plan is the authority, and each packet strikes its row in it. The later rows (A3, A4, B0 to B17, C1 to C3) are not
-packeted; B0 needs a short specification first.
+the plan is the authority, and each packet strikes its row in it. B0 has a short specification of its own
+(`Documents/specs/classic-B0-active-agency.md`) and two packets. The later rows (A3, A4, B1 to B17, C1 to C3) are not
+packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [classic-A0](classic-A0.md) | the deploy check on the React app | S | Opus `high` |  | nothing unmerged |
-| [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; the owner's answer to the Attack notes' question 1 (or B0) |
+| [classic-B0a](classic-B0a.md) | the active agency on the session: the resolver, the switch and its audit rows, `/auth/me`, the `X-Active-Agency` rule, the classic header on the same value | M to L | Opus `xhigh` | proposed (B0a1, B0a2) | nothing unmerged |
+| [classic-B0b](classic-B0b.md) | choosing the agency in the React shell: the selector, other tabs, the not-found sentence, the `?agency=` prompt | M | Opus `xhigh` |  | classic B0a |
+| [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | proposed (A1a, A1b) | classic A0; classic B0a and B0b (the owner's ruling of 9 December) |
 | [classic-A2](classic-A2.md) | location list and create, case list, name create removed | M | Opus `xhigh` |  | classic A1 (A1a) |
 
 ### Tier 0, #134: time handling, step 5

@@ -5,7 +5,7 @@
 **Risk, model, effort:** it moves seven pages' permission policies onto redirects, changes where every sign-in lands and what the audit trail records for a refused address: access control and audit → Opus 5.5 `xhigh`
 **Review:** up to three rounds (the `xhigh` list); at least one Opus 5.5 `xhigh` and one non-Opus round (Sonnet 5.5 `high`); `security-review`
 **Size:** M to L (see "Split")
-**Depends on:** classic A0 on `master`. **Owner question 1 of the Attack notes** (a user of several agencies): B0 on `master`, or the owner's ruling that A1 may go first
+**Depends on:** classic A0 on `master`. **Classic B0a and B0b on `master`** (a user of several agencies; the owner's ruling of 9 December, about 18:29 UTC, `Documents/rulings/process.md`)
 **Collides with:** `scripts/demo-browser/a11y.js` (1.23 PR 2 edits around `DEFAULT_PAGES`; every React PR adds `/app/` rows below the ones this deletes); `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b: one at a time); `web/src/layout/AppShell.tsx` again (1.3R PR 5a, 1.5 PR 7a); `web/src/features/incidents/` and `web/src/features/arrests/` (1.23 PR 7, 1.10N's panels; web-citations PR 8 changes the same lines of `LinkedRecordsSections.tsx`); `Modules.Records.UI/Shared/NavMenu.razor` (1.14 PR 5, 1.17 PR 8, 1.3R PR 6: each must drop its NavMenu edit, as the plan's "Packets to rewrite" says); `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`
 
 Read the area maps first: [audit and access](../area-maps/audit-access.md) ("Outside MediatR" and the Review pack's "Refusals are recorded") and [web layout](../area-maps/web-layout.md) ("Entry points").
@@ -67,6 +67,6 @@ None.
 - **A1b: `Index`**: the `/` row, the three React links, the Super and Auditor landing, `HomeService` and the three home requests. Opus 5.5 `xhigh`. S to M. It changes where every sign-in lands, so it is worth its own review.
 
 ## Open for the owner
-- **Users of several agencies** (Attack notes, question 1). It blocks this PR: recommended B0 first. Do not start without the owner's answer.
+- **Users of several agencies** (Attack notes, question 1): answered, B0 first. Do not start before classic B0a and B0b are on `master`.
 - **A refused React route writes no audit row** (question 2). Recommended: accept. This PR keeps the row for the classic addresses either way.
 - **Nested create bookmarks land on the incident** (question 5). Recommended: yes; built so.

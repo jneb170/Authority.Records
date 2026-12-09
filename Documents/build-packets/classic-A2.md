@@ -5,7 +5,7 @@
 **Risk, model, effort:** four pages' permission policies move onto redirects, and two React route guards are compared with the policies they replace: access control → Opus 5.5 `xhigh`
 **Review:** up to three rounds (the `xhigh` list); at least one Opus 5.5 `xhigh` and one non-Opus round (Sonnet 5.5 `high`); `security-review`
 **Size:** M
-**Depends on:** classic A1 (A1a is enough: `ClassicRedirects` (by classic PR A1) and its tests). Owner question 1 of the Attack notes, as A1
+**Depends on:** classic A1 (A1a is enough: `ClassicRedirects` (by classic PR A1) and its tests). Classic B0a and B0b on `master`, as A1
 **Collides with:** 1.12 PR 10 (it edits `Modules.Records.UI/Pages/Locations/LocationCreate.razor`, which this PR deletes: A2 first, and 1.12 PR 10 drops those lines); 1.12 PR 2 and PR 8, 1.13 PR 5 and 1.23 PR 8 (`web/src/features/locations/`); 1.14's search screens and 1.23 PR 8 (`web/src/features/names/`); `scripts/demo-browser/a11y.js` (1.23 PR 2, every React PR); `Modules.Records.UI/Shared/NavMenu.razor` (as A1)
 
 Read the area map first: [audit and access](../area-maps/audit-access.md), the Review pack's "The server decides, not the page".
@@ -51,5 +51,5 @@ Read the area map first: [audit and access](../area-maps/audit-access.md), the R
 None.
 
 ## Open for the owner
-- **Users of several agencies** (Attack notes, question 1): as A1; this PR does not start before that answer.
+- **Users of several agencies** (Attack notes, question 1): answered, B0 first; as A1, this PR does not start before classic B0a and B0b are on `master`.
 - **`CaseDetails`** (question 3). Recommended: port the exceptional clearance first (B17). This PR leaves the page either way.
