@@ -327,8 +327,9 @@ Nothing was run: a finding that needs the running app says so.
    `demo-reset.yml` and `demo-check.yml` run it against the public site at whatever version is there. After A1, the
    classic `/incidents` step finds no `a[href^="/incidents/"]` and every deploy rolls back: A0 first, as planned, and
    A0's steps must pass before and after A1. About 30 classic pages keep work no React screen has until the ports
-   land, and a deploy that breaks the circuit would pass a React-only check. Keep the classic incident page step
-   until B4 removes that page. Owner question 4.
+   land, and a deploy that breaks the circuit would pass a React-only check. Keep one classic step (today the
+   incident page); the PR that removes the page it opens repoints it at a classic page that remains, and C2 deletes
+   it. Owner question 4.
 
 **Medium**
 
@@ -358,10 +359,10 @@ Nothing was run: a finding that needs the running app says so.
 10. **Tests and requests that go with the pages.** For A1 and A2: `PageRolesBaseline.tsv` (the removed routes' rows),
     `PageRefusalTests` (19 references to the removed page types), `PageNotAuthorizedTests`,
     `PageRefusalAuditRecorderTests`, `Lists/ListStaleLoadTests` (source checks of the classic lists),
-    `Accessibility/FormMarkupAccessibilityTests`, `Navigation/NavMenuAuthorizationTests`, `Names/` tests of the licence
-    scan on `NameCreate`. Each removal PR says, per deleted test, which test now holds the behaviour (the redirect
+    `Accessibility/FormMarkupAccessibilityTests`, `Navigation/NavMenuAuthorizationTests`, and `Names/DriversLicenseScanPanelTests` (a
+    component `NameCreate` hosts; it goes only if nothing else hosts the panel). Each removal PR says, per deleted test, which test now holds the behaviour (the redirect
     tests for policies and refusals; Vitest and Playwright for the screen) or why none is needed. No e2e test opens a
-    page A1 or A2 removes (`web/e2e` uses classic addresses only for the arrest, name and citation pages).
+    page A1 or A2 removes (`web/e2e` uses classic addresses only for details pages that stay: the incident, arrest, name and citation pages).
     `RequestAuditCoverageTests` is unaffected, but `Index` is the only sender of `GetDashboardCountsQuery`,
     `GetRecentActivityQuery` and `GetMapMarkersQuery` (`Services/HomeService.cs:31-41`): delete them with their
     handlers, tests and `RequestRolesBaseline.tsv` rows, or they stay as audited requests nothing sends.
@@ -404,8 +405,8 @@ Nothing was run: a finding that needs the running app says so.
 20. **No Blazor service or circuit plumbing dies in A0 to A2.** `MainLayout`, `NavMenu`, `KeyboardShortcutHandler`,
     `CircuitRequests`, `BlazorTenantProvider` and the UI services stay for the pages that stay. A1 may delete
     `HomeService` and `ReviewQueuesSection` if nothing else uses them, and A2 the components only the removed pages
-    use (`grep -w` each). Idle sign-out on the classic pages comes from the circuit's activity handlers; the React
-    shell has its own (1.5). C2 checks the server pages that remain need neither.
+    use (`grep -w` each). The classic pages' activity handlers (`ApplicationActivityHandler`, `ActivityCircuitHandler`)
+    go in C2, which checks what the session timeout then rests on.
 
 ### Checked, no finding
 
@@ -414,7 +415,8 @@ Nothing was run: a finding that needs the running app says so.
   handling of a withheld record; the page-side tests (`RefusedRecordPageTests`, `WithheldRecordPageTests`) are about
   details pages, which A1 and A2 do not remove.
 - **List exports and the deleted lists:** the six React lists export (`OutputApiTests` covers each, refused ones
-  too), and the incident, arrest, location and name lists show deleted records to the roles the classic lists do.
+  too), and the React incident list has the deleted list the classic one has, for `incident.delete`
+  (`IncidentListScreen.tsx:39`).
 - **Keyboard:** the five React lists and five create screens use `useShortcuts`; the case list has no hotkey on either side.
 - **Locks:** a list shows who holds a lock on both sides; a create form takes none.
 - **Printing:** the pages A1 and A2 remove print nothing but the list exports.
@@ -433,8 +435,8 @@ Nothing was run: a finding that needs the running app says so.
 3. **`CaseDetails` (finding 2).** Port the exceptional clearance into the React close forms (B17, Opus 5.5 `xhigh`,
    S to M) and then remove the page, or remove it now and leave the disposition to the API? *Recommended:* port
    first; a supervisor closing a case as cleared by exceptional means has no other screen.
-4. **The deploy check (finding 5).** Keep one classic step (the incident page) in `check-deploy.js` until that page
-   is removed? *Recommended:* yes. It costs a few seconds per deploy and rolls back a deploy that breaks the pages
+4. **The deploy check (finding 5).** Keep one classic step (today the incident page) in `check-deploy.js` until the
+   last classic page is removed? *Recommended:* yes. It costs a few seconds per deploy and rolls back a deploy that breaks the pages
    NIBRS and administration still depend on.
 5. **Bookmarks of the nested create forms (finding 7)** land on the incident, not on a new arrest or citation form.
    *Recommended:* yes; the alternative is a redirect that reads the record.
