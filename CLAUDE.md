@@ -30,7 +30,15 @@ Run a single test using `FullyQualifiedName` filtering (more reliable than categ
 dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --filter "FullyQualifiedName~Modules.Records.Domain.Tests.Entities.NameTests.Constructor_CreatesPerson_WithAllRequiredFields" -c Release --no-build
 ```
 
-`Infrastructure.IntegrationTests` takes about a minute and is most of the full run. While iterating, run the affected test project with a `FullyQualifiedName` filter; run the full suite once before pushing.
+Run only what a change touches while iterating (after the build):
+
+```bash
+scripts/test-affected.py             # the tests filed under what this branch and the working tree changed
+scripts/test-affected.py --dry-run   # the plan only; --base REF compares against something other than origin/master
+scripts/test-affected.py --full      # the whole solution, with the PostgreSQL tests
+```
+
+It maps changed files to test projects and `FullyQualifiedName` filters by folder and class name (a test file runs its class; a source file runs the tests named for its area; a file that names no area runs the projects that build on it whole), and goes through `scripts/test-postgres.sh` when persistence, migrations or entity configurations changed. It selects by name, so it is a guide, not proof. The full run takes about ten minutes on a four-core cloud session, nearly all of it `Infrastructure.IntegrationTests` and `Modules.Records.UI.Tests` side by side: run it once before pushing.
 
 CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. A draft PR gets no build or test (only the `Changes` jobs, and the deploy-script test when `deploy/aws/` changes): the builds, tests, crawl and smoke run once it is marked ready. A push to `master` skips its tests only when `scripts/ci/master-skip.py` finds the same tree already passed as a PR on top of a green `master`. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. `scripts/test-postgres.sh` starts the local PostgreSQL, sets that variable and runs `dotnet test` with your arguments (the whole solution, `--no-build -c Release`, by default). No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 

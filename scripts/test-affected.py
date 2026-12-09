@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Run the .NET tests a change touches, not the whole suite.
+
+Reads the files changed against a base (origin/master by default: the commits on this branch,
+plus whatever is uncommitted or untracked), maps them to test projects and, where the folder and
+class names allow it, to a FullyQualifiedName filter, then runs `dotnet test --no-build -c Release`
+on only those. Build first (CLAUDE.md, "Build and test commands"), or pass --build.
+
+    scripts/test-affected.py                 # what this branch and the working tree changed
+    scripts/test-affected.py --dry-run       # print the plan, run nothing
+    scripts/test-affected.py --base HEAD~1   # against another base
+    scripts/test-affected.py --base A --head B   # the change from A to B (a merged PR: its parents)
+    scripts/test-affected.py --full          # the whole solution, with the PostgreSQL tests
+    scripts/test-affected.py -- --logger trx # arguments after -- go to every `dotnet test`
+
+The mapping is by name, so it is a guide for the loop between edits, not proof: a change to an
+aggregate can break a test whose name never mentions it. Run the full suite once before pushing
+(--full), as CLAUDE.md says.
+
+How a changed file is mapped:
+
+* A test file runs its own class. A test project's helper (no [Fact] or [Theory] in it) runs that
+  whole project.
+* A source file gives areas: the folders under its project that name one, deepest first
+  (Incidents/Nibrs gives Nibrs, then Incident), then the areas its file name holds
+  (IncidentClosedEvent, ArrestConfiguration). Each test project that builds on the file's project
+  runs the tests whose name holds the first of those it has tests filed under. A file that names
+  no area (AppDbContext, a pipeline behavior) runs those projects whole.
+* RecordsApi.cs, where each area registers its routes, is read by its changed lines: when every
+  one names an area (api.MapAuditApi();) those areas run, with the OpenAPI snapshot test.
+* A change under Shared.Infrastructure/Persistence (the contexts, entity configurations,
+  migrations), or to anything named for PostgreSQL, also runs the Postgres test folders, and the
+  run goes through scripts/test-postgres.sh so they are not skipped. --postgres forces that (a
+  changed query), --no-postgres leaves it out.
+* A project file runs the test projects that build on it whole; the solution, global.json or a
+  Directory.*.props runs everything.
+* Anything else (documents, skills, workflows, the front end, deploy scripts) runs no .NET test;
+  what was left out is listed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Test projects in the order they run: quickest first, so a failure shows early.
+DOMAIN_TESTS = "Modules.Records.Domain.Tests"
+APPLICATION_TESTS = "Modules.Records.Application.Tests"
+INTEGRATION_TESTS = "Infrastructure.IntegrationTests"
+UI_TESTS = "Modules.Records.UI.Tests"
+API_TESTS = "Api.Tests"
+TEST_PROJECTS = [API_TESTS, DOMAIN_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS]
+
+# A source project and the test projects that build on it (their project references, followed through).
+DEPENDENTS = {
+    "Modules.Records.Domain": [DOMAIN_TESTS, APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
+    "Modules.Records.Application": [APPLICATION_TESTS, INTEGRATION_TESTS, UI_TESTS],
+    "Shared.Infrastructure": [INTEGRATION_TESTS, UI_TESTS],
+    "Modules.Records.UI": [UI_TESTS],
+    "Api": [API_TESTS],
+}
+
+# The test projects with a Postgres folder (tests that need a real PostgreSQL).
+POSTGRES_PROJECTS = [INTEGRATION_TESTS, UI_TESTS]
+POSTGRES_FILTER = ".Postgres."
+
+SOURCE_EXTENSIONS = {".cs", ".razor", ".cshtml"}
+
+# Changes to these build everything differently: no subset is safe.
+BUILD_FILES = re.compile(
+    r"(^|/)(Directory\.(Build|Packages)\.(props|targets)|global\.json|nuget\.config|[^/]+\.sln)$",
+    re.IGNORECASE,
+)
+
+# Folders that say what kind of file it is, not which part of the product it belongs to.
+GENERIC_FOLDERS = {
+    "abstractions", "api", "architecture", "behaviors", "commands", "common", "components", "configurations",
+    "domainevents", "domaininvariants", "dtos", "endpoints", "entities", "factories", "handlers", "helpers",
+    "implementations", "infrastructure", "interop", "middleware", "migrations", "models", "pages", "persistence",
+    "properties", "queries", "readmodels", "services", "settings", "shared", "testdata", "testinfrastructure",
+    "validators", "valueobjects", "viewmodels", "wwwroot",
+}
+
+# Folder names that are not plurals, and areas the test projects file under a shorter name.
+NOT_PLURAL = {"Nibrs", "Postgres", "Status", "Address", "Access", "Analysis"}
+ALIASES = {"PropertyItem": "Property"}
+
+# Files where each area adds a line of its own: mapped by the areas their changed lines name.
+REGISTRIES = {"Modules.Records.UI/Api/RecordsApi.cs": ["OpenApi"]}
+
+# More than this many filter terms for one project and the project runs whole: the command stays readable and
+# the saving is gone by then anyway.
+MAX_TERMS = 40
+
+# Too short or too common in type names to select tests by.
+MIN_AREA_LENGTH = 4
+
+
+@dataclass
+class Selection:
+    """What to run in one test project: everything, or the tests whose name holds one of the terms."""
+
+    whole: bool = False
+    whole_reason: str = ""
+    terms: list[str] = field(default_factory=list)
+
+    def add_term(self, term: str) -> None:
+        if term not in self.terms:
+            self.terms.append(term)
+
+    def run_whole(self, reason: str) -> None:
+        self.whole = True
+        self.whole_reason = self.whole_reason or reason
+
+    @property
+    def empty(self) -> bool:
+        return not self.whole and not self.terms
+
+    def filter(self) -> str | None:
+        if self.whole or len(self.terms) > MAX_TERMS:
+            return None
+        return "|".join(f"FullyQualifiedName~{term}" for term in self.terms)
+
+
+@dataclass
+class Plan:
+    full: bool = False
+    full_reason: str = ""
+    postgres: bool = False
+    postgres_reason: str = ""
+    selections: dict[str, Selection] = field(default_factory=dict)
+    script_tests: bool = False
+    left_out: list[str] = field(default_factory=list)
+
+    def selection(self, project: str) -> Selection:
+        return self.selections.setdefault(project, Selection())
+
+
+def singular(word: str) -> str:
+    """Incidents -> Incident, Properties -> Property; a word with no plural ending is returned as it is."""
+    if word in NOT_PLURAL:
+        return word
+    if word.endswith("ies") and len(word) > 4:
+        word = word[:-3] + "y"
+    elif word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        word = word[:-1]
+    return ALIASES.get(word, word)
+
+
+def class_name(path: PurePosixPath) -> str:
+    """ReleaseCopyFlowTests.Issue.cs and Incidents.razor.cs name ReleaseCopyFlowTests and Incidents."""
+    return path.name.split(".")[0]
+
+
+class Repository:
+    """The test tree as it is on disk: which names the test projects hold, so an area is only used if it selects something."""
+
+    def __init__(self, root: Path, test_files: dict[str, list[str]] | None = None, areas: set[str] | None = None):
+        self.root = root
+        self._test_files = test_files if test_files is not None else self._scan_tests()
+        self.areas = areas if areas is not None else self._scan_areas()
+
+    def _scan_tests(self) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for project in TEST_PROJECTS:
+            base = self.root / project
+            found[project] = sorted(
+                p.relative_to(base).as_posix()
+                for p in base.rglob("*.cs")
+                if not {"bin", "obj"} & set(p.relative_to(base).parts)
+            ) if base.is_dir() else []
+        return found
+
+    def _scan_areas(self) -> set[str]:
+        """The product's areas: the feature folders of the application layer and of the test projects."""
+        names: set[str] = set()
+        for project in ["Modules.Records.Application", *TEST_PROJECTS]:
+            base = self.root / project
+            if not base.is_dir():
+                continue
+            for child in base.iterdir():
+                if child.is_dir() and child.name not in {"bin", "obj"} and child.name.lower() not in GENERIC_FOLDERS:
+                    names.add(singular(child.name))
+        return {n for n in names if len(n) >= MIN_AREA_LENGTH}
+
+    def holds(self, project: str, term: str) -> bool:
+        """True when a test file's path in the project holds the term (a folder or a class named for it)."""
+        return any(term in path for path in self._test_files.get(project, []))
+
+    def is_test_class(self, relative_path: str) -> bool:
+        """A file with a [Fact] or [Theory]; a harness, a fixture or a helper has neither."""
+        try:
+            text = (self.root / relative_path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        return re.search(r"\[\s*(Fact|Theory)\b", text) is not None
+
+
+def areas_in(text: str, areas: set[str]) -> list[str]:
+    """The areas a name or a line holds, longest first, without those that are only part of a longer one it holds."""
+    held = sorted((a for a in areas if a in text), key=len, reverse=True)
+    return [a for i, a in enumerate(held) if not any(a in longer for longer in held[:i])]
+
+
+def areas_of(path: PurePosixPath, areas: set[str]) -> list[str]:
+    """The areas a source file may belong to, most specific first: its folders from the deepest up, then its own name."""
+    found: list[str] = []
+    for folder in reversed(path.parts[1:-1]):
+        name = singular(folder)
+        if folder.lower() not in GENERIC_FOLDERS and len(name) >= MIN_AREA_LENGTH and name not in found:
+            found.append(name)
+    found += [a for a in areas_in(path.name.rsplit(".", 1)[0], areas) if a not in found]
+    return found
+
+
+def registry_areas(changed_lines: list[str] | None, areas: set[str]) -> list[str] | None:
+    """The areas a registry's changed lines name, or None when a line names none (the change is not one area's)."""
+    if not changed_lines:
+        return None
+    found: list[str] = []
+    for line in changed_lines:
+        named = areas_in(line, areas)
+        if not named:
+            return None
+        found += [a for a in named if a not in found]
+    return found
+
+
+def is_persistence(path: str) -> bool:
+    lowered = path.lower()
+    return (
+        lowered.startswith("shared.infrastructure/persistence/")
+        or "/migrations/" in lowered
+        or "postgres" in lowered
+        or lowered.endswith("datetimekindconvention.cs")
+    )
+
+
+def build_plan(changed: list[tuple[str, str]], repository: Repository, changed_lines=lambda path: None) -> Plan:
+    """
+    changed: (status, path) pairs as `git diff --name-status` gives them; a deleted file has status D.
+    changed_lines: for a path, the lines the change added or removed (only asked of a registry).
+    """
+    plan = Plan()
+    for status, raw in changed:
+        path = PurePosixPath(raw)
+        top = path.parts[0] if len(path.parts) > 1 else ""
+        deleted = status.startswith("D")
+
+        if BUILD_FILES.search(raw):
+            plan.full = True
+            plan.full_reason = plan.full_reason or f"{raw} changes how everything builds"
+            continue
+
+        if is_persistence(raw) and (top in DEPENDENTS or top in TEST_PROJECTS):
+            plan.postgres = True
+            plan.postgres_reason = plan.postgres_reason or raw
+
+        if path.suffix == ".csproj" and top in DEPENDENTS:
+            for project in DEPENDENTS[top]:
+                plan.selection(project).run_whole(f"{raw} (the project they build on)")
+            continue
+
+        if top in TEST_PROJECTS:
+            if path.suffix != ".cs":
+                plan.selection(top).run_whole(f"{raw} (a file the tests read)")
+            elif deleted:
+                plan.left_out.append(f"{raw} (deleted: nothing of it left to run)")
+            elif repository.is_test_class(raw):
+                plan.selection(top).add_term(f".{class_name(path)}")
+            else:
+                plan.selection(top).run_whole(f"{raw} (shared by the project's tests)")
+            continue
+
+        if top in DEPENDENTS:
+            if path.suffix not in SOURCE_EXTENSIONS and "wwwroot" not in path.parts and path.suffix != ".json":
+                plan.left_out.append(raw)
+                continue
+            if raw in REGISTRIES:
+                named = registry_areas(changed_lines(raw), repository.areas)
+                candidates = [named] if named else []
+                extra = REGISTRIES[raw]
+            else:
+                candidates = [[a] for a in areas_of(path, repository.areas)] if path.suffix in SOURCE_EXTENSIONS else []
+                extra = []
+            for project in DEPENDENTS[top]:
+                # The most specific area the project has tests filed under; for a registry, every area its lines name.
+                chosen = next((held for group in candidates if (held := [a for a in group if repository.holds(project, a)])), None)
+                if chosen:
+                    for term in [*chosen, *extra]:
+                        plan.selection(project).add_term(term)
+                else:
+                    plan.selection(project).run_whole(f"{raw} (names no area the tests are filed under)")
+            continue
+
+        if raw == "web/openapi/v1.json":
+            plan.selection(UI_TESTS).add_term("OpenApi")
+            continue
+        if raw.startswith("scripts/ci/") or raw == "scripts/test-affected.py":
+            plan.script_tests = True
+            continue
+        plan.left_out.append(raw)
+
+    if plan.full:
+        plan.postgres, plan.postgres_reason = True, plan.postgres_reason or plan.full_reason
+    if plan.postgres:
+        for project in POSTGRES_PROJECTS:
+            plan.selection(project).add_term(POSTGRES_FILTER)
+    return plan
+
+
+def git(*args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} failed:\n{done.stderr.strip()}")
+    return done.stdout
+
+
+def changed_files(base: str, head: str | None) -> list[tuple[str, str]]:
+    """Name and status of what changed from the merge base of `base` to `head`, or to the working tree."""
+    if head:
+        listing = git("diff", "--name-status", "--no-renames", f"{base}...{head}")
+    else:
+        merge_base = git("merge-base", base, "HEAD").strip()
+        listing = git("diff", "--name-status", "--no-renames", merge_base)
+    changed = [tuple(line.split("\t", 1)) for line in listing.splitlines() if "\t" in line]
+    if not head:
+        changed += [("A", name) for name in git("ls-files", "--others", "--exclude-standard").splitlines() if name]
+    return sorted(set(changed), key=lambda pair: pair[1])  # type: ignore[arg-type]
+
+
+def changed_lines(base: str, head: str | None, path: str) -> list[str]:
+    """The lines a change added to or removed from one file, without the blank ones."""
+    against = [f"{base}...{head}"] if head else [git("merge-base", base, "HEAD").strip()]
+    patch = git("diff", "-U0", "--no-renames", *against, "--", path)
+    return [
+        line[1:].strip()
+        for line in patch.splitlines()
+        if line[:1] in "+-" and not line.startswith(("+++", "---")) and line[1:].strip()
+    ]
+
+
+def commands(plan: Plan, passthrough: list[str]) -> list[list[str]]:
+    runner = ["scripts/test-postgres.sh"] if plan.postgres else ["dotnet", "test"]
+    if plan.full:
+        return [[*runner, "./Authority.Records.sln", "--no-build", "-c", "Release", *passthrough]]
+    runs = []
+    for project in TEST_PROJECTS:
+        selection = plan.selections.get(project)
+        if selection is None or selection.empty:
+            continue
+        command = [*runner, f"./{project}/{project}.csproj", "--no-build", "-c", "Release"]
+        chosen = selection.filter()
+        if chosen:
+            command += ["--filter", chosen]
+        runs.append([*command, *passthrough])
+    return runs
+
+
+def describe(plan: Plan, changed: list[tuple[str, str]]) -> str:
+    lines = [f"{len(changed)} changed file(s)."]
+    if plan.full:
+        lines.append(f"The whole solution: {plan.full_reason}.")
+    else:
+        for project in TEST_PROJECTS:
+            selection = plan.selections.get(project)
+            if selection is None or selection.empty:
+                continue
+            if selection.filter() is None:
+                why = selection.whole_reason if selection.whole else "more areas than a filter is worth"
+                lines.append(f"  {project}: every test ({why})")
+            else:
+                lines.append(f"  {project}: tests named for {', '.join(selection.terms)}")
+        if not any(not s.empty for s in plan.selections.values()):
+            lines.append("  No .NET test is filed under what changed.")
+    if plan.postgres:
+        lines.append(f"With the PostgreSQL tests (scripts/test-postgres.sh): {plan.postgres_reason or 'asked for'}.")
+    if plan.script_tests:
+        lines.append("  scripts/: the Python tests of the scripts.")
+    if plan.left_out:
+        shown = plan.left_out[:12]
+        more = len(plan.left_out) - len(shown)
+        lines.append("Not covered by a .NET test here: " + ", ".join(shown) + (f" and {more} more" if more > 0 else "") + ".")
+        if any(name.startswith("web/") for name in plan.left_out):
+            lines.append("  web/ changed: run the front end's own checks (npm run typecheck, lint and test in web/).")
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--base", default="origin/master", help="what to compare against (default: origin/master)")
+    parser.add_argument("--head", help="compare base...HEAD-like to this commit instead of the working tree")
+    parser.add_argument("--full", action="store_true", help="run the whole solution, with the PostgreSQL tests")
+    parser.add_argument("--dry-run", "--list", action="store_true", dest="dry_run", help="print the plan and the commands; run nothing")
+    parser.add_argument("--build", action="store_true", help="build the solution (Release) first")
+    postgres = parser.add_mutually_exclusive_group()
+    postgres.add_argument("--postgres", action="store_true", help="run the PostgreSQL tests whatever changed")
+    postgres.add_argument("--no-postgres", action="store_true", help="never run the PostgreSQL tests")
+    parser.add_argument("dotnet_args", nargs="*", help="after --: passed to every `dotnet test`")
+    args = parser.parse_args(argv)
+
+    changed = changed_files(args.base, args.head)
+    plan = build_plan(changed, Repository(ROOT), lambda path: changed_lines(args.base, args.head, path))
+    if args.full:
+        plan.full, plan.full_reason, plan.postgres = True, "--full", True
+        plan.postgres_reason = plan.postgres_reason or "--full"
+    if args.postgres and not plan.postgres:
+        plan.postgres, plan.postgres_reason = True, "--postgres"
+        for project in POSTGRES_PROJECTS:
+            plan.selection(project).add_term(POSTGRES_FILTER)
+    if args.no_postgres:
+        plan.postgres = False
+        for selection in plan.selections.values():
+            if POSTGRES_FILTER in selection.terms:
+                selection.terms.remove(POSTGRES_FILTER)
+
+    print(describe(plan, changed))
+    runs = commands(plan, args.dotnet_args)
+    if plan.script_tests:
+        runs.insert(0, [sys.executable, "-m", "unittest", "discover", "-s", "scripts/ci", "-p", "test_*.py"])
+    if args.build and any(run[0] != sys.executable for run in runs):
+        runs.insert(0, ["dotnet", "build", "./Authority.Records.sln", "--no-restore", "-c", "Release"])
+    if not runs:
+        return 0
+
+    failed = []
+    for run in runs:
+        print("\n$ " + " ".join(f"'{part}'" if re.search(r"[|~ ]", part) else part for part in run), flush=True)
+        if args.dry_run:
+            continue
+        if subprocess.run(run, cwd=ROOT, env=os.environ, check=False).returncode != 0:
+            failed.append(run)
+            if run[:2] == ["dotnet", "build"]:
+                break
+    if failed:
+        print(f"\n{len(failed)} of {len(runs)} run(s) failed.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
