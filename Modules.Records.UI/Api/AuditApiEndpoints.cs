@@ -108,7 +108,9 @@ public static class AuditApiEndpoints
                 + " days apart, an hour more across a clock change (errors[\"Request.SearchText\"]). identifier with identifierKind (one of "
                 + string.Join(", ", AuditIdentifierLookups.Kinds) + "; a date of birth as yyyy-MM-dd) finds the entries "
                 + "holding that identifier's token: the searches that asked for it, the records' details that held it, the "
-                + "reasons typed with it. The identifier travels only in this body; the entry this search writes holds its "
+                + "reasons typed with it. For a caller from whom an entry's text can be withheld, the newest 500 matching "
+                + "entries are checked, by text or identifier: narrow from and to to reach older ones. The identifier travels "
+                + "only in this body; the entry this search writes holds its "
                 + "token, never the value. Each user may look up " + ConfigurationKeys.DefaultAuditIdentifierLookupsPerHour
                 + " different identifiers an hour by default (the agency's identifierLookupsPerHour, GET /audit/settings); the "
                 + "same identifier again within its hour (the next page, another filter) is not counted again. Past the limit "
