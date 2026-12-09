@@ -320,6 +320,8 @@ The owner answered "All as recommended" on 8 December (05:10 CST), recorded in e
 
 The owner answered "All as recommended" on 8 December (14:30 CST), recorded in `Documents/specs/1.4-complete-audit.md`, "Owner decisions", on #609's questions (1.4 PR 5e, merged): no further independent review round on its round-3 fixes (commit 646ca5e); a jurisdiction's change-log (`records:{jurisdiction}`) Integrity rows stay visible in the Logs page to that jurisdiction's audit managers, as PR 5c built them, while the new status shows the shared logs to agencies only as healthy or not and gives `audit.read`-only readers (Command) no break or acknowledgement detail; and nothing can acknowledge an alert until PR 6 adds the panel and `/api/v1/audit`, so alerts and breaks stay open, and retention held at breaks, until then (accepted; PR 6 stays next on the 1.4 track).
 
+The owner answered "All as recommended" on 9 December (about 03:00 UTC, 21:00 CST on 8 December), recorded in `Documents/specs/1.4-complete-audit.md`, "Owner decisions", on #617's questions (1.4 PR 6a, merged): the alerts list is the status's `alerts`, with no separate `GET /audit/alerts`, and PR 6c's banner reads `/audit/status`; a verification and a settings change are commands, whose audit row failing is logged while the call still answers, and only the two reads and the acknowledgement answer 503 (a later one-line `AuditRequestRules` change could refuse `POST /verifications` as a read is); and round 3's fixes on #617 merged without another review.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.

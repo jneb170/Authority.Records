@@ -1,8 +1,10 @@
+using System.Linq.Expressions;
 using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -19,11 +21,14 @@ internal static class AuditLogQueryExecutor
         RecordAccess? linkAccess = null,
         ICurrentUserContext? currentUser = null)
     {
-        var pageNumber = Math.Max(1, request.PageNumber);
-        var pageSize = Math.Clamp(request.PageSize, 10, 200);
+        var pageSize = Math.Clamp(request.PageSize, 1, ListPaging.MaxPageSize);
 
         if (!managesAudit)
             query = WithoutAuditManagement(db, query);
+
+        // Every row this reader may see, before any filter: where a change row's request is looked up (AccessOutcome), so
+        // what is shown beside a row never comes from a row the reader could not list (D20).
+        var visible = query;
 
         // The category first, so the filter lists offer only what the chosen view can show (roadmap 1.4).
         query = ApplyCategory(query, request.Category);
@@ -53,14 +58,10 @@ internal static class AuditLogQueryExecutor
             db, reader, currentUser, request.Scope == AuditLogScopes.Jurisdiction ? request.JurisdictionId : null, cancellationToken);
 
         query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, cancellationToken);
-        query = ApplySorting(query, request);
-
-        var totalCount = await query.CountAsync(cancellationToken);
-
-        var rows = await query
-            .Skip((pageNumber - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
+        // repeats nor skips a row.
+        var (rows, totalCount, pageNumber) = await ApplySorting(query, request)
+            .ReadPageAsync(Math.Max(1, request.PageNumber), pageSize, cancellationToken);
 
         var actorNames = await userLookupService.GetDisplayNamesAsync(
             rows.Where(x => x.UserId.HasValue).Select(x => x.UserId!.Value),
@@ -87,6 +88,7 @@ internal static class AuditLogQueryExecutor
         var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
         var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
+        var accessOutcomes = await AccessOutcomesAsync(visible, rows, cancellationToken);
 
         var items = rows
             .Select(x =>
@@ -124,7 +126,16 @@ internal static class AuditLogQueryExecutor
                     withheld || restricted || pseudonym ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted,
-                    pseudonym);
+                    pseudonym,
+                    x.Category,
+                    x.Outcome,
+                    x.Source,
+                    x.ClientAddress,
+                    x.SessionId,
+                    x.CorrelationId,
+                    x.Category == AuditCategories.Change && x.CorrelationId is { } correlation
+                        ? accessOutcomes.GetValueOrDefault(correlation)
+                        : null);
             })
             .ToList();
 
@@ -136,6 +147,37 @@ internal static class AuditLogQueryExecutor
             availableSeverities,
             availableRecordTypes,
             availableActionTypes);
+    }
+
+    /// <summary>
+    /// The outcome of the access row each change row's request wrote (roadmap 1.4 PR 6b, from PR 4b part 1's access review),
+    /// by correlation id, from the rows the reader may see only. A print or export writes its output "prepared" with its
+    /// change row, and its access row, always written, says whether the copy was handed over: a refused, failed or cancelled
+    /// request leaves it prepared. One access row is written for each outermost request (D4); were there several, the first
+    /// that did not succeed is taken, so a copy is never shown as handed over when part of its request was not. An
+    /// integrity row that names the request (an acknowledgement's) is not its access row.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<Guid, string>> AccessOutcomesAsync(
+        IQueryable<AuditLogReadModel> visible, IReadOnlyList<AuditLogReadModel> rows, CancellationToken cancellationToken)
+    {
+        var correlations = rows
+            .Where(r => r.Category == AuditCategories.Change && r.CorrelationId is not null)
+            .Select(r => r.CorrelationId!.Value)
+            .Distinct()
+            .ToList();
+        if (correlations.Count == 0)
+            return new Dictionary<Guid, string>();
+
+        var access = await visible
+            .Where(x => x.CorrelationId != null && correlations.Contains(x.CorrelationId.Value)
+                        && x.Category != AuditCategories.Change && x.Category != AuditCategories.Integrity)
+            .Select(x => new { CorrelationId = x.CorrelationId!.Value, x.Outcome, x.OccurredOnUtc })
+            .ToListAsync(cancellationToken);
+        return access
+            .GroupBy(x => x.CorrelationId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(x => x.Outcome == AuditOutcomes.Succeeded).ThenBy(x => x.OccurredOnUtc).First().Outcome);
     }
 
     /// <summary>
@@ -195,21 +237,54 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
-            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, access, cancellationToken);
+            var recordNumber = request.RecordNumber.Value;
+            var subjectType = string.IsNullOrWhiteSpace(request.SubjectRecordType) ? null : request.SubjectRecordType;
+            var records = await FindAggregateIdsByRecordNumberAsync(db, recordNumber, subjectType, access, cancellationToken);
+            var aggregateIds = records.Select(r => r.Id).Distinct().ToList();
 
             // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
             // incident's number finds none of its rows for a reader who may not see deleted incidents (D30), those that
             // name it by number included.
-            var recordNumber = request.RecordNumber.Value;
             var agencyId = db.Access.AgencyId;
-            var deletedIncident = !db.Access.CanSeeDeletedIncidents && await db.IncidentReadModels.AsNoTracking()
+            var deletedIncident = (subjectType is null || subjectType == IncidentRecordType)
+                && !db.Access.CanSeeDeletedIncidents && await db.IncidentReadModels.AsNoTracking()
                 .AnyAsync(i => i.RecordNumber == recordNumber && i.IsDeleted && (agencyId == Guid.Empty || i.AgencyId == agencyId),
                     cancellationToken);
-            query = aggregateIds.Count == 0
-                ? query.Where(x => x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
+
+            // The records a search returned, an export contained or a request named are listed beside the row (D12): a row
+            // listing the record is about it too (roadmap 1.4 PR 6b), so "who searched for it and got it back" is this filter.
+            // Only a record the reader may see in full is matched there: the number lookup's rules (a deleted incident, a
+            // sealed warrant, another agency's record) and the page's (a restriction, a juvenile-only name, a victim's
+            // pseudonym) decide it, so no row is ever found because it listed a record withheld from the reader.
+            var seen = await SeenInFullAsync(db, records, reader, pseudonyms, cancellationToken);
+            var listingRows = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, seen)).Select(s => s.AuditEntryId);
+            var listed = seen.Count > 0;
+            query = subjectType is null
+                ? query.Where(x => aggregateIds.Contains(x.AggregateId)
+                                   || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
+                                   || (listed && listingRows.Contains(x.Id)))
                 : query.Where(x => aggregateIds.Contains(x.AggregateId)
-                                   || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType)));
+                                   || (x.RecordType == subjectType && x.RecordNumber == recordNumber
+                                       && !(deletedIncident && x.RecordType == IncidentRecordType))
+                                   || (listed && listingRows.Contains(x.Id)));
         }
+
+        // Roadmap 1.4 PR 6b: how the attempt ended, where it came from, and the session, request and address it was made
+        // in, each as the rows hold it.
+        if (!string.IsNullOrWhiteSpace(request.Outcome))
+            query = query.Where(x => x.Outcome == request.Outcome);
+
+        if (!string.IsNullOrWhiteSpace(request.Source))
+            query = query.Where(x => x.Source == request.Source);
+
+        if (!string.IsNullOrWhiteSpace(request.SessionId))
+            query = query.Where(x => x.SessionId == request.SessionId);
+
+        if (request.CorrelationId.HasValue)
+            query = query.Where(x => x.CorrelationId == request.CorrelationId);
+
+        if (!string.IsNullOrWhiteSpace(request.ClientAddress))
+            query = query.Where(x => x.ClientAddress == request.ClientAddress);
 
         if (!string.IsNullOrWhiteSpace(request.ActionType))
         {
@@ -267,6 +342,43 @@ internal static class AuditLogQueryExecutor
             x.RecordType.Contains(searchText) ||
             x.ActionType.Contains(searchText) ||
             x.Payload.Contains(searchText));
+    }
+
+    /// <summary>
+    /// A listed record (<see cref="AuditEntrySubjectReadModel"/>) that is one of <paramref name="seen"/> (roadmap 1.4 PR 6b):
+    /// by its id, or, listed by number only, by the number when it names a record of that type the reader may see. A listed
+    /// record of a type the number lookup does not resolve is never matched: whether the reader may see it cannot be decided.
+    /// </summary>
+    private static Expression<Func<AuditEntrySubjectReadModel, bool>> Listing(
+        long recordNumber, IReadOnlyCollection<(string Type, Guid Id)> seen)
+    {
+        var ids = seen.Select(r => r.Id).ToList();
+        var types = seen.Select(r => r.Type).Distinct().ToList();
+        return s => (s.RecordId != null && ids.Contains(s.RecordId.Value))
+                    || (s.RecordId == null && s.RecordNumber == recordNumber && types.Contains(s.RecordType));
+    }
+
+    /// <summary>
+    /// Of the records a number names, those whose rows the reader would read in full (roadmap 1.4 PR 6b): each is put to the
+    /// rules the page applies to a row about it (<see cref="NamedRecordsAsync"/>, <see cref="RestrictedRowsAsync"/> and
+    /// <see cref="AuditLogPseudonyms"/>), so a restricted record, a name that is only a juvenile subject, or an incident whose
+    /// victim's pseudonym the reader may not see is left out. Only these are matched among the records a row lists: a row
+    /// found through a listed record would say, whatever else found it later, that its search returned that record.
+    /// </summary>
+    private static async Task<List<(string Type, Guid Id)>> SeenInFullAsync(
+        IApplicationDbContext db, IReadOnlyList<(string Type, Guid Id)> records, RecordAccess reader, AuditLogPseudonyms pseudonyms,
+        CancellationToken cancellationToken)
+    {
+        if (records.Count == 0)
+            return [];
+        var probes = records
+            .Select(r => AuditLogReadModel.Create(Guid.NewGuid(), Guid.Empty, "Probe", AuditLogSeverities.Information, DateTime.UtcNow,
+                null, r.Id, 0, r.Type, "Probe", null, string.Empty, "{}"))
+            .ToList();
+        var named = await NamedRecordsAsync(db, probes, reader, pseudonyms, cancellationToken);
+        var withheld = await RestrictedRowsAsync(db, named, reader, cancellationToken);
+        withheld.UnionWith(await pseudonyms.WithheldRowsAsync(db, probes, named, cancellationToken));
+        return probes.Where(p => !withheld.Contains(p.Id)).Select(p => (p.RecordType, p.AggregateId)).ToList();
     }
 
     /// <summary>How many rows whose text matches a search are checked for a reader who does not qualify for every restriction.</summary>
@@ -560,79 +672,90 @@ internal static class AuditLogQueryExecutor
         return withheld;
     }
 
-    private static async Task<HashSet<Guid>> FindAggregateIdsByRecordNumberAsync(
+    /// <param name="recordType">Only records of this type; null for every type.</param>
+    private static async Task<List<(string Type, Guid Id)>> FindAggregateIdsByRecordNumberAsync(
         IApplicationDbContext db,
         long recordNumber,
+        string? recordType,
         RecordAccess? access,
         CancellationToken cancellationToken)
     {
-        var ids = new HashSet<Guid>();
+        var ids = new List<(string Type, Guid Id)>();
+        bool Wants(string type) => recordType is null || recordType == type;
 
         // A deleted incident's number is withheld from a reader who may not see deleted incidents (D30), so it finds
         // nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
         // models, so their numbers find nothing for anyone.
         var seeDeletedIncidents = db.Access.CanSeeDeletedIncidents;
-        await AddAggregateIdsAsync(
-            db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber && (seeDeletedIncidents || !x.IsDeleted)).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Incident))
+            await AddAggregateIdsAsync(AuditSubjects.Incident,
+                db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber && (seeDeletedIncidents || !x.IsDeleted)).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
-        await AddAggregateIdsAsync(
-            db.ArrestReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Arrest))
+            await AddAggregateIdsAsync(AuditSubjects.Arrest,
+                db.ArrestReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
-        await AddAggregateIdsAsync(
-            db.CitationReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Citation))
+            await AddAggregateIdsAsync(AuditSubjects.Citation,
+                db.CitationReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
-        await AddAggregateIdsAsync(
-            db.NameReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Name))
+            await AddAggregateIdsAsync(AuditSubjects.Name,
+                db.NameReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
-        await AddAggregateIdsAsync(
-            db.LocationReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Location))
+            await AddAggregateIdsAsync(AuditSubjects.Location,
+                db.LocationReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
         // Property items (roadmap 1.10). No record link yet: the item's screen comes with the React
         // front end. The read model's filters keep another agency's hidden items out.
-        await AddAggregateIdsAsync(
-            db.PropertyItemReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.PropertyItem))
+            await AddAggregateIdsAsync(AuditSubjects.PropertyItem,
+                db.PropertyItemReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
         // Vehicles (roadmap 1.9), from the aggregate so a deleted vehicle's history (its delete included) is still
         // found; a deleted vehicle has no read-model row. Only the soft-delete filter is lifted: the agency filter
         // still keeps another agency's unidentified vehicles out.
-        await AddAggregateIdsAsync(
-            db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.Vehicle))
+            await AddAggregateIdsAsync(AuditSubjects.Vehicle,
+                db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
         // Protection orders (roadmap 1.18): an agency record, so the agency filter keeps another agency's out, and the
         // soft-delete filter a deleted one: a deleted order is for holders of protection-order.delete only (1.3, D30),
         // whom this search cannot yet tell apart. Its rows are still found by type, user and date.
-        await AddAggregateIdsAsync(
-            db.ProtectionOrders
-                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        if (Wants(AuditSubjects.ProtectionOrder))
+            await AddAggregateIdsAsync(AuditSubjects.ProtectionOrder,
+                db.ProtectionOrders
+                    .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                ids,
+                cancellationToken);
 
         // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out, and, as for orders,
         // the soft-delete filter a deleted one (its rows are still found by type, user and date). Found by its number only
         // for a reader of warrants, and a sealed one only for a reader who may see sealed warrants (D21). A platform reader
         // (no access given) reads every jurisdiction and so has no tenant for the tenant filters: they are lifted for it.
-        if (access is null || access.CanReadWarrants)
+        if (Wants(AuditSubjects.Warrant) && (access is null || access.CanReadWarrants))
         {
             var sealedToo = access is null || access.CanReadSealedWarrants;
             var warrants = access is null
                 ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 : db.Warrants;
-            await AddAggregateIdsAsync(
+            await AddAggregateIdsAsync(AuditSubjects.Warrant,
                 warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
                 ids,
                 cancellationToken);
@@ -642,13 +765,14 @@ internal static class AuditLogQueryExecutor
     }
 
     private static async Task AddAggregateIdsAsync(
+        string type,
         IQueryable<Guid> query,
-        ISet<Guid> ids,
+        List<(string Type, Guid Id)> ids,
         CancellationToken cancellationToken)
     {
         foreach (var id in await query.ToListAsync(cancellationToken))
         {
-            ids.Add(id);
+            ids.Add((type, id));
         }
     }
 
@@ -656,7 +780,7 @@ internal static class AuditLogQueryExecutor
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request)
     {
-        return (request.SortField, request.SortDescending) switch
+        IOrderedQueryable<AuditLogReadModel> ordered = (request.SortField, request.SortDescending) switch
         {
             (AuditLogSortFields.Severity, false) => query.OrderBy(x => x.Severity).ThenByDescending(x => x.OccurredOnUtc),
             (AuditLogSortFields.Severity, true) => query.OrderByDescending(x => x.Severity).ThenByDescending(x => x.OccurredOnUtc),
@@ -669,6 +793,7 @@ internal static class AuditLogQueryExecutor
             (AuditLogSortFields.OccurredOnUtc, false) => query.OrderBy(x => x.OccurredOnUtc),
             _ => query.OrderByDescending(x => x.OccurredOnUtc)
         };
+        return ordered.ThenBy(x => x.Id);
     }
 
     private static string ResolveActorDisplayName(

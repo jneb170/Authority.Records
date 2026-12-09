@@ -455,11 +455,23 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                      new AuditLogSearchRequest(RecordNumber: sample.RecordNumber),
                      new AuditLogSearchRequest(UserId: sample.UserId),
                      new AuditLogSearchRequest(SearchText: sample.RecordType),
+                     // Roadmap 1.4 PR 6b: the record by its number and type, its listed subjects included, and the filters by
+                     // outcome, source, session, request and address.
+                     new AuditLogSearchRequest(RecordNumber: sample.RecordNumber, SubjectRecordType: sample.RecordType),
+                     new AuditLogSearchRequest(Outcome: sample.Outcome),
+                     new AuditLogSearchRequest(Source: sample.Source),
+                     new AuditLogSearchRequest(CorrelationId: sample.CorrelationId),
                  })
         {
             Assert.NotEmpty((await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request))).Items);
             runs++;
         }
+
+        // The session and address filters, and a change row's request outcome, read with their own SQL; the sampled row may
+        // have neither, so only the query is checked here.
+        await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(
+            SessionId: sample.SessionId ?? "none", ClientAddress: sample.ClientAddress ?? "none", Category: AuditCategories.Change)));
+        runs++;
 
         // A reader who does not manage the log (Command): the audit-read and integrity rows and the audit settings' history are
         // left out through a subquery on the settings (roadmap 1.4 PR 5c, D20). The audit settings themselves are a manager's.
