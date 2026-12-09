@@ -151,11 +151,26 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
         if (await sessions.SetActiveAgencyAsync(sessionId, userId, target.Id, session!.ActiveAgencyId, CancellationToken.None))
             return new(ActiveAgencySwitchOutcome.Switched, after);
 
-        await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session ended, or moved to another agency, meanwhile");
+        // The session ended, or another request moved it, between the read and the update. This request's rows did not
+        // take effect, and each agency it wrote to is told so; where the session is now decides the answer.
         var now = await sessions.ReadAsync(sessionId, CancellationToken.None);
-        return now is null || now.Ended
-            ? new(ActiveAgencySwitchOutcome.SessionEnded, none)
-            : new(ActiveAgencySwitchOutcome.ChangedMeanwhile, new ActiveAgencyFeature(ActiveAgency.Resolve(now), now.UsableAgencies));
+        if (now is null || now.Ended || !string.Equals(now.UserId, userId, StringComparison.Ordinal))
+        {
+            await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session ended meanwhile");
+            return new(ActiveAgencySwitchOutcome.SessionEnded, none);
+        }
+
+        var where = new ActiveAgencyFeature(ActiveAgency.Resolve(now), now.UsableAgencies);
+        if (where.AgencyId == target.Id)
+        {
+            // Two requests for the same agency at once (a double click, two tabs): the other one moved the session where
+            // this one asked, so the answer is the same as if it had come second.
+            await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "another request had already moved the session there");
+            return new(ActiveAgencySwitchOutcome.AlreadyActive, where);
+        }
+
+        await DidNotTakeEffectAsync(principal, [left, entered], target.Id, "the session moved to another agency meanwhile");
+        return new(ActiveAgencySwitchOutcome.ChangedMeanwhile, where);
     }
 
     /// <summary>

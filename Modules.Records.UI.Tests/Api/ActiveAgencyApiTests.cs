@@ -114,6 +114,20 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         foreach (var route in new[] { $"/api/v1/incidents/{homeIncident}", $"/api/v1/arrests/{homeArrest}", $"/api/v1/citations/{homeCitation}" })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.GetAsync(route), HttpStatusCode.NotFound)));
+        // Nor can the session write to, lock, delete or print them by id: the agency it left is out of its reach.
+        foreach (var request in new (HttpMethod Method, string Route, object? Body)[]
+                 {
+                     (HttpMethod.Post, $"/api/v1/incidents/{homeIncident}/lock", null),
+                     (HttpMethod.Put, $"/api/v1/incidents/{homeIncident}", new { description = "Written from the other agency" }),
+                     (HttpMethod.Delete, $"/api/v1/incidents/{homeIncident}", null),
+                     (HttpMethod.Post, $"/api/v1/incidents/{homeIncident}/report", null),
+                     (HttpMethod.Post, $"/api/v1/arrests/{homeArrest}/lock", null),
+                     (HttpMethod.Post, $"/api/v1/citations/{homeCitation}/lock", null),
+                 })
+        {
+            var refused = await client.SendAsync(request.Method, request.Route, request.Body);
+            Assert.True(refused.StatusCode == HttpStatusCode.NotFound, $"{request.Method} {request.Route}: {(int)refused.StatusCode}");
+        }
         // The lists hold only the agency's own; the home agency's reports are not among them.
         var incidents = await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync();
         IdentifierLeakAssert.NotInJson(incidents, "4417");
@@ -123,9 +137,12 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         // A name is the jurisdiction's, so it is found from either agency.
         await JsonAsync(await client.GetAsync($"/api/v1/names/{sharedName}"));
 
-        // And back: the other way round.
+        // And back: the other way round. The home agency's report is as it was: unlocked, not deleted, not rewritten.
         await SwitchAsync(client, f.Home);
-        await JsonAsync(await client.GetAsync($"/api/v1/incidents/{homeIncident}"));
+        var unchanged = await JsonAsync(await client.GetAsync($"/api/v1/incidents/{homeIncident}"));
+        Assert.Equal("Harbor report 4417", unchanged.GetProperty("details").GetProperty("description").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{homeIncident}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{homeIncident}/lock")).StatusCode);
         foreach (var route in new[] { $"/api/v1/incidents/{otherIncident}", $"/api/v1/arrests/{otherArrest}", $"/api/v1/citations/{otherCitation}" })
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await client.GetAsync(route), HttpStatusCode.NotFound)));
         IdentifierLeakAssert.NotInJson(await (await client.GetAsync("/api/v1/incidents?pageSize=200")).Content.ReadAsStringAsync(), "5530");
@@ -155,7 +172,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var unknown = Guid.Parse("5d0c3e1f-7a2b-4c9d-8e6f-1a2b3c4d5e6f");
 
         var bodies = new List<string>();
-        foreach (var target in new[] { f.NotAMember, f.OtherJurisdiction, f.Inactive, unknown, Guid.Empty })
+        foreach (var target in new[] { f.NotAMember, f.OtherJurisdiction, f.Inactive, unknown })
         {
             var response = await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = target });
             var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
@@ -171,7 +188,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(f.Home, await AgencyOfAsync(client));
         Assert.Null(Assert.Single(await host.SessionsOfAsync(f.Account.UserId)).ActiveAgencyId);
         var refused = (await host.AuditRowsOfAsync(f.Account.UserId)).Where(r => r.ActionType == AuthenticationActions.ActiveAgencyRefused).ToList();
-        Assert.Equal(5, refused.Count);
+        Assert.Equal(4, refused.Count);
         Assert.All(refused, r =>
         {
             Assert.Equal(AuditOutcomes.Denied, r.Outcome);
@@ -179,6 +196,16 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Equal(f.Home, r.AgencyId); // in the agency the session is in
         });
         Assert.DoesNotContain(await host.AuditRowsOfAsync(f.Account.UserId), r => r.ActionType == AuthenticationActions.ActiveAgencyChanged);
+
+        // A body that names no agency is malformed, not a refusal: 400, and no row.
+        foreach (var body in new object[] { new { agencyId = Guid.Empty }, new { } })
+        {
+            var malformed = await client.PutAsync("/api/v1/auth/active-agency", body);
+            var problem = await Problem.ReadAsync(malformed, HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").TryGetProperty("AgencyId", out _));
+        }
+        Assert.Equal(4, (await host.AuditRowsOfAsync(f.Account.UserId)).Count(r => r.ActionType == AuthenticationActions.ActiveAgencyRefused));
     }
 
     [Fact]
@@ -299,6 +326,27 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var signedOut = host.NewClient();
         await signedOut.RefreshAntiforgeryTokenAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, (await signedOut.PutAsync("/api/v1/auth/active-agency", new { agencyId = f.Other })).StatusCode);
+
+        // A copy of a cookie whose session has ended cannot switch it (case 7): the session is gone, not merely signed out here.
+        var cookies = await CookieHeaderAsync(client);
+        using var copy = host.NewClient();
+        copy.Http.DefaultRequestHeaders.Add("Cookie", cookies);
+        copy.AntiforgeryToken = client.AntiforgeryToken;
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/auth/sign-out")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await copy.PutAsync("/api/v1/auth/active-agency", new { agencyId = f.Home })).StatusCode);
+        var ended = Assert.Single(await host.SessionsOfAsync(f.Account.UserId));
+        Assert.NotNull(ended.EndedUtc);
+        Assert.Equal(f.Other, ended.ActiveAgencyId);
+    }
+
+    /// <summary>The cookies <paramref name="client"/>'s jar would send, as one <c>Cookie</c> header.</summary>
+    private static async Task<string> CookieHeaderAsync(ApiClient client)
+    {
+        // The test client keeps its jar inside the handler; a request echoes what it sends through the test server.
+        var probe = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me");
+        var response = await client.Http.SendAsync(probe);
+        response.EnsureSuccessStatusCode();
+        return string.Join("; ", probe.Headers.TryGetValues("Cookie", out var values) ? values : []);
     }
 
     [Fact]
@@ -334,6 +382,25 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var before = (await host.AuditRowsOfAsync(f.Account.UserId)).Count;
         await SwitchAsync(client, f.Other);
         Assert.Equal(before, (await host.AuditRowsOfAsync(f.Account.UserId)).Count);
+
+        // Each agency's own audit search (1.4 D19: a row never leaves its agency) sees its half of the move and nothing the
+        // session did in the other agency.
+        using var homeAuditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, f.Home));
+        using var otherAuditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, f.Other));
+        async Task<List<JsonElement>> RowsSeenByAsync(ApiClient auditor) =>
+            (await JsonAsync(await auditor.PostAsync("/api/v1/audit/entries/search", new { userId = f.Account.UserId, pageSize = 200 })))
+                .GetProperty("items").EnumerateArray().ToList();
+        var seenInHome = await RowsSeenByAsync(homeAuditor);
+        var seenInOther = await RowsSeenByAsync(otherAuditor);
+        Assert.Equal("The session moved to another agency at its user's request.",
+            Assert.Single(seenInHome, r => r.GetProperty("actionType").GetString() == AuthenticationActions.ActiveAgencyChanged)
+                .GetProperty("message").GetString());
+        Assert.Equal("The session moved into this agency at its user's request.",
+            Assert.Single(seenInOther, r => r.GetProperty("actionType").GetString() == AuthenticationActions.ActiveAgencyChanged)
+                .GetProperty("message").GetString());
+        Assert.Contains(seenInOther, r => r.GetProperty("id").GetGuid() == access.Id);
+        Assert.DoesNotContain(seenInHome, r => r.GetProperty("id").GetGuid() == access.Id);
+        Assert.Empty(seenInHome.Select(r => r.GetProperty("id").GetGuid()).Intersect(seenInOther.Select(r => r.GetProperty("id").GetGuid())));
     }
 
     [Fact]

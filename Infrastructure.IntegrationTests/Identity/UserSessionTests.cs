@@ -611,6 +611,20 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(new[] { user.AgencyId, other }.Order(),
             _audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused).Select(e => e.AgencyId!.Value).Order());
 
+        // Two requests for the same agency at once (a double click, two tabs): the one whose update loses answers as if it
+        // had come second, and says its own rows did not take effect.
+        Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, user.AgencyId, expected: third));
+        _audit.Clear();
+        var twice = new ActiveAgencySwitcher(new MovingStore(_store, sid, user.Id, third),
+            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>());
+        var same = await twice.SwitchAsync(principal, third, CancellationToken.None);
+        Assert.Equal(ActiveAgencySwitchOutcome.AlreadyActive, same.Outcome);
+        Assert.Equal(third, same.Active.AgencyId);
+        Assert.Equal(third, (await RowAsync(sid)).ActiveAgencyId);
+        Assert.All(_audit.Entries.Where(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused),
+            e => Assert.Equal("The switch of agency did not take effect: another request had already moved the session there.", e.Message));
+        Assert.Equal(2, _audit.Entries.Count(e => e.ActionType == AuthenticationActions.ActiveAgencyRefused));
+
         // Ending the session's membership of the agency it is in sends the next request home, with one row (D5).
         Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, other, expected: third));
         _audit.Clear();

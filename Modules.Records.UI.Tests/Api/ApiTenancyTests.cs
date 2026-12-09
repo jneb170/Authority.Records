@@ -8,7 +8,8 @@ using Shared.Infrastructure.Identity;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// For a request under /api the tenant and user come from the principal alone (the claims-only providers); pages and
+/// For a request under /api the tenant and user come from the signed-in session alone (the HTTP providers: the
+/// jurisdiction claim and the session's agency, classic B0); pages and
 /// the Blazor circuit keep the providers that follow the agency picked in the header.
 /// </summary>
 public sealed class ApiTenancyTests
@@ -53,19 +54,42 @@ public sealed class ApiTenancyTests
 }
 
 /// <summary>
-/// Classic B0, case 12: every signed-in request, under /api or not, gets the agency its session works in
-/// (<see cref="ActiveAgencyFeature"/>) from <see cref="Modules.Records.UI.Middleware.SessionStateMiddleware"/>, the one place that answers it;
-/// a Super user's and an anonymous request get none, so the providers that need one throw rather than guess.
+/// Classic B0, case 12: every signed-in request, under /api or not, has its agency resolved and checked against the
+/// account's agencies by <see cref="Modules.Records.UI.Middleware.SessionStateMiddleware"/> in the host's own pipeline, the
+/// one place that answers it; a Super user's and an anonymous request get none, so the providers that need one throw
+/// rather than guess.
 /// </summary>
 public sealed class SessionAgencyOnEveryRequestTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     [Theory]
-    [InlineData("/api/v1/incidents")]
-    [InlineData("/api/v1/auth/me")]
+    [InlineData("/api/v1/incidents?pageSize=1")]
     [InlineData("/incidents/10000")]
-    [InlineData("/_blazor")]
-    [InlineData("/cases/filings/packet.pdf")]
-    public async Task Every_signed_in_request_carries_the_agency_its_session_works_in(string path)
+    [InlineData("/")]
+    public async Task Every_signed_in_request_has_its_agency_resolved_and_checked(string path)
+    {
+        var home = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        await host.EnsureAgencyAsync(home, name: "Harbor Police", code: "HAR");
+        await host.EnsureAgencyAsync(other, name: "Orchard Police", code: "ORC");
+        var account = await host.CreateUserAsync(Modules.Records.Application.Abstractions.RoleNames.Officer, home);
+        await host.AddMembershipAsync(account.UserId, other);
+        using var client = await host.SignedInAsync(account);
+        await ApiRecords.JsonAsync(await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = other }));
+        var session = Assert.Single(await host.SessionsOfAsync(account.UserId));
+
+        // The account leaves the agency the session works in behind its back; the next request, of whatever kind, notices.
+        await host.RemoveMembershipAsync(account.UserId, other);
+        await host.ForgetCachedSessionAsync(session.Id);
+        await client.Http.GetAsync(path);
+
+        Assert.Null(Assert.Single(await host.SessionsOfAsync(account.UserId)).ActiveAgencyId);
+        var reset = Assert.Single(await host.AuditRowsOfAsync(account.UserId),
+            r => r.ActionType == Modules.Records.Application.Abstractions.Audit.AuthenticationActions.ActiveAgencyReset);
+        Assert.Equal(home, reset.AgencyId);
+    }
+
+    [Fact]
+    public async Task The_answer_is_the_sessions_agency_whatever_the_path()
     {
         var home = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -76,11 +100,13 @@ public sealed class SessionAgencyOnEveryRequestTests(ApiTestHost host) : IClassF
         using var client = await host.SignedInAsync(account);
         await ApiRecords.JsonAsync(await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = other }));
 
-        var seen = await FeatureSeenAsync(account, path);
-
-        Assert.NotNull(seen);
-        Assert.Equal(other, seen.AgencyId);
-        Assert.Equal(new[] { home, other }.Order(), seen.Agencies.Select(a => a.Id).Order());
+        foreach (var path in new[] { "/api/v1/incidents", "/incidents/10000", "/_blazor", "/cases/filings/packet.pdf" })
+        {
+            var seen = await FeatureSeenAsync(account, path);
+            Assert.NotNull(seen);
+            Assert.Equal(other, seen.AgencyId);
+            Assert.Equal(new[] { home, other }.Order(), seen.Agencies.Select(a => a.Id).Order());
+        }
     }
 
     [Fact]

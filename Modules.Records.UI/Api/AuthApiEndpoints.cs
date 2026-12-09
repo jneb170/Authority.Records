@@ -62,6 +62,7 @@ public static class AuthApiEndpoints
             .WithSummary("Who is signed in, their agency, roles and permissions");
 
         auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
+            .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
@@ -69,7 +70,8 @@ public static class AuthApiEndpoints
             .WithDescription("Moves the signed-in session, for every request it makes from then on, to one of the agencies in " +
                 "agencies from GET /auth/me, and answers /me for that agency. Recorded in both agencies before it takes effect: " +
                 "503 audit-unavailable when it cannot be, and nothing changes. 404 not-found, one body for every reason, for an " +
-                "agency the session may not work in. 409 agency-changed when another switch moved the session meanwhile. " +
+                "agency the session may not work in; 400 validation for a body that names none. 409 agency-changed when another " +
+                "switch moved the session meanwhile. " +
                 "Choosing the agency already active changes nothing.");
 
         return auth;
@@ -214,6 +216,16 @@ public static class AuthApiEndpoints
         IAgencyRolePermissions roles,
         IAgencyModules modules)
     {
+        // A body that names no agency is a malformed request, not a refusal to record (the Contract's 400 validation).
+        if (request.AgencyId == Guid.Empty)
+        {
+            return Results.ValidationProblem(
+                new Dictionary<string, string[]> { [nameof(ActiveAgencyRequest.AgencyId)] = ["Choose an agency."] },
+                detail: "One or more fields are not valid.",
+                title: "Validation failed",
+                extensions: new Dictionary<string, object?> { ["code"] = ApiProblems.ValidationCode, ["traceId"] = System.Diagnostics.Activity.Current?.Id });
+        }
+
         // Not the request's token: once the rows are being written, a client that goes away does not stop the move halfway.
         var result = await agencies.SwitchAsync(user, request.AgencyId, CancellationToken.None);
         return result.Outcome switch

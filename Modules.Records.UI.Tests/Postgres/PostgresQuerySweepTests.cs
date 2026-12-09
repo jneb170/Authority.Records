@@ -1115,6 +1115,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             var users = services.GetRequiredService<UserManager<ApplicationUser>>();
             var user = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException($"No account {email}.");
             http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            // The agency a new session of the account works in (classic B0, D3, D4), as SessionStateMiddleware would put it.
+            if (await services.GetRequiredService<ActiveAgencySwitcher>().NewSessionAsync(user, http.User, CancellationToken.None) is { } active)
+                http.Features.Set(active);
             return await work(services);
         }
         finally

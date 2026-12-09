@@ -109,8 +109,9 @@ builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOpti
 
 // Override ITenantProvider and ICurrentUserContext with Blazor-aware implementations for pages and circuits.
 // IHttpContextAccessor.HttpContext is null during Blazor Server SignalR interactions; BlazorTenantProvider
-// falls back to AuthenticationStateProvider for claims. Requests to the HTTP API (/api) get the claims-only
-// HttpTenantProvider and HttpCurrentUserContext instead: the tenant comes from the principal alone (roadmap 1.25).
+// falls back to AuthenticationStateProvider for claims. Requests to the HTTP API (/api) get HttpTenantProvider and
+// HttpCurrentUserContext instead: the jurisdiction claim and the agency the signed-in session works in, which
+// SessionStateMiddleware resolves from the server's session row (roadmap 1.25; classic B0, D4).
 // AddRecordsApi registers both pairs and chooses per request scope.
 builder.Services.AddRecordsApi();
 
