@@ -60,7 +60,7 @@ public sealed record TexasDrugSeizure
         && MarijuanaFieldType == other.MarijuanaFieldType
         && MarijuanaFieldCount == other.MarijuanaFieldCount
         && Labs.SequenceEqual(other.Labs)
-        && Precursors.SequenceEqual(other.Precursors);
+        && (Precursors ?? []).SequenceEqual(other.Precursors ?? []);
 
     /// <summary>The refusal of a drug seizure DPS's layout cannot hold.</summary>
     public const string RefusalCode = "nibrs.texas.drug-seizure";
