@@ -20,7 +20,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 | `AuditRedactAttribute.cs` | 4-86 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (71) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
 | `AuditSubject.cs` | 7-168 | `AuditSubjects` (15), `IAuditSubjectSource` (153), `IAuditSubjects` (159), `IAuditSubject` (165) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-118 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope. |
-| `AuditIdentifierTokens.cs` | 25-181 | `Normalize` (75), `Format` (97) | Tokens: letters only, no digit. |
+| `AuditIdentifierTokens.cs` | 25-181 | `Normalize` (75), `Format` (97) | Token shape; a token holds no digit. |
 
 Under `Modules.Records.Application/Common/`:
 
