@@ -17,6 +17,7 @@ import {
 } from './auth/activeAgency';
 import { sessionQuery } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
+import { lockedNavigationBlocker } from './auth/sessionLock';
 import { createAppRouter } from './router';
 import { navigateBridge } from './routerBridge';
 import { applyPreferences } from './theme/preferences';
@@ -52,6 +53,8 @@ const queryClient = new QueryClient({
 });
 
 const router = createAppRouter(queryClient);
+// First, so it decides before any screen's unsaved-changes prompt: no navigation behind the lock screen (roadmap 1.5).
+router.history.block(lockedNavigationBlocker);
 
 sessionEvents.connect({
   onSignedOut: () => {

@@ -221,7 +221,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `session-locked` from any call shows the lock screen, never sign-in; reads refused meanwhile wait and are made again
   after the unlock (`retryQuery`), and a record lock's renewal refused so is a failure, like being offline. Shown again
   (`visibilitychange`, `pageshow`, `focus`), the page covers itself at once when its own lock time has passed, then asks
-  the server. Tabs of one session lock and unlock together (the session channel; news is a reason to ask). Warnings
+  the server. While covered the app does not navigate (the browser's Back included). Tabs of one session lock and unlock together (the session channel; news is a reason to ask). Warnings
   (`layout/SessionWarning.tsx`, fixed): two minutes before the lock, with "Stay signed in", and 15 and 5 minutes before
   the absolute limit, at which the shell clears its cache and shows sign-in, locked or not.
 - **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the

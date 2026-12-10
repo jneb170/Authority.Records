@@ -56,7 +56,9 @@ test('the page is covered at the lock time on its own timer, keeps its unsaved t
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await openShell(page, '/app/incidents/new');
+  await openShell(page, '/app/incidents');
+  // Into the form within the app, so the list is the entry before it in this page's own history.
+  await page.getByRole('link', { name: /New incident/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed before the lock, never saved.');
@@ -74,6 +76,12 @@ test('the page is covered at the lock time on its own timer, keeps its unsaved t
   await expect(description).toBeHidden();
   // The server agrees: the API refuses this session until it is unlocked.
   expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  // The browser's Back (to the list, within the app) does not move the page under the cover, nor open its "Leave
+  // without saving?" prompt over the lock screen.
+  await page.evaluate(() => history.back());
+  await expect(page).toHaveURL(/\/app\/incidents\/new$/);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(lock).toBeVisible();
 
   // A demo-button session unlocks with Continue, no password (D16).
   await expect(lock.getByRole('button', { name: 'Continue' })).toBeFocused();

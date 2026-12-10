@@ -1,6 +1,14 @@
 // The lock screen (roadmap 1.5 PR 3b): the cover over the whole page, how it unlocks, and what it keeps.
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
@@ -8,7 +16,8 @@ import { ApiProblem } from '../api/problems';
 import { retryQuery, retryQueryDelay } from '../auth/activeAgency';
 import type { CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
-import { startSessionLock, type SessionStatus } from '../auth/sessionLock';
+import { lockedNavigationBlocker, startSessionLock, type SessionStatus } from '../auth/sessionLock';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FormDialog } from '../components/FormDialog';
 import { TextField } from '../components/fields';
 import { flush, harness, minute, serverStart, status } from '../test/sessionLockHarness';
@@ -122,6 +131,75 @@ describe('LockScreen', () => {
     expect(formLayer).not.toHaveAttribute('data-session-hidden');
     expect(formLayer).not.toHaveAttribute('inert');
     expect(screen.getByRole('dialog', { name: 'Add a person' })).toBeInTheDocument();
+  });
+
+  it('stays usable when a modal opens while locked, and keeps that modal hidden', async () => {
+    const { h, rerender } = mount([status(30 * minute)]);
+    h.deps.readStatus.mockResolvedValue(status(0, 'locked', serverStart + 30 * minute));
+    act(() => sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'session-locked' }), '/api/v1/x'));
+    await lockScreen();
+    // A prompt opens under the lock (a screen's "Leave without saving?", a notice on a timer).
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConfirmDialog
+          isOpen
+          title="Leave without saving?"
+          confirmLabel="Leave"
+          onConfirm={() => {}}
+          onCancel={() => {}}
+        />
+        <LockScreen user={user} />
+      </QueryClientProvider>,
+    );
+    const prompt = await screen.findByRole('alertdialog', { name: 'Leave without saving?', hidden: true });
+    const promptLayer = [...document.body.children].find((child) => child.contains(prompt));
+    await waitFor(() => expect(promptLayer).toHaveAttribute('data-session-hidden'));
+    expect(promptLayer).toHaveAttribute('inert');
+    // The lock screen is not made inert or hidden by the prompt's modal, and can still be unlocked.
+    const lock = screen.getByRole('dialog', { name: 'Session locked' });
+    const lockLayer = [...document.body.children].find((child) => child.contains(lock));
+    expect(lockLayer).not.toHaveAttribute('inert');
+    expect(lockLayer).not.toHaveAttribute('aria-hidden');
+    expect(lock).not.toHaveAttribute('aria-hidden');
+    await userEvent.type(within(lock).getByLabelText(/Password/), 'the password');
+    await userEvent.click(within(lock).getByRole('button', { name: 'Unlock' }));
+    expect(h.deps.reauthenticate).toHaveBeenCalledWith('the password', null);
+  });
+
+  it('does not navigate while locked, and lets a signed-out page go to sign-in', async () => {
+    sessionEvents.connect({ onSignedOut: () => {}, onUserChanged: () => {}, onAgencyChanged: () => {} });
+    sessionEvents.setUser(undefined);
+    sessionEvents.setUser('user-a', 'agency-a');
+    const root = createRootRoute({ component: () => <Outlet /> });
+    const form = createRoute({ getParentRoute: () => root, path: '/incidents/new', component: () => <h1>Form</h1> });
+    const list = createRoute({ getParentRoute: () => root, path: '/incidents', component: () => <h1>List</h1> });
+    const router = createRouter({
+      routeTree: root.addChildren([form, list]),
+      basepath: '/app',
+      history: createMemoryHistory({ initialEntries: ['/app/incidents', '/app/incidents/new'] }),
+    });
+    const unblock = router.history.block(lockedNavigationBlocker);
+    try {
+      render(<RouterProvider router={router} />);
+      expect(await screen.findByRole('heading', { name: 'Form' })).toBeInTheDocument();
+      const h = harness([status(0, 'locked')]);
+      stops.push(startSessionLock(h.deps));
+      await act(flush);
+
+      // A blocked navigation never settles, so it is not awaited. (The browser's Back is blocked by the same blocker
+      // through the browser history's popstate: web/e2e/session-lock.spec.ts.)
+      act(() => void router.navigate({ to: '/incidents' }));
+      await act(flush);
+      expect(screen.getByRole('heading', { name: 'Form', hidden: true })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'List', hidden: true })).toBeNull();
+
+      // Signed out (the end, or "Sign out" on the lock screen): the way out is open.
+      sessionEvents.setUser(undefined);
+      act(() => void router.navigate({ to: '/incidents' }));
+      expect(await screen.findByRole('heading', { name: 'List', hidden: true })).toBeInTheDocument();
+    } finally {
+      unblock();
+    }
   });
 
   it('asks for the code from 30 minutes of inactivity, and shows the field the server asks for', async () => {

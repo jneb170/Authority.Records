@@ -116,6 +116,17 @@ export function useSessionLock(): SessionLockView {
   return useSyncExternalStore(subscribe, sessionLockView);
 }
 
+/**
+ * The router's first blocker (main.tsx): while the cover is up for a signed-in user, the app does not navigate (the
+ * browser's Back and Forward included), so nothing behind the cover moves, and no screen's "Leave without saving?"
+ * dialog opens over the lock screen. Signed out (the end, "Sign out"), the way to sign-in is open. Never asks on
+ * closing the tab.
+ */
+export const lockedNavigationBlocker = {
+  blockerFn: () => view.locked && sessionEvents.currentUserId !== undefined,
+  enableBeforeUnload: false,
+};
+
 interface Controller {
   unlock: (password: string | null, code: string | null) => Promise<void>;
   staySignedIn: () => void;
@@ -326,7 +337,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       answered();
       if (!running || asked !== unlocks) return;
       // An ended session (401 `unauthenticated`) was reported by the client already, which shows sign-in.
-      if (error instanceof ApiProblem && error.status === 401 && !isSessionLocked(error)) return;
+      if (error instanceof ApiProblem && error.code === ProblemCodes.unauthenticated) return;
       // Offline or a server error: keep the page until its own lock time, asking again meanwhile; then cover it, and
       // past the end show sign-in.
       failed = true;

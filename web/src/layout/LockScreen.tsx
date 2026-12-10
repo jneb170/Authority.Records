@@ -37,6 +37,9 @@ export function LockScreen({ user }: { user: CurrentUser }) {
       isKeyboardDismissDisabled
       className={styles.cover}
       data-session-cover=""
+      // React Aria leaves a top layer usable when another modal opens later (it would otherwise make the cover inert,
+      // and the lock impossible to unlock), and lets focus move into it from that modal's focus scope.
+      data-react-aria-top-layer=""
     >
       <Modal className={styles.modal}>
         <Dialog className={styles.dialog}>
@@ -135,16 +138,23 @@ function UnlockForm({ needsCode, demo }: { needsCode: boolean; demo: boolean }) 
 
   const fieldErrors =
     error instanceof ApiProblem && error.code === ProblemCodes.validation ? error.problem.errors : undefined;
+  // The fields' messages, also as one alert: focus goes back to the password, so the code's message is announced here.
+  const fieldMessages = fieldErrors ? Object.values(fieldErrors).flat() : [];
   return (
     <form onSubmit={(event) => void submit(event)} className={styles.form} noValidate>
       <p className={styles.text}>
         {demo
           ? 'Your demo session locked after a period without activity. Choose Continue to carry on.'
-          : needsCode
+          : withCode
             ? 'Your session locked after a period without activity. You have been away 30 minutes or more, so enter your password and the code from your authenticator app, or a recovery code.'
             : 'Your session locked after a period without activity. Enter your password to carry on.'}
       </p>
       {error !== undefined && !fieldErrors && <UnlockError error={error} />}
+      {fieldMessages.length > 0 && (
+        <StatusMessage kind="error" title="Not unlocked">
+          {fieldMessages.join(' ')}
+        </StatusMessage>
+      )}
       {!demo && (
         <>
           <TextField

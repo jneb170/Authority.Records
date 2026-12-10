@@ -12,15 +12,15 @@ import styles from './SessionWarning.module.css';
 const minutes = (n: number) => `${n} minute${n === 1 ? '' : 's'}`;
 
 export function SessionWarning() {
-  const { lockWarningMinutes, endWarning } = useSessionLock();
+  const { locked, lockWarningMinutes, endWarning: due } = useSessionLock();
   const { data: settings } = useAgencySettings();
+  // Not while locked: the region is hidden then, so the warning is put in it after the unlock, and announced.
+  const endWarning = locked ? undefined : due;
+  // The agency's zone and clock, never a guessed one: without them the warning gives the minutes only.
   const endsAt =
-    endWarning &&
-    formatClockTime(
-      utcInstant(endWarning.endsAtUtc),
-      settings?.timeZoneId ?? 'UTC',
-      settings?.timeDisplayFormat ?? '24h',
-    );
+    endWarning && settings
+      ? formatClockTime(utcInstant(endWarning.endsAtUtc), settings.timeZoneId, settings.timeDisplayFormat)
+      : undefined;
   return (
     <>
       <div role="status">
@@ -39,8 +39,14 @@ export function SessionWarning() {
           <div className={styles.warning} data-testid="session-end-warning">
             <Clock aria-hidden="true" className={styles.icon} />
             <p className={styles.text}>
-              Your session ends at <time dateTime={endWarning.endsAtUtc}>{endsAt}</time>, in{' '}
-              {minutes(endWarning.minutes)}. Save your work.
+              {endsAt ? (
+                <>
+                  Your session ends at <time dateTime={endWarning.endsAtUtc}>{endsAt}</time>, in{' '}
+                  {minutes(endWarning.minutes)}. Save your work.
+                </>
+              ) : (
+                <>Your session ends in {minutes(endWarning.minutes)}. Save your work.</>
+              )}
             </p>
           </div>
         )}
