@@ -28,6 +28,7 @@ public sealed class MainLayoutAgencyTests : IDisposable
     private readonly BunitContext _context = new();
     private readonly FakeAgency _agency = new();
     private readonly FakeState _state = new();
+    private readonly BunitAuthorizationContext _auth;
 
     public MainLayoutAgencyTests()
     {
@@ -44,7 +45,8 @@ public sealed class MainLayoutAgencyTests : IDisposable
             new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
         _context.Services.AddSingleton<IAgencyStateService>(_state);
-        _context.AddAuthorization().SetAuthorized("officer");
+        _auth = _context.AddAuthorization();
+        _auth.SetAuthorized("officer");
     }
 
     public void Dispose() => _context.Dispose();
@@ -235,6 +237,46 @@ public sealed class MainLayoutAgencyTests : IDisposable
         Assert.Empty(FullLoads());
     }
 
+    /// <summary>The layout's banner for a session in no agency whose account has a home agency (D10).</summary>
+    private const string NoAgencyBanner = "its pages are unavailable until an administrator restores your agency access";
+
+    [Fact]
+    public void A_session_in_no_agency_whose_account_has_a_home_agency_sees_the_banner_in_place_of_the_page()
+    {
+        // It holds no agency permission (ActiveAgencyPermissions), so the page would only send requests the server refuses.
+        _auth.SetClaims(new System.Security.Claims.Claim("agency", Harbor.ToString()));
+        _agency.Active = Guid.Empty;
+
+        var layout = _context.Render<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(b => b.AddMarkupContent(0, "<p>page body</p>"))));
+
+        layout.WaitForAssertion(() => Assert.Contains(NoAgencyBanner, layout.Markup));
+        Assert.DoesNotContain("page body", layout.Markup);
+        Assert.Contains("id=\"main-content\"", layout.Markup);
+    }
+
+    [Fact]
+    public void An_account_with_no_home_agency_keeps_the_page_in_no_agency()
+    {
+        // A jurisdiction administrator holds the default role set in no agency, as before: the page, and the old banner.
+        _agency.Active = Guid.Empty;
+
+        var layout = RenderLayout();
+
+        Assert.Contains("Record creation is disabled", layout.Markup);
+        Assert.DoesNotContain(NoAgencyBanner, layout.Markup);
+    }
+
+    [Fact]
+    public void A_session_in_its_agency_shows_the_page_and_no_banner()
+    {
+        _auth.SetClaims(new System.Security.Claims.Claim("agency", Harbor.ToString()));
+
+        var layout = RenderLayout();
+
+        Assert.DoesNotContain(NoAgencyBanner, layout.Markup);
+        Assert.DoesNotContain("Record creation is disabled", layout.Markup);
+    }
+
     private sealed class FakeAgency : IActiveAgencyContext
     {
         public bool Matches { get; set; } = true;
@@ -247,11 +289,12 @@ public sealed class MainLayoutAgencyTests : IDisposable
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } =
             [new(Harbor, "Harbor Police", "HAR"), new(Orchard, "Orchard Police", "ORC")];
-        public Guid ActiveAgencyId => Harbor;
+        public Guid Active { get; set; } = Harbor;
+        public Guid ActiveAgencyId => Active;
         public string? ActiveAgencyName => "Harbor Police";
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => true;
-        public bool HasSelectedAgency => true;
+        public bool HasSelectedAgency => Active != Guid.Empty;
         public bool IsSelectionLocked => Locked;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
 

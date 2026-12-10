@@ -139,7 +139,8 @@
         }
         <main id="main-content" class="main-content">
             @* Wait for the agency time zone so pages can format timestamps synchronously (issue #95). *@
-            @if (!_suppressBody && _clockReady)
+            @* A session in no agency whose account has a home agency holds no agency permission (D10): the banner, not the page. *@
+            @if (!_suppressBody && _clockReady && !HoldsNoAgencyPermission)
             {
                 @Body
             }
@@ -167,6 +168,7 @@
     private bool _suppressBody;
     private bool _clockReady;
     private bool _isSuper;
+    private Guid _homeAgencyId;
     private bool _sidebarOpen;
     private string? _displayName;
     private string? _agencyName;
@@ -195,7 +197,13 @@
     private string? AgencyBannerMessage =>
         _suppressBody || _isSuper || !AgencyContext.HasLoaded || AgencyContext.HasSelectedAgency
             ? null
-            : "No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.";
+            : HoldsNoAgencyPermission
+                ? "No active agency is available for this session, so its pages are unavailable until an administrator restores your agency access."
+                : "No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.";
+    // Once the agency has loaded: a session that works in no agency and whose account has a home agency (D10).
+    private bool HoldsNoAgencyPermission =>
+        !_isSuper && AgencyContext.HasLoaded
+        && global::Shared.Infrastructure.Identity.ActiveAgencyPermissions.HoldsNoAgencyPermission(AgencyContext.ActiveAgencyId, _homeAgencyId);
 
     protected override async Task OnInitializedAsync()
     {
@@ -206,6 +214,7 @@
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
         _isSuper = user.IsInRole(RoleNames.Super);
+        _homeAgencyId = BlazorCurrentUserContext.HomeAgencyOf(user);
         UpdateSuppressBody();
         await AgencyContext.EnsureLoadedAsync();
         try

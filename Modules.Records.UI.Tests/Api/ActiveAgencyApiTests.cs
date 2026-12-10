@@ -522,6 +522,93 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task A_session_whose_agencies_are_all_closed_to_it_is_refused_the_classic_pages_and_images_too()
+    {
+        // The pages and images outside /api judged a session in no agency by the default role set. A module an agency
+        // switches on was already refused there (no agency chose it), but the core ones were not: a supervisor or an
+        // administrator whose agency was deactivated still opened the name, location and administration pages and the
+        // images. They now apply the API's rule (D10): no agency, no agency permission.
+        var harbor = await AgencyAsync("Harbor Police");
+        var orchard = await AgencyAsync("Orchard Police");
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, harbor);
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, harbor);
+        var neighbour = await host.CreateUserAsync(RoleNames.Supervisor, orchard);
+        using var client = await host.SignedInAsync(supervisor);
+        using var admin = await host.SignedInAsync(administrator);
+        using var stillOpen = await host.SignedInAsync(neighbour);
+        client.StateAgency(harbor);
+        admin.StateAgency(harbor);
+        stillOpen.StateAgency(orchard);
+        var (citation, mugshot) = await CitationAndMugshotAsync(client, "Before the agency closed");
+        var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
+        string[] corePages = ["/names/create", "/locations/create", "/admin/picklists"];
+
+        // Working in its agency, each is served, as before.
+        async Task ServedAsync(ApiClient who, long number, string image)
+        {
+            foreach (var page in corePages.Concat(["/incidents", "/citations", $"/citations/{number}/texas-pdf"]))
+                Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(image)).StatusCode);
+        }
+
+        await ServedAsync(client, citation, mugshot);
+        await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/admin/users")).StatusCode);
+        Assert.Contains(Dashboard, await HtmlAsync(client, "/"));
+
+        await host.SetAgencyActiveAsync(harbor, false);
+        foreach (var account in new[] { supervisor, administrator })
+            await host.ForgetCachedSessionAsync(Assert.Single(await host.SessionsOfAsync(account.UserId)).Id);
+        client.StateAgency(null);
+        admin.StateAgency(null);
+        Assert.Equal(JsonValueKind.Null, (await MeAsync(client)).GetProperty("agencyId").ValueKind);
+
+        // In no agency, the page policy refuses each core page and the image before anything is read: the access-denied
+        // page. Before, these answered 200, and the image 404 only because no agency owns it.
+        static void SentToAccessDenied(HttpResponseMessage refused)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+            Assert.Equal("/account/access-denied", new Uri(new Uri("http://localhost"), refused.Headers.Location!).AbsolutePath);
+        }
+
+        foreach (var page in corePages.Append(mugshot))
+            SentToAccessDenied(await client.GetAsync(page));
+        SentToAccessDenied(await admin.GetAsync("/admin/users"));
+        // A page of a switchable module stays not found, as it already was: a record type it cannot read (PageRefusal).
+        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}/texas-pdf" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
+
+        // A page no permission guards (the dashboard, a name's or a location's) is not shown either: the layout shows the
+        // banner in its place, so the page sends nothing the server would refuse.
+        foreach (var page in new[] { "/", "/names/1", "/locations/1" })
+        {
+            var html = await HtmlAsync(client, page);
+            Assert.Contains(NoAgencyBanner, html);
+            Assert.DoesNotContain(Dashboard, html);
+            Assert.DoesNotContain("class=\"page-header-title\"", html);
+        }
+
+        // A session in an agency that is still open is unchanged.
+        await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
+        var openHome = await HtmlAsync(stillOpen, "/");
+        Assert.Contains(Dashboard, openHome);
+        Assert.DoesNotContain(NoAgencyBanner, openHome);
+    }
+
+    /// <summary>The dashboard's own section, which only the page itself renders.</summary>
+    private const string Dashboard = "class=\"dashboard-hero";
+
+    /// <summary>The classic layout's banner for a session in no agency whose account has a home agency.</summary>
+    private const string NoAgencyBanner = "its pages are unavailable until an administrator restores your agency access";
+
+    private static async Task<string> HtmlAsync(ApiClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    [Fact]
     public async Task A_super_user_works_in_no_agency_and_a_jurisdiction_administrator_in_its_first_by_name()
     {
         var harbor = await AgencyAsync("Harbor Police");
