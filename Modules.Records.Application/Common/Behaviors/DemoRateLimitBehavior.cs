@@ -116,7 +116,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.Warrants, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
-            + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken);
+            + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
+            + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -145,6 +146,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.
         if (perCreator.Values.Sum() < sharedLimit)

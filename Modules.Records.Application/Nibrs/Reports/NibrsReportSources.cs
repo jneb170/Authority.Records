@@ -77,17 +77,32 @@ public static class NibrsReportSources
         IApplicationDbContext db, NibrsReportState state, Func<Guid, Task<AgencyNibrsSettings>> settingsOf, CancellationToken cancellationToken)
     {
         if (state.SourceKind == NibrsReportSourceKind.Incident)
-        {
-            var incident = await db.Incidents.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == state.SourceId && i.JurisdictionId == state.JurisdictionId && i.AgencyId == state.AgencyId,
-                    cancellationToken);
-            return incident is null
-                ? NibrsReportAssessment.NotReportedFor(new NibrsNotReported(NibrsNotReportedReason.Deleted, "The incident is deleted."))
-                : await ForIncidentAsync(db, incident, cancellationToken);
-        }
+            return await IncidentCurrentAsync(db, state.JurisdictionId, state.AgencyId, state.SourceId, cancellationToken);
 
         var settings = await settingsOf(state.AgencyId);
         return await ForGroupBAsync(db, state.JurisdictionId, ToArrestKind(state.SourceKind), state.SourceId, settings, cancellationToken);
+    }
+
+    /// <summary>
+    /// The current report of the record kept under <paramref name="kind"/> and <paramref name="sourceId"/> in
+    /// <paramref name="agencyId"/>, whether or not the state ever accepted it: read as <see cref="CurrentAsync(IApplicationDbContext, NibrsReportState, Func{Guid, Task{AgencyNibrsSettings}}, CancellationToken)"/>
+    /// reads it, a source the filters do not return being deleted.
+    /// </summary>
+    public static Task<NibrsReportAssessment> CurrentAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, AgencyNibrsSettings settings,
+        CancellationToken cancellationToken) =>
+        kind == NibrsReportSourceKind.Incident
+            ? IncidentCurrentAsync(db, jurisdictionId, agencyId, sourceId, cancellationToken)
+            : ForGroupBAsync(db, jurisdictionId, ToArrestKind(kind), sourceId, settings, cancellationToken);
+
+    private static async Task<NibrsReportAssessment> IncidentCurrentAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var incident = await db.Incidents.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == incidentId && i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId, cancellationToken);
+        return incident is null
+            ? NibrsReportAssessment.NotReportedFor(new NibrsNotReported(NibrsNotReportedReason.Deleted, "The incident is deleted."))
+            : await ForIncidentAsync(db, incident, cancellationToken);
     }
 }
 

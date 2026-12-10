@@ -11,9 +11,11 @@ using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -182,6 +184,50 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             RunBehavior<RecordVehiclePlateCommand, RecordVehiclePlateResult>(plate, new RecordVehiclePlateResult(Guid.NewGuid(), []),
                 isDemo: true, options, () => nextCalled = true));
         Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task A_NIBRS_preparation_counts_against_the_create_cap_and_is_refused_at_it()
+    {
+        // Roadmap 1.15 PR 6b (the owner's answer on #664, question 3): a preparation creates a submission, and the demo grants
+        // nibrs.submit to its Supervisor, so a visitor's preparations are creates.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(PrepareNibrsSubmissionCommand)));
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 2, WindowMinutes = 60 };
+        var prepare = new PrepareNibrsSubmissionCommand(2026, 10);
+
+        await SeedSubmissionsAsync(_demoUserId, count: 1);
+        var nextCalled = false;
+        await RunBehavior<PrepareNibrsSubmissionCommand, Guid>(prepare, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true);
+        Assert.True(nextCalled);
+
+        await SeedSubmissionsAsync(_demoUserId, count: 1); // two preparations in the window: the bucket is full
+        nextCalled = false;
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<PrepareNibrsSubmissionCommand, Guid>(prepare, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+    }
+
+    private async Task SeedSubmissionsAsync(Guid userId, int count)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.NibrsSubmissions.IgnoreQueryFilters().CountAsync() + 1;
+        var ids = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            // A discarded one still counts: deleting or discarding never gives a create back.
+            var submission = new NibrsSubmissionFactory().Prepare(_jurisdictionId, _agencyId, 2026, 9, next + i,
+                NibrsSubmissionFormat.TexasDpsFlatFile, "TX1234500", reportsCargoTheft: false, zeroReportRequested: false,
+                new DateOnly(2026, 10, 15), userId);
+            submission.MarkFailed("A test.", DateTime.UtcNow);
+            submission.Discard(userId, confirmedNotUploaded: false, DateTime.UtcNow);
+            db.NibrsSubmissions.Add(submission);
+            ids.Add(submission.Id);
+        }
+        await db.SaveChangesAsync();
+        await db.NibrsSubmissions.IgnoreQueryFilters()
+            .Where(x => ids.Contains(x.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedBy, userId).SetProperty(x => x.CreatedAt, DateTime.UtcNow));
     }
 
     private async Task SeedVehiclesAsync(Guid userId, int count)

@@ -58,6 +58,9 @@ namespace Modules.Records.UI.Api;
 /// </remarks>
 public static class NibrsApiEndpoints
 {
+    private const string LastSubmission =
+        "reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.";
+
     public static RouteGroupBuilder MapNibrsApi(this RouteGroupBuilder api)
     {
         var incident = api.MapGroup("/incidents/{id:guid}/nibrs").WithTags("NIBRS");
@@ -71,7 +74,7 @@ public static class NibrsApiEndpoints
                 + "property (the Property Segments with their report items, and the drug order) needs property.read: without it "
                 + "property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and "
                 + "drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null "
-                + "without property.read.");
+                + "without property.read. " + LastSubmission);
         MapSegments(incident);
         incident.MapPut("/drug-priority", SetDrugPriorityAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Choose the drug types the incident reports first when more than three drug entries were seized (DE 20)")
@@ -161,6 +164,19 @@ public static class NibrsApiEndpoints
                 + "citation.read). status is ChangedSinceAcceptance or DeletionNeeded, or both when left out (any other is a 400). "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
 
+        api.MapGet("/nibrs/queue/submitted", SubmittedQueueAsync).WithTags("NIBRS")
+            .WithSummary("One page of the NIBRS work queue's submission kinds: reports sent to the state awaiting its answer, or rejected by it")
+            .WithDescription("Needs nibrs.report. kind is required: AwaitingResponse (written into a submission recorded as sent, no outcome "
+                + "yet; newest submission first, then in the file's order), Rejected (the report's latest submission at the state rejected "
+                + "it and the report is still the one sent, so sending it again gets the same error) or RejectedAfterAcceptance (an error "
+                + "the state passed on after accepting the report, not marked resolved); the two rejected kinds newest outcome first. "
+                + "Lists, and counts, only reports whose record you may read and your nibrs.report scope reaches, as a submission's "
+                + "items are listed; each row is that item with its submission's month, number and sent date. The state's results "
+                + "about an arrestee are withheld from a reader who may not open every arrest and citation the report was written "
+                + "from, those about property from a reader without property.read, each kind withheld named by one line in "
+                + "item.resultsWithheld. The accepted reports changed since or needing deletion stay at GET /nibrs/queue. "
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
+
         return incident;
     }
 
@@ -248,7 +264,7 @@ public static class NibrsApiEndpoints
                 + "apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who "
                 + "may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee "
                 + "reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST "
-                + "/nibrs/acceptance sends back.");
+                + "/nibrs/acceptance sends back. " + LastSubmission);
         group.MapPut("/", kind == NibrsReportSourceKind.Arrest ? UpdateArrestAsync : UpdateCitationAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Replace the {record}'s NIBRS arrestee details (DE {(kind == NibrsReportSourceKind.Arrest ? "43, " : "")}45 to 52)")
             .WithDescription($"Needs {write}. {rules} Blank fields take the {record}'s suggestions: without name.read nothing from "
@@ -291,6 +307,7 @@ public static class NibrsApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<NibrsArrestSourceKind>());
         options.Converters.Add(new JsonStringEnumConverter<NibrsOffenseGroup>());
         options.Converters.Add(new JsonStringEnumConverter<NibrsArrestReportKind>());
+        options.Converters.Add(new JsonStringEnumConverter<NibrsSubmittedQueueKind>());
     }
 
     private static Task<IncidentNibrsDto> GetIncidentAsync(Guid id, ISender sender, CancellationToken ct) =>
@@ -458,6 +475,10 @@ public static class NibrsApiEndpoints
     private static Task<PagedResult<NibrsWorkQueueItemDto>> QueueAsync([AsParameters] NibrsQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetNibrsWorkQueueQuery(parameters.Status, parameters.Page ?? 1, parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
 
+    private static Task<PagedResult<NibrsSubmittedQueueItemDto>> SubmittedQueueAsync(
+        [AsParameters] NibrsSubmittedQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetNibrsSubmittedQueueQuery(parameters.Kind, parameters.Page ?? 1, parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+
     /// <summary>A write to the incident's NIBRS segments that answers nothing: 204, or the refusal <see cref="SegmentWriteAsync"/> gives it.</summary>
     private static Task<IResult> WriteAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         SendAsync(command, IncidentApiEndpoints.Locked(id, sender), sender, users, user, ct);
@@ -599,3 +620,9 @@ public sealed record RecordNibrsDeletionRequest(DateOnly? DeletedOn);
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
 public sealed record NibrsQueueParameters(NibrsReportStatus? Status = null, int? Page = null, int? PageSize = null);
+
+/// <summary>The NIBRS work queue's submission kinds, as query string values.</summary>
+/// <param name="Kind">AwaitingResponse, Rejected or RejectedAfterAcceptance; required.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record NibrsSubmittedQueueParameters(NibrsSubmittedQueueKind? Kind = null, int? Page = null, int? PageSize = null);

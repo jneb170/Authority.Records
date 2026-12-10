@@ -522,21 +522,9 @@ public static class NibrsSubmissionPreparation
         /// D3: the report's latest item at the state was rejected (or the rejection marked resolved) and the report is still
         /// the one sent, so resending it gets the same error: listed for the clerk to add, not taken.
         /// </summary>
-        private bool RejectedUnchanged(Candidate candidate)
-        {
-            if (!_earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest) || !latest.Rejected)
-                return false;
-            if (candidate.Action == NibrsSubmissionAction.Delete || latest.Action == NibrsSubmissionAction.Delete)
-                return candidate.Action == latest.Action;
-
-            // A replacement after a rejected first report sends a delete first: the state held a copy the agency had not
-            // recorded (056, 759; recorded since as the state's copy), which the delete clears, so this is not the file
-            // that was refused. A first report after a rejected replacement repeats the replacement's report (its delete
-            // went through, PR 5's halves), so it is.
-            if (candidate.Action == NibrsSubmissionAction.Replace && latest.Action == NibrsSubmissionAction.Report)
-                return false;
-            return string.Equals(latest.Fingerprint, candidate.Current?.Fingerprint, StringComparison.Ordinal);
-        }
+        private bool RejectedUnchanged(Candidate candidate) =>
+            _earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest)
+            && latest.RejectedUnchanged(candidate.Action, candidate.Current?.Fingerprint);
 
         /// <summary>
         /// The state deleted the report as half of a replacement it otherwise refused (the delete accepted, the report
