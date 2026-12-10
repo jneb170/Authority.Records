@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
@@ -33,4 +36,15 @@ public interface ICurrentUserContext
     /// traffic. Used to apply abuse limits that don't affect real users.
     /// </summary>
     bool IsDemoUser { get; }
+
+    /// <summary>
+    /// The signed-in user of the browser session this work comes from (roadmap 1.5 PR 3a, D1): the user of an HTTP request,
+    /// or of a Blazor circuit a browser opened. Null for work with no user, and for work the host runs as a user outside any
+    /// request or circuit (the demo seeder sets a user on a scope of its own), which has no session to check. The session
+    /// gate (<see cref="ISessionGate"/>) reads it; this default, for hosts and tests without browsers, has none.
+    /// </summary>
+    ClaimsPrincipal? BrowserUser => null;
+
+    /// <summary>The <c>sid</c> of <see cref="BrowserUser"/>'s session (roadmap 1.4, D16; 1.5, D1); null when there is none.</summary>
+    string? SessionId => BrowserUser?.FindFirst(AuditClaims.SessionId)?.Value;
 }

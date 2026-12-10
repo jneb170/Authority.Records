@@ -47,6 +47,35 @@ public sealed record SignInResponse(string Status, CurrentUserResponse? User = n
     public const string SecondFactorRequired = "second-factor-required";
 }
 
+/// <summary>
+/// The signed-in session's idle lock and end (roadmap 1.5 PR 3a, D5, D6), from <c>GET /api/v1/auth/session</c>. Times are
+/// the server's: a client times its lock, warnings and end from their difference to <see cref="NowUtc"/>, never from its own
+/// clock.
+/// </summary>
+/// <param name="State"><c>active</c>, or <c>locked</c> for inactivity.</param>
+/// <param name="NowUtc">The server's time when it answered.</param>
+/// <param name="LockAtUtc">When the session locks without further activity, or locked.</param>
+/// <param name="EndsAtUtc">When the session ends, whatever the activity: its absolute limit.</param>
+/// <param name="UnlockNeedsCode">An unlock now needs an authenticator or recovery code as well as the password (30 minutes inactive).</param>
+/// <param name="Demo">A session the public demo issued: it unlocks with "Continue", sending neither password nor code.</param>
+/// <param name="CanUnlock">
+/// False when no unlock can succeed: the code is needed and the account has none, or a demo visitor's session once the demo
+/// is off. The user signs out and signs in again.
+/// </param>
+public sealed record SessionStatusResponse(
+    string State, DateTime NowUtc, DateTime LockAtUtc, DateTime EndsAtUtc, bool UnlockNeedsCode, bool Demo, bool CanUnlock)
+{
+    public const string Active = "active";
+    public const string Locked = "locked";
+}
+
+/// <summary>
+/// The password, and an authenticator or recovery code when <see cref="SessionStatusResponse.UnlockNeedsCode"/> says so, to
+/// unlock a locked session or re-authenticate in an open one (roadmap 1.5 PR 3a, D5, D19). A demo visitor's session sends
+/// neither.
+/// </summary>
+public sealed record ReauthenticateRequest(string? Password, string? Code);
+
 /// <summary>The antiforgery request token for the <see cref="HeaderName"/> header of every unsafe request.</summary>
 public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestToken);
 

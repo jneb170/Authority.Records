@@ -154,6 +154,24 @@ public static class AuthenticationActions
     public const string SessionReplaced = "SessionReplaced";
 
     /// <summary>
+    /// The session locked for inactivity (roadmap 1.5 PR 3a, D5, D21): one row per lock, written by the request or the sweeper
+    /// that marked it, in the session's sign-in agency's chain.
+    /// </summary>
+    public const string SessionLocked = "SessionLocked";
+
+    /// <summary>
+    /// A locked session was unlocked by its user's password, with a second factor when inactivity had reached 30 minutes, or
+    /// by "Continue" for a demo visitor (D5, D16). Written before the session is unlocked; if it cannot be, it is not.
+    /// </summary>
+    public const string SessionUnlocked = "SessionUnlocked";
+
+    /// <summary>
+    /// The user proved their password again in a session that was not locked (D19), so its latest authentication is now.
+    /// Written before that takes effect; if it cannot be, it does not.
+    /// </summary>
+    public const string Reauthenticated = "Reauthenticated";
+
+    /// <summary>
     /// The session moved from one agency to another at its user's request (classic B0, D8): one row in the agency left and
     /// one in the agency entered, each naming the other, written before the session moves.
     /// </summary>

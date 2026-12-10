@@ -8,7 +8,7 @@ namespace Modules.Records.UI.Middleware;
 
 /// <summary>
 /// Enforces <see cref="SignInSecurityOptions.RequireMfa"/> (CJIS IA-2(1) and IA-2(2)): a signed-in
-/// session that did not pass a second factor can reach only the sign-in, sign-out and MFA enrollment
+/// session that did not pass a second factor can reach only the sign-in, sign-out, unlock and MFA enrollment
 /// pages. Page requests are redirected to enrollment; anything else (the Blazor hub, mugshot
 /// uploads, POSTs) gets 403, so an old tab cannot keep working through an existing circuit. The HTTP
 /// API never redirects: every request under <c>/api</c> except signing in and out gets a 403 problem
@@ -28,6 +28,8 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
         EnrollmentPath,
         "/account/login",
         "/account/login-mfa",
+        // Roadmap 1.5 PR 3a: a session that must still enrol locks like any other, and unlocks here.
+        SessionStateMiddleware.UnlockPath,
         "/account/logout",
         "/account/access-denied",
         "/error",

@@ -67,4 +67,8 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
 
     public bool IsDemoUser =>
         DemoUserMatching.IsDemoPrincipal(_httpContextAccessor.HttpContext?.User, _demoEmail);
+
+    /// <summary>The request's signed-in user: an HTTP request always comes from a browser or another client (roadmap 1.5 PR 3a, D1).</summary>
+    public System.Security.Claims.ClaimsPrincipal? BrowserUser =>
+        _httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } user ? user : null;
 }

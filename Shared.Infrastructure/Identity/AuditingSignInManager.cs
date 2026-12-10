@@ -61,6 +61,15 @@ public sealed class AuditingSignInManager(
     private static readonly TimeSpan RevokedSessionMemory = TimeSpan.FromHours(9);
     private const int MaxRevokedSessions = 10_000;
 
+    /// <summary>
+    /// The <c>EventType</c> of every row a re-authentication writes, its refusals included (roadmap 1.5 PR 3a, D21): an
+    /// unlock or a re-authentication through <c>/account/unlock</c> or <c>POST /api/v1/auth/reauthenticate</c>.
+    /// </summary>
+    public const string ReauthenticateStep = "Reauthenticate";
+
+    /// <summary>The credential step of a re-authentication: not a sign-in, but its checks count as one's (D5, D21).</summary>
+    private const string Reauthentication = "a re-authentication";
+
     private const string Password = "a password";
     private const string Authenticator = "a password and an authenticator code";
     private const string RecoveryCode = "a password and a recovery code";
@@ -464,6 +473,72 @@ public sealed class AuditingSignInManager(
             return true;
         return RevokedSessions.TryGetValue(key, out var at) && now - at > RevokedSessionMemory
             && RevokedSessions.TryUpdate(key, now, at);
+    }
+
+    /// <summary>
+    /// Checks the credentials of a re-authentication in <paramref name="session"/> (roadmap 1.5 PR 3a, D5, D19): the password,
+    /// and the authenticator or recovery code in <paramref name="code"/> when one is given (the caller decides when it is
+    /// required). Runs in the credential scope (<see cref="IsSigningIn"/>), so a wrong password or code counts toward the
+    /// lockout as a sign-in's does and the account-change audit skips what the check writes. A refusal writes its
+    /// <see cref="AuthenticationActions.SignInFailed"/>, <see cref="AuthenticationActions.SecondFactorFailed"/>,
+    /// <see cref="AuthenticationActions.LockedOut"/> or <see cref="AuthenticationActions.NotAllowed"/> row with
+    /// <see cref="ReauthenticateStep"/>, in the session's sign-in agency's chain and with its <c>sid</c> (D21, #655). Writes no
+    /// row for a success: the caller's <c>SessionUnlocked</c> or <c>Reauthenticated</c> row records it, before it takes effect.
+    /// </summary>
+    /// <param name="purpose">"Unlock" or "Re-authentication", for the rows' messages.</param>
+    public async Task<SignInResult> CheckReauthenticationAsync(
+        ApplicationUser user, SessionState session, string password, string? code, string purpose)
+    {
+        CredentialStep.Value = Reauthentication;
+        var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+
+        // Identity's own check: refused for an account that may not sign in or is locked out, and a wrong password counts.
+        var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
+        if (!result.Succeeded)
+        {
+            await RecordReauthenticationRefusalAsync(session, result, wasLockedOut, purpose, "wrong password", secondStep: false);
+            return result;
+        }
+
+        if (code is not null)
+        {
+            var authenticator = SecondFactorCodes.IsAuthenticatorCode(code);
+            var accepted = authenticator
+                ? await UserManager.VerifyTwoFactorTokenAsync(user, Options.Tokens.AuthenticatorTokenProvider, SecondFactorCodes.Authenticator(code))
+                : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(user, SecondFactorCodes.Recovery(code))).Succeeded;
+            if (!accepted)
+            {
+                if (UserManager.SupportsUserLockout)
+                    await UserManager.AccessFailedAsync(user);
+                var lockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+                var refused = lockedOut ? SignInResult.LockedOut : SignInResult.Failed;
+                await RecordReauthenticationRefusalAsync(session, refused, wasLockedOut: false, purpose,
+                    authenticator ? "the authenticator code was wrong" : "the recovery code was wrong", secondStep: true);
+                return refused;
+            }
+
+            if (!authenticator)
+                Logger.LogWarning("User {UserId} re-authenticated with a recovery code.", user.Id);
+        }
+
+        // Identity leaves the failed-attempt count of an account with a second factor for its second step to reset; this
+        // check is the whole re-authentication.
+        if (UserManager.SupportsUserLockout && await UserManager.GetAccessFailedCountAsync(user) > 0)
+            await UserManager.ResetAccessFailedCountAsync(user);
+        return SignInResult.Success;
+    }
+
+    private Task RecordReauthenticationRefusalAsync(
+        SessionState session, SignInResult result, bool wasLockedOut, string purpose, string wrong, bool secondStep)
+    {
+        var (action, message) = result switch
+        {
+            { IsLockedOut: true } when wasLockedOut => (AuthenticationActions.LockedOut, $"{purpose} refused: the account is locked out."),
+            { IsLockedOut: true } => (AuthenticationActions.LockedOut, $"{purpose} refused: {wrong}, and the account is now locked out."),
+            { IsNotAllowed: true } => (AuthenticationActions.NotAllowed, $"{purpose} refused: the account may not sign in (deactivated)."),
+            _ => (secondStep ? AuthenticationActions.SecondFactorFailed : AuthenticationActions.SignInFailed, $"{purpose} refused: {wrong}."),
+        };
+        return audit.RecordAsync(action, ReauthenticateStep, session, message);
     }
 
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)

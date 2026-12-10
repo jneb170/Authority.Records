@@ -18,6 +18,9 @@ namespace Modules.Records.Application
                 // CJIS AU-2 c: unsuccessful attempts), and nothing a handler does can skip it. A page or endpoint whose
                 // [Authorize] policy refuses before any request is sent is recorded from PR 4 of the 1.4 spec.
                 cfg.AddOpenBehavior(typeof(AuditBehavior<,>));
+                // A browser session locked for inactivity, or ended, is refused before anything else looks at the request
+                // (roadmap 1.5 PR 3a, D1, D5); its refusal is recorded by the audit above.
+                cfg.AddOpenBehavior(typeof(SessionGateBehavior<,>));
                 // Role and demo-mode checks run next, so an unauthorized request does no
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
                 // request is rejected before any validation or handler work.
@@ -33,6 +36,9 @@ namespace Modules.Records.Application
             });
 
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
+
+            // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
+            services.TryAddScoped<ISessionGate, NoSessionGate>();
 
             // Roadmap 1.4 audit. Hosts replace the writer (Shared.Infrastructure), the origin (the UI host: address,
             // session, Web or Api) and the tokenizer (the audit key ring); these defaults keep tests and background

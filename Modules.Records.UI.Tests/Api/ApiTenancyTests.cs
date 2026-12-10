@@ -147,7 +147,8 @@ public sealed class SessionAgencyOnEveryRequestTests(ApiTestHost host) : IClassF
             seen = context.Features.Get<ActiveAgencyFeature>();
             return Task.CompletedTask;
         });
-        await middleware.InvokeAsync(http, services.GetRequiredService<SessionValidator>(), services.GetRequiredService<ActiveAgencySwitcher>());
+        await middleware.InvokeAsync(http, services.GetRequiredService<SessionValidator>(), services.GetRequiredService<ActiveAgencySwitcher>(),
+            services.GetRequiredService<ISessionStore>(), services.GetRequiredService<TimeProvider>());
         return seen;
     }
 }
