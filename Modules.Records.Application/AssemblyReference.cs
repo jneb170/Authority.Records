@@ -62,7 +62,11 @@ namespace Modules.Records.Application
             services.TryAddSingleton<Common.Audit.AuditReferenceReadCache>(_ => new Common.Audit.AuditReferenceReadCache());
             services.TryAddScoped<Common.Audit.IAuditReferenceReads, Common.Audit.AuditReferenceReads>();
 
-            services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+            // NibrsArresteeDetailsValidator is built by the arrestee commands' validators with the rule each needs (its
+            // constructor takes it), never resolved: registering it would fail the Development host's validation of the
+            // container at start (scripts/run-local-demo.sh --test-clock, roadmap 1.5 PR 3a).
+            services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly,
+                filter: v => v.ValidatorType != typeof(Nibrs.Arrestees.NibrsArresteeDetailsValidator));
 
             // Defaults apply unless a host binds the "Demo:RateLimit" section.
             services.AddOptions<DemoRateLimitOptions>();
