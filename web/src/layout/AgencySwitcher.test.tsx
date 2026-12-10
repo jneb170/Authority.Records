@@ -16,13 +16,14 @@ import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { forgetAntiforgeryToken } from '../api/client';
-import { page, resetActiveAgencyForTests } from '../auth/activeAgency';
+import { followAgencyChange, page, resetActiveAgencyForTests } from '../auth/activeAgency';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
 import { resetUnsavedChangesForTests, useReportUnsaved } from '../components/useUnsavedGuard';
 import { lockEvents } from '../locks/lockEvents';
 import { maintenanceNoticeQuery } from './maintenanceNotice';
 import { NotFoundScreen } from './NotFoundScreen';
+import { useShortcuts } from './shortcuts';
 
 vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'standard' }),
@@ -98,6 +99,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// A screen that edits with the page's hotkeys, as the record editors do.
+const editorActions = { save: vi.fn(), release: vi.fn() };
+function Editor() {
+  useShortcuts(editorActions);
+  return <h1>Editor</h1>;
+}
+
 function mountAt(initialPath: string, user: CurrentUser) {
   const root = createRootRoute({
     component: () => (
@@ -109,8 +117,9 @@ function mountAt(initialPath: string, user: CurrentUser) {
   const home = createRoute({ getParentRoute: () => root, path: '/', component: () => <h1>Home</h1> });
   const names = createRoute({ getParentRoute: () => root, path: '/names', component: () => <h1>Names</h1> });
   const missing = createRoute({ getParentRoute: () => root, path: '/missing', component: () => <NotFoundScreen /> });
+  const editor = createRoute({ getParentRoute: () => root, path: '/editor', component: Editor });
   const router = createRouter({
-    routeTree: root.addChildren([home, names, missing]),
+    routeTree: root.addChildren([home, names, missing, editor]),
     basepath: '/app',
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
@@ -118,6 +127,7 @@ function mountAt(initialPath: string, user: CurrentUser) {
   client.setQueryData(sessionQuery.queryKey, user);
   client.setQueryData(agencySettingsQuery.queryKey, {
     agencyName: 'First PD',
+    hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
     timeZoneId: 'America/Chicago',
     timeDisplayFormat: '24h',
   } as never);
@@ -250,6 +260,30 @@ describe('the agency selector (D16)', () => {
 
     typing.rerender({ unsaved: false });
     expect(agencySelect()).toBeEnabled();
+  });
+});
+
+describe('the notice over an editor (D17)', () => {
+  it('keeps the page hotkeys from acting behind it: no Release, no Save, no palette', async () => {
+    editorActions.save.mockClear();
+    editorActions.release.mockClear();
+    const user = userEvent.setup();
+    const { client } = mountAt('/app/editor', userIn([first, second]));
+    await screen.findByRole('heading', { level: 1, name: 'Editor' });
+    act(() => {
+      done = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+    act(() => followAgencyChange(client, second.id));
+    const notice = await screen.findByRole('alertdialog', { name: /Your session is now working in/ });
+    await waitFor(() => expect(within(notice).getByRole('button', { name: 'Switch back to First PD' })).toHaveFocus());
+
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Alt>}s{/Alt}');
+    await user.keyboard('{Control>}k{/Control}');
+    expect(editorActions.release).not.toHaveBeenCalled();
+    expect(editorActions.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: /Go to/ })).toBeNull();
+    expect(screen.getByRole('alertdialog', { name: /Your session is now working in/ })).toBeInTheDocument();
   });
 });
 

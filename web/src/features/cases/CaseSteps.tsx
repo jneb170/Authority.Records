@@ -755,11 +755,12 @@ export function StepForm({
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
 
-  // Leaving with something typed asks first (frontend-conventions, "Unsaved changes").
+  // Leaving with something typed asks first (frontend-conventions, "Unsaved changes"), but not while it is sent. It
+  // counts as unsaved until saved, sending included: a refusal of the send must not restart the page over it (D17).
   const unsaved = formState.isDirty && !sending;
   useEffect(() => onDirtyChange?.(formState.isDirty), [formState.isDirty, onDirtyChange]);
   useEffect(() => onSendingChange?.(sending), [sending, onSendingChange]);
-  const blocker = useUnsavedGuard(unsaved);
+  const blocker = useUnsavedGuard(formState.isDirty, { shouldBlock: () => unsaved, beforeUnload: () => unsaved });
 
   // The form's first field takes the focus when it opens (claimFocus, so the page heading does not take it back).
   const first = spec.fields[0];

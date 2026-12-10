@@ -166,6 +166,26 @@ describe('the case steps', () => {
     expect(reason).toHaveValue('   x');
   });
 
+  it('counts what was typed as unsaved while it is sent, so a refusal of the send cannot restart the page over it', async () => {
+    const { unsavedChanges } = await import('../../components/useUnsavedGuard');
+    let release = () => {};
+    hold = new Promise((resolve) => (release = resolve));
+    answer = new ApiProblem(409, { code: 'agency-changed', title: 'Agency changed' });
+    const { u } = mount(caseDetail({}, { status: 'Closed', primaryInvestigatorUserId: 'inv' }), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Reopen' }));
+    const reason = screen.getByRole('textbox', { name: /Reason/ });
+    await u.type(reason, 'New evidence');
+    await waitFor(() => expect(unsavedChanges.any()).toBe(true));
+    await u.click(screen.getByRole('button', { name: 'Reopen case' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(unsavedChanges.any()).toBe(true); // sending: still the tab's work (classic B0, D17)
+    release();
+    hold = undefined;
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reopen case' })).toBeEnabled());
+    expect(reason).toHaveValue('New evidence');
+    expect(unsavedChanges.any()).toBe(true);
+  });
+
   it('names the request it approves, as shown', async () => {
     const shown = active('inv', { approval: { pending: pending(), returned: null, selfApprovalAllowed: false } });
     const { u } = mount(shown, supervisor);

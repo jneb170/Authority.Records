@@ -221,6 +221,24 @@ describe('useRecordLock', () => {
     expect(result.current.mode).toBe('editing');
   });
 
+  it('does not take the lock again after a lapse when the renewal that asks about a take-over was refused for agency-changed', async () => {
+    const r = routes();
+    const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+    await act(() => result.current.startEditing());
+    await act(async () => vi.advanceTimersByTime(61_000));
+    expect(result.current.mode).toBe('lapsed');
+
+    r.renew = vi.fn(async () => {
+      throw new ApiProblem(409, { code: 'agency-changed' });
+    });
+    r.calls.length = 0;
+    await act(async () => void (await result.current.startEditing()));
+    // Nothing was asked of the server about a take-over: no lock is taken over values that may be stale.
+    expect(r.calls).not.toContain('acquire');
+    expect(result.current.mode).toBe('lapsed');
+    expect(result.current.problem?.code).toBe('agency-changed');
+  });
+
   it('tells the screen to re-read the record when the lock changes hands', async () => {
     const r = routes();
     const changed = vi.fn();

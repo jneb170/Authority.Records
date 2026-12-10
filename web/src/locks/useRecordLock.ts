@@ -250,9 +250,10 @@ export function useRecordLock(
             lose(error);
             return false;
           }
-          if (!isRefusal(error)) {
-            // The server could not say (offline, 429, 5xx): taking the free lock now could save the values on screen
-            // over someone else's, and would end the server's take-over notice. Stay, and say so.
+          // The server could not say (offline, 429, 5xx), or did not look (409 `agency-changed`: the session works in
+          // another agency, classic B0, D17): taking the free lock now could save the values on screen over someone
+          // else's, and would end the server's take-over notice. Stay, and say so.
+          if (!isRefusal(error) || error.code === ProblemCodes.agencyChanged) {
             setProblem(error instanceof ApiProblem ? error : unreachable());
             setMode(from);
             return false;

@@ -36,6 +36,26 @@ export default tseslint.config(
     },
   },
   {
+    // Every form reports its unsaved input through one hook, so a switch of agency elsewhere shows an editing tab the
+    // notice instead of restarting it (classic B0, D17): useBlocker is called only inside that hook.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/components/useUnsavedGuard.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@tanstack/react-router',
+              importNames: ['useBlocker'],
+              message: "Use useUnsavedGuard (components/useUnsavedGuard.ts): it reports the form's unsaved input too.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     plugins: { 'react-hooks': reactHooks },
     rules: { ...reactHooks.configs.recommended.rules },
   },

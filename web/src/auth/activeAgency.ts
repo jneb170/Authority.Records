@@ -50,7 +50,13 @@ export function useTabEditing(): EditingReason {
 /** The full page load that starts the app afresh. An object, so a test can watch it. */
 export const page = {
   load(href: string) {
-    window.location.assign(href);
+    const target = new URL(href, window.location.href);
+    const here = window.location;
+    // The same document with a fragment (a link's own address, D21): assigning it would only scroll, so it reloads.
+    if (target.hash && target.pathname === here.pathname && target.search === here.search) {
+      window.history.replaceState(window.history.state, '', target.href);
+      window.location.reload();
+    } else window.location.assign(target.href);
   },
 };
 

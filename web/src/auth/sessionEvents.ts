@@ -68,8 +68,9 @@ class SessionEvents {
       this.handlers?.onUserChanged();
       return false;
     }
-    // The same user, but the session has moved to another agency (classic B0, D17): the page restarts in that agency.
-    // The header client.ts sends keeps naming the agency loaded for until then, so nothing here saves into the new one.
+    // The same user, but the session has moved to another agency (classic B0, D17): an idle page restarts in it, and
+    // one that is editing shows the notice (auth/activeAgency.ts). The header client.ts sends keeps naming the agency
+    // loaded for meanwhile, so nothing here saves into the new one.
     if (userId !== undefined && this.agencyId !== undefined && agencyId !== undefined && agencyId !== this.agencyId) {
       this.handlers?.onAgencyChanged(agencyId ?? undefined);
       return false;

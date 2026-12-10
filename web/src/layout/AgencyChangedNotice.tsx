@@ -103,7 +103,8 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
             </p>
             {gone ? (
               <StatusMessage kind="error" title={`You cannot work in ${here} now`}>
-                Your administrator has taken that agency off your account, so what is typed here cannot be saved.
+                The session cannot go back to it, so what is typed here cannot be saved. Your administrator decides
+                which agencies you work in.
               </StatusMessage>
             ) : (
               problem !== undefined && <ProblemMessage error={problem} action={`Could not switch back to ${here}`} />

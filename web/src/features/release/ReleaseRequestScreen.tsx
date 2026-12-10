@@ -49,6 +49,7 @@ import {
 } from './requestForm';
 import styles from './release.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 type Dialog =
   | { kind: 'step' }
@@ -69,7 +70,13 @@ export function ReleaseRequestScreen({ id }: { id: string }) {
   useEffect(() => {
     document.title = `${request?.number ?? 'Records request'} — Authority Records`;
   }, [request?.number]);
-  if (error) return <ProblemMessage error={error} action="Could not load the request" />;
+  if (error)
+    return (
+      <>
+        <ProblemMessage error={error} action="Could not load the request" />
+        {error instanceof ApiProblem && error.code === ProblemCodes.notFound && <OtherAgencyHint />}
+      </>
+    );
   if (settings.error) return <ProblemMessage error={settings.error} action="Could not load the agency's settings" />;
   if (!request || !settings.data) return <p role="status">Loading…</p>;
   return <RequestView request={request} timeZone={settings.data.timeZoneId} clock={settings.data.timeDisplayFormat} />;
