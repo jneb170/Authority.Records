@@ -66,6 +66,31 @@ public sealed class RecordsAuthorizationPoliciesTests
     }
 
     [Fact]
+    public async Task Where_the_tenant_cannot_answer_a_page_policy_decides_as_in_no_agency()
+    {
+        // HttpTenantProvider throws for a request with no agency resolved on it; the handler then decides in no agency:
+        // nothing agency-level for an account with a home agency, the default role set for one with none (Super, a
+        // jurisdiction administrator).
+        var services = new ServiceCollection().AddLogging();
+        services.AddScoped<Modules.Records.Domain.Abstractions.ITenantProvider>(_ => new NoAgencyResolved());
+        services.AddPagePolicies();
+        await using var provider = services.BuildServiceProvider();
+
+        Assert.False(await Authorize(provider, User(RoleNames.Officer, Home), Permissions.IncidentRead));
+        Assert.True(await Authorize(provider, User(RoleNames.Officer), Permissions.IncidentRead));
+        Assert.True(await Authorize(provider, User(RoleNames.Super), Permissions.SuperJurisdictions));
+    }
+
+    /// <summary>A tenant provider that throws, as <c>HttpTenantProvider</c> does for a request with no agency resolved on it.</summary>
+    private sealed class NoAgencyResolved : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => throw new InvalidOperationException("No jurisdiction.");
+        public Guid GetAgencyId() => throw new InvalidOperationException("No agency.");
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    [Fact]
     public async Task A_page_policy_for_a_session_in_its_agency_is_decided_as_before()
     {
         // Working in its home agency or another: that agency's roles for an agency-level policy, the home agency for a

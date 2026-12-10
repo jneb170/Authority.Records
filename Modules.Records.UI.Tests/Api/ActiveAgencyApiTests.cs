@@ -555,8 +555,8 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         // In no agency, the page policy refuses each page and image before anything is read: a page of a record type it
         // cannot read at all is not found (PageRefusal), and the image goes to the access-denied page. With the default
-        // role set the pages answered 200, and the image 404 only because no agency owns it.
-        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations" })
+        // role set the pages answered 200, and the image and the citation's PDF 404 only because no agency owns them.
+        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
         var image = await client.GetAsync(mugshot);
         Assert.Equal(HttpStatusCode.Redirect, image.StatusCode);
