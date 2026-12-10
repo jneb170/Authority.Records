@@ -226,6 +226,9 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     const endsAt = endsAtMs;
     if (endsAt !== undefined) moments.push(...endWarningsMs.map((before) => endsAt - before), endsAt);
     let wait = Math.min(...moments.filter((moment) => moment > now).map((moment) => moment - now));
+    // Uncovered at or past the lock time (the server said active a moment before it, as its times round to the
+    // millisecond here): ask again shortly rather than leave the lock untimed until the next input or the end.
+    if (lockAtMs !== undefined && !view.locked && lockAtMs <= now) wait = Math.min(wait, 1_000);
     if (failed) wait = Math.min(wait, activityIntervalMs);
     if (!Number.isFinite(wait)) return;
     timer = deps.setTimer(() => void ask(), Math.max(wait, 1_000));

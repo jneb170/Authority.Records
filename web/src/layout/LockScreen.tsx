@@ -110,6 +110,9 @@ function UnlockForm({ needsCode, demo }: { needsCode: boolean; demo: boolean }) 
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  // The server asked for the code (the 30-minute mark passed while the cover was up): the field stays, and is sent.
+  const [codeAsked, setCodeAsked] = useState(false);
+  const withCode = !demo && (needsCode || codeAsked);
   const passwordField = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   async function submit(event: FormEvent) {
@@ -118,8 +121,9 @@ function UnlockForm({ needsCode, demo }: { needsCode: boolean; demo: boolean }) 
     setBusy(true);
     setError(undefined);
     try {
-      await unlockSession(demo ? null : password, demo || !needsCode ? null : code);
+      await unlockSession(demo ? null : password, withCode ? code : null);
     } catch (e) {
+      if (e instanceof ApiProblem && e.code === ProblemCodes.validation && e.problem.errors?.Code) setCodeAsked(true);
       setError(e);
       setPassword('');
       setCode('');
@@ -156,7 +160,7 @@ function UnlockForm({ needsCode, demo }: { needsCode: boolean; demo: boolean }) 
             // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
           />
-          {(needsCode || fieldErrors?.Code) && (
+          {withCode && (
             <TextField
               label="Authenticator or recovery code"
               autoComplete="one-time-code"

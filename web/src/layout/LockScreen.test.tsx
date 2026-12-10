@@ -154,6 +154,26 @@ describe('LockScreen', () => {
     expect(within(dialog).getByLabelText(/Password/)).toHaveValue('');
   });
 
+  it('sends the code the server asked for even when the read after the refusal could not say it is needed', async () => {
+    const { h } = mount([status(0, 'locked')]);
+    const dialog = await lockScreen();
+    h.deps.reauthenticate.mockRejectedValueOnce(
+      new ApiProblem(400, {
+        status: 400,
+        code: 'validation',
+        errors: { Code: ['Enter the code from your authenticator app, or a recovery code.'] },
+      }),
+    );
+    // The read that follows the refusal fails: the page still believes only the password is needed.
+    h.deps.readStatus.mockRejectedValue(new TypeError('Failed to fetch'));
+    await userEvent.type(within(dialog).getByLabelText(/Password/), 'the password');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unlock' }));
+    await userEvent.type(await within(dialog).findByLabelText(/Authenticator or recovery code/), '123456');
+    await userEvent.type(within(dialog).getByLabelText(/Password/), 'the password');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unlock' }));
+    expect(h.deps.reauthenticate).toHaveBeenLastCalledWith('the password', '123456');
+  });
+
   it("shows the server's words for a password or code not accepted, and keeps the cover", async () => {
     const { h } = mount([status(0, 'locked')]);
     const dialog = await lockScreen();

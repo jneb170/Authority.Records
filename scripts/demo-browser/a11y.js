@@ -321,10 +321,6 @@ async function waitForReactSettled(page, waitForIdle, timeout = 5000) {
   await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
 }
 
-// Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
-// React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
-// so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
-// and spinners to clear, plus a short settle so the SignalR circuit's @onclick handlers are live.
 // The status a locked session's page reads (GET /api/v1/auth/session, roadmap 1.5 PR 3a), for `lockScreen` entries.
 const SESSION_STATUS = '**/api/v1/auth/session';
 async function showLockScreen(page) {
@@ -340,6 +336,10 @@ async function showLockScreen(page) {
   });
 }
 
+// Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
+// React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
+// so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
+// and spinners to clear, plus a short settle so the SignalR circuit's @onclick handlers are live.
 async function gotoReady(page, route, waitForIdle) {
   const react = isReact(route);
   const negotiate = !react

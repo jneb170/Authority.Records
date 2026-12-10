@@ -112,6 +112,21 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
     expect(sessionLockView().locked).toBe(false);
   });
 
+  it('asks again within a second when the server says active at the lock time, rather than leave the lock untimed', async () => {
+    // The server's times round to the same millisecond here: active, with the lock time no later than its now.
+    const h = harness([status(0, 'active', serverStart), status(0, 'locked', serverStart + 1_000)]);
+    start(h.deps);
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+    expect(h.timers).toHaveLength(1);
+    expect((h.timers[0]?.at ?? 0) - (serverStart - browserSlowByMs)).toBe(1_000);
+
+    h.advance(1_000);
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
+    expect(sessionLockView().locked).toBe(true);
+  });
+
   it('asks again within a minute when the first read fails', async () => {
     const h = harness([status(30 * minute)]);
     h.deps.readStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'));
