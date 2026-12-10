@@ -45,6 +45,10 @@ public interface ICurrentUserContext
     /// </summary>
     ClaimsPrincipal? BrowserUser => null;
 
-    /// <summary>The <c>sid</c> of <see cref="BrowserUser"/>'s session (roadmap 1.4, D16; 1.5, D1); null when there is none.</summary>
+    /// <summary>
+    /// The <c>sid</c> of <see cref="BrowserUser"/>'s session (roadmap 1.4, D16; 1.5, D1); null when there is none. The gate
+    /// checks the whole principal (its user as well as its <c>sid</c>); this is for code that names the session, such as PR
+    /// 7b's re-authentication check.
+    /// </summary>
     string? SessionId => BrowserUser?.FindFirst(AuditClaims.SessionId)?.Value;
 }

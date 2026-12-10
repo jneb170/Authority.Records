@@ -1,7 +1,7 @@
 import { ApiProblem } from '../api/problems';
 import { TestChannel } from '../test/testChannel';
 import { sessionEvents } from './sessionEvents';
-import { startSessionLock, type SessionLockDeps, type SessionStatus } from './sessionLock';
+import { activityIntervalMs, startSessionLock, type SessionLockDeps, type SessionStatus } from './sessionLock';
 
 // Before the first connect, which opens the session channel.
 vi.stubGlobal('BroadcastChannel', TestChannel);
@@ -66,7 +66,7 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a)', () => {
     sessionEvents.setUser('user-a', 'agency-a');
   });
 
-  it('times the lock from the server clock and asks again before leaving', async () => {
+  it('times the lock from the server clock with one timer, and asks again before leaving', async () => {
     const h = harness([]);
     // The server: the lock is due 10 minutes after the start, but activity in another tab moves it to 20 minutes; once
     // that time has passed it answers locked.
@@ -80,18 +80,52 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a)', () => {
     const stop = startSessionLock(h.deps);
     await flush();
     expect(h.deps.readStatus).toHaveBeenCalledTimes(1);
-    // The first timer waits at most a minute, never the workstation's idea of the lock time.
-    expect((h.timers[0]?.at ?? 0) - (serverStart - browserSlowByMs)).toBe(60_000);
+    // One timer, to the lock time by the server's clock: ten minutes, not the slow workstation's fifteen.
+    expect(h.timers).toHaveLength(1);
+    expect((h.timers[0]?.at ?? 0) - (serverStart - browserSlowByMs)).toBe(10 * 60_000);
 
-    for (let minute = 0; minute < 19; minute++) {
-      h.advance(60_000);
-      await flush();
-    }
-    // At the first lock time the page asked and was told it moved: it stays.
+    // Nothing is asked while the user is idle before the lock time.
+    h.advance(10 * 60_000 - 1);
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(1);
+
+    // At the first lock time the page asks and is told it moved: it stays, with one timer to the new time.
+    h.advance(1);
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
     expect(h.deps.locked).not.toHaveBeenCalled();
+    expect(h.timers).toHaveLength(1);
 
-    // At the moved time, by the server's clock, the server says locked: the page leaves.
-    h.advance(60_000);
+    // At the moved time the server says locked: the page leaves.
+    h.advance(10 * 60_000);
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(3);
+    expect(h.deps.locked).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('asks again within a minute when the first read fails', async () => {
+    const h = harness([status(30 * 60_000)]);
+    h.deps.readStatus.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const stop = startSessionLock(h.deps);
+    await flush();
+    expect(h.timers).toHaveLength(1);
+
+    h.advance(activityIntervalMs);
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
+    expect(h.deps.locked).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('leaves once the lock time has passed with the server out of reach', async () => {
+    const h = harness([status(2 * 60_000)]);
+    const stop = startSessionLock(h.deps);
+    await flush();
+    h.deps.readStatus.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    // At the lock time the read fails: the page cannot ask, so it leaves rather than stay on show.
+    h.advance(2 * 60_000);
     await flush();
     expect(h.deps.locked).toHaveBeenCalledTimes(1);
     stop();

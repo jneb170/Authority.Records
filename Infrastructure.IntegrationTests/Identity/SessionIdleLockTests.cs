@@ -332,6 +332,55 @@ public sealed class SessionIdleLockTests : IDisposable
     }
 
     [Fact]
+    public async Task Wrong_codes_that_reach_the_lockout_end_the_session_too()
+    {
+        await CreateUserAsync("officer@example.com");
+        var key = await EnrollAsync("officer@example.com");
+        var principal = await SignInAsync("officer@example.com", key);
+        var sid = SessionOf(principal);
+        _clock.Now = Start + TimeSpan.FromMinutes(31);
+        Assert.Equal(SessionStatus.Locked, (await CheckAsync(principal)).Status);
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+            Assert.Equal(ReauthenticationOutcome.Refused, await ReauthenticateAsync(principal, Password, WrongCode(key)));
+        Assert.Null((await RowAsync(sid)).EndedUtc);
+
+        Assert.Equal(ReauthenticationOutcome.SessionEnded, await ReauthenticateAsync(principal, Password, WrongCode(key)));
+        Assert.Equal(SessionEndReasons.AccountLocked, (await RowAsync(sid)).EndReason);
+        Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.LockedOut && e.SessionId == sid);
+    }
+
+    [Fact]
+    public async Task A_sessions_lock_and_unlock_rows_stay_in_its_sign_in_agency_after_a_switch()
+    {
+        // The owner's answer on #655: the sign-in agency's chain, whatever agency the session works in.
+        var user = await CreateUserAsync("officer@example.com");
+        var other = Guid.NewGuid();
+        await AddAgenciesAsync(user, other);
+        var principal = await SignInAsync("officer@example.com");
+        var sid = SessionOf(principal);
+        using (var request = CreateRequestScope(principal))
+        {
+            var switched = await request.ServiceProvider.GetRequiredService<ActiveAgencySwitcher>().SwitchAsync(principal, other, CancellationToken.None);
+            Assert.Equal(ActiveAgencySwitchOutcome.Switched, switched.Outcome);
+        }
+        Assert.Equal(other, (await RowAsync(sid)).ActiveAgencyId);
+        _limits.Idle = TimeSpan.FromMinutes(10);
+        _audit.Clear();
+
+        _clock.Now = Start + TimeSpan.FromMinutes(12);
+        Assert.Equal(SessionStatus.Locked, (await CheckAsync(principal)).Status);
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, null));
+        _clock.Now += TimeSpan.FromMinutes(1);
+        Assert.Equal(ReauthenticationOutcome.Reauthenticated, await ReauthenticateAsync(principal, Password, null));
+
+        Assert.Equal(
+            [AuthenticationActions.SessionLocked, AuthenticationActions.SessionUnlocked, AuthenticationActions.Reauthenticated],
+            _audit.Entries.Select(e => e.ActionType));
+        Assert.All(_audit.Entries, e => Assert.Equal((user.AgencyId, user.JurisdictionId, sid), (e.AgencyId!.Value, e.JurisdictionId!.Value, e.SessionId)));
+    }
+
+    [Fact]
     public async Task An_unlock_whose_row_cannot_be_written_does_not_happen()
     {
         await CreateUserAsync("officer@example.com");
@@ -477,14 +526,7 @@ public sealed class SessionIdleLockTests : IDisposable
     {
         var user = await CreateUserAsync("officer@example.com");
         var other = Guid.NewGuid();
-        using (var scope = _provider.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            db.Agencies.Add(Agency.CreateWithId(user.AgencyId, user.JurisdictionId, "Home Police", "HOM"));
-            db.Agencies.Add(Agency.CreateWithId(other, user.JurisdictionId, "Bay Police", "BAY"));
-            db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, other));
-            await db.SaveChangesAsync();
-        }
+        await AddAgenciesAsync(user, other);
         var principal = await SignInAsync("officer@example.com");
         _clock.Now = Start + _limits.Idle;
         _audit.Clear();
@@ -499,6 +541,17 @@ public sealed class SessionIdleLockTests : IDisposable
     }
 
     // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The user's own agency and <paramref name="other"/>, active in its jurisdiction, with the user a member of it.</summary>
+    private async Task AddAgenciesAsync(ApplicationUser user, Guid other)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        db.Agencies.Add(Agency.CreateWithId(user.AgencyId, user.JurisdictionId, "Home Police", "HOM"));
+        db.Agencies.Add(Agency.CreateWithId(other, user.JurisdictionId, "Bay Police", "BAY"));
+        db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, other));
+        await db.SaveChangesAsync();
+    }
 
     private async Task<SessionGateResult> GateAsync(ClaimsPrincipal? principal)
     {

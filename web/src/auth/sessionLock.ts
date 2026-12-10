@@ -3,9 +3,10 @@
 // the unlock. PR 3b replaces the leaving with the lock screen over the page.
 //
 // The server decides; the page follows. Its lock time comes from GET /api/v1/auth/session, timed from the server's
-// clock (the offset to nowUtc), never the workstation's: a clock five minutes slow would lock five minutes late. A timer
-// fires at the lock time (and at least once a minute) and asks the server before leaving: activity in another tab, or a
-// shorter setting, may have moved it. When the page is shown again (visibilitychange, pageshow, focus) it decides first
+// clock (the offset to nowUtc), never the workstation's: a clock five minutes slow would lock five minutes late. One timer
+// fires at the lock time and asks the server before leaving (activity in another tab may have moved it); nothing polls
+// while the user is idle. A read that fails is asked again within a minute, and once the lock time has passed with the
+// server out of reach the page leaves. When the page is shown again (visibilitychange, pageshow, focus) it decides first
 // by itself, leaving at once when the lock time has passed (a hidden tab's timers slow, a sleeping device's stop, and a
 // page from the back-forward cache runs none), and otherwise asks the server. A lock or activity announced by another tab
 // is a reason to ask, never the answer. Never counted as activity: the status read, a timer, a refetch.
@@ -16,7 +17,7 @@ import { sessionEvents } from './sessionEvents';
 
 export type SessionStatus = components['schemas']['SessionStatusResponse'];
 
-/** How often input is reported at most, and the longest a timer waits before asking again. */
+/** How often input is reported at most, and how long a failed read waits before it is asked again. */
 export const activityIntervalMs = 60_000;
 
 const inputEvents = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
@@ -61,11 +62,14 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     deps.locked();
   };
 
-  const arm = () => {
+  /** One timer: to the lock time, or after a failed read within a minute (never later than the lock time). */
+  const arm = (afterFailure = false) => {
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
-    if (!running || lockAtMs === undefined) return;
-    const wait = Math.min(Math.max(lockAtMs - serverNow(), 1_000), activityIntervalMs);
+    if (!running) return;
+    const untilLock = lockAtMs === undefined ? Number.POSITIVE_INFINITY : Math.max(lockAtMs - serverNow(), 1_000);
+    const wait = afterFailure ? Math.min(untilLock, activityIntervalMs) : untilLock;
+    if (wait === Number.POSITIVE_INFINITY) return;
     timer = deps.setTimer(() => void ask(), wait);
   };
 
@@ -77,9 +81,10 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       status = await deps.readStatus();
     } catch (error) {
       // `session-locked` and `unauthenticated` were reported by the client already. Offline or a server error: keep the
-      // page until its own lock time, and ask again.
+      // page until its own lock time, asking again meanwhile, and leave once that time has passed.
       if (error instanceof ApiProblem && error.code === ProblemCodes.sessionLocked) leave();
-      else arm();
+      else if (passed()) leave();
+      else arm(true);
       return;
     }
     offsetMs = Date.parse(status.nowUtc) - deps.now();

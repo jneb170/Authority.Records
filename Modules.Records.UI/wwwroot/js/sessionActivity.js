@@ -32,17 +32,31 @@ function leave() {
     location.assign(`${UnlockPath}?returnUrl=${encodeURIComponent(here)}`);
 }
 
-function arm() {
+// One timer: to the lock time, where the server is asked before the page leaves (activity in another tab may have moved
+// it); after a failed read, within a minute, never later than the lock time. Nothing polls while the user is idle.
+function arm(afterFailure = false) {
     if (_timer !== null) {
         clearTimeout(_timer);
         _timer = null;
     }
-    if (!_running || _lockAtMs === null) {
+    if (!_running) {
         return;
     }
-    // Never more than a minute: a moved setting or another tab's activity is picked up by the next read.
-    const wait = Math.min(Math.max(_lockAtMs - serverNow(), 1_000), ActivityIntervalMs);
+    const untilLock = _lockAtMs === null ? Infinity : Math.max(_lockAtMs - serverNow(), 1_000);
+    const wait = afterFailure ? Math.min(untilLock, ActivityIntervalMs) : untilLock;
+    if (wait === Infinity) {
+        return;
+    }
     _timer = setTimeout(() => void refresh(), wait);
+}
+
+/** A read that failed: leave once the lock time has passed, otherwise ask again soon. */
+function failed() {
+    if (_lockAtMs !== null && serverNow() >= _lockAtMs) {
+        leave();
+    } else {
+        arm(true);
+    }
 }
 
 function apply(status) {
@@ -64,7 +78,7 @@ async function refresh() {
     try {
         response = await fetch(`${AuthApi}/session`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     } catch {
-        arm(); // offline: keep the page until its own lock time, and ask again
+        failed(); // offline: keep the page until its own lock time, asking again meanwhile
         return;
     }
     await follow(response);
@@ -88,7 +102,7 @@ async function follow(response) {
         }
         return false;
     }
-    arm();
+    failed();
     return false;
 }
 
