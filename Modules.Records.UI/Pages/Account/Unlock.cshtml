@@ -1,0 +1,89 @@
+@page "/account/unlock"
+@model Modules.Records.UI.Pages.Account.UnlockModel
+@{
+    Layout = null;
+    var title = Model.Locked ? "Session locked" : "Confirm it's you";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@title — Authority Records</title>
+    <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body class="ar-auth-body">
+    <main class="ar-auth-shell">
+        <section class="ar-auth-card-panel">
+            <div class="ar-auth-card">
+                <div class="ar-auth-card-header">
+                    <i class="bi bi-lock fs-1 text-secondary" aria-hidden="true"></i>
+                    <h1 class="ar-auth-card-title">@title</h1>
+                    @if (!Model.CanUnlock)
+                    {
+                        <p class="ar-auth-card-text">
+                            @(Model.Demo
+                                ? "The demo has been switched off, so this session cannot continue. Sign in again."
+                                : "You have been away too long to unlock with a password alone, and this account has no authenticator. Sign out and sign in again.")
+                        </p>
+                    }
+                    else if (Model.Demo)
+                    {
+                        <p class="ar-auth-card-text">Your demo session locked after a period without activity. Choose Continue to carry on.</p>
+                    }
+                    else if (Model.Locked && Model.NeedsCode)
+                    {
+                        <p class="ar-auth-card-text">Your session locked after a period without activity. You have been away 30 minutes or more, so enter your password and the code from your authenticator app, or a recovery code.</p>
+                    }
+                    else if (Model.Locked)
+                    {
+                        <p class="ar-auth-card-text">Your session locked after a period without activity. Enter your password to carry on.</p>
+                    }
+                    else
+                    {
+                        <p class="ar-auth-card-text">Enter your password to confirm it's you.</p>
+                    }
+                    @if (!string.IsNullOrEmpty(Model.SignedInAs))
+                    {
+                        <p class="ar-auth-card-text small mb-0">Signed in as <strong>@Model.SignedInAs</strong></p>
+                    }
+                </div>
+
+                @if (Model.CanUnlock)
+                {
+                    <form method="post" class="ar-auth-form" asp-route-returnUrl="@Model.ReturnUrl">
+                        <div asp-validation-summary="ModelOnly" class="ar-auth-validation" role="alert"></div>
+                        @if (Model.Demo)
+                        {
+                            <button type="submit" class="btn btn-primary btn-lg w-100" autofocus>Continue</button>
+                        }
+                        else
+                        {
+                            <div class="mb-3">
+                                <label asp-for="Input.Password" class="form-label">Password</label>
+                                <input asp-for="Input.Password" class="form-control form-control-lg" autocomplete="current-password" autofocus />
+                                <span asp-validation-for="Input.Password" class="text-danger small"></span>
+                            </div>
+                            @if (Model.NeedsCode)
+                            {
+                                <div class="mb-3">
+                                    <label asp-for="Input.Code" class="form-label">Authenticator or recovery code</label>
+                                    <input asp-for="Input.Code" class="form-control form-control-lg" autocomplete="one-time-code" maxlength="32" />
+                                    <span asp-validation-for="Input.Code" class="text-danger small"></span>
+                                </div>
+                            }
+                            <button type="submit" class="btn btn-primary btn-lg w-100">@(Model.Locked ? "Unlock" : "Confirm")</button>
+                        }
+                    </form>
+                }
+
+                <form method="post" asp-page-handler="SignOut" class="text-center mt-3">
+                    <button type="submit" class="btn btn-link small">@(Model.CanUnlock ? "Sign in as someone else" : "Sign out and sign in again")</button>
+                </form>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

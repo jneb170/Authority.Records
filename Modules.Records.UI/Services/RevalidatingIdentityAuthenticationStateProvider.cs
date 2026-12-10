@@ -16,6 +16,12 @@ namespace Modules.Records.UI.Services;
 /// security stamp is unchanged, the user can still sign in (i.e. is active), and the server still holds the session open
 /// (roadmap 1.5, D1: not signed out, revoked, replaced or past its absolute limit). On failure the circuit becomes
 /// anonymous and <c>AuthorizeRouteView</c> sends the user to login.
+/// <para>
+/// SC-10 (roadmap 1.5 PR 3a, D7): a session without activity for <see cref="IdleConnectionLimit"/> is treated as signed out
+/// here too, so a circuit left open on a locked session does not outlive the hour; the session itself stays locked, not
+/// ended, and a page load goes to the unlock page. A locked session younger than that keeps its circuit, which gets nothing:
+/// the gate refuses its requests and calls (and the classic page has left for <c>/account/unlock</c> at the lock).
+/// </para>
 /// </remarks>
 public sealed class RevalidatingIdentityAuthenticationStateProvider(
     ILoggerFactory loggerFactory,
@@ -24,6 +30,9 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
     : RevalidatingServerAuthenticationStateProvider(loggerFactory)
 {
     protected override TimeSpan RevalidationInterval => ActiveUserSecurityStampValidator.ValidationInterval;
+
+    /// <summary>CJIS SC-10: a network connection is closed after at most an hour of inactivity (D7).</summary>
+    public static readonly TimeSpan IdleConnectionLimit = TimeSpan.FromMinutes(60);
 
     protected override async Task<bool> ValidateAuthenticationStateAsync(
         AuthenticationState authenticationState, CancellationToken cancellationToken)
@@ -39,9 +48,23 @@ public sealed class RevalidatingIdentityAuthenticationStateProvider(
         // A circuit's user came through SessionStateMiddleware, which refuses a cookie with no session id, so a user with
         // none is not a browser's session: it is work the host runs as a user (the demo seeder sets one on its scope, and
         // this provider re-checks it every minute too). Its stamp is checked as before; it has no session to check.
-        if (authenticationState.User.FindFirst(AuditClaims.SessionId) is not null
-            && !await sessions.IsOpenAsync(authenticationState.User, "CircuitRevalidation", cancellationToken))
-            return false;
+        if (authenticationState.User.FindFirst(AuditClaims.SessionId) is { } sid)
+        {
+            var check = await sessions.CheckAsync(authenticationState.User, "CircuitRevalidation", cancellationToken);
+            if (check.Status is not (SessionStatus.Open or SessionStatus.Locked))
+                return false;
+
+            // An open session is inside its idle limit (30 minutes at most), so only a locked one can have been idle for the
+            // hour; its last activity is read uncached, so activity another process recorded counts (D7).
+            if (check.Status == SessionStatus.Locked)
+            {
+                var store = scope.ServiceProvider.GetRequiredService<ISessionStore>();
+                var time = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+                if (await store.ReadAsync(sid.Value, cancellationToken) is not { Ended: false } session
+                    || time.GetUtcNow().UtcDateTime - session.LastActivityUtc >= IdleConnectionLimit)
+                    return false;
+            }
+        }
 
         var signInManager = scope.ServiceProvider.GetRequiredService<SignInManager<ApplicationUser>>();
         var user = await signInManager.ValidateSecurityStampAsync(authenticationState.User);

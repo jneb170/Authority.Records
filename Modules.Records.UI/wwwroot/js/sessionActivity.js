@@ -1,0 +1,202 @@
+// The classic pages' part of the idle lock (roadmap 1.5 PR 3a, D4, D5; the owner's ruling on #655): their final behaviour.
+// The user's input (a key, a pointer pressed or moved, the wheel, a touch) is reported to the server at most once a minute,
+// so typing a narrative keeps the session unlocked; and the page leaves for /account/unlock once the session has locked,
+// its unsaved work lost. A file, not an inline script: the CSP forbids those.
+//
+// The server decides the lock; the page only follows. It times the lock from the server's clock (its offset to nowUtc
+// from GET /api/v1/auth/session), never the workstation's, and decides again whenever it is shown (visibilitychange,
+// pageshow, focus): a hidden tab's timers slow, a sleeping laptop's stop, and a page restored from the back-forward cache
+// runs none, while the circuit's own timer (SessionLockHandler.razor) cannot reach a browser that slept. First from what it
+// holds (leaving at once when the lock time has passed), then by asking the server.
+
+const ActivityIntervalMs = 60_000;
+const AuthApi = '/api/v1/auth';
+const UnlockPath = '/account/unlock';
+
+let _running = false;
+let _listeners = [];
+let _lastReportedAt = 0;
+let _reporting = false;
+let _offsetMs = 0;       // server time minus this browser's
+let _lockAtMs = null;    // the lock time, in server milliseconds
+let _timer = null;
+let _antiforgery = null; // { headerName, requestToken }
+
+function serverNow() {
+    return Date.now() + _offsetMs;
+}
+
+function leave() {
+    stop();
+    const here = location.pathname + location.search + location.hash;
+    location.assign(`${UnlockPath}?returnUrl=${encodeURIComponent(here)}`);
+}
+
+function arm() {
+    if (_timer !== null) {
+        clearTimeout(_timer);
+        _timer = null;
+    }
+    if (!_running || _lockAtMs === null) {
+        return;
+    }
+    // Never more than a minute: a moved setting or another tab's activity is picked up by the next read.
+    const wait = Math.min(Math.max(_lockAtMs - serverNow(), 1_000), ActivityIntervalMs);
+    _timer = setTimeout(() => void refresh(), wait);
+}
+
+function apply(status) {
+    _offsetMs = Date.parse(status.nowUtc) - Date.now();
+    _lockAtMs = Date.parse(status.lockAtUtc);
+    if (status.state === 'locked') {
+        leave();
+        return;
+    }
+    arm();
+}
+
+/** Reads the session's status; a locked session leaves, a signed-out one reloads (the server sends it to sign in). */
+async function refresh() {
+    if (!_running) {
+        return;
+    }
+    let response;
+    try {
+        response = await fetch(`${AuthApi}/session`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    } catch {
+        arm(); // offline: keep the page until its own lock time, and ask again
+        return;
+    }
+    await follow(response);
+}
+
+/** What any answer of the API means for the page: session-locked leaves, unauthenticated reloads. */
+async function follow(response) {
+    if (response.ok) {
+        if (response.status === 200) {
+            apply(await response.json());
+        }
+        return true;
+    }
+    if (response.status === 401) {
+        const problem = await response.json().catch(() => null);
+        if (problem?.code === 'session-locked') {
+            leave();
+        } else {
+            stop();
+            location.reload();
+        }
+        return false;
+    }
+    arm();
+    return false;
+}
+
+async function antiforgery(fresh) {
+    if (_antiforgery === null || fresh) {
+        const response = await fetch(`${AuthApi}/antiforgery`, { credentials: 'same-origin' });
+        if (!response.ok) {
+            throw new Error('antiforgery');
+        }
+        _antiforgery = await response.json();
+    }
+    return _antiforgery;
+}
+
+async function postActivity(fresh) {
+    const token = await antiforgery(fresh);
+    return fetch(`${AuthApi}/session/activity`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { [token.headerName]: token.requestToken },
+    });
+}
+
+async function report() {
+    _reporting = true;
+    try {
+        let response = await postActivity(false);
+        if (response.status === 400) {
+            // An antiforgery token from before a sign-in in another tab: once more with a new one.
+            response = await postActivity(true);
+        }
+        if (await follow(response) && response.status === 204) {
+            // Recorded: the lock moved. Ask for the new time rather than guess it.
+            await refresh();
+        }
+    } catch {
+        // Offline or refused: the next input tries again.
+        _lastReportedAt = 0;
+    } finally {
+        _reporting = false;
+    }
+}
+
+function onInput() {
+    if (!_running || _reporting) {
+        return;
+    }
+    // The lock time has passed: input cannot unlock, so the page leaves rather than report it.
+    if (_lockAtMs !== null && serverNow() >= _lockAtMs) {
+        void refresh();
+        return;
+    }
+    const now = Date.now();
+    if (now - _lastReportedAt < ActivityIntervalMs) {
+        return;
+    }
+    _lastReportedAt = now;
+    void report();
+}
+
+function onShown() {
+    if (!_running || document.visibilityState === 'hidden') {
+        return;
+    }
+    if (_lockAtMs !== null && serverNow() >= _lockAtMs) {
+        leave();
+        return;
+    }
+    void refresh();
+}
+
+function listen(target, eventName, handler, options) {
+    target.addEventListener(eventName, handler, options);
+    _listeners.push(() => target.removeEventListener(eventName, handler, options));
+}
+
+// Outside start and stop, so it outlives leave(): a page the browser restores from its back-forward cache (Back from the
+// unlock page) starts over, and leaves again at once if its session is still locked.
+let _started = false;
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted && _started) {
+        start();
+    }
+});
+
+/** Starts the page's part of the lock. Safe to call again: it starts over. */
+export function start() {
+    _started = true;
+    stop();
+    _running = true;
+    _lastReportedAt = 0;
+    for (const eventName of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']) {
+        listen(document, eventName, onInput, { capture: true, passive: true });
+    }
+    listen(document, 'visibilitychange', onShown, true);
+    listen(window, 'pageshow', onShown, false);
+    listen(window, 'focus', onShown, false);
+    void refresh();
+}
+
+export function stop() {
+    _running = false;
+    for (const unregister of _listeners) {
+        unregister();
+    }
+    _listeners = [];
+    if (_timer !== null) {
+        clearTimeout(_timer);
+        _timer = null;
+    }
+}

@@ -192,6 +192,10 @@ builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(Security
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
+// Roadmap 1.5 PR 3a: a clock end-to-end tests can move forward, in a Development host only (scripts/run-local-demo.sh
+// --test-clock); every other host keeps the system's.
+builder.Services.AddTestClock(builder.Environment);
+
 var app = builder.Build();
 
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
@@ -245,6 +249,7 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapTestClock(app.Environment);
 app.MapWebApp();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
