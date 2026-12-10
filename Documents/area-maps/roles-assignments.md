@@ -71,7 +71,7 @@ Under `Modules.Records.UI/`:
 |---|---|---|---|
 | `Services/UserManagementService.cs` | 130-623 | `RoleGrantRefusalAsync` (130), `AccountTakeoverRefusalAsync` (206), `AuditRestrictedAccessGivenAsync` (263), `CreateAsync` (330), `UpdateAsync` (384), `DeleteAsync` (583) | **The user-admin path** (`IUserManagementService.cs`): Identity writes under the rule. |
 | `Pages/Admin/Users.razor` | 345-393 | `ToggleRole` (345), `SaveUserAsync` (347) | `/admin/users`. |
-| `Api/AuthApiEndpoints.cs` | 211-290 | `SwitchAgencyAsync` (211), `DescribeAsync` (245), `Describe` (261) | `GET /api/v1/auth/me`: role names (claims) and the active agency's permissions; `PUT /api/v1/auth/active-agency` (classic B0). |
+| `Api/AuthApiEndpoints.cs` | 310-389 | `SwitchAgencyAsync` (310), `DescribeAsync` (341), `Describe` (357) | `GET /api/v1/auth/me`: role names (claims) and the active agency's permissions; `PUT /api/v1/auth/active-agency` (classic B0). |
 | `Pages/Admin/Roles.razor`, `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | `/admin/roles`; the caller on pages; page policies. |
 
 ## Entry points
