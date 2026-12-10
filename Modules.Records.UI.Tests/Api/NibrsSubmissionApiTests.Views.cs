@@ -160,6 +160,59 @@ public sealed partial class NibrsSubmissionApiTests
     }
 
     [Fact]
+    public async Task ARestrictedArrest_WithholdsItsResultsNotTheRow_AndASubmissionSentSinceAnswersForTheReport()
+    {
+        using var agency = await AgencyAsync();
+        var withArrest = await RobberyAsync(agency, $"Robbery with a restricted arrest {Guid.NewGuid():N}");
+        var arrest = await CreateArrestAsync(agency.Writer, incidentId: withArrest);
+        await JsonAsync(await agency.Writer.PostAsync($"/api/v1/arrests/{arrest}/open"));
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Writer.PostAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
+        await host.SendAsAsync(agency.WriterAccount, new UpdateArrestNibrsCommand(arrest, new NibrsArresteeDetails
+        {
+            TypeOfArrest = "O", ArrestOffenseCode = "120", ArmedWith = [new NibrsWeapon("01")], Age = "36", Sex = "M", Race = "W",
+        }));
+        var plain = await RobberyAsync(agency, $"Robbery without one {Guid.NewGuid():N}");
+        var id = await SentAsync(agency);
+        var items = await ItemsAsync(agency.Writer, id);
+        int LineOf(Guid source) => items.Single(i => SourceOf(i) == source).GetProperty("firstLine").GetInt32();
+        string NumberOf(Guid source) => items.Single(i => SourceOf(i) == source).GetProperty("reportNumber").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(agency.Clerk, id, File(
+            Error("652", NumberOf(withArrest), LineOf(withArrest), level: "6"), Error("404", NumberOf(plain), LineOf(plain)), Ending()))).StatusCode);
+
+        // Paged in the order given, a page past the last answering the last.
+        var first = await JsonAsync(await agency.Writer.GetAsync($"{Queue}?kind=Rejected&pageSize=1"));
+        var past = await JsonAsync(await agency.Writer.GetAsync($"{Queue}?kind=Rejected&pageSize=1&page=9"));
+        Assert.Equal((2, 1, 2), (first.GetProperty("totalCount").GetInt32(), first.GetProperty("items").GetArrayLength(), past.GetProperty("pageNumber").GetInt32()));
+        Assert.Equal(2, new[] { first, past }.Select(p => SourceOf(Assert.Single(p.GetProperty("items").EnumerateArray()))).Distinct().Count());
+
+        // The arrest restricted (sensitive), out of reach of a reader who reads arrests: the report is still rejected and
+        // unchanged (it is built as the agency's), its arrestee's result one neutral line, on the queue and the view alike.
+        await host.RestrictRecordAsync(arrest, RestrictableRecordTypes.Arrest, agency.Id, RecordRestrictions.Sensitive, removeGrants: true);
+        await host.SetAgencyRolePermissionsAsync(agency.Id, RoleNames.Dispatcher,
+            [Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.PropertyRead]);
+        using (var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id)))
+        {
+            var shown = (await QueueAsync(reader, "Rejected")).ToDictionary(SourceOf, r => r.GetProperty("item"));
+            Assert.Equal(new HashSet<Guid> { withArrest, plain }, shown.Keys.ToHashSet());
+            Assert.Empty(shown[withArrest].GetProperty("results").EnumerateArray());
+            Assert.Equal([NibrsResultDetail.ArresteeWithheld], shown[withArrest].GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
+            Assert.Equal(("404", "1"), Result(shown[plain]));
+            var view = await LastSubmissionAsync(reader, withArrest);
+            Assert.Equal([NibrsResultDetail.ArresteeWithheld], view.GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
+        }
+
+        // Both added to the next preparation of the month and sent: the state's answer is awaited again, so neither is rejected
+        // now, and each record's last submission is the new one.
+        var again = await AskAsync(agency.Clerk, new { year = 2026, month = 11, includeRejectedFrom = id });
+        await host.PrepareNibrsSubmissionsAsync();
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{again}/sent", new { sentOn = await TodayAsync(agency) })).StatusCode);
+        Assert.Empty(await QueueAsync(agency.Writer, "Rejected"));
+        Assert.Equal(new HashSet<Guid> { withArrest, plain }, (await QueueAsync(agency.Writer, "AwaitingResponse")).Select(SourceOf).ToHashSet());
+        var last = await LastSubmissionAsync(agency.Writer, plain);
+        Assert.Equal((again, 2, "Pending"), (last.GetProperty("submissionId").GetGuid(), last.GetProperty("sequence").GetInt32(), last.GetProperty("outcome").GetString()));
+    }
+
+    [Fact]
     public async Task TheQueuesSubmissionKinds_NeedAKind_AndNibrsReport()
     {
         using var agency = await AgencyAsync();

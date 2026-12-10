@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Paging;
@@ -83,7 +84,7 @@ public sealed class GetNibrsSubmittedQueueValidator : AbstractValidator<GetNibrs
     }
 }
 
-public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITenantProvider tenant, ILogger<GetNibrsSubmittedQueueHandler> logger)
     : IRequestHandler<GetNibrsSubmittedQueueQuery, PagedResult<NibrsSubmittedQueueItemDto>>
 {
     public async Task<PagedResult<NibrsSubmittedQueueItemDto>> Handle(GetNibrsSubmittedQueueQuery request, CancellationToken cancellationToken)
@@ -144,8 +145,11 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
     /// The rejected items that are their report's latest at the state (a later submission that carried the report answers for
     /// it now), newest outcome first. For <see cref="NibrsSubmittedQueueKind.Rejected"/>, only those whose report is still the
     /// one sent (D3, <see cref="NibrsEarlierItem.RejectedUnchanged"/>), which takes the report as it stands: each is built as
-    /// the agency's, as the preparation builds it, and compared there, nothing of it returned. Read whole and paged here: the
-    /// rejections not yet corrected or superseded are few, and each is built once per page read.
+    /// the agency's, in system mode and pinned to the agency, as the preparation builds it (D18), so what this reader may not
+    /// see changes nothing about which rows there are, and compared there, nothing of it returned. A report that cannot be built
+    /// is kept, logged: whether it changed is not known, and the preparation still has it to send. Read whole and paged here,
+    /// each built once per page read: the rejections not yet corrected or superseded are usually few, but a file rejected
+    /// whole makes them as many as it held (the owner's question on #667; revisited with the volume work, as #644 Q6).
     /// </summary>
     private async Task<(List<QueueRow> Rows, int Total, int Page)> RejectedAsync(
         IQueryable<NibrsSubmissionItem> items, NibrsSubmittedQueueKind kind, Guid jurisdictionId, Guid agencyId,
@@ -181,21 +185,34 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
 
         if (kind == NibrsSubmittedQueueKind.Rejected && rows.Count > 0)
         {
-            var settings = await AgencyNibrsSettings.GetAsync(db, agencyId, cancellationToken);
-            var sourceIds = rows.Select(r => r.Row.SourceId!.Value).ToList();
-            var states = (await db.NibrsReportStates.AsNoTracking()
-                    .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && sourceIds.Contains(s.SourceId))
-                    .ToListAsync(cancellationToken))
-                .ToDictionary(s => (s.SourceKind, s.SourceId));
             var unchanged = new List<QueueRow>();
-            foreach (var row in rows)
+            // The agency's report, whatever this reader may see: every read pinned to the agency (D18).
+            using (SystemAccess.Begin())
             {
-                var source = (row.Row.SourceKind!.Value, row.Row.SourceId!.Value);
-                var current = await NibrsReportSources.CurrentAsync(db, jurisdictionId, agencyId, source.Item1, source.Item2, settings, cancellationToken);
-                if (NibrsDueReports.ActionNow(states.GetValueOrDefault(source), current) is { } action
-                    && latest[source].RejectedUnchanged(action, current.Fingerprint))
+                var settings = await AgencyNibrsSettings.GetAsync(db, agencyId, cancellationToken);
+                var sourceIds = rows.Select(r => r.Row.SourceId!.Value).ToList();
+                var states = (await db.NibrsReportStates.AsNoTracking()
+                        .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && sourceIds.Contains(s.SourceId))
+                        .ToListAsync(cancellationToken))
+                    .ToDictionary(s => (s.SourceKind, s.SourceId));
+                foreach (var row in rows)
                 {
-                    unchanged.Add(row);
+                    var source = (row.Row.SourceKind!.Value, row.Row.SourceId!.Value);
+                    try
+                    {
+                        var current = await NibrsReportSources.CurrentAsync(db, jurisdictionId, agencyId, source.Item1, source.Item2, settings, cancellationToken);
+                        if (NibrsDueReports.ActionNow(states.GetValueOrDefault(source), current) is { } action
+                            && latest[source].RejectedUnchanged(action, current.Fingerprint))
+                        {
+                            unchanged.Add(row);
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(ex, "NIBRS work queue: the report of {SourceKind} {SourceId} could not be built; it is listed as rejected.",
+                            source.Item1, source.Item2);
+                        unchanged.Add(row);
+                    }
                 }
             }
             rows = unchanged;

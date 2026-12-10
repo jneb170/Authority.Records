@@ -50,7 +50,10 @@ namespace Modules.Records.UI.Demo;
 /// seed is done an administrator's later removal is kept, as <see cref="DemoRelease"/> keeps theirs), and the submission
 /// only while the agency has none, so a visitor's submissions are
 /// kept until the nightly reset. The submission is left out, logged, when its reports no longer fit the story (a visitor's
-/// edit or deletion, a report the check now holds, the narcotics report's state no longer accepted).
+/// edit or deletion, a report the check now holds, the narcotics report's state no longer accepted). A database seeded
+/// before this step is one: its arrests' and citations' arrestee fields were filled already, so <see cref="DemoNibrs"/> does
+/// not give the narcotics arrest its DE 45 and the check holds the report (601) until the nightly reset reseeds it; the
+/// start month and the grant are set all the same.
 /// </para>
 /// </summary>
 internal static class DemoNibrsSubmissions
@@ -68,8 +71,8 @@ internal static class DemoNibrsSubmissions
     internal const string WarningMessage = "DRUG EQUIPMENT VIOLATIONS, PROPERTY";
 
     /// <summary>Days before the seeding day: prepared, downloaded and sent; answered the next day.</summary>
-    internal const int SentDaysAgo = 13;
-    internal const int AnsweredDaysAgo = 12;
+    internal const int AnsweredDaysAgo = DemoNibrsReports.NarcoticsAcceptedDaysAgo;
+    internal const int SentDaysAgo = AnsweredDaysAgo + 1;
 
     internal static readonly string[] SupervisorGains = [Permissions.NibrsSubmit];
 

@@ -454,17 +454,19 @@ public static class NibrsSubmissionPreparation
             candidate.Contributing = built.Contributing;
             var report = built.Current.Report;
 
+            // What the next file does with the report now (the one rule the work queue's Rejected kind asks too).
+            var action = NibrsDueReports.ActionNow(candidate.State, built.Current);
             if (!candidate.HeldByState)
             {
                 // Never accepted, or deleted at the state: a first report, dated in D3's range.
-                if (report is null || DateOf(report) is not { } date
+                if (action is null || report is null || DateOf(report) is not { } date
                     || !(report.ReportType == NibrsReportType.GroupAIncident ? window.TakesNewGroupA(date) : window.TakesNewGroupB(date)))
                 {
                     candidate.Skipped = true;
                     return;
                 }
 
-                candidate.Action = NibrsSubmissionAction.Report;
+                candidate.Action = action.Value;
                 var included = _include.Contains((candidate.Kind, candidate.Id));
                 if (candidate.State is { Status: NibrsReportStatus.Deleted } && !included && !HalfOfAReplacement(candidate))
                 {
@@ -477,15 +479,14 @@ public static class NibrsSubmissionPreparation
             else
             {
                 var state = candidate.State!;
-                var (status, _) = state.Evaluate(built.Current);
-                if (status is not (NibrsReportStatus.ChangedSinceAcceptance or NibrsReportStatus.DeletionNeeded))
+                if (action is not { } changed)
                 {
                     // The stored status was out of date (older than D19's window): nothing to send.
                     candidate.Skipped = true;
                     return;
                 }
 
-                candidate.Action = status == NibrsReportStatus.ChangedSinceAcceptance ? NibrsSubmissionAction.Replace : NibrsSubmissionAction.Delete;
+                candidate.Action = changed;
                 var (accepted, unreadable) = AcceptedOf(state);
                 candidate.Accepted = accepted;
                 if (unreadable is not null)

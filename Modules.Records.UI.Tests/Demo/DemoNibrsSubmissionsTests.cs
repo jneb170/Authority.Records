@@ -19,8 +19,8 @@ namespace Modules.Records.UI.Tests.Demo;
 /// The demo's NIBRS submissions (roadmap 1.15 PR 6b, <see cref="DemoNibrsSubmissions"/>) through the real host: a fresh
 /// database gets its first NIBRS month, the Supervisor's <c>nibrs.submit</c> and one closed submission whose state answer
 /// accepted the narcotics report with warning 1318 and rejected the open-container citation with error 720, as the views and
-/// the work queue show it; a later start changes nothing; a database seeded before the step gets it all on its next start;
-/// and a visitor's preparations count against the demo's create quota. Its own seeded host, as the test removes the seed.
+/// the work queue show it; a later start changes nothing; the seed removed is put back on the next start; and a visitor's
+/// preparations count against the demo's create quota. Its own seeded host, as the test removes the seed.
 /// </summary>
 public sealed class DemoNibrsSubmissionsTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
 {
@@ -49,7 +49,9 @@ public sealed class DemoNibrsSubmissionsTests(DemoDatasetSeedTests.SeededHost ho
         Assert.Equal(seeded, await AssertSeededAsync(clerk, agencyId));
         Assert.Equal(start, await StartMonthAsync(agencyId));
 
-        // A database seeded before the step (a manual deploy does not reset the demo) gets it all on its next start.
+        // Its submission, setting and grant removed (as on a database seeded before the step, whose records otherwise fit the
+        // story: one seeded before DemoNibrs filled the arrest's DE 45 keeps the narcotics report held, and gets the submission
+        // at the nightly reset), the next start puts them all back.
         await InScopeAsync(async db =>
         {
             await db.NibrsSubmissionResults.IgnoreQueryFilters().ExecuteDeleteAsync();

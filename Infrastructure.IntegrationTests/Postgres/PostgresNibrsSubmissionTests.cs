@@ -118,7 +118,8 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
         // submission and paged, the rejected one found the latest at the state and built live to see it unchanged.
         await using (var db = Database.CreateAppContext())
         {
-            var queue = new GetNibrsSubmittedQueueHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId));
+            var queue = new GetNibrsSubmittedQueueHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<GetNibrsSubmittedQueueHandler>.Instance);
             var awaiting = await queue.Handle(new GetNibrsSubmittedQueueQuery(NibrsSubmittedQueueKind.AwaitingResponse), CancellationToken.None);
             Assert.Equal([accepted], awaiting.Items.Select(i => i.Item.SourceId!.Value));
             var rejected = await queue.Handle(new GetNibrsSubmittedQueueQuery(NibrsSubmittedQueueKind.Rejected), CancellationToken.None);
