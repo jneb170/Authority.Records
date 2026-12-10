@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
+using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Services;
 
@@ -56,12 +58,22 @@ public sealed class BlazorTenantProvider : ITenantProvider
         return GetRequiredGuidClaim(GetUser(), "jurisdiction");
     }
 
+    /// <summary>
+    /// The agency the session works in (classic B0, D19): the classic header's, once its context has loaded; before that, a
+    /// request's (a page's prerender, a PDF page, a mugshot) is the answer <c>SessionStateMiddleware</c> put on it (D4), and
+    /// a circuit's is none until its layout loads the context, which every page waits for. Only work the host runs as a user,
+    /// whose principal names no session (the demo seeder), takes the account's own agency from its claims.
+    /// </summary>
     public Guid GetAgencyId()
     {
         if (_activeAgencyContext.HasLoaded)
             return _activeAgencyContext.ActiveAgencyId;
 
-        return GetRequiredGuidClaim(GetUser(), "agency");
+        if (_httpContextAccessor.HttpContext is { } http)
+            return http.Features.Get<ActiveAgencyFeature>()?.AgencyId ?? Guid.Empty;
+
+        var user = GetUser();
+        return user.HasClaim(c => c.Type == AuditClaims.SessionId) ? Guid.Empty : GetRequiredGuidClaim(user, "agency");
     }
 
     public Guid GetUserId() => GetRequiredGuidClaim(GetUser(), ClaimTypes.NameIdentifier);

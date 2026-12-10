@@ -1,11 +1,13 @@
 # Classic B0: the active agency through the API and the React app
 
-**Status:** specification, 9 December 2026, written at `25a55c5`. Not built.
+**Status:** specification, 9 December 2026, written at `25a55c5`. B0a built: the server and the client header in #652
+(B0a1), the classic header (D19) in #660 (B0a2). B0b (the React selector) not built.
 **Plan row:** `Documents/classic-retirement-plan.md`, "Proposed PR sequence", B0; its Attack notes, finding 1.
 **Owner ruling:** B0 is built before any record page is removed; it blocks classic A1 and A2
 (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
-**Packets:** [classic-B0a](../build-packets/classic-B0a.md) (server), [classic-B0b](../build-packets/classic-B0b.md)
+**Packets:** classic-B0a (server; built, deleted with B0a2), [classic-B0b](../build-packets/classic-B0b.md)
 (React shell).
+**Owner rulings since the specification:** `Documents/rulings/classic-retirement.md`.
 
 ## The problem
 

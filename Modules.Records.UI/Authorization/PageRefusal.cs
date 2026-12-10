@@ -91,7 +91,7 @@ public sealed record PageRefusal(PageRefusalKind Kind, ModuleInfo? Module = null
 /// <summary>
 /// Decides a <see cref="PageRefusal"/> for the signed-in user in their active agency, with the same answers the page
 /// policies get (<see cref="ICurrentUserContext.HasPermission"/>, <see cref="IAgencyModules"/>). Scoped: in a circuit
-/// it sees the circuit's active agency; on a plain HTTP request, the user's primary agency, as the page policy does.
+/// it sees the circuit's active agency; on a plain HTTP request, the agency resolved for it, as the page policy does.
 /// </summary>
 public sealed class PageRefusalExplainer(
     ICurrentUserContext currentUser,
@@ -143,7 +143,7 @@ public sealed class PageRefusalExplainer(
         }
         catch (InvalidOperationException)
         {
-            // A plain HTTP request has no authentication state for the circuit yet: the primary agency applies.
+            // No authentication state for a circuit yet: the tenant provider's answer applies.
         }
     }
 
