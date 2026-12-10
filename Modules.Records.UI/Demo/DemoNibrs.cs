@@ -128,6 +128,68 @@ internal static class DemoNibrs
                 db.ChangeTracker.Clear();
             }
         }
+
+        // The citations' too (roadmap 1.15 PR 6b), so their Group B Arrest Reports are complete and can be sent: the demo's
+        // first submission carries the open-container citation (DemoNibrsSubmissions).
+        var citationIds = await db.Citations
+            .Where(c => c.JurisdictionId == jurisdictionId && c.CreatedBy == userId && !c.IsDeleted
+                        && c.Status != RecordStatus.Voided && c.Status != RecordStatus.Archived)
+            .Select(c => c.Id)
+            .ToListAsync();
+        foreach (var citationId in citationIds)
+        {
+            try
+            {
+                await ApplyCitationArresteeAsync(db, citationId, userId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the NIBRS arrestee fields to citation {CitationId}.", citationId);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The arrest offense (DE 45) the officer chose where the arrest's charges suggest more than one: the most serious, as
+    /// DE 45 asks. By the incident the arrest is linked to. The robbery's arrest is left without one, so the check has an
+    /// error 601 to list.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ChosenArrestOffenses = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // Marijuana and the pipe: the drug violation (35A) over the equipment (35B).
+        ["26-004102"] = "35A",
+    };
+
+    /// <summary>
+    /// A citation's NIBRS arrestee fields, as <see cref="ApplyArresteeAsync"/> fills an arrest's: its suggestions, unarmed
+    /// (DE 46 = 01) and a resident (DE 51 = R). A citation whose DE 46, 51 or 52 is already set is the visitor's and is left
+    /// alone, as is one being edited.
+    /// </summary>
+    private static async Task ApplyCitationArresteeAsync(AppDbContext db, Guid citationId, Guid userId)
+    {
+        var citation = await db.Citations.FirstAsync(c => c.Id == citationId);
+        var current = citation.NibrsArrestee;
+        if (current.ArmedWith.Count > 0 || current.ResidentStatus is not null || current.JuvenileDisposition is not null || citation.IsLocked)
+            return;
+
+        IModificationContext context = new UserModificationContext(userId, canOverrideLocks: true, canModifyClosedRecords: true);
+        var needsLock = citation.Status != RecordStatus.Draft;
+        if (needsLock)
+            citation.AcquireLock(context, TimeSpan.FromSeconds(ConfigurationKeys.DefaultLockTimeoutSeconds));
+
+        var settings = await AgencyNibrsSettings.GetAsync(db, citation.AgencyId, CancellationToken.None);
+        var source = await NibrsArresteeSources.ForCitationAsync(db, citation, settings, CancellationToken.None);
+        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R" };
+        citation.UpdateNibrsArrestee(NibrsArresteeSources.Fill(entered, source), context);
+
+        if (needsLock)
+            citation.ReleaseLock(context);
+
+        await db.SaveChangesAsync();
     }
 
     private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
@@ -205,6 +267,18 @@ internal static class DemoNibrs
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, CancellationToken.None);
         var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, CancellationToken.None);
         var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R" };
+        if (source.ArrestOffenseCode is null && current.ArrestOffenseCode is null)
+        {
+            var incidentNumbers = await db.IncidentArrestLinks.AsNoTracking()
+                .Where(l => l.ArrestId == arrest.Id)
+                .Join(db.Incidents.AsNoTracking(), l => l.IncidentId, i => i.Id, (_, i) => i.IncidentNum)
+                .ToListAsync();
+            if (incidentNumbers.Select(n => ChosenArrestOffenses.GetValueOrDefault(n)).OfType<string>().FirstOrDefault() is { } chosen
+                && source.ArrestOffenseCandidates.Contains(chosen))
+            {
+                entered = entered with { ArrestOffenseCode = chosen };
+            }
+        }
         arrest.UpdateNibrsArrestee(NibrsArresteeSources.Fill(entered, source), context);
 
         if (needsLock)

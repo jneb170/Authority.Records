@@ -266,10 +266,12 @@ internal static class DemoProperty
                     SerialNumberState = PropertySerialStates.None,
                     Description = "Glass pipe."
                 });
-                // Seized equipment carries a value (error 301), unlike the drugs themselves in a drug case.
+                // Seized equipment carries a value (error 301), unlike the drugs themselves in a drug case: $1, the value NIBRS
+                // takes for one not known (DE 16), which the FBI's data quality check 1318 then flags on the accepted report
+                // (the demo's first submission, DemoNibrsSubmissions).
                 await LinkAsync(incident, item, seized, null, new()
                 {
-                    Value = 10, ValueSourceId = officer, Remarks = "Found with the marijuana. Tagged and submitted to the property room."
+                    Value = 1, ValueSourceId = officer, Remarks = "Found with the marijuana. Value not known. Tagged and submitted to the property room."
                 });
             });
         }

@@ -47,10 +47,14 @@ public sealed class DemoPropertyNibrsTests(DemoDatasetSeedTests.SeededHost host)
                 .Select(f => $"{incident.IncidentNum} {f.GetProperty("errorNumber").GetString()}: {f.GetProperty("message").GetString()}"));
         }
 
-        Assert.True(found.Count == 0, string.Join("\n", found));
+        // One warning, on purpose: the drug case's pipe is seized at $1, the value NIBRS takes when none is known, which the
+        // FBI's data quality check 1318 flags (warnings never hold a report); the demo's first submission carries the state's
+        // own 1318 on it (roadmap 1.15 PR 6b, DemoNibrsSubmissions).
+        var pipe = Assert.Single(found);
+        Assert.StartsWith("26-004102 1318: ", pipe, StringComparison.Ordinal);
 
-        // The burglary passes every rule, not only the property ones. The others keep findings outside this item: the
-        // robbery is left unfinished on purpose, and the drug case's and shoplifting's arrestees miss DE 45 and DE 46 (601).
+        // The burglary passes every rule, not only the property ones. The robbery keeps findings outside this item: it is left
+        // unfinished on purpose, its arrestee without DE 45 (601).
         var burglary = incidents.Single(i => i.IncidentNum == "26-004512").Id;
         Assert.Empty((await JsonAsync(await clerk.GetAsync($"/api/v1/incidents/{burglary}/nibrs"))).GetProperty("findings").EnumerateArray());
 
