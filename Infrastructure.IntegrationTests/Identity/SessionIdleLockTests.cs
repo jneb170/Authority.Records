@@ -55,6 +55,10 @@ public sealed class SessionIdleLockTests : IDisposable
         services.AddSingleton<IAuditWriter>(_audit);
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(_auth));
         services.Replace(ServiceDescriptor.Singleton<ISessionLimits>(_limits));
+        // The real store, which a test can have lock a session just before a re-authentication's update.
+        services.AddSingleton<SessionStore>();
+        services.AddSingleton<RacingStore>();
+        services.Replace(ServiceDescriptor.Singleton<ISessionStore>(sp => sp.GetRequiredService<RacingStore>()));
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
@@ -345,6 +349,41 @@ public sealed class SessionIdleLockTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_locked_while_its_password_was_checked_is_unlocked_and_recorded_as_an_unlock()
+    {
+        await CreateUserAsync("officer@example.com");
+        var principal = await SignInAsync("officer@example.com");
+        var sid = SessionOf(principal);
+        _clock.Now = Start + TimeSpan.FromMinutes(5);
+        _audit.Clear();
+        // Another request marks the lock between this one's decision ("open") and its update.
+        _provider.GetRequiredService<RacingStore>().LockBeforeReauthentication = true;
+
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, null));
+
+        Assert.Null((await RowAsync(sid)).LockedUtc);
+        Assert.Equal([AuthenticationActions.Reauthenticated, AuthenticationActions.SessionUnlocked],
+            _audit.Entries.Select(e => e.ActionType));
+    }
+
+    [Fact]
+    public async Task A_recovery_code_is_given_back_when_the_unlock_cannot_be_recorded()
+    {
+        await CreateUserAsync("officer@example.com");
+        var key = await EnrollAsync("officer@example.com");
+        var code = await RecoveryCodeAsync("officer@example.com");
+        var principal = await SignInAsync("officer@example.com", key);
+        _clock.Now = Start + TimeSpan.FromMinutes(45);
+        Assert.Equal(SessionStatus.Locked, (await CheckAsync(principal)).Status);
+        _audit.Fail = e => e.ActionType == AuthenticationActions.SessionUnlocked ? new InvalidOperationException("database is locked") : null;
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => ReauthenticateAsync(principal, Password, code));
+
+        _audit.Fail = null;
+        Assert.Equal(ReauthenticationOutcome.Unlocked, await ReauthenticateAsync(principal, Password, code));
+    }
+
+    [Fact]
     public async Task In_an_open_session_the_password_re_authenticates_with_its_own_row()
     {
         await CreateUserAsync("officer@example.com");
@@ -601,6 +640,44 @@ public sealed class SessionIdleLockTests : IDisposable
     {
         _provider.Dispose();
         _connection.Dispose();
+    }
+
+    /// <summary>The real store; when told, it marks the session locked just before a re-authentication's update, once.</summary>
+    private sealed class RacingStore(SessionStore inner) : ISessionStore
+    {
+        public bool LockBeforeReauthentication { get; set; }
+
+        public async Task<bool> ReauthenticatedAsync(
+            string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default)
+        {
+            if (LockBeforeReauthentication)
+            {
+                LockBeforeReauthentication = false;
+                Assert.True(await inner.LockAsync(sessionId, DateTime.MaxValue, cancellationToken));
+            }
+            return await inner.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc, onlyUnlocked, cancellationToken);
+        }
+
+        public Task<SessionState?> FindAsync(string sessionId, CancellationToken cancellationToken = default) => inner.FindAsync(sessionId, cancellationToken);
+        public Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default) => inner.ReadAsync(sessionId, cancellationToken);
+        public Task CreateAsync(UserSession session, CancellationToken cancellationToken = default) => inner.CreateAsync(session, cancellationToken);
+        public Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default) => inner.EndAsync(sessionId, reason, cancellationToken);
+        public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
+            inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);
+        public Task<bool> SetActiveAgencyAsync(string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default) =>
+            inner.SetActiveAgencyAsync(sessionId, userId, agencyId, expected, cancellationToken);
+        public Task<bool> ClearActiveAgencyAsync(string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default) =>
+            inner.ClearActiveAgencyAsync(sessionId, userId, stale, cancellationToken);
+        public Task<bool> RecordActivityAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default) =>
+            inner.RecordActivityAsync(sessionId, idleSinceUtc, cancellationToken);
+        public Task<bool> LockAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default) =>
+            inner.LockAsync(sessionId, idleSinceUtc, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.OpenSignedInBeforeAsync(signedInBeforeUtc, max, afterId, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(DateTime idleSinceUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.UnlockedIdleSinceAsync(idleSinceUtc, max, afterId, cancellationToken);
+        public Task<int> DeleteEndedBeforeAsync(DateTime endedBeforeUtc, CancellationToken cancellationToken = default) =>
+            inner.DeleteEndedBeforeAsync(endedBeforeUtc, cancellationToken);
     }
 
     /// <summary>The user a browser's request carries, or none (work no browser sent).</summary>

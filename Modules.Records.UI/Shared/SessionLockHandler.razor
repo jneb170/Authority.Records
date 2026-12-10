@@ -59,17 +59,28 @@
             var user = (await AuthenticationState.GetAuthenticationStateAsync()).User;
             while (!stop.IsCancellationRequested)
             {
-                // The check every request makes (SessionValidator): the lock decided on the row, its row written once.
-                var check = await sessions.CheckAsync(user, "SessionLockHandler", stop);
-                if (check.Status == SessionStatus.Locked)
+                TimeSpan wait;
+                try
                 {
-                    await InvokeAsync(() => Nav.NavigateTo(UnlockAddress(), forceLoad: true));
-                    return;
-                }
-                if (check.Status != SessionStatus.Open || check.LockAtUtc is not { } lockAt)
-                    return; // ended or signed out: the circuit's revalidation sends the page to sign in
+                    // The check every request makes (SessionValidator): the lock decided on the row, its row written once.
+                    var check = await sessions.CheckAsync(user, "SessionLockHandler", stop);
+                    if (check.Status == SessionStatus.Locked)
+                    {
+                        await InvokeAsync(() => Nav.NavigateTo(UnlockAddress(), forceLoad: true));
+                        return;
+                    }
+                    if (check.Status != SessionStatus.Open || check.LockAtUtc is not { } lockAt)
+                        return; // ended or signed out: the circuit's revalidation sends the page to sign in
 
-                var wait = lockAt - time.GetUtcNow().UtcDateTime;
+                    wait = lockAt - time.GetUtcNow().UtcDateTime;
+                }
+                catch (Exception exception) when (exception is not (OperationCanceledException or ObjectDisposedException))
+                {
+                    // A failed read (the accounts database for a moment): the script and the server, which refuses a locked
+                    // session's requests, cover the lock meanwhile, and this tries again rather than stop watching for good.
+                    wait = MaxWait;
+                }
+
                 await Task.Delay(wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait, time, stop);
             }
         }
@@ -77,7 +88,7 @@
         catch (ObjectDisposedException) { }
         catch (Exception)
         {
-            // A failed read leaves the lock to the script and to the server, which refuses a locked session's requests.
+            // Anything else (the circuit's user unreadable, the navigation refused): the script and the server cover the lock.
         }
     }
 

@@ -682,8 +682,8 @@ public sealed class UserSessionTests : IDisposable
             inner.RecordActivityAsync(id, idleSince, cancellationToken);
         public Task<bool> LockAsync(string id, DateTime idleSince, CancellationToken cancellationToken = default) =>
             inner.LockAsync(id, idleSince, cancellationToken);
-        public Task<bool> ReauthenticatedAsync(string id, string user, DateTime? passwordOnlySince, CancellationToken cancellationToken = default) =>
-            inner.ReauthenticatedAsync(id, user, passwordOnlySince, cancellationToken);
+        public Task<bool> ReauthenticatedAsync(string id, string user, DateTime? passwordOnlySince, bool onlyUnlocked = false, CancellationToken cancellationToken = default) =>
+            inner.ReauthenticatedAsync(id, user, passwordOnlySince, onlyUnlocked, cancellationToken);
         public Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(DateTime idleSince, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
             inner.UnlockedIdleSinceAsync(idleSince, max, afterId, cancellationToken);
     }
@@ -874,8 +874,8 @@ public sealed class UserSessionTests : IDisposable
             inner.LockAsync(sessionId, idleSinceUtc, cancellationToken);
 
         public Task<bool> ReauthenticatedAsync(
-            string sessionId, string userId, DateTime? passwordOnlySinceUtc, CancellationToken cancellationToken = default) =>
-            inner.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc, cancellationToken);
+            string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default) =>
+            inner.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc, onlyUnlocked, cancellationToken);
 
         public Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(
             DateTime idleSinceUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>

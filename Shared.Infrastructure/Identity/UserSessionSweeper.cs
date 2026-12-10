@@ -121,6 +121,10 @@ public sealed class UserSessionSweeper(
             var candidates = await sessions.UnlockedIdleSinceAsync(idleSince, PageSize, after, cancellationToken);
             foreach (var session in candidates)
             {
+                // Past its absolute limit (the expiry above stopped at its page cap): it ends, with its own row, rather than locks.
+                if (now >= session.SignedInUtc + await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken))
+                    continue;
+
                 var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
                 if (now < session.LastActivityUtc + idle || !await sessions.LockAsync(session.Id, now - idle, CancellationToken.None))
                     continue;

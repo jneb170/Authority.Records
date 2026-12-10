@@ -187,7 +187,7 @@ public sealed class AuditingSignInManager(
     }
 
     /// <summary>Puts a recovery code back among the account's unused ones (Identity keeps them as one token).</summary>
-    private async Task RestoreRecoveryCodeAsync(ApplicationUser user, string recoveryCode)
+    internal async Task RestoreRecoveryCodeAsync(ApplicationUser user, string recoveryCode)
     {
         const string store = "[AspNetUserStore]", codes = "RecoveryCodes";
         var unused = await UserManager.GetAuthenticationTokenAsync(user, store, codes) ?? string.Empty;

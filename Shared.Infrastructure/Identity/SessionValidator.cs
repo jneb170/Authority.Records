@@ -141,8 +141,18 @@ public sealed class SessionValidator(
 
             if (fresh)
             {
-                // Read uncached, and still locked (or past the limit, marked by another call meanwhile): locked.
-                return new SessionCheck(SessionStatus.Locked, current, idle);
+                // Read uncached and locked: locked.
+                if (current.LockedUtc is not null)
+                    return new SessionCheck(SessionStatus.Locked, current, idle);
+
+                // Read uncached, unlocked and past the limit, yet the mark changed nothing: the row moved since that read
+                // (locked by another call, unlocked, or ended). The row as it is now decides.
+                var latest = await sessions.ReadAsync(current.Id, CancellationToken.None);
+                if (latest is null || latest.Ended)
+                    return SessionCheck.Refused;
+                return latest.LockedUtc is null && now < latest.LastActivityUtc + idle
+                    ? new SessionCheck(SessionStatus.Open, latest, idle)
+                    : new SessionCheck(SessionStatus.Locked, latest, idle);
             }
 
             var reread = await sessions.ReadAsync(current.Id, CancellationToken.None);

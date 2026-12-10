@@ -30,6 +30,10 @@ public class UnlockModel(
 {
     public const string PagePath = "/account/unlock";
 
+    /// <summary>The fields' model-state keys, as <c>asp-validation-for="Input.…"</c> looks them up.</summary>
+    private const string PasswordField = nameof(Input) + "." + nameof(InputModel.Password);
+    private const string CodeField = nameof(Input) + "." + nameof(InputModel.Code);
+
     [BindProperty]
     public InputModel Input { get; set; } = new();
 
@@ -63,6 +67,14 @@ public class UnlockModel(
         if (!await antiforgery.IsRequestValidAsync(HttpContext))
             return RedirectToPage(new { returnUrl = ReturnUrl });
 
+        // As the API refuses it (400 validation): a code longer than any real one is not checked.
+        if (Input.Code is { Length: > SecondFactorCodes.MaxLength })
+        {
+            ModelState.AddModelError(CodeField, "That code is too long.");
+            Input = new InputModel();
+            return await ShowAsync() ? Page() : SignIn();
+        }
+
         ReauthenticationOutcome outcome;
         try
         {
@@ -83,10 +95,10 @@ public class UnlockModel(
                 TempData["LoginError"] = "Your session has ended. Sign in again.";
                 return SignIn();
             case ReauthenticationOutcome.PasswordMissing:
-                ModelState.AddModelError(nameof(Input.Password), "Enter your password.");
+                ModelState.AddModelError(PasswordField, "Enter your password.");
                 break;
             case ReauthenticationOutcome.CodeRequired:
-                ModelState.AddModelError(nameof(Input.Code), "Enter the code from your authenticator app, or a recovery code.");
+                ModelState.AddModelError(CodeField, "Enter the code from your authenticator app, or a recovery code.");
                 break;
             case ReauthenticationOutcome.Refused:
                 ModelState.AddModelError(string.Empty, "That password or code was not accepted.");

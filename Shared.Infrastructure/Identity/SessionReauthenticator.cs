@@ -34,7 +34,10 @@ public enum ReauthenticationOutcome
     /// <summary>No password was given (a session that needs one). Nothing was checked or written.</summary>
     PasswordMissing,
 
-    /// <summary>The second factor is needed and no code was given. Nothing was checked or written.</summary>
+    /// <summary>
+    /// The second factor is needed and no code was given (nothing was checked or written), or the password was right but the
+    /// session reached 30 minutes without activity while it was checked (a row says the restore did not take effect).
+    /// </summary>
     CodeRequired,
 
     /// <summary>The password or the code was wrong; it counted toward the lockout and its row was written.</summary>
@@ -152,8 +155,8 @@ public sealed class SessionReauthenticator(
                 return ReauthenticationOutcome.CannotUnlock;
             }
 
-            return await RestoreAsync(session, locked, passwordOnlySinceUtc: null,
-                locked ? "Session unlocked: a demo visitor chose Continue." : "Demo visitor re-confirmed with Continue.");
+            return await RestoreAsync(session, locked, passwordOnly: false,
+                unlocking => unlocking ? "Session unlocked: a demo visitor chose Continue." : "Demo visitor re-confirmed with Continue.");
         }
 
         var needsCode = NeedsCode(session, now);
@@ -184,29 +187,70 @@ public sealed class SessionReauthenticator(
         if (!result.Succeeded)
             return ReauthenticationOutcome.Refused;
 
-        var how = needsCode
-            ? (SecondFactorCodes.IsAuthenticatorCode(code!) ? "a password and an authenticator code" : "a password and a recovery code")
-            : "a password";
-        return await RestoreAsync(session, locked,
-            // The rule's own window, from the time this decision was taken: a password alone never unlocks a session that
-            // passed the 30 minutes meanwhile.
-            passwordOnlySinceUtc: needsCode ? null : now - SecondFactorAfter,
-            locked ? $"Session unlocked with {how}." : $"Re-authenticated with {how}.");
+        var recovery = needsCode && !SecondFactorCodes.IsAuthenticatorCode(code!);
+        var how = !needsCode ? "a password" : recovery ? "a password and a recovery code" : "a password and an authenticator code";
+        try
+        {
+            return await RestoreAsync(session, locked, passwordOnly: !needsCode,
+                unlocking => unlocking ? $"Session unlocked with {how}." : $"Re-authenticated with {how}.");
+        }
+        catch (AuditUnavailableException) when (recovery)
+        {
+            // The check spent the recovery code, and nothing was restored: give it back, or a user on their last code could
+            // not unlock or sign in until an administrator reset their authenticator (as the sign-in's second step does).
+            try
+            {
+                await manager.RestoreRecoveryCodeAsync(user, SecondFactorCodes.Recovery(code!));
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "A recovery code could not be given back after its unlock was refused.");
+            }
+            throw;
+        }
     }
 
-    /// <summary>Writes the row that restores access, then restores it (D21).</summary>
-    private async Task<ReauthenticationOutcome> RestoreAsync(SessionState session, bool locked, DateTime? passwordOnlySinceUtc, string message)
+    /// <summary>
+    /// Writes the row that restores access, then restores it (D21). With <paramref name="passwordOnly"/>, only while the
+    /// session's last activity is inside the password's window at the moment of the update: a password alone never unlocks
+    /// a session that passed the 30 minutes meanwhile (IA-5 o (2)), which then needs the code too.
+    /// </summary>
+    /// <remarks>
+    /// A session decided unlocked is re-authenticated only while its row is still unlocked: one another request marked
+    /// locked meanwhile is unlocked instead, with its own <see cref="AuthenticationActions.SessionUnlocked"/> row, so the
+    /// trail never records an unlock as a re-authentication.
+    /// </remarks>
+    private async Task<ReauthenticationOutcome> RestoreAsync(SessionState session, bool locked, bool passwordOnly, Func<bool, string> message)
     {
         await audit.RecordAsync(locked ? AuthenticationActions.SessionUnlocked : AuthenticationActions.Reauthenticated,
-            AuditingSignInManager.ReauthenticateStep, session, message, required: true);
+            AuditingSignInManager.ReauthenticateStep, session, message(locked), required: true);
+
+        // From the time of the update, not of the decision, so the window cannot pass between the two unnoticed.
+        DateTime? passwordOnlySinceUtc = passwordOnly ? time.GetUtcNow().UtcDateTime - SecondFactorAfter : null;
 
         // Not the request's token: once the row is written, a client that goes away does not leave the session half-restored.
-        if (!await sessions.ReauthenticatedAsync(session.Id, session.UserId, passwordOnlySinceUtc, CancellationToken.None))
+        if (await sessions.ReauthenticatedAsync(session.Id, session.UserId, passwordOnlySinceUtc, onlyUnlocked: !locked, CancellationToken.None))
+            return locked ? ReauthenticationOutcome.Unlocked : ReauthenticationOutcome.Reauthenticated;
+
+        var current = await sessions.ReadAsync(session.Id, CancellationToken.None);
+        if (!locked && current is { Ended: false, LockedUtc: not null })
         {
-            logger.LogWarning("A session ended while it was being unlocked or re-authenticated.");
-            return ReauthenticationOutcome.SessionEnded;
+            // Marked locked by another request since the decision: this is an unlock, recorded as one before it takes effect.
+            return await RestoreAsync(current, locked: true, passwordOnly, message);
         }
-        return locked ? ReauthenticationOutcome.Unlocked : ReauthenticationOutcome.Reauthenticated;
+
+        if (passwordOnly && current is { Ended: false })
+        {
+            // Still open: the password's window passed while it was being checked. The row above did not take effect.
+            await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, AuditingSignInManager.ReauthenticateStep, session,
+                $"{(locked ? "Unlock" : "Re-authentication")} did not take effect: the session reached " +
+                $"{ConfigurationKeys.SessionUnlockSecondFactorMinutes} minutes without activity while the password was checked, " +
+                "so a second factor is required as well.");
+            return ReauthenticationOutcome.CodeRequired;
+        }
+
+        logger.LogWarning("A session ended while it was being unlocked or re-authenticated.");
+        return ReauthenticationOutcome.SessionEnded;
     }
 
     /// <summary>

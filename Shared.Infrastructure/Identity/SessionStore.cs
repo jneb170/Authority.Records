@@ -104,11 +104,12 @@ public interface ISessionStore
     /// Records a re-authentication in the open session of <paramref name="userId"/> (D5, D19): unlocks it, and makes now its
     /// latest authentication and activity. With <paramref name="passwordOnlySinceUtc"/>, only while its last activity is
     /// after that time, so a password alone never unlocks a session that has meanwhile been inactive long enough to need the
-    /// second factor too. The session keeps its <c>sid</c> and its sign-in time (owner decision 1). False when nothing was
-    /// recorded.
+    /// second factor too; with <paramref name="onlyUnlocked"/>, only while the row is not marked locked, so a session locked
+    /// meanwhile is unlocked as such, with its own row. The session keeps its <c>sid</c> and its sign-in time (owner
+    /// decision 1). False when nothing was recorded.
     /// </summary>
     Task<bool> ReauthenticatedAsync(
-        string sessionId, string userId, DateTime? passwordOnlySinceUtc, CancellationToken cancellationToken = default);
+        string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Up to <paramref name="max"/> open sessions signed in before <paramref name="signedInBeforeUtc"/> (those the limit may
@@ -320,7 +321,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
     }
 
     public async Task<bool> ReauthenticatedAsync(
-        string sessionId, string userId, DateTime? passwordOnlySinceUtc, CancellationToken cancellationToken = default)
+        string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default)
     {
         if (!IsSessionId(sessionId))
             return false;
@@ -330,6 +331,8 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         var open = accounts.Context.UserSessions.Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null);
         if (passwordOnlySinceUtc is { } since)
             open = open.Where(s => s.LastActivityUtc > since);
+        if (onlyUnlocked)
+            open = open.Where(s => s.LockedUtc == null);
         var updated = await open.ExecuteUpdateAsync(s => s
             .SetProperty(x => x.LockedUtc, (DateTime?)null)
             .SetProperty(x => x.LastActivityUtc, now)

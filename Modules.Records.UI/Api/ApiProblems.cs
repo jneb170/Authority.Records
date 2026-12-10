@@ -167,15 +167,15 @@ public static class ApiProblems
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");
 
-    /// <summary>
-    /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,
-    /// a body that failed to bind), so a client always gets problem details.
-    /// </summary>
     /// <summary>The answer to any request of a locked session but those it may make (D5).</summary>
     public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",
         $"{SessionLockedException.DefaultMessage} Send your password (and your code, when GET {ApiRoutes.Auth}/session says so) to " +
         $"POST {ApiRoutes.Auth}/reauthenticate, or sign out.");
 
+    /// <summary>
+    /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,
+    /// a body that failed to bind), so a client always gets problem details.
+    /// </summary>
     public static IResult ForStatus(int status) => status switch
     {
         StatusCodes.Status401Unauthorized => Problem(status, UnauthenticatedCode, "Not signed in",
