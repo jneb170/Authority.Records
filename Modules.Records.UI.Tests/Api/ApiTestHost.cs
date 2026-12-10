@@ -401,6 +401,23 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return principal;
     }
 
+    /// <summary>
+    /// Test arrangement only: makes <paramref name="sessionId"/>'s last activity <paramref name="idleFor"/> ago, unlocked
+    /// (roadmap 1.5 PR 3a), as a session left idle that long is, then drops this process's cached copy, so the next request
+    /// decides its lock on the row.
+    /// </summary>
+    public async Task IdleAsync(string sessionId, TimeSpan idleFor)
+    {
+        using (var scope = Services.CreateScope())
+        {
+            var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+            var at = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime - idleFor;
+            Assert.Equal(1, await accounts.UserSessions.Where(s => s.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastActivityUtc, at).SetProperty(x => x.LockedUtc, (DateTime?)null)));
+        }
+        await ForgetCachedSessionAsync(sessionId);
+    }
+
     /// <summary>Test check only: <paramref name="userId"/>'s session rows, oldest first.</summary>
     public async Task<List<UserSession>> SessionsOfAsync(Guid userId)
     {

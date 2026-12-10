@@ -61,6 +61,55 @@ public sealed class PostgresUserSessionTests
     }
 
     [PostgresFact]
+    public async Task The_idle_lock_is_decided_on_the_row_once_and_unlocked_keeping_the_sign_in()
+    {
+        // Roadmap 1.5 PR 3a (D4, D5): activity, the lock and the unlock are conditional updates of the row.
+        using var database = new PostgresTestDatabase();
+        await using var services = Services(database);
+        var userId = await MigrateAndAddUserAsync(services);
+        var clock = new FixedClock(SignedIn);
+        var store = new SessionStore(services.GetRequiredService<IServiceScopeFactory>(), clock);
+        var sessionId = SignInAuditRecorder.NewSessionId();
+        await store.CreateAsync(new UserSession
+        {
+            Id = sessionId,
+            UserId = userId,
+            AuthenticationMethods = "pwd otp",
+            SignedInUtc = SignedIn,
+            LastAuthenticatedUtc = SignedIn,
+            LastActivityUtc = SignedIn,
+        });
+        var idle = TimeSpan.FromMinutes(30);
+
+        // Activity inside the limit moves it; a lock asked for before the limit changes nothing.
+        clock.Now = SignedIn.AddMinutes(10);
+        Assert.True(await store.RecordActivityAsync(sessionId, clock.Now - idle));
+        Assert.False(await store.LockAsync(sessionId, clock.Now - idle));
+        Assert.Empty(await store.UnlockedIdleSinceAsync(clock.Now.AddMinutes(-5), 10));
+
+        // Past the limit activity is not recorded, and ten requests at once mark the lock once.
+        clock.Now = SignedIn.AddMinutes(40);
+        Assert.False(await store.RecordActivityAsync(sessionId, clock.Now - idle));
+        Assert.Equal(sessionId, Assert.Single(await store.UnlockedIdleSinceAsync(clock.Now.AddMinutes(-5), 10)).Id);
+        var locked = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => store.LockAsync(sessionId, clock.Now - idle)));
+        Assert.Single(locked, l => l);
+        var row = await store.ReadAsync(sessionId);
+        Assert.Equal(clock.Now, row!.LockedUtc);
+        Assert.Equal(DateTimeKind.Utc, row.LockedUtc!.Value.Kind);
+        Assert.Equal(SignedIn.AddMinutes(10), row.LastActivityUtc);
+        Assert.Empty(await store.UnlockedIdleSinceAsync(clock.Now, 10));
+        Assert.False(await store.RecordActivityAsync(sessionId, DateTime.MinValue.ToUniversalTime()));
+
+        // A password alone does not unlock once the 30 minutes have passed; both factors do, keeping the sign-in.
+        Assert.False(await store.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc: clock.Now.AddMinutes(-30)));
+        Assert.False(await store.ReauthenticatedAsync(sessionId, "someone-else", passwordOnlySinceUtc: null));
+        Assert.True(await store.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc: null));
+        var unlocked = await store.ReadAsync(sessionId);
+        Assert.Null(unlocked!.LockedUtc);
+        Assert.Equal((clock.Now, clock.Now, SignedIn), (unlocked.LastActivityUtc, unlocked.LastAuthenticatedUtc, unlocked.SignedInUtc));
+    }
+
+    [PostgresFact]
     public async Task A_sessions_rows_go_with_its_account()
     {
         using var database = new PostgresTestDatabase();
@@ -81,6 +130,13 @@ public sealed class PostgresUserSessionTests
             await accounts.Users.Where(u => u.Id == userId).ExecuteDeleteAsync();
 
         Assert.Equal("0", database.Query("SELECT count(*) FROM auth.\"UserSessions\"").Single());
+    }
+
+    private sealed class FixedClock(DateTime now) : TimeProvider
+    {
+        public DateTime Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
     }
 
     private static ServiceProvider Services(PostgresTestDatabase database)
