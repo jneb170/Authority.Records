@@ -57,8 +57,15 @@ public static class ActiveAgencyPermissions
             ? roles.ScopeOfForUser(activeAgencyId, homeAgencyId, userId, permission, isInRole)
             : null;
 
+    /// <summary>
+    /// Whether a session holds no agency-level permission at all: it works in no agency, and its account has a home agency.
+    /// The classic layout shows such a session its banner in place of a page (D10).
+    /// </summary>
+    public static bool HoldsNoAgencyPermission(Guid activeAgencyId, Guid homeAgencyId) =>
+        activeAgencyId == Guid.Empty && homeAgencyId != Guid.Empty;
+
     private static bool MayHold(Guid activeAgencyId, Guid homeAgencyId, string permission) =>
-        activeAgencyId != Guid.Empty || homeAgencyId == Guid.Empty || Permissions.IsJurisdictionLevel(permission);
+        !HoldsNoAgencyPermission(activeAgencyId, homeAgencyId) || Permissions.IsJurisdictionLevel(permission);
 }
 
 /// <summary>

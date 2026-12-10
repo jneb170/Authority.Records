@@ -13,6 +13,9 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// </summary>
 public sealed class RecordsAuthorizationPoliciesTests
 {
+    private static readonly Guid Home = new("0b0a0000-0000-0000-0000-00000000000a");
+    private static readonly Guid Other = new("0b0a0000-0000-0000-0000-00000000000b");
+
     public static TheoryData<string, string> Cases()
     {
         var data = new TheoryData<string, string>();
@@ -36,12 +39,75 @@ public sealed class RecordsAuthorizationPoliciesTests
     [Fact]
     public async Task Agency_setup_is_refused_to_an_admin_with_an_agency_of_their_own()
     {
+        var home = Home;
         var agencyAdmin = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", Guid.NewGuid().ToString())], "test"));
+            [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", home.ToString())], "test"));
 
-        Assert.False(await Authorize(agencyAdmin, Permissions.AgencySetUp));
+        Assert.False(await Authorize(agencyAdmin, Permissions.AgencySetUp, agencyId: home));
         Assert.True(await Authorize(User(RoleNames.Admin), Permissions.AgencySetUp));
-        Assert.True(await Authorize(agencyAdmin, Permissions.AdminAgencies));
+        Assert.True(await Authorize(agencyAdmin, Permissions.AdminAgencies, agencyId: home));
+    }
+
+    [Fact]
+    public async Task A_page_policy_admits_nothing_of_the_default_role_set_to_a_session_in_no_agency()
+    {
+        // An account with a home agency whose agencies are all closed to it works in no agency (classic B0, D4), where no
+        // agency has roles: it is refused every agency-level page, as the API refuses it (D10). A jurisdiction-level policy
+        // still follows its own roles and home agency.
+        var home = Home;
+        await using var provider = PagePolicies(agencyId: Guid.Empty);
+        foreach (var role in RoleNames.All)
+        {
+            var user = User(role, home);
+            foreach (var permission in Permissions.All)
+                Assert.Equal(RolePermissions.IsGrantedInJurisdiction(permission, home, user.IsInRole), await Authorize(provider, user, permission));
+        }
+        Assert.False(await Authorize(provider, User(RoleNames.Admin, home), PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges)));
+    }
+
+    [Fact]
+    public async Task Where_the_tenant_cannot_answer_a_page_policy_decides_as_in_no_agency()
+    {
+        // HttpTenantProvider throws for a request with no agency resolved on it; the handler then decides in no agency:
+        // nothing agency-level for an account with a home agency, the default role set for one with none (Super, a
+        // jurisdiction administrator).
+        var services = new ServiceCollection().AddLogging();
+        services.AddScoped<Modules.Records.Domain.Abstractions.ITenantProvider>(_ => new NoAgencyResolved());
+        services.AddPagePolicies();
+        await using var provider = services.BuildServiceProvider();
+
+        Assert.False(await Authorize(provider, User(RoleNames.Officer, Home), Permissions.IncidentRead));
+        Assert.True(await Authorize(provider, User(RoleNames.Officer), Permissions.IncidentRead));
+        Assert.True(await Authorize(provider, User(RoleNames.Super), Permissions.SuperJurisdictions));
+    }
+
+    /// <summary>A tenant provider that throws, as <c>HttpTenantProvider</c> does for a request with no agency resolved on it.</summary>
+    private sealed class NoAgencyResolved : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => throw new InvalidOperationException("No jurisdiction.");
+        public Guid GetAgencyId() => throw new InvalidOperationException("No agency.");
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    [Fact]
+    public async Task A_page_policy_for_a_session_in_its_agency_is_decided_as_before()
+    {
+        // Working in its home agency or another: that agency's roles for an agency-level policy, the home agency for a
+        // jurisdiction-level one.
+        var home = Home;
+        var other = Other;
+        var roles = new OfficersTailoredIn(other);
+        foreach (var agency in new[] { home, other })
+        {
+            await using var provider = PagePolicies(agency, roles);
+            foreach (var role in RoleNames.All)
+            {
+                var user = User(role, home);
+                foreach (var permission in Permissions.All)
+                    Assert.Equal(roles.IsGrantedToUser(agency, home, Guid.Empty, permission, user.IsInRole), await Authorize(provider, user, permission));
+            }
+        }
     }
 
     [Fact]
@@ -80,6 +146,9 @@ public sealed class RecordsAuthorizationPoliciesTests
 
     private static ClaimsPrincipal User(string role) =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+
+    private static ClaimsPrincipal User(string role, Guid home) =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim("agency", home.ToString())], "test"));
 
     [Fact]
     public async Task A_page_policy_asks_the_active_agencys_roles_not_the_defaults()
@@ -149,9 +218,19 @@ public sealed class RecordsAuthorizationPoliciesTests
     private static async Task<bool> Authorize(
         ClaimsPrincipal user, string policy, IAgencyRolePermissions? roles = null, Guid agencyId = default)
     {
+        await using var provider = PagePolicies(agencyId, roles);
+        return await Authorize(provider, user, policy);
+    }
+
+    private static ServiceProvider PagePolicies(Guid agencyId, IAgencyRolePermissions? roles = null)
+    {
         var services = new ServiceCollection().AddLogging();
         services.AddPagePolicies(roles, agencyId);
-        await using var provider = services.BuildServiceProvider();
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task<bool> Authorize(ServiceProvider provider, ClaimsPrincipal user, string policy)
+    {
         using var scope = provider.CreateScope();
         var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
         return (await authorization.AuthorizeAsync(user, policy)).Succeeded;
