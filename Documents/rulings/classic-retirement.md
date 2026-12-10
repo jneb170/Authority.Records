@@ -22,7 +22,7 @@ Source: #660 (classic B0a2)
 
 - **Q1, the pages in no agency.** The Blazor side applies `ActiveAgencyPermissions` as the API does (D10), in a
   follow-up PR, not in B0a2: `BlazorCurrentUserContext` and `PermissionAuthorizationHandler` judge a session that works
-  in no agency by that rule, never by the default role set.
+  in no agency by that rule, never by the default role set (#663).
 - **Q2, #660's last round.** #660's round-3 fixes (`4524fa6`: a comment and two test changes) are accepted without a
   fourth review round.
 - **Q3, leaving a page that holds the selection lock.** The navigation that leaves a page holding the selection lock
