@@ -131,6 +131,8 @@ interface Controller {
   unlock: (password: string | null, code: string | null) => Promise<void>;
   staySignedIn: () => void;
   check: () => void;
+  /** Covered, or past the lock time this page holds. */
+  holds: () => boolean;
 }
 
 let controller: Controller | undefined;
@@ -153,6 +155,14 @@ export function checkSessionLock() {
   controller?.check();
 }
 
+/**
+ * The page is covered, or its lock time has passed (it will cover itself when shown): what it holds stays under the
+ * cover, and the lock decides with the server (main.tsx, a page restored from the back-forward cache).
+ */
+export function sessionLockHolds(): boolean {
+  return view.locked || (controller?.holds() ?? false);
+}
+
 // ----- The lock -------------------------------------------------------------------------------------------------------
 
 /** What the lock depends on, replaceable in tests. */
@@ -163,6 +173,12 @@ export interface SessionLockDeps {
   reauthenticate: (password: string | null, code: string | null) => Promise<SessionStatus>;
   /** The absolute limit passed with the server out of reach: the shell clears its cache and shows sign-in. */
   ended: () => void;
+  /**
+   * Before the cover comes down: is the session still this page's user's? Someone else may have signed in on this
+   * browser meanwhile (the classic unlock page's "Sign in as someone else"), and the server's "active" is then theirs.
+   * When not, the page is signed out (its cache cleared) or reloads instead.
+   */
+  sameUser: () => Promise<boolean>;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
 }
@@ -176,6 +192,7 @@ const defaultDeps: SessionLockDeps = {
   reauthenticate: (password, code) =>
     unwrap(() => api.POST('/api/v1/auth/reauthenticate', { body: { password, code } })),
   ended: () => sessionEvents.sessionEnded(),
+  sameUser: () => sessionEvents.sameUserStillSignedIn(),
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (handle) => window.clearTimeout(handle as number),
 };
@@ -292,16 +309,32 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     deps.ended();
   };
 
-  /** Takes the server's answer: the times, and whether the session is locked. */
-  const adopt = (status: SessionStatus) => {
+  /**
+   * Takes the server's answer: the times, and whether the session is locked. The offset is taken from when the read was
+   * sent, so the page's clock errs early, never late, by the read's time on the network.
+   */
+  const adopt = async (status: SessionStatus, sentAt: number) => {
     failed = false;
-    offsetMs = utcInstant(status.nowUtc) - deps.now();
+    offsetMs = utcInstant(status.nowUtc) - sentAt;
     lockAtMs = utcInstant(status.lockAtUtc);
     endsAtMs = utcInstant(status.endsAtUtc);
     endsAtUtc = status.endsAtUtc;
-    // Anything but "active" covers: the page fails closed.
-    if (status.state === 'active') uncover();
-    else cover({ needsCode: status.unlockNeedsCode, demo: status.demo, canUnlock: status.canUnlock }, false);
+    // Anything but "active" covers: the page fails closed. Uncovered only for this page's user (`sameUser`).
+    if (status.state !== 'active')
+      cover({ needsCode: status.unlockNeedsCode, demo: status.demo, canUnlock: status.canUnlock }, false);
+    else if (view.locked) {
+      let same: boolean;
+      try {
+        same = await deps.sameUser();
+      } catch {
+        // Not known (offline again): stay covered, and ask again within a minute.
+        failed = true;
+        arm();
+        return;
+      }
+      if (!same || !running) return;
+      uncover();
+    }
     warn();
     arm();
   };
@@ -330,6 +363,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
 
   const askOnce = async () => {
     const asked = unlocks;
+    const sentAt = deps.now();
     let status: SessionStatus;
     try {
       status = await deps.readStatus();
@@ -353,7 +387,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     answered();
     // An unlock answered meanwhile is newer than this read, which may have been answered before it.
     if (!running || asked !== unlocks) return;
-    adopt(status);
+    await adopt(status, sentAt);
   };
 
   /** Covered by the page's own arithmetic: the lock time has passed. The server is asked next, and may uncover it. */
@@ -412,6 +446,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   };
 
   const unlock = async (password: string | null, code: string | null) => {
+    const sentAt = deps.now();
     let status: SessionStatus;
     try {
       status = await deps.reauthenticate(password, code);
@@ -425,7 +460,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     unlocks++;
     unlockedAt = deps.now();
     lastReportedAt = deps.now(); // the unlock moved the lock, as activity does
-    adopt(status);
+    await adopt(status, sentAt);
     sessionEvents.announceSessionLock('unlocked');
   };
 
@@ -452,6 +487,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       onInput();
     },
     check: () => void ask(),
+    holds: () => running && (view.locked || lockPassed()),
   };
   controller = self;
 

@@ -17,7 +17,7 @@ import {
 } from './auth/activeAgency';
 import { sessionQuery } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
-import { lockedNavigationBlocker } from './auth/sessionLock';
+import { lockedNavigationBlocker, sessionLockHolds } from './auth/sessionLock';
 import { createAppRouter } from './router';
 import { navigateBridge } from './routerBridge';
 import { applyPreferences } from './theme/preferences';
@@ -74,10 +74,14 @@ sessionEvents.connect({
   onAgencyRestored: () => followAgencyRestored(queryClient),
 });
 
-// A page restored from the back/forward cache may show records from before a sign-out: clear and re-check.
+// A page restored from the back/forward cache may show records from before a sign-out: clear and re-check. Not a page
+// the idle lock covers, or whose lock time passed while it was away (roadmap 1.5 PR 3b): it keeps its work under the
+// cover, and the lock asks the server, which signs it out (clearing the cache) if the session ended, and uncovers it only
+// for the same user.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) {
     pageRestored();
+    if (sessionLockHolds()) return;
     queryClient.clear();
     void router.invalidate();
   }

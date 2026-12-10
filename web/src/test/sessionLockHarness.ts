@@ -38,6 +38,7 @@ export function harness(answers: SessionStatus[]) {
     reportActivity: vi.fn(async () => {}),
     reauthenticate: vi.fn(async (): Promise<SessionStatus> => status(60 * minute)),
     ended: vi.fn(),
+    sameUser: vi.fn(async () => true),
     setTimer: (callback: () => void, ms: number) => {
       const timer = { callback, at: browserNow + ms };
       timers.push(timer);

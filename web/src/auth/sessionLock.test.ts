@@ -6,6 +6,7 @@ import { sessionEvents } from './sessionEvents';
 import {
   activityIntervalMs,
   lockReadGraceMs,
+  sessionLockHolds,
   sessionLockView,
   staySignedIn,
   startSessionLock,
@@ -388,6 +389,41 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
     await flush();
     expect(sessionLockView().locked).toBe(false);
     expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not uncover when the open session is now someone else's, and stays covered while that cannot be told", async () => {
+    const h = harness([status(0, 'locked')]);
+    start(h.deps);
+    await flush();
+    // Someone else signed in on this browser meanwhile: the server's "active" is their session.
+    h.deps.readStatus.mockResolvedValue(status(30 * minute, 'active'));
+    h.deps.sameUser.mockResolvedValueOnce(false);
+    window.dispatchEvent(new Event('focus'));
+    await flush();
+    expect(sessionLockView().locked).toBe(true);
+
+    h.deps.sameUser.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    window.dispatchEvent(new Event('focus'));
+    await flush();
+    expect(sessionLockView().locked).toBe(true);
+    expect(h.timers).toHaveLength(1);
+
+    // The same user after all: uncovered.
+    h.advance(activityIntervalMs);
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+    expect(h.deps.sameUser).toHaveBeenCalledTimes(3);
+  });
+
+  it('says the page holds its work under the lock when covered, or once its lock time has passed', async () => {
+    const h = harness([status(2 * minute)]);
+    start(h.deps);
+    await flush();
+    expect(sessionLockHolds()).toBe(false);
+    // Away (the back-forward cache, a sleeping device) past the lock time: not yet covered, but it holds.
+    h.sleep(3 * minute);
+    expect(sessionLockView().locked).toBe(false);
+    expect(sessionLockHolds()).toBe(true);
   });
 
   it('covers for any state but active (it fails closed)', async () => {
