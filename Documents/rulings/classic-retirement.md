@@ -39,3 +39,17 @@ Source: #663
   reworded to say the pages are unavailable, in place of the page body (`MainLayout.razor`,
   `ActiveAgencyPermissions.HoldsNoAgencyPermission`). Not a catch in each page, and no new page policy: the pages no
   permission guards (the dashboard, the name and location pages) had answered 500 once their requests were refused.
+
+## Owner decisions (10 December, about 09:00 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #663
+
+- **Q1, #663's last round.** #663's two round-3 fixes (a test of the layout's gate in a circuit, one `ARCHITECTURE.md`
+  sentence) are accepted without a fourth review round.
+- **Q2, a core page refused in no agency.** A core page refused on a full page load to a session that works in no
+  agency keeps the access-denied page's wording ("your role doesn't include this area") until C2 retires it; every
+  in-app page shows the no-agency banner (`MainLayout.razor`).
+- **Q3, no Denied row in a circuit.** In a circuit, navigating to a refused page in no agency writes no Denied row,
+  because the hidden page body holds the recorder; full page loads are still recorded and nothing is served. Accepted
+  as a residual risk until C2.
