@@ -17277,6 +17277,91 @@
           "Warning"
         ]
       },
+      "NibrsLastSubmissionDto": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/NibrsSubmissionAction"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/NibrsSubmissionOutcome"
+          },
+          "outcomeAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcomeSource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsOutcomeSource"
+              }
+            ]
+          },
+          "rejectedAfterAcceptance": {
+            "type": "boolean"
+          },
+          "reportingMonth": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportingYear": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionResultDto"
+            },
+            "type": "array"
+          },
+          "resultsWithheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "submissionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submissionId",
+          "itemId",
+          "reportingYear",
+          "reportingMonth",
+          "sequence",
+          "sentOn",
+          "action",
+          "outcome",
+          "outcomeAtUtc",
+          "outcomeSource",
+          "rejectedAfterAcceptance",
+          "results",
+          "resultsWithheld"
+        ],
+        "type": "object"
+      },
       "NibrsLinkedIncidentDto": {
         "properties": {
           "canOpen": {
@@ -17713,6 +17798,16 @@
           },
           "isReported": {
             "type": "boolean"
+          },
+          "lastSubmission": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsLastSubmissionDto"
+              }
+            ]
           },
           "notReportedReason": {
             "type": [
@@ -18496,6 +18591,51 @@
         ],
         "type": "object"
       },
+      "NibrsSubmittedQueueItemDto": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/NibrsSubmissionItemDto"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmittedQueueKind"
+          },
+          "reportingMonth": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportingYear": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "reportingYear",
+          "reportingMonth",
+          "sequence",
+          "sentOn",
+          "item"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmittedQueueKind": {
+        "enum": [
+          "AwaitingResponse",
+          "Rejected",
+          "RejectedAfterAcceptance"
+        ]
+      },
       "NibrsTexasCodeListsDto": {
         "properties": {
           "extendedCodes": {
@@ -19212,6 +19352,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/NibrsSubmissionSummaryDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfNibrsSubmittedQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmittedQueueItemDto"
             },
             "type": "array"
           },
@@ -36390,7 +36571,7 @@
     },
     "/api/v1/arrests/{id}/nibrs": {
       "get": {
-        "description": "Needs arrest.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back.",
+        "description": "Needs arrest.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back. reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.",
         "parameters": [
           {
             "in": "path",
@@ -39492,7 +39673,7 @@
     },
     "/api/v1/citations/{id}/nibrs": {
       "get": {
-        "description": "Needs citation.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back.",
+        "description": "Needs citation.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back. reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.",
         "parameters": [
           {
             "in": "path",
@@ -42710,7 +42891,7 @@
     },
     "/api/v1/incidents/{id}/nibrs": {
       "get": {
-        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. property (the Property Segments with their report items, and the drug order) needs property.read: without it property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null without property.read.",
+        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee and, when the report draws on property items, holds property.read, and is what POST /nibrs/acceptance sends back as expectedFingerprint. property (the Property Segments with their report items, and the drug order) needs property.read: without it property.withheld is true and nothing else is given, never an empty list. Each offense's propertyLoss and drugTypesNotSeized are the officer's answers; propertyLossDerived, the None reported without being asked, is null without property.read. reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.",
         "parameters": [
           {
             "in": "path",
@@ -48840,6 +49021,52 @@
           }
         },
         "summary": "One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/nibrs/queue/submitted": {
+      "get": {
+        "description": "Needs nibrs.report. kind is required: AwaitingResponse (written into a submission recorded as sent, no outcome yet; newest submission first, then in the file's order), Rejected (the report's latest submission at the state rejected it and the report is still the one sent, so sending it again gets the same error) or RejectedAfterAcceptance (an error the state passed on after accepting the report, not marked resolved); the two rejected kinds newest outcome first. Lists, and counts, only reports whose record you may read and your nibrs.report scope reaches, as a submission's items are listed; each row is that item with its submission's month, number and sent date. The state's results about an arrestee are withheld from a reader who may not open every arrest and citation the report was written from, those about property from a reader without property.read, each kind withheld named by one line in item.resultsWithheld. The accepted reports changed since or needing deletion stay at GET /nibrs/queue. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Kind",
+            "schema": {
+              "$ref": "#/components/schemas/NibrsSubmittedQueueKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNibrsSubmittedQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the NIBRS work queue's submission kinds: reports sent to the state awaiting its answer, or rejected by it",
         "tags": [
           "NIBRS"
         ]
