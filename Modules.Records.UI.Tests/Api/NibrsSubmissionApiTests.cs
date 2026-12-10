@@ -30,7 +30,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// submission; the upload's type and size; a reader who may not read a report sees only how many there are; and the routes
 /// in the OpenAPI document. Each test works in its own agency, since an agency has one unsent submission at a time.
 /// </summary>
-public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+public sealed partial class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     private const string Ori = "TX0000000";
     private const string Submissions = "/api/v1/nibrs/submissions";

@@ -116,7 +116,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.Warrants, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
-            + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken);
+            + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
+            + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
+            + await ResponsesLoadedSince(userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -145,6 +147,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.
         if (perCreator.Values.Sum() < sharedLimit)
@@ -173,6 +177,24 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             .Select(g => new { CreatedBy = g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken);
 
+        foreach (var row in rows)
+            perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
+    }
+
+    /// <summary>
+    /// A NIBRS submission's responses the user loaded (roadmap 1.15): each stores the file, so each is a create, though not an
+    /// aggregate. Read through the tenant and agency filters, the user's own agency's rows (a removed one still counts).
+    /// </summary>
+    private Task<int> ResponsesLoadedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        _db.NibrsSubmissionResponses.CountAsync(r => r.LoadedByUserId == userId && r.LoadedAtUtc >= cutoff, cancellationToken);
+
+    private async Task AddResponsesByLoader(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.NibrsSubmissionResponses
+            .Where(r => r.JurisdictionId == jurisdictionId && r.LoadedAtUtc >= cutoff)
+            .GroupBy(r => r.LoadedByUserId)
+            .Select(g => new { CreatedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
         foreach (var row in rows)
             perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
     }

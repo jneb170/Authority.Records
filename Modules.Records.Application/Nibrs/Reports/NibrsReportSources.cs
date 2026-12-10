@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -76,17 +77,32 @@ public static class NibrsReportSources
         IApplicationDbContext db, NibrsReportState state, Func<Guid, Task<AgencyNibrsSettings>> settingsOf, CancellationToken cancellationToken)
     {
         if (state.SourceKind == NibrsReportSourceKind.Incident)
-        {
-            var incident = await db.Incidents.AsNoTracking()
-                .FirstOrDefaultAsync(i => i.Id == state.SourceId && i.JurisdictionId == state.JurisdictionId && i.AgencyId == state.AgencyId,
-                    cancellationToken);
-            return incident is null
-                ? NibrsReportAssessment.NotReportedFor(new NibrsNotReported(NibrsNotReportedReason.Deleted, "The incident is deleted."))
-                : await ForIncidentAsync(db, incident, cancellationToken);
-        }
+            return await IncidentCurrentAsync(db, state.JurisdictionId, state.AgencyId, state.SourceId, cancellationToken);
 
         var settings = await settingsOf(state.AgencyId);
         return await ForGroupBAsync(db, state.JurisdictionId, ToArrestKind(state.SourceKind), state.SourceId, settings, cancellationToken);
+    }
+
+    /// <summary>
+    /// The current report of the record kept under <paramref name="kind"/> and <paramref name="sourceId"/> in
+    /// <paramref name="agencyId"/>, whether or not the state ever accepted it: read as <see cref="CurrentAsync(IApplicationDbContext, NibrsReportState, Func{Guid, Task{AgencyNibrsSettings}}, CancellationToken)"/>
+    /// reads it, a source the filters do not return being deleted.
+    /// </summary>
+    public static Task<NibrsReportAssessment> CurrentAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, AgencyNibrsSettings settings,
+        CancellationToken cancellationToken) =>
+        kind == NibrsReportSourceKind.Incident
+            ? IncidentCurrentAsync(db, jurisdictionId, agencyId, sourceId, cancellationToken)
+            : ForGroupBAsync(db, jurisdictionId, ToArrestKind(kind), sourceId, settings, cancellationToken);
+
+    private static async Task<NibrsReportAssessment> IncidentCurrentAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid incidentId, CancellationToken cancellationToken)
+    {
+        var incident = await db.Incidents.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == incidentId && i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId, cancellationToken);
+        return incident is null
+            ? NibrsReportAssessment.NotReportedFor(new NibrsNotReported(NibrsNotReportedReason.Deleted, "The incident is deleted."))
+            : await ForIncidentAsync(db, incident, cancellationToken);
     }
 }
 
@@ -108,6 +124,12 @@ public static class NibrsReportSources
 /// <param name="Status">The status now; null when the state never accepted it. A report the state deleted stays Deleted.</param>
 /// <param name="ChangeSummary">Which segments differ from what the state accepted, or why the report needs deleting.</param>
 /// <param name="AcceptedKeys">The ORI and the numbers and date the state accepted it under, which a deletion names.</param>
+/// <param name="LastSubmission">
+/// The last submission sent to the state that carried the report, with the state's results on it reduced for this reader
+/// (roadmap 1.15, "Report status and the work queue"; <see cref="NibrsLastSubmissions"/>): given only to a reader who holds
+/// <c>nibrs.report</c> at a scope that covers the record, as the submission's items are. Null otherwise, or when none did,
+/// and never filled on the answer of a recorded acceptance or deletion (read the record's view for it).
+/// </param>
 public sealed record NibrsReportStatusDto(
     NibrsReportSourceKind SourceKind,
     Guid SourceId,
@@ -121,7 +143,8 @@ public sealed record NibrsReportStatusDto(
     DateTime? AcceptedAtUtc,
     string? AcceptedReference,
     NibrsReportKeys? AcceptedKeys,
-    DateOnly? DeletedOn)
+    DateOnly? DeletedOn,
+    NibrsLastSubmissionDto? LastSubmission = null)
 {
     /// <summary>The status <paramref name="state"/> has against <paramref name="current"/>, without changing it, for one reader.</summary>
     /// <param name="disclosure">What this reader may be told; see the parameters of this record.</param>

@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -57,7 +58,7 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 [Audited(AuditKind.Change, Subject = AuditSubjects.NibrsSubmission, SubjectKey = nameof(SubmissionId))]
 public sealed record LoadNibrsSubmissionResponseCommand(
     Guid SubmissionId, string FileName, byte[] Content, DateOnly? ReceivedOn = null, bool ThisSubmissionConfirmed = false)
-    : IRequest<NibrsSubmissionResponseLoadedDto>
+    : IRequest<NibrsSubmissionResponseLoadedDto>, IRateLimitedCommand
 {
     /// <summary>Never prints the file or its name: a log line that quotes the request quotes this.</summary>
     public override string ToString() =>

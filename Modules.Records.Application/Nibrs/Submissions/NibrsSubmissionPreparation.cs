@@ -454,17 +454,19 @@ public static class NibrsSubmissionPreparation
             candidate.Contributing = built.Contributing;
             var report = built.Current.Report;
 
+            // What the next file does with the report now (the one rule the work queue's Rejected kind asks too).
+            var action = NibrsDueReports.ActionNow(candidate.State, built.Current);
             if (!candidate.HeldByState)
             {
                 // Never accepted, or deleted at the state: a first report, dated in D3's range.
-                if (report is null || DateOf(report) is not { } date
+                if (action is null || report is null || DateOf(report) is not { } date
                     || !(report.ReportType == NibrsReportType.GroupAIncident ? window.TakesNewGroupA(date) : window.TakesNewGroupB(date)))
                 {
                     candidate.Skipped = true;
                     return;
                 }
 
-                candidate.Action = NibrsSubmissionAction.Report;
+                candidate.Action = action.Value;
                 var included = _include.Contains((candidate.Kind, candidate.Id));
                 if (candidate.State is { Status: NibrsReportStatus.Deleted } && !included && !HalfOfAReplacement(candidate))
                 {
@@ -477,15 +479,14 @@ public static class NibrsSubmissionPreparation
             else
             {
                 var state = candidate.State!;
-                var (status, _) = state.Evaluate(built.Current);
-                if (status is not (NibrsReportStatus.ChangedSinceAcceptance or NibrsReportStatus.DeletionNeeded))
+                if (action is not { } changed)
                 {
                     // The stored status was out of date (older than D19's window): nothing to send.
                     candidate.Skipped = true;
                     return;
                 }
 
-                candidate.Action = status == NibrsReportStatus.ChangedSinceAcceptance ? NibrsSubmissionAction.Replace : NibrsSubmissionAction.Delete;
+                candidate.Action = changed;
                 var (accepted, unreadable) = AcceptedOf(state);
                 candidate.Accepted = accepted;
                 if (unreadable is not null)
@@ -522,21 +523,9 @@ public static class NibrsSubmissionPreparation
         /// D3: the report's latest item at the state was rejected (or the rejection marked resolved) and the report is still
         /// the one sent, so resending it gets the same error: listed for the clerk to add, not taken.
         /// </summary>
-        private bool RejectedUnchanged(Candidate candidate)
-        {
-            if (!_earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest) || !latest.Rejected)
-                return false;
-            if (candidate.Action == NibrsSubmissionAction.Delete || latest.Action == NibrsSubmissionAction.Delete)
-                return candidate.Action == latest.Action;
-
-            // A replacement after a rejected first report sends a delete first: the state held a copy the agency had not
-            // recorded (056, 759; recorded since as the state's copy), which the delete clears, so this is not the file
-            // that was refused. A first report after a rejected replacement repeats the replacement's report (its delete
-            // went through, PR 5's halves), so it is.
-            if (candidate.Action == NibrsSubmissionAction.Replace && latest.Action == NibrsSubmissionAction.Report)
-                return false;
-            return string.Equals(latest.Fingerprint, candidate.Current?.Fingerprint, StringComparison.Ordinal);
-        }
+        private bool RejectedUnchanged(Candidate candidate) =>
+            _earlier.TryGetValue((candidate.Kind, candidate.Id), out var latest)
+            && latest.RejectedUnchanged(candidate.Action, candidate.Current?.Fingerprint);
 
         /// <summary>
         /// The state deleted the report as half of a replacement it otherwise refused (the delete accepted, the report

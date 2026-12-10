@@ -136,14 +136,24 @@ internal static class DemoRelease
     /// role holds them unless an agency adds them). Written to the role's row directly, as an operator does with the runbook,
     /// because the demo admin does not hold them and so may not add them (D37); the row's change is audited all the same.
     /// </summary>
-    private static async Task GrantSupervisorAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)
+    private static Task GrantSupervisorAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId) =>
+        GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
+
+    /// <summary>
+    /// Gives the demo agency's Supervisor role <paramref name="gains"/> it does not hold, keeping every grant it has and its
+    /// scope: written to the role's row as <see cref="GrantSupervisorAsync(IServiceProvider, AppDbContext, Guid, Guid)"/> says,
+    /// for the restricted permissions the demo lets a visitor try (records release here, NIBRS submissions in
+    /// <see cref="DemoNibrsSubmissions"/>). A role that holds them all is left alone.
+    /// </summary>
+    internal static async Task GrantSupervisorAsync(
+        IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyCollection<string> gains)
     {
         // The default grants as stored, scopes included (roadmap 1.3, PR 6 narrows some of the Supervisor's).
         var defaults = RoleGrants.StoredDefaults(RoleNames.Supervisor).ToArray();
         var row = await db.AgencyRoles.FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor);
         var fallback = row is null ? defaults : RoleGrants.StoredFallback(row).ToArray();
         var current = row?.EffectivePermissions(fallback) ?? AgencyRolePermissionNames(defaults);
-        if (SupervisorGains.All(current.Contains))
+        if (gains.All(current.Contains))
             return;
         if (row is null)
         {
@@ -151,7 +161,7 @@ internal static class DemoRelease
             db.AgencyRoles.Add(row);
         }
         // The grants as stored, so a scope narrower than agency (roadmap 1.3, PR 5) is kept, not widened back.
-        row.SetPermissions([.. row.EffectiveGrants(fallback), .. SupervisorGains.Where(p => !current.Contains(p))], defaults, fallback);
+        row.SetPermissions([.. row.EffectiveGrants(fallback), .. gains.Where(p => !current.Contains(p))], defaults, fallback);
         await db.SaveChangesAsync();
         sp.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }

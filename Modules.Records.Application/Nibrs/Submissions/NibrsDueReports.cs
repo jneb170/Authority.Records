@@ -162,6 +162,26 @@ public static class NibrsDueReports
         return result;
     }
 
+    /// <summary>
+    /// What the next preparation does with a report now (D3, D4), its date window, the start month and its holds aside: a first
+    /// report when the state holds no copy (never accepted, or deleted) and the record reports; a replacement when the copy the
+    /// state holds has changed; a delete when the record no longer reports it; null when there is nothing to send (not
+    /// reported and never accepted, or what the state holds is the report now). As the preparation decides it, from the report
+    /// state and the report as it stands.
+    /// </summary>
+    public static NibrsSubmissionAction? ActionNow(NibrsReportState? state, NibrsReportAssessment current)
+    {
+        if (state is not { Status: not NibrsReportStatus.Deleted })
+            return current.Report is null ? null : NibrsSubmissionAction.Report;
+        var (status, _) = state.Evaluate(current);
+        return status switch
+        {
+            NibrsReportStatus.ChangedSinceAcceptance => NibrsSubmissionAction.Replace,
+            NibrsReportStatus.DeletionNeeded => NibrsSubmissionAction.Delete,
+            _ => null,
+        };
+    }
+
     /// <summary>The sources of the rejected items of the agency's submission <paramref name="submissionId"/> (D3 (f), <c>IncludeRejectedFrom</c>).</summary>
     public static async Task<IReadOnlyList<(NibrsReportSourceKind Kind, Guid Id)>> RejectedInAsync(
         IApplicationDbContext db, Guid agencyId, Guid submissionId, CancellationToken cancellationToken)
@@ -287,6 +307,29 @@ public sealed record NibrsEarlierItem(int Sequence, NibrsSubmissionAction Action
 {
     /// <summary>The state refused it (or the clerk marked the refusal resolved, needing no change).</summary>
     public bool Rejected => Outcome is NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved;
+
+    /// <summary>
+    /// D3: this was the report's latest item at the state, it was rejected (or the rejection marked resolved), and sending the
+    /// report now as <paramref name="action"/> with <paramref name="currentFingerprint"/> is the file that was refused, so it
+    /// gets the same error: listed for the clerk to add, not taken, and the work queue's <c>Rejected</c> kind.
+    /// </summary>
+    /// <param name="action">What the next preparation does with the report now (<see cref="NibrsDueReports.ActionNow"/>).</param>
+    /// <param name="currentFingerprint">The fingerprint of the report as it stands; null when it is not reported.</param>
+    public bool RejectedUnchanged(NibrsSubmissionAction action, string? currentFingerprint)
+    {
+        if (!Rejected)
+            return false;
+        if (action == NibrsSubmissionAction.Delete || Action == NibrsSubmissionAction.Delete)
+            return action == Action;
+
+        // A replacement after a rejected first report sends a delete first: the state held a copy the agency had not recorded
+        // (056, 759; recorded since as the state's copy), which the delete clears, so this is not the file that was refused. A
+        // first report after a rejected replacement repeats the replacement's report (its delete went through, PR 5's
+        // halves), so it is.
+        if (action == NibrsSubmissionAction.Replace && Action == NibrsSubmissionAction.Report)
+            return false;
+        return string.Equals(Fingerprint, currentFingerprint, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>Why a zero report is not written (D20): neutral words, the FBI errors they repeat (028, 029).</summary>

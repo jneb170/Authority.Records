@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -163,12 +164,18 @@ internal static class NibrsArrestReports
         // The reader may open every record of the apprehension (the caller checks), so the report's data is theirs to
         // see; the fingerprint is for whoever records acceptance, and a reason saying a linked incident reports the
         // arrest is for a reader who may read incidents.
-        return NibrsReportStatusDto.From(sourceKind, sourceId, NibrsReportType.GroupBArrest, current, row,
-            new NibrsReportDisclosure(
-                // For whoever records acceptance: nibrs.report at a scope that covers the source (roadmap 1.3, PR 5).
-                Fingerprint: await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
-                    RecordTarget.NibrsSource(sourceKind, sourceId), cancellationToken),
-                ReasonDetail: reader.HasPermission(Permissions.IncidentRead),
-                Arrestees: true));
+        // For whoever records acceptance: nibrs.report at a scope that covers the source (roadmap 1.3, PR 5).
+        var holdsReport = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
+            RecordTarget.NibrsSource(sourceKind, sourceId), cancellationToken);
+        var status = NibrsReportStatusDto.From(sourceKind, sourceId, NibrsReportType.GroupBArrest, current, row,
+            new NibrsReportDisclosure(Fingerprint: holdsReport, ReasonDetail: reader.HasPermission(Permissions.IncidentRead), Arrestees: true));
+        // The last submission that carried it (roadmap 1.15), to the same reader, reduced as the submission's items are.
+        return holdsReport
+            ? status with
+            {
+                LastSubmission = await NibrsLastSubmissions.ForAsync(db, jurisdictionId, sourceKind, sourceId, NibrsReportType.GroupBArrest,
+                    cancellationToken),
+            }
+            : status;
     }
 }
