@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -111,6 +112,21 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
             await db.SaveChangesAsync();
             submission.RecordOutcome(submission.Items.Single(i => i.SourceId == fresh).Id, NibrsSubmissionOutcome.Rejected, null, DateTime.UtcNow);
             await db.SaveChangesAsync();
+        }
+
+        // The work queue's submission kinds and a record's last submission (PR 6b): the item awaiting an answer joined to its
+        // submission and paged, the rejected one found the latest at the state and built live to see it unchanged.
+        await using (var db = Database.CreateAppContext())
+        {
+            var queue = new GetNibrsSubmittedQueueHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId));
+            var awaiting = await queue.Handle(new GetNibrsSubmittedQueueQuery(NibrsSubmittedQueueKind.AwaitingResponse), CancellationToken.None);
+            Assert.Equal([accepted], awaiting.Items.Select(i => i.Item.SourceId!.Value));
+            var rejected = await queue.Handle(new GetNibrsSubmittedQueueQuery(NibrsSubmittedQueueKind.Rejected), CancellationToken.None);
+            Assert.Equal([fresh], rejected.Items.Select(i => i.Item.SourceId!.Value));
+            Assert.Empty((await queue.Handle(new GetNibrsSubmittedQueueQuery(NibrsSubmittedQueueKind.RejectedAfterAcceptance), CancellationToken.None)).Items);
+            var last = await NibrsLastSubmissions.ForAsync(db, Database.TenantId, NibrsReportSourceKind.Incident, fresh, NibrsReportType.GroupAIncident,
+                CancellationToken.None);
+            Assert.Equal((first.Id, NibrsSubmissionOutcome.Rejected), (last!.SubmissionId, last.Outcome));
         }
 
         var second = await PrepareAsync(sequence: 2);

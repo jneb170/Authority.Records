@@ -36,6 +36,8 @@ using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -567,9 +569,34 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs++;
         }
 
+        // The work queue's submission kinds (roadmap 1.15 PR 6b): the items awaiting an answer joined to their submissions, and
+        // the rejected ones read across submissions, the latest at the state found and the unchanged ones built live (the
+        // demo's first submission rejected its open-container citation). Then the last submission on the views of the records
+        // that submission carried.
+        foreach (var kind in Enum.GetValues<NibrsSubmittedQueueKind>())
+        {
+            await SendAsync(AdminEmail, new GetNibrsSubmittedQueueQuery(kind));
+            runs++;
+        }
+        var carried = await InApiScopeAsync(AdminEmail, async services =>
+            await services.GetRequiredService<AppDbContext>().NibrsSubmissions.IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(s => s.Items).Where(i => i.SourceId != null).Select(i => new { i.SourceKind, i.SourceId }).ToListAsync());
+        // The demo's seed ran on PostgreSQL: its submission carried the narcotics incident and the citation.
+        Assert.Equal([NibrsReportSourceKind.Incident, NibrsReportSourceKind.Citation], carried.Select(c => c.SourceKind!.Value).Order());
+        foreach (var record in carried)
+        {
+            if (record.SourceKind == NibrsReportSourceKind.Incident)
+                await SendAsync(AdminEmail, new GetIncidentNibrsQuery(record.SourceId!.Value));
+            else if (record.SourceKind == NibrsReportSourceKind.Citation)
+                await SendAsync(AdminEmail, new GetCitationNibrsQuery(record.SourceId!.Value));
+            else
+                await SendAsync(AdminEmail, new GetArrestNibrsQuery(record.SourceId!.Value));
+            runs++;
+        }
+
         // A month's due counts (roadmap 1.15 PR 4): the incidents' coalesced date range, the report rows not held by the
         // state and the items awaiting an outcome (owned rows read across submissions), filtered as the queue is. The
-        // demo has no start month, so only the stored statuses count; then one is set, so every count runs.
+        // demo's first NIBRS month is set by its seed (1.15 PR 6b); set again here, so every count runs over a year.
         var month = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-1);
         await SendAsync(AdminEmail, new GetNibrsDueCountsQuery(month.Year, month.Month));
         await SendAsync(AdminEmail, new SetAgencyConfigurationCommand(ConfigurationKeys.NibrsSubmissionStartMonth,
