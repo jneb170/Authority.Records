@@ -55,10 +55,9 @@ export function NibrsSubmissionsScreen({ page, size }: { page: number; size: num
   const shown = [...new Set([...months, ...byMonth.keys()])].sort().reverse();
   // On a later page only the months its submissions are of.
   const rows = page === 1 ? shown : shown.filter((m) => byMonth.has(m));
-  // A month older than this page's oldest submission may have submissions on a later page: never say it has none.
-  const more = list.data ? list.data.pageNumber * list.data.pageSize < list.data.totalCount : false;
-  const oldestShown = [...byMonth.keys()].sort()[0];
-  const maybeLater = (key: string) => more && (oldestShown === undefined || key < oldestShown);
+  // Submissions come newest first by their number, not by month: while some are on another page, a month without one on
+  // this page may still have one there, so it is never said to have none.
+  const allShown = list.data ? list.data.totalCount <= list.data.items.length : false;
 
   const error = settings.error ?? due.error ?? list.error;
   return (
@@ -123,7 +122,7 @@ export function NibrsSubmissionsScreen({ page, size }: { page: number; size: num
                     )}
                     {submissions.length === 0 ? (
                       <p className={styles.muted}>
-                        {maybeLater(key) ? 'Its submissions, if any, are on a later page.' : 'No submission.'}
+                        {allShown ? 'No submission.' : 'None on this page of submissions.'}
                       </p>
                     ) : (
                       <ul className={styles.submissionList}>

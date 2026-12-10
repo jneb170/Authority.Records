@@ -33,7 +33,8 @@ export const nibrsKeys = {
   submissions: (page: number, size: number) => ['nibrs', 'submissions', 'list', page, size] as const,
   submission: (id: string) => ['nibrs', 'submissions', 'detail', id] as const,
   items: (id: string, params: NibrsItemParams) => ['nibrs', 'submissions', 'detail', id, 'items', params] as const,
-  unmatched: (id: string, page: number) => ['nibrs', 'submissions', 'detail', id, 'unmatched', page] as const,
+  unmatched: (id: string, page: number, size: number) =>
+    ['nibrs', 'submissions', 'detail', id, 'unmatched', page, size] as const,
 };
 
 export const nibrsQueueQuery = (params: NibrsQueueParams) =>
@@ -159,17 +160,16 @@ export const nibrsSubmissionItemsQuery = (id: string, params: NibrsItemParams, e
   });
 
 /** The response lines matched to no item (nibrs.submit). */
-export const nibrsUnmatchedQuery = (id: string, page: number, enabled: boolean) =>
+export const nibrsUnmatchedQuery = (id: string, page: number, size: number) =>
   queryOptions({
-    queryKey: nibrsKeys.unmatched(id, page),
+    queryKey: nibrsKeys.unmatched(id, page, size),
     queryFn: ({ signal }) =>
       unwrap(() =>
         api.GET('/api/v1/nibrs/submissions/{id}/results', {
           signal,
-          params: { path: { id }, query: { Unmatched: true, Page: page, PageSize: 50 } },
+          params: { path: { id }, query: { Unmatched: true, Page: page, PageSize: size } },
         }),
       ),
-    enabled,
     placeholderData: keepPreviousData,
   });
 

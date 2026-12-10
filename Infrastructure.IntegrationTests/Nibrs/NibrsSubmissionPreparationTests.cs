@@ -476,7 +476,7 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
         await SetAsync(ConfigurationKeys.NibrsSubmissionDueDay, "1");
-        await RobberyAsync(At(Day(3)), "26-P0001");
+        var robbery = await RobberyAsync(At(Day(3)), "26-P0001");
         var next = Month.AddMonths(1);
 
         // Both months from the start month were due on the first of the month after them, weeks ago; the month before the
@@ -496,6 +496,23 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         var afterSending = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
         Assert.DoesNotContain(StartMonth(Month), afterSending.PastDueMonths);
         Assert.Contains(StartMonth(Month.AddMonths(-1)), afterSending.PastDueMonths);
+
+        // Answered and closed, it stays sent: its month is not past due again.
+        await RecordOutcomeAsync(submission.Id, robbery, NibrsSubmissionOutcome.Accepted);
+        Assert.Equal(NibrsSubmissionStatus.Closed, (await LoadAsync(submission.Id)).Status);
+        Assert.DoesNotContain(StartMonth(Month), (await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month))).PastDueMonths);
+
+        // A withdrawn submission never reached the state: its month is past due again.
+        var zero = await PrepareAsync(zeroReport: true, month: Month.AddMonths(-1));
+        await RecordSentAsync(zero.Id);
+        Assert.DoesNotContain(StartMonth(Month.AddMonths(-1)), (await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month))).PastDueMonths);
+        await using (var db = CreateDb())
+        {
+            var sent = await db.NibrsSubmissions.SingleAsync(s => s.Id == zero.Id);
+            sent.Withdraw(UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        Assert.Contains(StartMonth(Month.AddMonths(-1)), (await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month))).PastDueMonths);
 
         // The due day is the agency's setting.
         await SetAsync(ConfigurationKeys.NibrsSubmissionDueDay, "15");

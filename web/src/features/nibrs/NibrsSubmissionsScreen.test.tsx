@@ -107,9 +107,9 @@ beforeEach(() => {
     pastDueMonths: ['2026-09', '2026-08'],
   };
   submissions = [
-    summary(),
-    summary({ id: 's-2', reportingMonth: 9, sequence: 2, status: 'Prepared', sentOn: null }),
-    summary({ id: 's-3', reportingMonth: 9, sequence: 1, status: 'Withdrawn', sentOn: '2026-10-05' }),
+    summary({ sequence: 4 }),
+    summary({ id: 's-2', reportingMonth: 9, sequence: 3, status: 'Prepared', sentOn: null }),
+    summary({ id: 's-3', reportingMonth: 9, sequence: 2, status: 'Withdrawn', sentOn: '2026-10-05' }),
   ];
 });
 
@@ -119,7 +119,7 @@ describe('the NIBRS submissions list', () => {
     await screen.findByRole('list', { name: 'Months' });
     expect(months()).toEqual(['November 2026', 'October 2026', 'September 2026', 'August 2026']);
     const october = screen.getByRole('heading', { name: 'October 2026' }).closest('li') as HTMLElement;
-    expect(within(october).getByText('Submission 1')).toBeInTheDocument();
+    expect(within(october).getByText('Submission 4')).toBeInTheDocument();
     expect(within(october).getByText('Sent', { selector: 'span' })).toBeInTheDocument();
     expect(
       within(october).getByText(
@@ -202,8 +202,8 @@ describe('the NIBRS submissions list', () => {
     expect(await screen.findByText('You may not.')).toBeInTheDocument();
   });
 
-  it('never says a month has no submission when its submissions may be on a later page', async () => {
-    // A page of one: the October submission shown, September's and August's on later pages.
+  it('never says a month has no submission while some submissions are on another page', async () => {
+    // A page of one, the newest by number: October's. The others may be of any month, since the list is by number.
     submissions = [summary()];
     total = 3;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -215,8 +215,9 @@ describe('the NIBRS submissions list', () => {
     await screen.findByRole('list', { name: 'Months' });
     const text = (month: string) =>
       (screen.getByRole('heading', { name: month }).closest('li') as HTMLElement).textContent;
-    expect(text('November 2026')).toContain('No submission.');
-    expect(text('September 2026')).toContain('Its submissions, if any, are on a later page.');
-    expect(text('August 2026')).toContain('Its submissions, if any, are on a later page.');
+    for (const month of ['November 2026', 'September 2026', 'August 2026']) {
+      expect(text(month)).toContain('None on this page of submissions.');
+      expect(text(month)).not.toContain('No submission.');
+    }
   });
 });

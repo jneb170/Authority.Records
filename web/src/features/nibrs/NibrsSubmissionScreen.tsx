@@ -232,7 +232,16 @@ function SubmissionPage({
             <Button
               variant="primary"
               onPress={() =>
-                setDialog({ kind: 'prepare', request: { year: summary.reportingYear, month: summary.reportingMonth } })
+                setDialog({
+                  kind: 'prepare',
+                  // As it was asked for: its zero report choice and the earlier submission whose rejections it added.
+                  request: {
+                    year: summary.reportingYear,
+                    month: summary.reportingMonth,
+                    zeroReport: summary.zeroReportRequested,
+                    ...(s.includeRejectedFrom ? { includeRejectedFrom: s.includeRejectedFrom } : {}),
+                  },
+                })
               }
             >
               <FileUp aria-hidden="true" />
@@ -251,15 +260,30 @@ function SubmissionPage({
               Accept the rest
             </Button>
           )}
-          {/* Withdrawn only while no response is loaded and no outcome reached a report: an acceptance by hand does. */}
-          {status === 'Sent' &&
-            active.length === 0 &&
-            summary.acceptedCount + summary.acceptedWithWarningsCount === 0 && (
-              <Button variant="danger" onPress={() => setDialog({ kind: 'withdraw' })}>
-                <Undo2 aria-hidden="true" />
-                Withdraw
-              </Button>
-            )}
+          {sent && summary.rejectedCount > 0 && (
+            <Button
+              onPress={() =>
+                setDialog({
+                  kind: 'prepare',
+                  request: {
+                    year: summary.reportingYear,
+                    month: summary.reportingMonth,
+                    includeRejectedFrom: s.summary.id,
+                  },
+                })
+              }
+            >
+              <FileUp aria-hidden="true" />
+              Prepare again with its rejected reports
+            </Button>
+          )}
+          {/* While no response is loaded; the server also refuses once an outcome reached a report (has-outcomes). */}
+          {status === 'Sent' && active.length === 0 && (
+            <Button variant="danger" onPress={() => setDialog({ kind: 'withdraw' })}>
+              <Undo2 aria-hidden="true" />
+              Withdraw
+            </Button>
+          )}
           {(status === 'Prepared' || status === 'Failed') && (
             <Button variant="danger" onPress={() => setDialog({ kind: 'discard' })}>
               <Ban aria-hidden="true" />
@@ -319,7 +343,7 @@ function SubmissionPage({
         />
       )}
 
-      {canSubmit && unmatchedLines > 0 && <Unmatched submissionId={s.summary.id} />}
+      {canSubmit && unmatchedLines > 0 && <Unmatched submissionId={s.summary.id} responses={s.responses} />}
 
       {status !== 'Preparing' && status !== 'Failed' && (
         <Items
@@ -383,7 +407,8 @@ function SubmissionPage({
           }
         >
           Only for a file the state never received or processed. Its reports are due again and go into the month's next
-          preparation; a rejection recorded by hand goes with it.
+          preparation; an outcome recorded by hand goes with it, unless it reached a report, when it cannot be
+          withdrawn.
         </ConfirmDialog>
       )}
       {dialog?.kind === 'remove' && (
@@ -585,17 +610,19 @@ const responseKindLabels = {
 } as const;
 
 /** The lines of the responses matched to no report, as the state wrote them. */
-function Unmatched({ submissionId }: { submissionId: string }) {
+function Unmatched({ submissionId, responses }: { submissionId: string; responses: NibrsSubmissionResponse[] }) {
   const [page, setPage] = useState(1);
-  const { data, error } = useQuery(nibrsUnmatchedQuery(submissionId, page, true));
+  const [size, setSize] = useState(50);
+  const { data, error } = useQuery(nibrsUnmatchedQuery(submissionId, page, size));
+  const fileOf = (responseId: string) => responses.find((r) => r.id === responseId)?.fileName ?? 'A response';
   return (
     <section className={styles.panel} aria-labelledby="nibrs-submission-unmatched">
       <h2 id="nibrs-submission-unmatched" className={styles.panelTitle}>
         Lines matched to no report
       </h2>
       <p className={styles.note}>
-        Their number is no report's of this submission, more than one report's, or none. An error among them stops
-        "Accept the rest" until each is dealt with by hand.
+        Their number is no report's of this submission, more than one report's, or none. An error naming neither a line
+        nor a report stops "Accept the rest" until each is dealt with by hand.
       </p>
       {error ? (
         <ProblemMessage error={error} action="Could not load the unmatched lines" />
@@ -608,7 +635,7 @@ function Unmatched({ submissionId }: { submissionId: string }) {
               <li key={`${l.responseId}-${l.responseLine ?? ''}-${l.number}`}>
                 <ResultText
                   result={{ ...l, recordedByHand: false }}
-                  where={`Response ${l.responseSequence}${l.responseLine ? `, line ${l.responseLine}` : ''}`}
+                  where={`${fileOf(l.responseId)}${l.responseLine ? `, line ${l.responseLine}` : ''}`}
                   number={l.returnedNumber}
                 />
               </li>
@@ -621,7 +648,10 @@ function Unmatched({ submissionId }: { submissionId: string }) {
               pageSize={data.page.pageSize}
               totalCount={data.page.totalCount}
               onPageChange={setPage}
-              onPageSizeChange={() => setPage(1)}
+              onPageSizeChange={(next) => {
+                setSize(next);
+                setPage(1);
+              }}
             />
           )}
         </>

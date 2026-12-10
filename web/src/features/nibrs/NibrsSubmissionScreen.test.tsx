@@ -43,6 +43,7 @@ const accept = vi.fn<(id: string, on: string, nothingElse: boolean) => Promise<u
 const stateCopy = vi.fn<(id: string, itemId: string, on: string) => Promise<void>>();
 const withdraw = vi.fn<(id: string) => Promise<void>>();
 const sentCall = vi.fn<(id: string, on: string, reference: string | null) => Promise<void>>();
+const prepare = vi.fn<(body: unknown) => Promise<{ id: string }>>();
 const load = vi.fn<(id: string, file: Blob, query: Record<string, unknown>) => Promise<unknown>>();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -107,6 +108,7 @@ vi.mock('./api', async (original) => ({
   withdrawNibrsSubmission: (sid: string) => withdraw(sid),
   recordNibrsSubmissionSent: (sid: string, on: string, reference: string | null) => sentCall(sid, on, reference),
   loadNibrsResponse: (sid: string, file: Blob, query: Record<string, unknown>) => load(sid, file, query),
+  prepareNibrsSubmission: (body: unknown) => prepare(body),
 }));
 
 const { NibrsSubmissionScreen } = await import('./NibrsSubmissionScreen');
@@ -221,7 +223,7 @@ beforeEach(() => {
   items = [item()];
   askedItems.length = 0;
   navigate.mockClear();
-  for (const f of [discard, outcome, accept, stateCopy, withdraw, sentCall, load]) f.mockReset();
+  for (const f of [discard, outcome, accept, stateCopy, withdraw, sentCall, load, prepare]) f.mockReset();
 });
 
 describe('a NIBRS submission’s page', () => {
@@ -527,21 +529,92 @@ describe('a NIBRS submission’s page', () => {
     ];
     const user = userEvent.setup();
     mount({ tab: 'listed' });
-    const prepare = await screen.findByRole('button', { name: /Prepare again with these/ });
-    expect(prepare).toBeDisabled();
+    const prepareButton = await screen.findByRole('button', { name: /Prepare again with these/ });
+    expect(prepareButton).toBeDisabled();
     await user.click(await screen.findByRole('checkbox', { name: 'Add Arrest #30001 to the next preparation' }));
     expect(screen.getByRole('button', { name: 'Prepare again with these (1)' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Prepare again with these (1)' }));
-    expect(await screen.findByRole('dialog', { name: 'Prepare October 2026 again' })).toBeInTheDocument();
-    expect(screen.getByText(/Adds the report you chose/)).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Prepare October 2026 again' });
+    expect(within(dialog).getByText(/Adds the report you chose/)).toBeInTheDocument();
+    prepare.mockResolvedValue({ id: 'next-3' });
+    await user.click(within(dialog).getByRole('button', { name: 'Prepare' }));
+    // The record's kind and id, never the item's.
+    await waitFor(() =>
+      expect(prepare).toHaveBeenCalledWith({
+        year: 2026,
+        month: 10,
+        zeroReport: false,
+        include: [{ kind: 'Arrest', id: '22222222-2222-4222-8222-222222222222' }],
+      }),
+    );
   });
 
-  it('offers no Withdraw once an acceptance by hand reached a report', async () => {
+  it('offers Withdraw while no response is loaded, the server refusing once an outcome reached a report', async () => {
     submission = make('Sent');
     submission.summary.acceptedCount = 1;
+    withdraw.mockRejectedValue(
+      new ApiProblem(422, {
+        status: 422,
+        code: 'nibrs.submission.has-outcomes',
+        title: 'Refused',
+        detail: 'An outcome is recorded on a report, so it can’t be withdrawn.',
+      }),
+    );
+    const user = userEvent.setup();
     mount();
     await screen.findByText(/Load the response files the state returns/);
-    expect(actionNames()).toEqual(['Download file', 'Load response']);
+    expect(actionNames()).toEqual(['Download file', 'Load response', 'Withdraw']);
+    await user.click(within(actions() as HTMLElement).getByRole('button', { name: 'Withdraw' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Withdraw this submission?' })).getByRole('button', {
+        name: 'Withdraw',
+      }),
+    );
+    expect(
+      await screen.findByText('An outcome is recorded on a report, so it can’t be withdrawn.'),
+    ).toBeInTheDocument();
+  });
+
+  it('prepares the month again with every report the state rejected in a sent submission', async () => {
+    submission = make('Closed');
+    submission.summary.rejectedCount = 2;
+    prepare.mockResolvedValue({ id: 'next-1' });
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Prepare again with its rejected reports' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Prepare October 2026' });
+    expect(
+      within(dialog).getByText('Adds every report the state rejected in the earlier submission.'),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Prepare' }));
+    await waitFor(() =>
+      expect(prepare).toHaveBeenCalledWith({ year: 2026, month: 10, zeroReport: false, includeRejectedFrom: id }),
+    );
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/nibrs/submissions/$submissionId',
+      params: { submissionId: 'next-1' },
+      search: {},
+    });
+  });
+
+  it('prepares a failed month again as it was asked for', async () => {
+    submission = make('Failed', { includeRejectedFrom: 'earlier-1' });
+    submission.summary.zeroReportRequested = true;
+    prepare.mockResolvedValue({ id: 'next-2' });
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Prepare again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Prepare October 2026' });
+    expect(within(dialog).getByRole('checkbox', { name: /Send a zero report/ })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Prepare' }));
+    await waitFor(() =>
+      expect(prepare).toHaveBeenCalledWith({
+        year: 2026,
+        month: 10,
+        zeroReport: true,
+        includeRejectedFrom: 'earlier-1',
+      }),
+    );
   });
 
   it('offers by hand only the outcomes the server takes from the item’s outcome now', async () => {

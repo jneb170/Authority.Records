@@ -132,6 +132,10 @@ export interface PrepareRequest {
   month: number;
   /** Reports the last preparation listed rather than took, added by name ("Prepare again with these"). */
   include?: NibrsReportSourceRequest[];
+  /** An earlier sent submission whose rejected reports are all added (D3 (f): a file refused whole). */
+  includeRejectedFrom?: string;
+  /** The zero report choice to start from (a failed preparation's, asked again). */
+  zeroReport?: boolean;
 }
 
 /**
@@ -148,9 +152,9 @@ export function PrepareDialog({
   onClose: () => void;
 }) {
   const formId = 'nibrs-prepare';
-  const { year, month, include } = request;
+  const { year, month, include, includeRejectedFrom } = request;
   const due = useQuery(nibrsDueQuery(year, month));
-  const [zeroReport, setZeroReport] = useState(false);
+  const [zeroReport, setZeroReport] = useState(request.zeroReport ?? false);
   const [problem, setProblem] = useState<unknown>();
   const [pending, setPending] = useState(false);
   const title = include?.length ? `Prepare ${monthName(year, month)} again` : `Prepare ${monthName(year, month)}`;
@@ -163,6 +167,7 @@ export function PrepareDialog({
         month,
         zeroReport,
         ...(include?.length ? { include } : {}),
+        ...(includeRejectedFrom ? { includeRejectedFrom } : {}),
       });
       onPrepared(created.id);
     } catch (e) {
@@ -200,6 +205,9 @@ export function PrepareDialog({
             </dl>
           </>
         )}
+        {includeRejectedFrom ? (
+          <p className={styles.note}>Adds every report the state rejected in the earlier submission.</p>
+        ) : null}
         {include?.length ? (
           <p className={styles.note}>
             Adds the {include.length === 1 ? 'report' : `${include.length} reports`} you chose from the last
@@ -213,7 +221,8 @@ export function PrepareDialog({
           onChange={setZeroReport}
         />
         <p className={styles.note}>
-          A submission of this month prepared but never downloaded, or one that failed, is discarded by this one.
+          A submission prepared but never downloaded, of any month, and one of this month that failed, are discarded by
+          this one.
         </p>
         <div className={styles.formActions}>
           <Button type="submit" variant="primary" isPending={pending}>
