@@ -384,6 +384,7 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
                      $"{Submissions}/{sent}/items?pageSize={ListPaging.MaxPageSize + 1}",
                      $"{Submissions}/{sent}/results",
                      $"{Submissions}/{sent}/results?unmatched=false",
+                     $"{Submissions}/{sent}/results?unmatched=true&pageSize={ListPaging.MaxPageSize + 1}",
                      $"{Submissions}?pageSize=0",
                  })
         {

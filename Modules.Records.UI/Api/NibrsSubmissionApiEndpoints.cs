@@ -104,7 +104,7 @@ public static class NibrsSubmissionApiEndpoints
         submissions.MapPost("/{id:guid}/discard", DiscardAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Discard a prepared or failed submission that was never sent: its reports are due again")
             .WithDescription(Submit + "A prepared one whose file was downloaded needs notUploaded true, confirming it was not uploaded to the "
-                + "state (422 nibrs.submission.unsent-file-downloaded otherwise). A sent, withdrawn, closed or discarded one is a 422 "
+                + "state (422 nibrs.submission.unsent-file-downloaded otherwise). One being prepared, sent, withdrawn, closed or discarded is a 422 "
                 + "nibrs.submission.wrong-status. The body may be left out.");
 
         submissions.MapPost("/{id:guid}/sent", SentAsync).Produces(StatusCodes.Status204NoContent)
@@ -298,26 +298,16 @@ public static class NibrsSubmissionApiEndpoints
     }
 
     /// <summary>
-    /// Reads at most <paramref name="max"/> bytes of the body: a stated length within it into one buffer of that size (the
-    /// server delivers no more than it states), any other body into a buffer that grows as it comes, never reserving the most
-    /// at once.
+    /// Reads at most <paramref name="max"/> bytes of the body, and no more than a length it states (the server delivers no more
+    /// than that), into a buffer that grows with what arrives: a length stated but never sent reserves nothing.
     /// </summary>
     internal static async Task<byte[]> ReadBoundedAsync(HttpRequest request, int max, CancellationToken ct)
     {
-        if (request.ContentLength is { } stated && stated <= max)
-        {
-            var exact = new byte[stated];
-            var filled = 0;
-            int got;
-            while (filled < exact.Length && (got = await request.Body.ReadAsync(exact.AsMemory(filled), ct)) > 0)
-                filled += got;
-            return filled == exact.Length ? exact : exact[..filled];
-        }
-
+        var limit = request.ContentLength is { } stated && stated < max ? (int)stated : max;
         using var read = new MemoryStream();
         var buffer = new byte[81920];
         int count;
-        while (read.Length < max && (count = await request.Body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, max - read.Length)), ct)) > 0)
+        while (read.Length < limit && (count = await request.Body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, limit - read.Length)), ct)) > 0)
             read.Write(buffer, 0, count);
         return read.ToArray();
     }
