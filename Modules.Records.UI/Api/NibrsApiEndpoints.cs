@@ -59,7 +59,7 @@ namespace Modules.Records.UI.Api;
 public static class NibrsApiEndpoints
 {
     private const string LastSubmission =
-        "reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.";
+        "reportStatus.lastSubmission is the last submission sent to the state that carried the report (the month, the action, the outcome, and the state's errors and warnings on it), given only to a holder of nibrs.report whose scope reaches the record, null otherwise or when none did, and on the answers of POST .../acceptance and .../deletion; a result about an arrestee is withheld from a reader who may not open every arrest and citation the report was written from, one about property from a reader without property.read, each kind withheld named by one line in resultsWithheld.";
 
     public static RouteGroupBuilder MapNibrsApi(this RouteGroupBuilder api)
     {

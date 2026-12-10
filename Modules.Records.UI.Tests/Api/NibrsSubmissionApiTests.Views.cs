@@ -218,6 +218,8 @@ public sealed partial class NibrsSubmissionApiTests
         // now, and each record's last submission is the new one.
         var again = await AskAsync(agency.Clerk, new { year = 2026, month = 11, includeRejectedFrom = id });
         await host.PrepareNibrsSubmissionsAsync();
+        // Added to a prepared submission, not yet sent: it waits for that one (D16), so it is not one to add again.
+        Assert.Empty(await QueueAsync(agency.Writer, "Rejected"));
         Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{again}/sent", new { sentOn = await TodayAsync(agency) })).StatusCode);
         Assert.Empty(await QueueAsync(agency.Writer, "Rejected"));
         Assert.Equal(new HashSet<Guid> { withArrest, plain }, (await QueueAsync(agency.Writer, "AwaitingResponse")).Select(SourceOf).ToHashSet());

@@ -354,9 +354,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             new NibrsReportDisclosure(Fingerprint: full && NibrsReportCommandSupport.OpensProperty(context, db.Access), ReasonDetail: true,
                 Arrestees: full));
         // The last submission that carried it (roadmap 1.15): for the reader nibrs.report's scope reaches it for, as the
-        // submission's items are, with the state's results reduced as those items reduce them (by the arrests and citations
+        // submission's items are (not for a release copy or a print, which read the segments as recorded and no status), with the state's results reduced as those items reduce them (by the arrests and citations
         // the item was written from, and property.read).
-        if (holdsReport)
+        if (holdsReport && !request.AsRecorded)
         {
             reportStatus = reportStatus with
             {

@@ -127,7 +127,8 @@ public static class NibrsReportSources
 /// <param name="LastSubmission">
 /// The last submission sent to the state that carried the report, with the state's results on it reduced for this reader
 /// (roadmap 1.15, "Report status and the work queue"; <see cref="NibrsLastSubmissions"/>): given only to a reader who holds
-/// <c>nibrs.report</c> at a scope that covers the record, as the submission's items are. Null otherwise, or when none did.
+/// <c>nibrs.report</c> at a scope that covers the record, as the submission's items are. Null otherwise, or when none did,
+/// and never filled on the answer of a recorded acceptance or deletion (read the record's view for it).
 /// </param>
 public sealed record NibrsReportStatusDto(
     NibrsReportSourceKind SourceKind,

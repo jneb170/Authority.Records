@@ -51,9 +51,9 @@ namespace Modules.Records.UI.Demo;
 /// only while the agency has none, so a visitor's submissions are
 /// kept until the nightly reset. The submission is left out, logged, when its reports no longer fit the story (a visitor's
 /// edit or deletion, a report the check now holds, the narcotics report's state no longer accepted). A database seeded
-/// before this step is one: its arrests' and citations' arrestee fields were filled already, so <see cref="DemoNibrs"/> does
-/// not give the narcotics arrest its DE 45 and the check holds the report (601) until the nightly reset reseeds it; the
-/// start month and the grant are set all the same.
+/// before this step is one: its arrests' arrestee fields were filled already, so <see cref="DemoNibrs"/> does not give the
+/// narcotics arrest its DE 45 (its citations get theirs on the first start) and the check holds the report (601) until the
+/// nightly reset reseeds it; the start month and the grant are set all the same.
 /// </para>
 /// </summary>
 internal static class DemoNibrsSubmissions
@@ -97,7 +97,18 @@ internal static class DemoNibrsSubmissions
             if (!await db.NibrsSubmissions.IgnoreQueryFilters().AnyAsync(s => s.AgencyId == agencyId))
                 await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
         });
-        await TryAsync(logger, "seed the first NIBRS submission", () => new Seeding(db, jurisdictionId, agencyId, userId, logger).RunAsync());
+        await TryAsync(logger, "seed the first NIBRS submission", async () =>
+        {
+            try
+            {
+                await new Seeding(db, jurisdictionId, agencyId, userId, logger).RunAsync();
+            }
+            finally
+            {
+                // A seed that failed part way leaves nothing tracked for a later step's save to write.
+                db.ChangeTracker.Clear();
+            }
+        });
     }
 
     private static async Task TryAsync(ILogger logger, string what, Func<Task> step)

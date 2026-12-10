@@ -144,8 +144,8 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
     /// <summary>
     /// The rejected items that are their report's latest at the state (a later submission that carried the report answers for
     /// it now), newest outcome first. For <see cref="NibrsSubmittedQueueKind.Rejected"/>, only those whose report is still the
-    /// one sent (D3, <see cref="NibrsEarlierItem.RejectedUnchanged"/>) and, sent as a first report, in the range the preparation
-    /// takes one from (D3, D21), which takes the report as it stands: each is built as
+    /// one sent (D3, <see cref="NibrsEarlierItem.RejectedUnchanged"/>), not in a submission prepared or sent since (D16) and, sent
+    /// as a first report, in the range the preparation takes one from (D3, D21), which takes the report as it stands: each is built as
     /// the agency's, in system mode and pinned to the agency, as the preparation builds it (D18), so what this reader may not
     /// see changes nothing about which rows there are, and compared there, nothing of it returned. A report that cannot be built
     /// is kept, logged: whether it changed is not known, and the preparation still has it to send. Read whole and paged here,
@@ -177,7 +177,12 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
             .Select(s => new { s.Id, Submission = new QueueSubmission(s.ReportingYear, s.ReportingMonth, s.Sequence, s.SentOn) })
             .ToDictionaryAsync(s => s.Id, s => s.Submission, cancellationToken);
         var latest = await NibrsDueReports.LatestSentItemsAsync(db, agencyId, candidates.Select(c => c.SourceId!.Value).ToList(), cancellationToken);
+        // A report the clerk has added to a submission prepared or sent since waits for that one (D16): not to be added again.
+        var waiting = kind == NibrsSubmittedQueueKind.Rejected
+            ? await NibrsDueReports.AwaitingOutcomeAsync(db, agencyId, cancellationToken)
+            : [];
         var rows = candidates
+            .Where(c => !waiting.Contains((c.SourceKind!.Value, c.SourceId!.Value)))
             .Where(c => submissionsOf.ContainsKey(c.SubmissionId)
                         && latest.TryGetValue((c.SourceKind!.Value, c.SourceId!.Value), out var at)
                         && at.Sequence == submissionsOf[c.SubmissionId].Sequence)
@@ -192,8 +197,9 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
             {
                 var settings = await NibrsSubmissionSettings.ReadAsync(db, agencyId, cancellationToken);
                 var today = settings.Today(DateTime.UtcNow);
-                // D3 and D21 as the preparation applies them to a first report: from the start month, a Group B one from the
-                // previous calendar year, so a report it would neither send nor list is not shown as one to send again.
+                // D3 and D21 as the preparation applies them to a first report (NibrsDueWindow, here for the current month): from
+                // the start month, a Group B one from the previous calendar year, and dated, so a report it would neither send nor
+                // list is not shown as one to send again.
                 var window = settings.StartMonth is { } start ? NibrsDueWindow.For(start, today.Year, today.Month, today) : null;
                 var sourceIds = rows.Select(r => r.Row.SourceId!.Value).ToList();
                 var states = (await db.NibrsReportStates.AsNoTracking()
@@ -207,8 +213,9 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
                     {
                         var current = await NibrsReportSources.CurrentAsync(db, jurisdictionId, agencyId, source.Item1, source.Item2, settings.Nibrs, cancellationToken);
                         if (NibrsDueReports.ActionNow(states.GetValueOrDefault(source), current) is { } action
-                            && (action != NibrsSubmissionAction.Report || window is null || current.Report?.Keys.Date is not { } date
-                                || (current.Report.ReportType == NibrsReportType.GroupAIncident ? window.TakesNewGroupA(date) : window.TakesNewGroupB(date)))
+                            && (action != NibrsSubmissionAction.Report || window is null
+                                || (current.Report?.Keys.Date is { } date
+                                    && (current.Report.ReportType == NibrsReportType.GroupAIncident ? window.TakesNewGroupA(date) : window.TakesNewGroupB(date))))
                             && latest[source].RejectedUnchanged(action, current.Fingerprint))
                         {
                             unchanged.Add(row);
