@@ -27,8 +27,9 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// number that is given names a line of this submission's file carrying the very incident or transaction number the record
 /// names. Otherwise the whole file is refused (<c>nibrs.submission.response-mismatch</c>) and nothing is recorded: a line
 /// matched to the wrong report would record an outcome, an acceptance or a deletion, the state never made. A response that
-/// passes the same checks against another sent submission of the same month (a correction run whose reports sit at the same
-/// lines; an EDS holding only its ending record fits any) could be either's: it is refused
+/// passes the same checks against another sent submission of the same month, a withdrawn one included (the state may have
+/// received it after all; a correction run whose reports sit at the same lines; an EDS holding only its ending record fits
+/// any), could be either's: it is refused
 /// (<c>nibrs.submission.response-ambiguous</c>) unless the clerk confirms it answers this one
 /// (<paramref name="ThisSubmissionConfirmed"/>), since accepting the rest against the wrong one would record acceptances the
 /// state never made.</item>
@@ -67,7 +68,10 @@ public sealed record LoadNibrsSubmissionResponseCommand(
 /// outcomes has reached a report state (<see cref="NibrsSubmission.RemoveResponse"/>): the outcomes it set go back to pending, an
 /// acceptance its rejection replaced (D15) comes back, and its result lines go with it. A Warning Data Set sets no outcome, but
 /// its warnings make an acceptance one with warnings: once such an acceptance has reached its report state, the warnings stay
-/// (<c>nibrs.submission.response-reached-reports</c>). The response itself is kept, marked removed, and can be loaded again.
+/// (<c>nibrs.submission.response-reached-reports</c>). Nor is a response removed once a report it would put back to pending has
+/// been carried by another submission since (a correction run): the report would then wait at the state twice (D16), and the
+/// rest accepted on this one could record its older copy (<c>nibrs.submission.response-superseded</c>). The response itself
+/// is kept, marked removed, and can be loaded again.
 /// <c>nibrs.submit</c>, agency-wide only.
 /// </summary>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
@@ -96,8 +100,9 @@ public sealed record AcceptRemainingNibrsItemsCommand(Guid SubmissionId, DateOnl
 /// <summary>
 /// A response file as loaded, exactly as received (D24), audited as an Export naming the submission, the source of every item
 /// it matched, or whose number an unmatched line carries, and the arrests and citations behind them, since its lines carry
-/// their values in error (D23). A removed response matches nothing any longer, and a file in neither of the FBI's formats
-/// matched nothing to begin with, so each names every written item's, as the submission's file does. Refused when it would name more
+/// their values in error (D23). A removed response matches nothing any longer, a file in neither of the FBI's formats matched
+/// nothing to begin with, and an error naming neither a line nor a report may be about any of them, so each names every
+/// written item's, as the submission's file does. Refused when it would name more
 /// records than one audit row holds (<c>AuditBehavior.MaxSubjects</c>). <c>nibrs.submit</c>,
 /// agency-wide only.
 /// </summary>
@@ -350,16 +355,19 @@ public sealed class LoadNibrsSubmissionResponseHandler(IApplicationDbContext db,
     }
 
     /// <summary>
-    /// Refuses a response that fits another sent or closed submission of the same month as well as this one: its month, ORI and
-    /// every record number line up with both files, so nothing in it says which it answers. A withdrawn submission was never
-    /// processed, and an unsent one has no response.
+    /// Refuses a response that fits another sent, closed or withdrawn submission as well as this one: its month, ORI and every
+    /// record number line up with both files, so nothing in it says which it answers. A withdrawn one counts: the state may have
+    /// received it after all (as <see cref="NibrsSubmissionFacts.CargoTheftLockedAsync"/> also holds). An unsent one has no
+    /// response. Only the same reporting month can share a header month while the header carries the reporting month (D2,
+    /// <see cref="NibrsFileReadings.SubmissionMonthIsReportingMonth"/>); were it the month written, every sent file is checked.
     /// </summary>
     private async Task EnsureNotAnotherSubmissionsAsync(NibrsSubmission submission, NibrsResponseFile read, CancellationToken cancellationToken)
     {
+        var sameMonthOnly = NibrsFileReadings.SubmissionMonthIsReportingMonth;
         var siblings = await db.NibrsSubmissions.AsNoTracking()
             .Where(s => s.JurisdictionId == submission.JurisdictionId && s.AgencyId == submission.AgencyId && s.Id != submission.Id
-                        && s.ReportingYear == submission.ReportingYear && s.ReportingMonth == submission.ReportingMonth
-                        && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
+                        && (!sameMonthOnly || (s.ReportingYear == submission.ReportingYear && s.ReportingMonth == submission.ReportingMonth))
+                        && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed || s.Status == NibrsSubmissionStatus.Withdrawn))
             .OrderBy(s => s.Sequence)
             .ToListAsync(cancellationToken);
         foreach (var sibling in siblings)
@@ -375,7 +383,7 @@ public sealed class LoadNibrsSubmissionResponseHandler(IApplicationDbContext db,
                 continue;
             }
             throw new DomainException("nibrs.submission.response-ambiguous", string.Create(CultureInfo.InvariantCulture,
-                $"This response fits submission {sibling.Sequence} of the same month, sent on {sibling.SentOn:yyyy-MM-dd}, as well as this one, sent on {submission.SentOn:yyyy-MM-dd}: nothing in it says which it answers. Confirm it answers this submission to load it."));
+                $"This response fits submission {sibling.Sequence}{(sibling.Status == NibrsSubmissionStatus.Withdrawn ? " (withdrawn)" : "")}, sent on {sibling.SentOn:yyyy-MM-dd}, as well as this one, sent on {submission.SentOn:yyyy-MM-dd}: nothing in it says which it answers. Confirm it answers this submission to load it."));
         }
     }
 
@@ -419,11 +427,36 @@ public sealed class RemoveNibrsSubmissionResponseHandler(IApplicationDbContext d
                     "Its warnings went into acceptances already recorded on the reports, so it can't be removed.");
             }
         }
+        await EnsureNotCarriedSinceAsync(submission, response, cancellationToken);
         submission.RemoveResponse(response, modification.UserId, DateTime.UtcNow);
 
         // Its result lines go with it (the domain's note): the outcomes they set are undone above.
         db.NibrsSubmissionResults.RemoveRange(results);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The reports this response's removal would put back to pending (an outcome it set that restores no acceptance) must not be
+    /// in another submission that is prepared, sent or closed: D16 keeps a report in one submission awaiting its outcome.
+    /// </summary>
+    private async Task EnsureNotCarriedSinceAsync(NibrsSubmission submission, NibrsSubmissionResponse response, CancellationToken cancellationToken)
+    {
+        var reopened = submission.Items
+            .Where(i => i.OutcomeResponseId == response.Id && !(i.RejectedAfterAcceptance && i.PriorOutcome is not null) && i.SourceId is not null)
+            .Select(i => i.SourceId!.Value)
+            .ToList();
+        if (reopened.Count == 0)
+            return;
+        var carried = await db.NibrsSubmissions.AsNoTracking()
+            .Where(s => s.JurisdictionId == submission.JurisdictionId && s.AgencyId == submission.AgencyId && s.Id != submission.Id
+                        && (s.Status == NibrsSubmissionStatus.Prepared || s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
+            .SelectMany(s => s.Items)
+            .AnyAsync(i => !i.Held && i.SourceId != null && reopened.Contains(i.SourceId.Value), cancellationToken);
+        if (carried)
+        {
+            throw new DomainException("nibrs.submission.response-superseded",
+                "A report this response decided has been sent again in another submission since, so removing it would leave that report waiting at the state twice.");
+        }
     }
 }
 
@@ -518,14 +551,16 @@ public sealed class GetNibrsSubmissionResponseHandler(IApplicationDbContext db, 
         {
             var lines = await db.NibrsSubmissionResults.AsNoTracking()
                 .Where(r => r.SubmissionId == submission.Id && r.ResponseId == response.Id)
-                .Select(r => new { r.ItemId, r.ReturnedNumber })
+                .Select(r => new { r.ItemId, r.ReturnedNumber, r.SubmissionRecordNumber })
                 .ToListAsync(cancellationToken);
             var itemIds = lines.Where(l => l.ItemId != null).Select(l => l.ItemId!.Value).ToHashSet();
-            // A line matched to no item still carries the values of every report holding its number (more than one).
+            // A line matched to no item still carries the values of every report holding its number (more than one), and one
+            // naming neither a line nor a report may be about any of them.
             var unmatchedNumbers = lines.Where(l => l.ItemId == null && l.ReturnedNumber != null).Select(l => l.ReturnedNumber!)
                 .ToHashSet(StringComparer.Ordinal);
+            var unattributed = lines.Any(l => l.ItemId == null && l.ReturnedNumber == null && l.SubmissionRecordNumber == null);
             drawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(
-                submission, i => itemIds.Contains(i.Id) || NibrsResponseMatching.CarriesAny(i, unmatchedNumbers));
+                submission, i => unattributed || itemIds.Contains(i.Id) || NibrsResponseMatching.CarriesAny(i, unmatchedNumbers));
         }
         else
         {

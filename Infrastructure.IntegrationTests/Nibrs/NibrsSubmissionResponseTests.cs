@@ -270,6 +270,86 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
         Assert.Equal((0, 1), (unattributed.MatchedCount, unattributed.UnmatchedCount));
         Assert.Equal("nibrs.submission.unmatched-errors", await RefusedAsync(() =>
             Send(new AcceptRemainingNibrsItemsCommand(submission.Id, StateReportedNothingElse: true))));
+
+        // Its download names every report in the file, since that line may be about any of them.
+        await Send(new GetNibrsSubmissionResponseQuery(submission.Id, unattributed.ResponseId));
+        await using var db = CreateDb();
+        var export = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.Category == nameof(AuditKind.Export) && x.RequestName == nameof(GetNibrsSubmissionResponseQuery)
+                        && x.EventType != IRestrictedRecordAccessLog.Opened)
+            .ToListAsync());
+        var named = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == export.Id).Select(x => x.RecordId).ToListAsync();
+        Assert.Equal(4, named.Count);
+        Assert.All(new[] { lineOnly, replaced, clean, submission.Id }, id => Assert.Contains(id, named));
+    }
+
+    [Fact]
+    public async Task A_withdrawn_file_may_have_reached_the_state_so_a_response_fitting_it_too_needs_the_clerks_word()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var first = await RobberyAsync(At(Day(3)), "26-P0001");
+        var second = await RobberyAsync(At(Day(4)), "26-P0002");
+        var withdrawn = await PrepareAsync();
+        ActInRole(RoleNames.Records);
+        await SendAsync(withdrawn);
+        await Send(new WithdrawNibrsSubmissionCommand(withdrawn.Id));
+        var next = await PrepareAsync();
+        var item = ItemOf(next, first);
+        Assert.Equal((ItemOf(withdrawn, first).FirstLine, ItemOf(withdrawn, first).ReportNumber), (item.FirstLine, item.ReportNumber));
+        await SendAsync(next);
+
+        var answer = File(Error("404", item.ReportNumber, item.FirstLine!.Value + 2), Ending());
+        Assert.Equal("nibrs.submission.response-ambiguous", await RefusedAsync(() => LoadResponseAsync(next, answer)));
+        Assert.Equal(0, (await LoadAsync(next.Id)).ResponseCount);
+        var loaded = await LoadResponseAsync(next, answer, confirmed: true);
+        Assert.Equal(1, loaded.RejectedCount);
+        Assert.Equal(NibrsSubmissionOutcome.Pending, ItemOf(await LoadAsync(next.Id), second).Outcome);
+    }
+
+    [Fact]
+    public async Task A_response_whose_rejected_report_was_sent_again_since_is_not_removed()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var corrected = await RobberyAsync(At(Day(3)), "26-Q0001");
+        await RobberyAsync(At(Day(4)), "26-Q0002");
+        var submission = await PrepareAsync();
+        ActInRole(RoleNames.Records);
+        await SendAsync(submission);
+        var item = ItemOf(submission, corrected);
+        var rejected = await LoadResponseAsync(submission, File(Error("404", item.ReportNumber, item.FirstLine!.Value + 2)), "eds-1.txt");
+        Assert.Equal(1, rejected.RejectedCount);
+
+        // Corrected and sent again in a correction run of the month: removing the rejection would leave it waiting twice (D16).
+        ActWith(null);
+        await SetVictimAgeAsync(corrected, "43");
+        var correction = await PrepareAsync();
+        Assert.True(Carries(correction, corrected));
+        ActInRole(RoleNames.Records);
+        await SendAsync(correction);
+
+        Assert.Equal("nibrs.submission.response-superseded", await RefusedAsync(() =>
+            Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, rejected.ResponseId))));
+        await using var db = CreateDb();
+        Assert.Equal(1, await NibrsSubmissionFacts.AwaitingOutcome(db, AgencyA).CountAsync(i => i.SourceId == corrected));
+        Assert.Equal(NibrsSubmissionOutcome.Rejected, ItemOf(await LoadAsync(submission.Id), corrected).Outcome);
+    }
+
+    [Fact]
+    public async Task Outside_texas_the_rest_is_accepted_on_the_ending_record_alone()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), ori: "OK0000000");
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        var robbery = await RobberyAsync(At(Day(3)), "26-B0001");
+        var submission = await PrepareAsync(format: NibrsSubmissionFormat.FbiFlatFile, ori: "OK0000000");
+        Assert.Equal(NibrsSubmissionFormat.FbiFlatFile, submission.Format);
+        ActInRole(RoleNames.Records);
+        await SendAsync(submission);
+        await LoadResponseAsync(submission, File(Ending()));
+
+        // DPS's own errors are a Texas question: the FBI's format asks the clerk for nothing more.
+        var rest = await Send(new AcceptRemainingNibrsItemsCommand(submission.Id));
+        Assert.Equal((1, NibrsSubmissionStatus.Closed), (rest.AcceptedCount, rest.SubmissionStatus));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, robbery))!.Status);
     }
 
     [Fact]
