@@ -463,7 +463,7 @@ internal static class NibrsSubmissionSendingSupport
         if (records + 1 > max)
         {
             throw new DomainException("nibrs.submission.too-many-records", string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"This file draws on {records:N0} records, more than the {max - 1:N0} one export's audit can name, so it is not downloaded: every record it holds must be named."));
+                $"This download would name {records:N0} records, more than the {max - 1:N0} one export's audit can name, so it is refused: every record it holds must be named."));
         }
     }
 

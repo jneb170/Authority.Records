@@ -233,6 +233,46 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task An_error_naming_a_line_but_no_number_rejects_that_lines_report_and_one_naming_neither_stops_accepting_the_rest()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var lineOnly = await RobberyAsync(At(Day(3)), "26-N0001");
+        var replaced = await RobberyAsync(At(Day(4)), "26-N0002");
+        var clean = await RobberyAsync(At(Day(5)), "26-N0003");
+        await AcceptIncidentAsync(replaced);
+        var acceptedBefore = (await StoredAsync(NibrsReportSourceKind.Incident, replaced))!.AcceptedFingerprint;
+        await SetVictimAgeAsync(replaced, "41");
+        var submission = await PrepareAsync();
+        var (l, r) = (ItemOf(submission, lineOnly), ItemOf(submission, replaced));
+        Assert.Equal(NibrsSubmissionAction.Replace, r.Action);
+        ActInRole(RoleNames.Records);
+        await SendAsync(submission);
+
+        // The FBI named the line and left the number blank: about that line's report, unconfirmed. It rejects a first report,
+        // and leaves a replacement for the clerk rather than tell which half failed.
+        var loaded = await LoadResponseAsync(submission, File(
+            Error("404", null, l.FirstLine!.Value + 2),
+            Error("095", null, r.DeleteLine!.Value, level: "1"),
+            Ending()));
+        Assert.Equal((2, 0, 1, 1, 0), (loaded.MatchedCount, loaded.UnmatchedCount, loaded.RejectedCount, loaded.LeftForClerkCount, loaded.DeletionsRecorded));
+        var after = await LoadAsync(submission.Id);
+        Assert.Equal(NibrsSubmissionOutcome.Rejected, ItemOf(after, lineOnly).Outcome);
+        Assert.Equal((NibrsSubmissionOutcome.Pending, (DateTime?)null), (ItemOf(after, replaced).Outcome, ItemOf(after, replaced).ReportStateUpdatedAtUtc));
+        Assert.Equal(acceptedBefore, (await StoredAsync(NibrsReportSourceKind.Incident, replaced))!.AcceptedFingerprint);
+
+        // Neither is accepted with the rest; the clean report is.
+        var rest = await Send(new AcceptRemainingNibrsItemsCommand(submission.Id, StateReportedNothingElse: true));
+        Assert.Equal((1, 1), (rest.AcceptedCount, rest.LeftPendingCount));
+        Assert.Equal(NibrsSubmissionOutcome.Accepted, ItemOf(await LoadAsync(submission.Id), clean).Outcome);
+
+        // An error naming neither a line nor a report may be about the replacement still pending: the rest waits for the clerk.
+        var unattributed = await LoadResponseAsync(submission, File(Error("999", null, line: null)), "eds-2.txt");
+        Assert.Equal((0, 1), (unattributed.MatchedCount, unattributed.UnmatchedCount));
+        Assert.Equal("nibrs.submission.unmatched-errors", await RefusedAsync(() =>
+            Send(new AcceptRemainingNibrsItemsCommand(submission.Id, StateReportedNothingElse: true))));
+    }
+
+    [Fact]
     public async Task A_file_for_another_month_agency_or_file_is_refused_whole_and_records_nothing()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
@@ -259,6 +299,7 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
             File(Error("404", s.ReportNumber, f.FirstLine!.Value + 2)),                                        // a line holding another report
             File(Error("404", f.ReportNumber, f.FirstLine!.Value + 2), Error("404", f.ReportNumber, lineCount + 1)), // beyond the file
             File(new string(unreadable)),
+            File(Error("404", null, lineCount + 1)),                                                           // no number, beyond the file
         ];
         foreach (var other in others)
             Assert.Equal("nibrs.submission.response-mismatch", await RefusedAsync(() => LoadResponseAsync(submission, other)));

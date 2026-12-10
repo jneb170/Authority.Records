@@ -83,7 +83,8 @@ public sealed record RemoveNibrsSubmissionResponseCommand(Guid SubmissionId, Gui
 /// report or replacement as the file held it, then the record's current report applied; a delete as deleted; a zero report on
 /// its item. The acceptances are the ending record's response's, so it can no longer be removed. A replacement left pending
 /// for the clerk (an error with no record number) is not accepted, nor an item carrying the number of an error matched to no
-/// item (more than one carries it). <c>nibrs.submit</c>, agency-wide only.
+/// item (more than one carries it); an error naming neither a line nor a report refuses the whole action
+/// (<c>nibrs.submission.unmatched-errors</c>), since it may be about any of them. <c>nibrs.submit</c>, agency-wide only.
 /// </summary>
 /// <param name="AcceptedOn">The date the state accepted them, the agency's, not after today nor before the file was sent; today if not given.</param>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
@@ -367,8 +368,10 @@ public sealed class LoadNibrsSubmissionResponseHandler(IApplicationDbContext db,
             {
                 NibrsResponseMatching.CheckAndMatch(sibling, await SubmittedLinesAsync(sibling, cancellationToken), read);
             }
-            catch (DomainException)
+            catch (Exception ex) when (ex is DomainException or InvalidDataException
+                                           || ex.Message == NibrsSubmissionCommandSupport.NotFound)
             {
+                // Not the sibling's, or a sibling whose file can't be read back: nothing it holds fits the response.
                 continue;
             }
             throw new DomainException("nibrs.submission.response-ambiguous", string.Create(CultureInfo.InvariantCulture,
@@ -454,14 +457,20 @@ public sealed class AcceptRemainingNibrsItemsHandler(IApplicationDbContext db, I
             .ToListAsync(cancellationToken);
         var withErrors = named.Where(n => n.Kind == NibrsSubmissionResultKind.Error).Select(n => n.ItemId).ToHashSet();
         var withWarnings = named.Where(n => n.Kind == NibrsSubmissionResultKind.Warning).Select(n => n.ItemId).ToHashSet();
+        // An error naming neither a line nor a report may be about any report still pending: none is accepted until the
+        // clerk decides them by hand (or removes the response, if it is not this submission's).
+        var unmatchedErrors = await db.NibrsSubmissionResults.AsNoTracking()
+            .Where(r => r.SubmissionId == submission.Id && r.ItemId == null && r.Kind == NibrsSubmissionResultKind.Error)
+            .Select(r => new { r.ReturnedNumber, r.SubmissionRecordNumber, r.ResponseLine })
+            .ToListAsync(cancellationToken);
+        if (unmatchedErrors.FirstOrDefault(e => e.ReturnedNumber is null && e.SubmissionRecordNumber is null) is { } unattributed)
+        {
+            throw new DomainException("nibrs.submission.unmatched-errors", string.Create(CultureInfo.InvariantCulture,
+                $"An error the state returned (response line {unattributed.ResponseLine}) names no line and no report, so it may be about any report still pending: record their outcomes by hand, or remove that response if it is not this submission's."));
+        }
         // An error matched to no item because more than one carries its number is still about one of them: neither is
-        // accepted, the clerk decides.
-        var unmatchedErrorNumbers = (await db.NibrsSubmissionResults.AsNoTracking()
-                .Where(r => r.SubmissionId == submission.Id && r.ItemId == null && r.Kind == NibrsSubmissionResultKind.Error && r.ReturnedNumber != null)
-                .Select(r => r.ReturnedNumber!)
-                .Distinct()
-                .ToListAsync(cancellationToken))
-            .ToHashSet(StringComparer.Ordinal);
+        // accepted, the clerk decides. One whose number no item carries is about another submission's report.
+        var unmatchedErrorNumbers = unmatchedErrors.Where(e => e.ReturnedNumber is not null).Select(e => e.ReturnedNumber!).ToHashSet(StringComparer.Ordinal);
 
         var accepted = 0;
         var acceptedWithWarnings = 0;
@@ -560,7 +569,10 @@ public sealed record NibrsResponseMatch(NibrsResponseRecord Record, NibrsSubmiss
 /// transaction number the record names: the line is matched to that item, and to the D or the report of a replacement by
 /// which line it is. Otherwise the file is another submission's (a correction run of the same month, say) and is refused
 /// whole, rather than matched by number as the specification's "failing that" could be read: a number found among this
-/// submission's items would pin another file's error on this one. A record number with a blank number matches by number.</item>
+/// submission's items would pin another file's error on this one. A record number with a blank incident or transaction
+/// number is about that line's report, though nothing confirms it: it is matched to the line's item with the half unknown,
+/// so it can reject the item or leave a replacement for the clerk, never record a half on the report state (a line that
+/// belongs to no written item refuses the file).</item>
 /// <item>With no record number (the FBI leaves it blank for some errors, such as a missing segment), the incident or
 /// transaction number among the written items (a report's DE 2 or DE 41, a D's accepted number, the zero report's twelve
 /// zeros): matched when exactly one carries it, the half unknown.</item>
@@ -605,15 +617,20 @@ public static class NibrsResponseMatching
             if (record.RecordNumberUnreadable)
                 throw Mismatch($"Line {record.Line} of the response has a record number that is not a line number.");
             var number = record.IncidentNumber;
-            if (record.SubmissionRecordNumber is { } line && number is not null)
+            if (record.SubmissionRecordNumber is { } line)
             {
                 if (line > fileLines.Count)
                     throw Mismatch($"Line {record.Line} of the response names line {line} of a file this submission's {fileLines.Count} lines can't hold.");
-                if (!string.Equals(fileLines[line - 1].Number, number, StringComparison.Ordinal)
-                    || !owners.TryGetValue(line, out var owner) || !NumbersOf(owner.Item).Contains(number))
+                if (!owners.TryGetValue(line, out var owner))
+                    throw Mismatch($"Line {record.Line} of the response names line {line} of the submission's file, which no report written holds.");
+                if (number is null)
                 {
-                    throw Mismatch($"Line {record.Line} of the response names line {line} of the submission's file, which holds another report.");
+                    // About that line's report, unconfirmed: it may reject, never record a half.
+                    matches.Add(new NibrsResponseMatch(record, owner.Item, NibrsLineHalf.Unknown));
+                    continue;
                 }
+                if (!string.Equals(fileLines[line - 1].Number, number, StringComparison.Ordinal) || !NumbersOf(owner.Item).Contains(number))
+                    throw Mismatch($"Line {record.Line} of the response names line {line} of the submission's file, which holds another report.");
                 matches.Add(new NibrsResponseMatch(record, owner.Item, owner.Item.Action == NibrsSubmissionAction.Replace ? owner.Half : NibrsLineHalf.Unknown));
                 continue;
             }
