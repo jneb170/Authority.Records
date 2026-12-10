@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
@@ -200,6 +201,18 @@ public sealed partial class NibrsSubmissionApiTests
             var view = await LastSubmissionAsync(reader, withArrest);
             Assert.Equal([NibrsResultDetail.ArresteeWithheld], view.GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
         }
+
+        // The plain robbery corrected (its victim's age): sending it again is not the file the state refused, so it leaves the
+        // rejected and unchanged; the other stays.
+        var victim = (await JsonAsync(await agency.Writer.GetAsync($"/api/v1/incidents/{plain}/nibrs"))).GetProperty("victims")[0].GetProperty("id").GetGuid();
+        await host.SetIncidentStatusAsync(plain, RecordStatus.Draft);
+        await host.SendAsAsync(agency.WriterAccount, new SaveIncidentVictimCommand(plain, victim, new IncidentVictimDetails
+        {
+            VictimType = "I", OffenseCodes = ["120"], Age = "41", Sex = "F", Race = "W", Injuries = ["N"],
+            Relationships = [new NibrsRelationship(1, "ST")],
+        }));
+        await host.SetIncidentStatusAsync(plain, RecordStatus.Open);
+        Assert.Equal([withArrest], (await QueueAsync(agency.Writer, "Rejected")).Select(SourceOf));
 
         // Both added to the next preparation of the month and sent: the state's answer is awaited again, so neither is rejected
         // now, and each record's last submission is the new one.

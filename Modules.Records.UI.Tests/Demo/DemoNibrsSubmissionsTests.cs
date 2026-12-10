@@ -72,21 +72,35 @@ public sealed class DemoNibrsSubmissionsTests(DemoDatasetSeedTests.SeededHost ho
         Assert.NotEqual(seeded, await AssertSeededAsync(clerk, agencyId));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("NIBRS submission", StringComparison.Ordinal));
 
-        // A visitor prepares the current month, which counts against the demo's create quota (the owner's answer on #664,
-        // question 3): each preparation is a create, and the one past the quota is refused before anything is made.
+        // A reader of the citation without nibrs.report (an officer): its NIBRS view, with no last submission.
+        using (var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyId, jurisdictionId: jurisdictionId)))
+        {
+            var citationId = await InScopeAsync(db => db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking().SelectMany(s => s.Items)
+                .Where(i => i.SourceKind == NibrsReportSourceKind.Citation).Select(i => i.SourceId!.Value).SingleAsync());
+            var status = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{citationId}/nibrs"))).GetProperty("reportStatus");
+            Assert.Equal(JsonValueKind.Null, status.GetProperty("lastSubmission").ValueKind);
+        }
+
+        // A visitor prepares the current month and loads a response file: each is a create against the demo's quota (the
+        // owner's answer on #664, question 3; a response stores the file), and the one past the quota is refused before
+        // anything is made or stored.
         var visitor = await host.CreateUserAsync(RoleNames.Supervisor, agencyId, enrolMfa: false, demoVisitor: true, jurisdictionId: jurisdictionId);
         using var client = await host.SignedInAsync(visitor);
         var today = await host.AgencyTodayAsync(agencyId);
         var month = new { year = today.Year, month = today.Month };
-        for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)
-        {
-            Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync("/api/v1/nibrs/submissions", month)).StatusCode);
-            await host.PrepareNibrsSubmissionsAsync();
-        }
+        var prepared = (await JsonAsync(await client.PostAsync("/api/v1/nibrs/submissions", month), HttpStatusCode.Accepted)).GetProperty("id").GetGuid();
+        await host.PrepareNibrsSubmissionsAsync();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/nibrs/submissions/{prepared}/sent",
+            new { sentOn = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/nibrs/submissions/{prepared}/responses?fileName=first.txt",
+            PlainText("Not a response in either layout."))).StatusCode);
+        Assert.Equal(2, ApiTestHost.DemoCreatesPerWindow); // the preparation and the first response fill it
+        Assert.Equal("demo-limit", Problem.Code(await Problem.ReadAsync(await client.PostAsync(
+            $"/api/v1/nibrs/submissions/{prepared}/responses?fileName=second.txt", PlainText("Another file.")), HttpStatusCode.TooManyRequests)));
         Assert.Equal("demo-limit", Problem.Code(await Problem.ReadAsync(
             await client.PostAsync("/api/v1/nibrs/submissions", month), HttpStatusCode.TooManyRequests)));
-        Assert.Equal(1 + ApiTestHost.DemoCreatesPerWindow,
-            await InScopeAsync(db => db.NibrsSubmissions.IgnoreQueryFilters().CountAsync(s => s.AgencyId == agencyId)));
+        Assert.Equal(1, await InScopeAsync(db => db.NibrsSubmissionResponses.IgnoreQueryFilters().CountAsync(r => r.SubmissionId == prepared)));
+        Assert.Equal(2, await InScopeAsync(db => db.NibrsSubmissions.IgnoreQueryFilters().CountAsync(s => s.AgencyId == agencyId)));
     }
 
     /// <summary>
@@ -147,6 +161,13 @@ public sealed class DemoNibrsSubmissionsTests(DemoDatasetSeedTests.SeededHost ho
             .SingleAsync(s => s.AgencyId == agencyId && s.AcceptedNumber == DemoNibrsSubmissions.NarcoticsIncident));
         Assert.Equal((NibrsReportStatus.Accepted, today.AddDays(-DemoNibrsSubmissions.AnsweredDaysAgo)), (state.Status, state.AcceptedOn));
         return id;
+    }
+
+    private static ByteArrayContent PlainText(string text)
+    {
+        var content = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes(text + "\r\n"));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+        return content;
     }
 
     private Task<string?> StartMonthAsync(Guid agencyId) => InScopeAsync(db => db.AgencyConfigurations.IgnoreQueryFilters()

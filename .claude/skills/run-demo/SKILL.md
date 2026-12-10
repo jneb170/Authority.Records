@@ -127,9 +127,10 @@ assignee list and caseload except as "You".
 
 **NIBRS:** the incident page's "NIBRS reporting" section shows the offense, victim and offender
 segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
-offense): burglary `10000`, assault `10005`, park narcotics `10009` and shoplift `10006` pass the check (the
-narcotics with one warning, 1318: the seized pipe valued at $1, the value NIBRS takes when none is known; its arrest's
-DE 45 is 35A, the more serious of its two charges, and every seeded citation is unarmed and a resident, DE 46 and 51);
+offense): burglary `10000`, park narcotics `10009` and shoplift `10006` pass the check (the narcotics with one warning,
+1318: the seized pipe valued at $1, the value NIBRS takes when none is known; its arrest's DE 45 is 35A, the more serious
+of its two charges, and every seeded citation is unarmed and a resident, DE 46 and 51); the assault `10005` keeps FBI
+errors 656 and 601 on its arrestee;
 the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode, and its arrestee with
 FBI error 601 (no arrest offense, DE 45: the arrest's robbery and evading charges map to different offenses, so none
 is suggested), whose message links to the arrest's NIBRS section. The demo agency's ORI (DE 1) is the fictional
@@ -139,7 +140,9 @@ vehicle theft `10007` has none, so "Add from charges" offers 240. Report states 
 idempotent, skipped once an incident has one): the state accepted the park narcotics `10009` as it stands, the
 burglary `10000` and the assault `10005` before a correction (changed since acceptance), and the trespass `10002`
 as a burglary it no longer reports (deletion needed), so the work queue at `/app/nibrs/queue` holds three. Recording
-an acceptance or deletion on a classic page takes one out until the nightly reset.
+an acceptance or deletion on a classic page takes one out until the nightly reset, unless a visitor's prepared or sent
+NIBRS submission carries that report: it then waits at the state (D16) and both are refused
+(`nibrs.report.pending-at-state`) until the submission is discarded or withdrawn, or the nightly reset.
 
 **NIBRS submissions (1.15)** (`Demo/DemoNibrsSubmissions.cs`, idempotent, skipped while the agency has a submission): the
 first NIBRS month is the earliest seeded incident's, and the demo's Supervisor role, which visitors hold, has `nibrs.submit`
@@ -148,7 +151,10 @@ open-container citation (Kevin Doyle, a Group B 90G report), answered the next d
 citation: DPS's base date for the agency was wrong) and a Warning Data Set (1318 on the narcotics' property). So
 `GET /api/v1/nibrs/queue/submitted?kind=Rejected` lists the citation, rejected and unchanged, and both records' NIBRS views
 carry `lastSubmission`. A visitor prepares the current month (`POST /api/v1/nibrs/submissions`, a create against the demo
-quota), downloads its file and records it sent; the screens are 1.15 PR 8's.
+quota, as is loading a response file), downloads its file and records it sent; the screens are 1.15 PR 8's. The agency
+has one unsent submission at a time, shared by every visitor: a prepared one never downloaded is replaced by the next
+preparation, but once downloaded it refuses the next until someone records it sent or discards it confirming it was not
+uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its reports at the state, as above.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
