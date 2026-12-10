@@ -16,7 +16,11 @@ The frame, navigation and routes, under `web/src/`:
 |---|---|---|---|
 | `layout/AppFrame.tsx` | 5-76 | `AppFrameProps` (5), `NavDrawer` (22), `useCloseNavDrawer` (25), `AppFrame` (27), `navOpen` (28) | Skip link, `nav` (the sidebar), header with the Menu button, banners, `main`. The drawer is the same `nav` shown by a class: **no focus move, no Escape, the page behind stays reachable**. |
 | `layout/AppFrame.tsx` | 78-103 | `focusMain` (79), `NavSectionList` (96) | The skip link focuses `main`; a titled list of navigation links. |
-| `layout/AppShell.tsx` | 18-120 | `AppShell` (18), `SignedInShell` (25), `CommandPalette` (87) | The signed-in layout: fills the frame's `nav` and `header`, the demo and maintenance banners. |
+| `layout/AppShell.tsx` | 19-120 | `AppShell` (19), `SignedInShell` (26), `CommandPalette` (84) | The signed-in layout: fills the frame's `nav` and `header` (the agency through `AgencySwitcher`), the demo and maintenance banners; mounts the agency notice and the link prompt once. |
+| `layout/AgencySwitcher.tsx` | 19-112 | `reasons` (19), `AgencySwitcher` (24), `AgencySelect` (36), `SwitchProblem` (97) | The header's agency (classic B0, D16): the name for one agency; for several a select labelled "Agency", a confirmation, disabled with the reason as its description while the tab is editing. |
+| `layout/AgencyChangedNotice.tsx` | 35-198 | `AgencyChangedNotice` (40), `NoticeDialog` (46), `withoutAgencyParameter` (130), `AgencyLinkPrompt` (136) | The blocking notice for an editing tab whose session moved (D17: switch back, or discard), and the `?agency=` prompt (D21), which switches only on a click. |
+| `layout/NotFoundScreen.tsx` | 15-66 | `NotFoundScreen` (15), `OtherAgencyHint` (46), `OtherAgencySentence` (50), `RootNotFoundScreen` (61) | "Page not found", and for a user of several agencies the sentence that the record may be in another (D20); record screens' own not-found pages add `OtherAgencyHint`. |
+| `auth/activeAgency.ts` | 21-159 | `agenciesOf` (21), `tabEditing` (29), `useTabEditing` (45), `page` (50), `switchAgency` (79), `switchBack` (92), `discardAndContinue` (103), `followAgencyChange` (113) | The switch (request, cache, broadcast, load) and "is this tab editing": a lock it edits under, or a form reporting unsaved input. |
 | `layout/AppShell.tsx` | 122-168 | `AppNavLink` (122), `Preferences` (139), `setDensity` (164) | A navigation link that closes the drawer; the Theme and Density selects, inside the navigation. Density offers Standard, Touch (`comfortable`), Compact. |
 | `layout/navigation.tsx` | 45-231 | `NavEntry` (45), `navigation` (67), `isCurrentScreen` (208), `visibleNavigation` (216), `entryAllowed` (226) | Every menu entry with its permissions: `to` for a React route, `href` for a classic page. |
 | `layout/CommandPalette.tsx` | 15-152 | `CommandPalette` (15), `ModalOverlay` (43), `PaletteBody` (54) | Ctrl+K and the header's "Go to…" button; a modal dialog whose overlay scrolls. Choices: `layout/commandPalette.ts` (`PaletteItem`, `byNumberTypes`). |
@@ -39,6 +43,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |
 | `Tabs.tsx` | 9-67 | `TabItem` (9), `TabsProps` (21), `Tabs` (30) | A tab list over one panel; wraps. |
 | `ConfirmDialog.tsx` | 6-52 | `ConfirmDialogProps` (6), `ConfirmDialog` (21), `ModalOverlay` (31) | Modal confirm; `ReturnReviewDialog.tsx`, `NewLocationDialog.tsx` and the arrests' `NewNameDialog.tsx` use its stylesheet. `FormDialog.tsx` (`FormDialog`) has its own, and the lock dialogs (`locks/TakeOverDialog.tsx`, `locks/AmendmentReasonDialog.tsx`) a third. **None has a maximum height or a scrolling body.** |
+| `useUnsavedGuard.ts` | 10-82 | `unsavedChanges` (18), `useReportUnsaved` (42), `useUnsavedGuard` (67) | Every form with typed input reports it (classic B0, D17); `useUnsavedGuard` also asks before leaving (TanStack Router's `useBlocker`, which no screen calls directly). `FormDialog` reports itself while open. |
 | `SearchComboBox.tsx` | 15-143 | `SearchComboBoxProps` (15), `SearchComboBox` (51) | Search-as-you-type picker; under `LocationPicker.tsx`, `ChargePicker.tsx`. `NewLocationDialog.tsx` (`NewLocationDialog`) is the picker's create dialog. |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
 | `NarrativesSection.tsx` | 153-271 | `NarrativesSectionProps` (153), `NarrativesSection` (169) | The narratives of a report, arrest or citation: the largest shared component (1,065 lines), with its own editors and guard. |
@@ -52,9 +57,9 @@ Locks, theme and the reference screen, under `web/src/`:
 | `locks/useRecordLock.ts` | 21-136 | `LockRoutes` (21), `LockMode` (46), `RecordLockState` (51), `isTransient` (105), `useRecordLock` (136) | Acquire, renew, release, lapse; a request that cannot reach the server leaves edit mode as it is. |
 | `theme/preferences.ts` | 5-71 | `ThemeChoice` (5), `DensityChoice` (6), `direction` (9), `applyPreferences` (37), `setDensity` (56), `usePreferences` (67) | Theme and density in `localStorage`, written to `data-theme` and `data-density` on the root; Standard removes `data-density`. |
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
-| `features/incidents/IncidentScreen.tsx` | 117-135 | `IncidentScreen` (117), `IncidentEditor` (133) | The reference screen. |
-| `features/incidents/IncidentScreen.tsx` | 406-610 | `useShortcuts` (406), `LockBanner` (536), `ErrorSummary` (591), `layout` (599), `Form` (601) | Hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 602-870 | `card` (602), `cardTitle` (603), `anchorTarget` (700), `aside` (863) | Thirteen `h2` sections as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+| `features/incidents/IncidentScreen.tsx` | 118-142 | `IncidentScreen` (118), `IncidentEditor` (140) | The reference screen. |
+| `features/incidents/IncidentScreen.tsx` | 413-617 | `useShortcuts` (413), `LockBanner` (539), `ErrorSummary` (594), `layout` (602), `Form` (604) | Hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 605-877 | `card` (605), `cardTitle` (606), `anchorTarget` (703), `aside` (866) | Thirteen `h2` sections as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
 
 Stylesheets (ranges by hand):
 
@@ -71,7 +76,7 @@ Stylesheets (ranges by hand):
 | `web/src/components/ConfirmDialog.module.css` | 1-26 | A fixed overlay, a 28 rem modal, the dialog box. |
 | `web/src/locks/LockBanner.module.css` | 1-62 | Banner and bar; at 40 rem the actions take the full width and the key hints hide (50). |
 
-Media queries in `web/src` use three widths: 40 rem (640 px), 52 rem (832 px), 64 rem (1,024 px); the feature stylesheets use 40 and 64, and three of them 40.01 rem as the other side of 40. Nothing names them. Twelve files open a modal (`ModalOverlay`): the six shared dialogs, `layout/CommandPalette.tsx`, `layout/WhatsNewPanel.tsx`, and four in feature folders (`NewNameDialog.tsx`, `LifecycleBar.tsx`, two `HistoryActions.tsx`). Four files use browser storage, none for a record: `theme/preferences.ts`, `layout/releaseNotes.ts`, `layout/maintenanceNotice.ts` and `web/src/main.tsx`.
+Media queries in `web/src` use three widths: 40 rem (640 px), 52 rem (832 px), 64 rem (1,024 px); the feature stylesheets use 40 and 64, and three of them 40.01 rem as the other side of 40. Nothing names them. Thirteen files open a modal (`ModalOverlay`): the six shared dialogs, `layout/CommandPalette.tsx`, `layout/WhatsNewPanel.tsx`, `layout/AgencyChangedNotice.tsx`, and four in feature folders (`NewNameDialog.tsx`, `LifecycleBar.tsx`, two `HistoryActions.tsx`). Four files use browser storage, none for a record: `theme/preferences.ts`, `layout/releaseNotes.ts`, `layout/maintenanceNotice.ts` and `web/src/main.tsx`.
 
 ## Entry points
 
@@ -83,8 +88,8 @@ Media queries in `web/src` use three widths: 40 rem (640 px), 52 rem (832 px), 6
 
 ## Tests
 
-- Vitest beside the code, under `web/src/`: `components/shell.test.tsx` (`StatusMessage`, `DataTable`, `Pager`, server validation errors, `ErrorSummary`, with axe), `components/components.test.tsx`, `components/fields.test.tsx`, `components/SearchComboBox.test.tsx`, `locks/LockBanner.test.tsx`, `locks/AmendmentReasonDialog.test.tsx`, `locks/useRecordLock.test.ts`, `layout/AppShell.test.tsx`, `layout/commandPalette.test.ts`, `layout/shortcuts.test.ts`, `layout/useFocusOnNavigate.test.tsx`, `theme/tokens.test.ts`. The density preference and the dialogs' own layout have no test.
-- Playwright: `web/e2e/layout.spec.ts` (skip link, landmarks, focus; the drawer on a phone; headers), `web/e2e/command-palette.spec.ts`, `web/e2e/incidents.spec.ts` (the editor by keyboard), `web/e2e/lock-takeover.spec.ts`.
+- Vitest beside the code, under `web/src/`: `components/shell.test.tsx` (`StatusMessage`, `DataTable`, `Pager`, server validation errors, `ErrorSummary`, with axe), `components/components.test.tsx`, `components/fields.test.tsx`, `components/SearchComboBox.test.tsx`, `locks/LockBanner.test.tsx`, `locks/AmendmentReasonDialog.test.tsx`, `locks/useRecordLock.test.ts`, `layout/AppShell.test.tsx`, `layout/AgencySwitcher.test.tsx` (the header's agency, the `?agency=` prompt, the not-found sentence), `layout/AgencyChangedNotice.test.tsx` (an idle tab restarts, an editing one keeps its work), `components/useUnsavedGuard.test.tsx`, `layout/commandPalette.test.ts`, `layout/shortcuts.test.ts`, `layout/useFocusOnNavigate.test.tsx`, `theme/tokens.test.ts`. The density preference and the dialogs' own layout have no test.
+- Playwright: `web/e2e/layout.spec.ts` (skip link, landmarks, focus; the drawer on a phone; headers; one agency: no selector), `web/e2e/command-palette.spec.ts`, `web/e2e/incidents.spec.ts` (the editor by keyboard), `web/e2e/lock-takeover.spec.ts`.
 - The crawl: every `/app/` page state at two viewports and two themes.
 - Nothing measures a size, an overflow or a sticky bar today.
 
@@ -124,6 +129,7 @@ For a diff under `web/`, `scripts/demo-browser/` or the accessibility workflow. 
 - [ ] **Nothing only on hover**, and no value only in a `title`.
 - [ ] **Online only.** No service worker, no manifest, and no browser storage beyond the four files that use it today (static test: 1.23 PR 2). Roadmap decision D1 and item 3.10 are not this area's to decide.
 - [ ] **No polling while idle**, and no timer that keeps a session alive.
+- [ ] **Editing is reported, and the agency is the session's** (classic B0). A form with typed input reports it through `useUnsavedGuard` or `useReportUnsaved` (a dialog with typed fields while it is shown), never a bare `useBlocker`, so a switch in another tab shows the notice rather than restarting over it: `layout/AgencyChangedNotice.test.tsx`. A screen never chooses or stores the agency, keys no query by it, and keeps nothing agency-specific in browser storage (D18); the switch goes only through `auth/activeAgency.ts`: `layout/AgencySwitcher.test.tsx`.
 - [ ] **A new screen is in the crawl** (its list, a record, the record in Modify, its dialogs), and from 1.23 PR 2 passes the layout rules at every profile or enters the debt list with the 1.23 PR that clears it.
 - [ ] **The debt list only shrinks**: a PR deletes or narrows entries and adds none for a screen that existed before it (1.23 PR 2).
 - [ ] **A workflow change** follows the `production-operations` skill's runbook, and the required check `Accessibility crawl` still fails when any job it needs fails.
