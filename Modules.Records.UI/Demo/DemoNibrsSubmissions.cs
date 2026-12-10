@@ -46,8 +46,9 @@ namespace Modules.Records.UI.Demo;
 /// acceptance (<see cref="NibrsSubmissionOutcomes"/>), dated in the past. Nothing is sent anywhere.
 /// <para>
 /// Runs on every start, after <see cref="DemoNibrsReports"/>, and is idempotent: the start month only while it is not set
-/// (a deleted setting counts as set), the grant only while the role lacks it (an administrator's later removal is kept, as
-/// <see cref="DemoRelease"/> keeps theirs), and the submission only while the agency has none, so a visitor's submissions are
+/// (a deleted setting counts as set), the grant only while the agency has no submission and the role lacks it (once the
+/// seed is done an administrator's later removal is kept, as <see cref="DemoRelease"/> keeps theirs), and the submission
+/// only while the agency has none, so a visitor's submissions are
 /// kept until the nightly reset. The submission is left out, logged, when its reports no longer fit the story (a visitor's
 /// edit or deletion, a report the check now holds, the narcotics report's state no longer accepted).
 /// </para>
@@ -85,9 +86,14 @@ internal static class DemoNibrsSubmissions
             return;
         }
 
-        await TryAsync(logger, "set the first NIBRS month", () => EnsureStartMonthAsync(sp, db, agencyId));
-        await TryAsync(logger, "give the Supervisor role nibrs.submit",
-            () => DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains));
+        await TryAsync(logger, "set the first NIBRS month", () => EnsureStartMonthAsync(sp, db, agencyId, userId));
+        // Only until the agency has a submission, as DemoRelease grants only until its seed is done: an administrator who
+        // later takes nibrs.submit away from the Supervisor keeps it taken away across restarts.
+        await TryAsync(logger, "give the Supervisor role nibrs.submit", async () =>
+        {
+            if (!await db.NibrsSubmissions.IgnoreQueryFilters().AnyAsync(s => s.AgencyId == agencyId))
+                await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
+        });
         await TryAsync(logger, "seed the first NIBRS submission", () => new Seeding(db, jurisdictionId, agencyId, userId, logger).RunAsync());
     }
 
@@ -104,14 +110,16 @@ internal static class DemoNibrsSubmissions
     }
 
     /// <summary>The month of the earliest seeded incident's DE 3, through the settings command (its checks apply), while unset.</summary>
-    private static async Task EnsureStartMonthAsync(IServiceProvider sp, AppDbContext db, Guid agencyId)
+    private static async Task EnsureStartMonthAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, Guid userId)
     {
         if (await db.AgencyConfigurations.IgnoreQueryFilters()
                 .AnyAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.NibrsSubmissionStartMonth))
             return;
 
+        // The seeded incidents only (the seed's user created them): a visitor's incident dated years back must not make every
+        // month since then owed.
         var incidents = await db.Incidents.AsNoTracking()
-            .Where(i => i.AgencyId == agencyId && i.OccurredOn != null)
+            .Where(i => i.AgencyId == agencyId && i.CreatedBy == userId && i.OccurredOn != null)
             .ToListAsync();
         DateTime? earliest = null;
         foreach (var incident in incidents)
@@ -288,7 +296,7 @@ internal static class DemoNibrsSubmissions
         {
             var description = DemoDataset.CitationDescription(ContainerCitation);
             var citationId = await db.Citations.AsNoTracking()
-                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.Description == description)
+                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.CreatedBy == userId && c.Description == description)
                 .Select(c => (Guid?)c.Id)
                 .FirstOrDefaultAsync();
             if (citationId is not { } id)

@@ -43,7 +43,9 @@ public enum NibrsSubmittedQueueKind
 
     /// <summary>
     /// The report's latest item at the state was rejected and the report is still the one sent (D3), so sending it again gets
-    /// the same error: correct the record, or add it to the next preparation if the error was outside it.
+    /// the same error: correct the record, or add it to the next preparation if the error was outside it. A rejection the
+    /// clerk marked resolved (needing no change) stays here, outcome <c>Resolved</c>: the state still holds nothing of the
+    /// report until it is added to a preparation, which lists it the same way.
     /// </summary>
     Rejected,
 
@@ -149,9 +151,13 @@ public sealed class GetNibrsSubmittedQueueHandler(IApplicationDbContext db, ITen
         IQueryable<NibrsSubmissionItem> items, NibrsSubmittedQueueKind kind, Guid jurisdictionId, Guid agencyId,
         GetNibrsSubmittedQueueQuery request, CancellationToken cancellationToken)
     {
+        // After acceptance the state holds the report, so a rejection marked resolved is done (D15); otherwise it holds nothing,
+        // and a resolved one is still to be sent again, as the preparation's rule counts it (NibrsEarlierItem.Rejected).
         var afterAcceptance = kind == NibrsSubmittedQueueKind.RejectedAfterAcceptance;
         var candidates = await items
-            .Where(i => i.Outcome == NibrsSubmissionOutcome.Rejected && i.RejectedAfterAcceptance == afterAcceptance)
+            .Where(i => afterAcceptance
+                ? i.RejectedAfterAcceptance && i.Outcome == NibrsSubmissionOutcome.Rejected
+                : !i.RejectedAfterAcceptance && (i.Outcome == NibrsSubmissionOutcome.Rejected || i.Outcome == NibrsSubmissionOutcome.Resolved))
             .Select(i => new ItemRow(
                 i.SubmissionId, i.Id, i.SourceKind, i.SourceId, i.SourceRecordNumber, i.ReportType, i.Action, i.Held, i.HoldReasons,
                 i.HeldRules, i.HeldRuleCount, i.ReportNumber, i.DeleteNumber, i.FirstLine, i.LastLine, i.DeleteLine, i.Outcome,

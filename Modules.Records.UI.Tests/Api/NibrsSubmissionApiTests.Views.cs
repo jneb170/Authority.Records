@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -106,7 +107,7 @@ public sealed partial class NibrsSubmissionApiTests
             var view = await LastSubmissionAsync(noArrests, withArrest);
             Assert.Empty(view.GetProperty("results").EnumerateArray());
             Assert.Equal([NibrsResultDetail.ArresteeWithheld], view.GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
-            Assert.DoesNotContain("652", view.GetRawText(), StringComparison.Ordinal);
+            IdentifierLeakAssert.NotInJson(view.GetRawText(), "652"); // not a bare DoesNotContain: the view holds random ids
         }
 
         // A reader without property.read: the property's error is one neutral line, the arrestee's is shown.
@@ -120,7 +121,7 @@ public sealed partial class NibrsSubmissionApiTests
             Assert.Equal([NibrsResultDetail.PropertyWithheld], shown[property].GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
             var view = await LastSubmissionAsync(noProperty, property);
             Assert.Equal([NibrsResultDetail.PropertyWithheld], view.GetProperty("resultsWithheld").EnumerateArray().Select(w => w.GetString()));
-            Assert.DoesNotContain("304", view.GetRawText(), StringComparison.Ordinal);
+            IdentifierLeakAssert.NotInJson(view.GetRawText(), "304"); // not a bare DoesNotContain: the view holds random ids
         }
 
         // A reader of the incident without nibrs.report: the view's status, no last submission; the queue is refused.
@@ -140,6 +141,18 @@ public sealed partial class NibrsSubmissionApiTests
             Assert.Equal(0, page.GetProperty("totalCount").GetInt32());
             Assert.Empty(page.GetProperty("items").EnumerateArray());
         }
+
+        // A rejection the clerk marks resolved: one the state never took stays rejected and unchanged (it still has to be sent
+        // again), shown as resolved; one after acceptance is done, the state holding the report (D15).
+        string ItemOf(Guid source) => items.Single(i => SourceOf(i) == source).GetProperty("itemId").GetString()!;
+        foreach (var source in new[] { withArrest, accepted })
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PutAsync($"{Submissions}/{id}/items/{ItemOf(source)}/outcome",
+                new { outcome = "Resolved" })).StatusCode);
+        }
+        var stillRejected = (await QueueAsync(agency.Writer, "Rejected")).ToDictionary(SourceOf, r => r.GetProperty("item").GetProperty("outcome").GetString());
+        Assert.Equal(new Dictionary<Guid, string?> { [withArrest] = "Resolved", [property] = "Rejected" }, stillRejected);
+        Assert.Empty(await QueueAsync(agency.Writer, "RejectedAfterAcceptance"));
 
         // A report no longer reported (voided) is not resent with the same error: it leaves the rejected and unchanged.
         await host.SetIncidentStatusAsync(property, RecordStatus.Voided);

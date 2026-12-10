@@ -431,11 +431,11 @@ internal static partial class DemoDataset
         string Key, string PersonKey, string IncidentKey, string PlaceKey, string ArrestType,
         TimeSpan Ago, string[] Charges, string? Narrative, bool Close);
 
-    /// <param name="Statute">Printed in the "Sec." blank beside the State Statute box.</param>
-    /// <param name="OfficerKey">Key into <see cref="Officers"/>.</param>
     /// <summary>The seeded citation's description, by which the demo's later steps find it (<see cref="DemoNibrsSubmissions"/>).</summary>
     internal static string CitationDescription(string key) => CitationSeeds.Single(s => s.Key == key).Description;
 
+    /// <param name="Statute">Printed in the "Sec." blank beside the State Statute box.</param>
+    /// <param name="OfficerKey">Key into <see cref="Officers"/>.</param>
     private sealed record CitationSeed(
         string Key, string PersonKey, string? IncidentKey, string PlaceKey, TimeSpan Ago,
         string Description, string[] Charges, string Statute, string OfficerKey);

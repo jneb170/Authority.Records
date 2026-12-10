@@ -168,7 +168,8 @@ public static class NibrsApiEndpoints
             .WithSummary("One page of the NIBRS work queue's submission kinds: reports sent to the state awaiting its answer, or rejected by it")
             .WithDescription("Needs nibrs.report. kind is required: AwaitingResponse (written into a submission recorded as sent, no outcome "
                 + "yet; newest submission first, then in the file's order), Rejected (the report's latest submission at the state rejected "
-                + "it and the report is still the one sent, so sending it again gets the same error) or RejectedAfterAcceptance (an error "
+                + "it and the report is still the one sent, so sending it again gets the same error; one the clerk marked resolved stays, "
+                + "outcome Resolved, until it is sent again) or RejectedAfterAcceptance (an error "
                 + "the state passed on after accepting the report, not marked resolved); the two rejected kinds newest outcome first. "
                 + "Lists, and counts, only reports whose record you may read and your nibrs.report scope reaches, as a submission's "
                 + "items are listed; each row is that item with its submission's month, number and sent date. The state's results "
