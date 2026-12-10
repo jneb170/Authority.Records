@@ -299,4 +299,61 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
             Send(new RecordNibrsStateCopyCommand(submission.Id, Guid.NewGuid()))));
         Assert.Equal(NibrsSubmissionStatus.Closed, (await LoadAsync(submission.Id)).Status);
     }
+
+    [Fact]
+    public async Task A_rejection_recorded_again_keeps_the_numbers_added_and_a_resolved_056_still_records_the_copy()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(7)), "26-S0501");
+        var submission = await PrepareAsync();
+        ActInRole(RoleNames.Records);
+        await Send(new RecordNibrsSubmissionSentCommand(submission.Id, await AgencyTodayAsync()));
+
+        // The 056 entered on a second try is kept beside the first number; the same numbers again add nothing.
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, ["101"]);
+        var again = await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, ["101", "056"]);
+        Assert.Equal(NibrsSubmissionOutcome.Rejected, again.Outcome);
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, ["056"]);
+        await using (var db = CreateDb())
+        {
+            var numbers = await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.ItemId == ItemOf(submission, robbery).Id).Select(r => r.Number).ToListAsync();
+            Assert.Equal(["056", "101"], numbers.Order());
+        }
+
+        // Marked resolved, it is still a rejection as a duplicate: the state's copy can be recorded.
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Resolved);
+        Assert.True((await Send(new RecordNibrsStateCopyCommand(submission.Id, ItemOf(submission, robbery).Id))).ReportStateUpdated);
+        Assert.True((await StoredAsync(NibrsReportSourceKind.Incident, robbery))!.HoldsUnrecordedStateCopy);
+    }
+
+    [Fact]
+    public async Task Manual_acceptance_waits_while_a_month_is_being_prepared_and_a_withdrawal_takes_the_numbers_recorded_by_hand()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(9)), "26-S0601");
+        await RobberyAsync(At(Day(10)), "26-S0602"); // still pending when the other is rejected, so the submission stays sent
+        var today = await AgencyTodayAsync();
+        var fingerprint = await FingerprintShownAsync(robbery);
+
+        // Asked for and not yet built: what the preparation reads must not change under it, so 1.2's commands wait (D16).
+        var id = await RequestAsync();
+        Assert.Equal("nibrs.report.pending-at-state", await RefusedAsync(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, robbery, fingerprint, today, null))));
+        Assert.Equal(NibrsPreparationOutcome.Prepared, (await RunPreparationAsync(id)).Outcome);
+        var submission = await LoadAsync(id);
+
+        // Sent, rejected by hand with a number, then withdrawn: the number goes with the outcome.
+        ActInRole(RoleNames.Records);
+        await Send(new RecordNibrsSubmissionSentCommand(id, today));
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, ["101"]);
+        await Send(new WithdrawNibrsSubmissionCommand(id));
+        await using (var db = CreateDb())
+            Assert.False(await db.NibrsSubmissionResults.AsNoTracking().AnyAsync(r => r.SubmissionId == id));
+        Assert.Equal(NibrsSubmissionOutcome.Withdrawn, ItemOf(await LoadAsync(id), robbery).Outcome);
+
+        // Nothing at the state and nothing preparing: the manual acceptance is allowed.
+        await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, robbery, fingerprint, today, null));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, robbery))!.Status);
+    }
 }

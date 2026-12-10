@@ -104,7 +104,8 @@ public static class NibrsSubmissionOutcomes
         DateTime nowUtc, CancellationToken cancellationToken)
     {
         var item = WrittenItem(submission, itemId);
-        if (item.Action != NibrsSubmissionAction.Report || item.Outcome != NibrsSubmissionOutcome.Rejected)
+        if (item.Action != NibrsSubmissionAction.Report
+            || item.Outcome is not (NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved))
             throw new InvalidOperationException("Only a rejected first report can name a copy the state holds.");
         if (item.ReportStateUpdatedAtUtc is not null)
             return NibrsReportStateWrite.Unchanged;

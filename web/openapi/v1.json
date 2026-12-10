@@ -35352,7 +35352,7 @@
     },
     "/api/v1/arrests/{id}/nibrs/acceptance": {
       "post": {
-        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). Takes no lock.",
+        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.",
         "parameters": [
           {
             "in": "path",
@@ -35387,7 +35387,7 @@
     },
     "/api/v1/arrests/{id}/nibrs/deletion": {
       "post": {
-        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. Takes no lock.",
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.",
         "parameters": [
           {
             "in": "path",
@@ -38454,7 +38454,7 @@
     },
     "/api/v1/citations/{id}/nibrs/acceptance": {
       "post": {
-        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). Takes no lock.",
+        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.",
         "parameters": [
           {
             "in": "path",
@@ -38489,7 +38489,7 @@
     },
     "/api/v1/citations/{id}/nibrs/deletion": {
       "post": {
-        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. Takes no lock.",
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.",
         "parameters": [
           {
             "in": "path",
@@ -41639,7 +41639,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/acceptance": {
       "post": {
-        "description": "Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now (a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.",
+        "description": "Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now (a draft, voided, no Group A offense) is a 422, and so is a report waiting at the state in a NIBRS submission, or any while one is being prepared (422 nibrs.report.pending-at-state: its outcome is recorded on the submission). Takes no lock. The answer carries nothing: read GET /nibrs again.",
         "parameters": [
           {
             "in": "path",
@@ -41779,7 +41779,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/deletion": {
       "post": {
-        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already); a deleted or voided incident's report is the usual case. deletedOn is not after today. Takes no lock.",
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already); a deleted or voided incident's report is the usual case. deletedOn is not after today. A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.",
         "parameters": [
           {
             "in": "path",

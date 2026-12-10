@@ -63,8 +63,9 @@ public sealed record RecordNibrsSubmissionSentCommand(Guid SubmissionId, DateOnl
 
 /// <summary>
 /// Withdraws a sent submission the state never received or processed (D16): allowed while no response is loaded and no outcome
-/// has reached a report state (an outcome recorded by hand and nothing more goes with it). Its written items become
-/// <see cref="NibrsSubmissionOutcome.Withdrawn"/> and their reports are due again. <c>nibrs.submit</c>, agency-wide only.
+/// has reached a report state (an outcome recorded by hand goes with it, with the error numbers recorded beside it). Its
+/// written items become <see cref="NibrsSubmissionOutcome.Withdrawn"/> and their reports are due again. <c>nibrs.submit</c>,
+/// agency-wide only.
 /// </summary>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
 [RequiresPermission(Permissions.NibrsSubmit)]
@@ -205,7 +206,8 @@ public sealed class GetNibrsSubmissionFileHandler(IApplicationDbContext db, ITen
 {
     public async Task<NibrsSubmissionFileDto> Handle(GetNibrsSubmissionFileQuery request, CancellationToken cancellationToken)
     {
-        var submission = await NibrsSubmissionSendingSupport.LoadAsync(db, tenant.GetJurisdictionId(), request.SubmissionId, cancellationToken);
+        var jurisdictionId = tenant.GetJurisdictionId();
+        var submission = await NibrsSubmissionSendingSupport.LoadAsync(db, jurisdictionId, request.SubmissionId, cancellationToken);
         var first = submission.RecordFileDownloaded(DateTime.UtcNow);
         var file = await db.NibrsSubmissionFiles.AsNoTracking()
                        .SingleOrDefaultAsync(f => f.SubmissionId == submission.Id && f.AgencyId == submission.AgencyId, cancellationToken)
@@ -213,7 +215,22 @@ public sealed class GetNibrsSubmissionFileHandler(IApplicationDbContext db, ITen
         if (!string.Equals(file.Sha256, submission.FileSha256, StringComparison.Ordinal))
             throw new InvalidDataException("The stored file is not the one this submission wrote.");
         if (first)
-            await db.SaveChangesAsync(cancellationToken);
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another change to the submission first, most likely another clerk's first download: read it afresh and
+                // mark this download on what is saved now (a discard since is refused), once.
+                db.DetachAllTracked();
+                submission = await NibrsSubmissionSendingSupport.LoadAsync(db, jurisdictionId, request.SubmissionId, cancellationToken);
+                first = submission.RecordFileDownloaded(DateTime.UtcNow);
+                if (first)
+                    await db.SaveChangesAsync(cancellationToken);
+            }
+        }
 
         return new NibrsSubmissionFileDto(submission.Id, file.FileName, file.Content, file.Sha256, file.LineCount, first)
         {
@@ -249,6 +266,13 @@ public sealed class WithdrawNibrsSubmissionHandler(IApplicationDbContext db, ITe
     {
         var submission = await NibrsSubmissionSendingSupport.LoadAsync(db, tenant.GetJurisdictionId(), request.SubmissionId, cancellationToken);
         submission.Withdraw(modification.UserId, DateTime.UtcNow);
+
+        // An outcome recorded by hand goes with the withdrawal (D16), and so do the error numbers kept with it: withdrawn only
+        // while no response is loaded, so every result line of the submission was recorded by hand.
+        var recorded = await db.NibrsSubmissionResults
+            .Where(r => r.SubmissionId == submission.Id && r.ResponseId == null)
+            .ToListAsync(cancellationToken);
+        db.NibrsSubmissionResults.RemoveRange(recorded);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -270,12 +294,23 @@ public sealed class RecordNibrsSubmissionOutcomeHandler(IApplicationDbContext db
         {
             submission.ResolveRejection(request.ItemId, now);
         }
-        else if (submission.RecordOutcome(request.ItemId, request.Outcome, response: null, now)
-                 && request.Outcome == NibrsSubmissionOutcome.Rejected)
+        else
+        {
+            submission.RecordOutcome(request.ItemId, request.Outcome, response: null, now);
+        }
+
+        if (request.Outcome == NibrsSubmissionOutcome.Rejected)
         {
             // The state's numbers, kept as result lines recorded by hand (no response): the work queue and the item show them.
+            // A rejection recorded again (or one resolved) changes no outcome, but a number not kept yet is added, so a 056
+            // entered on a second try still lets the clerk record the state's copy; the same numbers again change nothing.
             var item = submission.Items.Single(i => i.Id == request.ItemId);
-            foreach (var number in request.Errors!.Select(e => e.Trim().ToUpperInvariant()).Distinct())
+            var kept = await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.SubmissionId == submission.Id && r.ItemId == item.Id && r.Kind == NibrsSubmissionResultKind.Error)
+                .Select(r => r.Number)
+                .ToListAsync(cancellationToken);
+            var room = Math.Max(0, RecordNibrsSubmissionOutcomeValidator.MaxErrors - kept.Count);
+            foreach (var number in request.Errors!.Select(e => e.Trim().ToUpperInvariant()).Distinct().Except(kept, StringComparer.Ordinal).Take(room))
             {
                 db.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(
                     submission, response: null, item, NibrsSubmissionResultKind.Error, number, segmentLevel: null, dataElement: null,
@@ -311,7 +346,9 @@ public sealed class RecordNibrsStateCopyHandler(IApplicationDbContext db, ITenan
                    ?? throw new DomainException("nibrs.submission.item-not-found", "That report is not in this submission.");
         if (item.Held)
             throw new DomainException("nibrs.submission.item-held", "That report was held out of the file, so the state has no outcome for it.");
-        if (item.Action != NibrsSubmissionAction.Report || item.Outcome != NibrsSubmissionOutcome.Rejected)
+        // A rejection the clerk marked resolved is still a rejection: the copy it names can still be recorded.
+        if (item.Action != NibrsSubmissionAction.Report
+            || item.Outcome is not (NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved))
         {
             throw new DomainException("nibrs.submission.not-duplicate",
                 "The state holds a copy only of a first report it rejected as a duplicate (error 056 or 759).");

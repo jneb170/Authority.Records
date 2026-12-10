@@ -236,8 +236,11 @@ internal static class NibrsReportCommandSupport
     /// Refuses a hand-recorded acceptance or deletion of a report that waits at the state for its outcome (roadmap 1.15, D16):
     /// a written item of a prepared or sent submission with no outcome yet (<see cref="Submissions.NibrsSubmissionFacts.AwaitingOutcome"/>).
     /// The state's answer, from a response or recorded by the clerk on the item, decides; one recorded by hand meanwhile could
-    /// record what the state did not do, or make the response's deletion fail (<c>nibrs.report.already-deleted</c>). Asked
-    /// after the caller's reads are checked, so it tells nothing of a record they may not read.
+    /// record what the state did not do, or make the response's deletion fail (<c>nibrs.report.already-deleted</c>). Also
+    /// while the agency has a submission being prepared, whose items are not saved until it is built: an acceptance or
+    /// deletion recorded meanwhile would not be in what the preparation read, so the file would send a first report the state
+    /// then holds (056) or a delete of a report it deleted. Asked after the caller's reads are checked, so it tells nothing of
+    /// a record they may not read.
     /// </summary>
     public static async Task EnsureNotPendingAtStateAsync(
         IApplicationDbContext db, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, CancellationToken cancellationToken)
@@ -246,6 +249,11 @@ internal static class NibrsReportCommandSupport
         {
             throw new DomainException("nibrs.report.pending-at-state",
                 "This report is in a NIBRS submission waiting for the state's answer. Record the outcome on the submission, or withdraw it if the state never received it.");
+        }
+        if (await db.NibrsSubmissions.AsNoTracking().AnyAsync(s => s.AgencyId == agencyId && s.Status == NibrsSubmissionStatus.Preparing, cancellationToken))
+        {
+            throw new DomainException("nibrs.report.pending-at-state",
+                "A NIBRS submission is being prepared for this agency. Wait for it to finish, then record this.");
         }
     }
 
