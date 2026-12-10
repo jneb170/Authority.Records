@@ -113,7 +113,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
-- **Next in a started item:** 1.15 PR 5c (after 5a, #654, and 5b, #661), 1.5 PR 3a (classic B0a is built; see "Order
+- **Next in a started item:** 1.15 PR 6 (PR 5 is built: 5a #654, 5b #661, 5c #662), 1.5 PR 3a (classic B0a is built; see "Order
   between items"), PR 4, PR 5, PR 6a, PR 7a and PR 8, 1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
@@ -298,7 +298,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
   organization, an association or a school (recommended: no, as specified). None holds PR 2.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
-- **1.15 PR 5 (5a):** the re-check queue needs a table, against "only PR 3 adds to the migration set".
 - **1.23 PR 6:** its first step finds what Save does while a subform is open and dirty; if it would drop the
   subform's values, the fix changes every editor's Save and is the owner's call (the specification's question 4).
   Recommended: disable the bar's Save while a subform is dirty, with the reason beside it.
@@ -368,11 +367,10 @@ Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the
 
 ### 1.15 Texas NIBRS submission
 
-Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part, and PR 4 (4a #634, 4b #644) prepares a month; their packets are deleted.
+Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part, PR 4 (4a #634, 4b #644) prepares a month, and PR 5 (5a #654, 5b #661, 5c #662) sends it and loads the state's responses; their packets are deleted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.15-pr5](1.15-pr5.md) | sending and responses | L | Opus `xhigh` | 5a, 5b, 5c | nothing unmerged (5a first; 5c after 5b) |
 | [1.15-pr6](1.15-pr6.md) | the HTTP API | L | Opus `xhigh` | proposed | 1.15 PR 4 and 5 |
 | [1.15-pr8](1.15-pr8.md) | the React screens | L | Opus `high` | 8a, 8b (8b Sonnet `medium`) | 1.15 PR 6 |
 
@@ -664,7 +662,7 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   control now is a port, a fake and the data shape; a specification for one must settle the port's
   interface and what the fake returns, the code tables, the fields the RMS must already hold, and what
   the outside party's test cycle will ask for.
-  - **1G.3 Texas NIBRS certification** follows 1.15 (PRs 4 to 8 are packeted here) and 1.10N; its
+  - **1G.3 Texas NIBRS certification** follows 1.15 (PRs 6 and 8 are packeted here) and 1.10N; its
     specification is the DPS test plan and the list of test cases mapped to incidents the demo can
     produce.
   - **1G.4 Criminal history reporting** needs the TRN and TRS fields on arrests (the
