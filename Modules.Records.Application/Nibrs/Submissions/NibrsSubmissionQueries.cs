@@ -40,7 +40,9 @@ public sealed record GetNibrsSubmissionQuery(Guid SubmissionId) : IRequest<Nibrs
 /// held rules and reasons are reduced as the check's own findings are: those about an arrestee for a reader who may not open
 /// every arrest and citation behind the report, those about property for a reader without <c>property.read</c>. The lists
 /// the clerk adds from (<see cref="NibrsSubmissionItemFilter.Listed"/>: rejected and unchanged, deleted at the state and
-/// reportable again) are held items with a fixed reason. Never an item's projection or its contributing records.
+/// reportable again) are held items with a fixed reason. The state's results on an item (its errors and warnings, from a
+/// response or recorded by hand) are reduced the same way, by the segment level the line names (<see cref="NibrsResultDetail"/>).
+/// Never an item's projection or its contributing records.
 /// </summary>
 /// <param name="Filter">Written, held or listed items; null for all.</param>
 /// <param name="Outcome">Items with this outcome only (a sent submission's).</param>
@@ -126,6 +128,8 @@ public sealed record NibrsSubmissionDto(
 /// <param name="HeldRulesNotShown">Rules that hold it beyond those listed: past the 20 kept, or withheld from this reader.</param>
 /// <param name="ReportNumber">DE 2 or DE 41 as written; null for a delete, a held report never built and the zero report.</param>
 /// <param name="DeleteNumber">The accepted DE 2 or DE 41 its delete names (D4), for a replacement and a delete.</param>
+/// <param name="Results">The state's errors and warnings on it that this reader may see, in the order the state returned them.</param>
+/// <param name="ResultsWithheld">One neutral line for each kind of result withheld from this reader (about an arrestee, property, or not known).</param>
 public sealed record NibrsSubmissionItemDto(
     Guid SubmissionId,
     Guid ItemId,
@@ -148,7 +152,9 @@ public sealed record NibrsSubmissionItemDto(
     NibrsSubmissionOutcome Outcome,
     DateTime? OutcomeAtUtc,
     NibrsOutcomeSource? OutcomeSource,
-    bool RejectedAfterAcceptance) : IAuditSubject
+    bool RejectedAfterAcceptance,
+    IReadOnlyList<NibrsSubmissionResultDto> Results,
+    IReadOnlyList<string> ResultsWithheld) : IAuditSubject
 {
     /// <summary>The source record, for the audit row of the list that showed it (roadmap 1.4); the zero report names its submission.</summary>
     public AuditSubject GetAuditSubject() => SourceKind is { } kind && SourceId is { } id
@@ -257,7 +263,14 @@ public sealed class GetNibrsSubmissionItemsHandler(IApplicationDbContext db, ITe
         var (rows, total, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
         var opensArrestees = await OpensArresteesAsync(rows, access, cancellationToken);
-        var items = rows.Select(r => NibrsHeldDetail.Shown(r, opensArrestees.Contains(r.ItemId), access.CanReadProperty)).ToList();
+        var itemIds = rows.Select(r => r.ItemId).ToList();
+        var results = (await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.SubmissionId == request.SubmissionId && r.ItemId != null && itemIds.Contains(r.ItemId.Value))
+                .ToListAsync(cancellationToken))
+            .ToLookup(r => r.ItemId!.Value);
+        var items = rows.Select(r => NibrsHeldDetail.Shown(
+            r, opensArrestees.Contains(r.ItemId), access.CanReadProperty,
+            NibrsResultDetail.Shown(results[r.ItemId], opensArrestees.Contains(r.ItemId), access.CanReadProperty))).ToList();
         return new PagedResult<NibrsSubmissionItemDto>(items, total, page, request.PageSize);
     }
 
@@ -414,7 +427,9 @@ public static class NibrsHeldDetail
     /// <summary>What a held reason is about: shown to every reader, about an arrestee, about property, or not known (told only to a reader of everything).</summary>
     public enum HeldReasonKind { Shown, Arrestee, Property, Unknown }
 
-    internal static NibrsSubmissionItemDto Shown(ItemRow row, bool opensArrestees, bool readsProperty)
+    internal static NibrsSubmissionItemDto Shown(
+        ItemRow row, bool opensArrestees, bool readsProperty,
+        (IReadOnlyList<NibrsSubmissionResultDto> Shown, IReadOnlyList<string> Withheld) results)
     {
         var reasons = (row.HoldReasons ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
         var keptRules = (row.HeldRules ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
@@ -461,6 +476,104 @@ public static class NibrsHeldDetail
             row.SubmissionId, row.ItemId, row.SourceKind, row.SourceId, row.SourceRecordNumber, row.ReportType, row.Action, row.Held,
             reasons.Contains(NibrsHoldReasons.RejectedUnchanged), reasons.Contains(NibrsHoldReasons.DeletedAtState),
             shownReasons, shownRules, notKept + (keptRules.Count - shownRules.Count), row.ReportNumber, row.DeleteNumber, row.FirstLine,
-            row.LastLine, row.DeleteLine, row.Outcome, row.OutcomeAtUtc, row.OutcomeSource, row.RejectedAfterAcceptance);
+            row.LastLine, row.DeleteLine, row.Outcome, row.OutcomeAtUtc, row.OutcomeSource, row.RejectedAfterAcceptance,
+            results.Shown, results.Withheld);
+    }
+}
+
+/// <summary>One of the state's results on an item, as a reader may see it.</summary>
+/// <param name="Number">The error number, or a warning's violation number.</param>
+/// <param name="SegmentLevel">The segment level the line names; null for an error number recorded by hand.</param>
+/// <param name="ValueInError">The value in error or in violation, as the state returned it.</param>
+/// <param name="SubmissionRecordNumber">The line of the submission's file it names, if any.</param>
+/// <param name="ResponseLine">The line of the response it was read from; null when recorded by hand.</param>
+public sealed record NibrsSubmissionResultDto(
+    NibrsSubmissionResultKind Kind,
+    string Number,
+    string? SegmentLevel,
+    string? DataElement,
+    string? ValueInError,
+    string? Message,
+    int? SubmissionRecordNumber,
+    int? ResponseLine,
+    bool RecordedByHand);
+
+/// <summary>
+/// What a reader is told of the state's results on an item (roadmap 1.15, "Report status and the work queue": "What a reader
+/// is told of the state's errors and the held rules"), reduced as the held rules are (<see cref="NibrsHeldDetail"/>): a
+/// result on Level 6 or 7 only to a reader who may open every arrest and citation behind the report (error 652 would
+/// otherwise tell an incident reader that an arrestee is a juvenile); one on Level 3 only to a reader of property; one on
+/// Texas Levels 8 or 9 (family violence with the drug part, a sexual assault line with arrest numbers), or on a level the
+/// layouts do not know, only to a reader of both. An error number recorded by hand names no level: it is told by where the
+/// check's catalogue or the writers' table files it (<see cref="NibrsSegments.OfRule"/>), one neither knows only to a reader
+/// of both. The number, the value in error and the message go together: a reader who may not see one sees none, and one
+/// neutral line for each kind withheld.
+/// </summary>
+public static class NibrsResultDetail
+{
+    public const string ArresteeWithheld =
+        "The state returned something about an arrestee of this report. Someone who may open every arrest and citation behind it can see what.";
+
+    public const string PropertyWithheld =
+        "The state returned something about this report's property. Someone who may read property can see what.";
+
+    public const string OtherWithheld =
+        "The state returned something about this report that someone who may open every arrest and citation behind it and read property can see.";
+
+    /// <summary>What a result is about, for the reader: by the segment level it names, or by its number when it names none.</summary>
+    public static NibrsHeldDetail.HeldReasonKind KindOf(string? segmentLevel, string number)
+    {
+        if (segmentLevel is null)
+        {
+            return NibrsSegments.OfRule(number) switch
+            {
+                null => NibrsHeldDetail.HeldReasonKind.Unknown,
+                var segment when NibrsSegments.IsAboutArrestee(segment) => NibrsHeldDetail.HeldReasonKind.Arrestee,
+                var segment when NibrsSegments.IsAboutProperty(segment) => NibrsHeldDetail.HeldReasonKind.Property,
+                _ => NibrsHeldDetail.HeldReasonKind.Shown,
+            };
+        }
+        if (segmentLevel is not { Length: 1 } || segmentLevel[0] is < '0' or > '7')
+            return NibrsHeldDetail.HeldReasonKind.Unknown;
+        var level = NibrsSegments.OfLevel(segmentLevel[0]);
+        return NibrsSegments.IsAboutArrestee(level) ? NibrsHeldDetail.HeldReasonKind.Arrestee
+            : NibrsSegments.IsAboutProperty(level) ? NibrsHeldDetail.HeldReasonKind.Property
+            : NibrsHeldDetail.HeldReasonKind.Shown;
+    }
+
+    internal static (IReadOnlyList<NibrsSubmissionResultDto> Shown, IReadOnlyList<string> Withheld) Shown(
+        IEnumerable<NibrsSubmissionResult> results, bool opensArrestees, bool readsProperty)
+    {
+        var shown = new List<NibrsSubmissionResultDto>();
+        var (arrestee, property, other) = (false, false, false);
+        foreach (var result in results.OrderBy(r => r.ResponseId is null).ThenBy(r => r.CreatedAtUtc).ThenBy(r => r.ResponseLine).ThenBy(r => r.Number, StringComparer.Ordinal).ThenBy(r => r.Id))
+        {
+            switch (KindOf(result.SegmentLevel, result.Number))
+            {
+                case NibrsHeldDetail.HeldReasonKind.Arrestee when !opensArrestees:
+                    arrestee = true;
+                    break;
+                case NibrsHeldDetail.HeldReasonKind.Property when !readsProperty:
+                    property = true;
+                    break;
+                case NibrsHeldDetail.HeldReasonKind.Unknown when !(opensArrestees && readsProperty):
+                    other = true;
+                    break;
+                default:
+                    shown.Add(new NibrsSubmissionResultDto(
+                        result.Kind, result.Number, result.SegmentLevel, result.DataElement, result.ValueInError, result.Message,
+                        result.SubmissionRecordNumber, result.ResponseLine, result.ResponseId is null));
+                    break;
+            }
+        }
+
+        var withheld = new List<string>();
+        if (arrestee)
+            withheld.Add(ArresteeWithheld);
+        if (property)
+            withheld.Add(PropertyWithheld);
+        if (other)
+            withheld.Add(OtherWithheld);
+        return (shown, withheld);
     }
 }

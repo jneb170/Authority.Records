@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -19,8 +20,10 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// month and holds the reportable data of every record in it, juvenile, sensitive and internal records included (no names), so
 /// it is audited as an export naming every record it draws from: each written item's source and the arrests and citations
 /// behind its arrestees (D23), which puts a restricted one in the restricted-open log too. A held report is not in the file
-/// and is not named. <c>nibrs.submit</c>, agency-wide only. A submission of another agency, or none, is not found; one with no
-/// file (every report held), or not prepared, is refused by the domain.
+/// and is not named. A file that would name more records than one audit row holds (<c>AuditBehavior.MaxSubjects</c>) is
+/// refused before its download is recorded (<c>nibrs.submission.too-many-records</c>), as other exports refuse over their cap,
+/// so no record in it goes unnamed (owner ruling on #661, question 2). <c>nibrs.submit</c>, agency-wide only. A submission of
+/// another agency, or none, is not found; one with no file (every report held), or not prepared, is refused by the domain.
 /// </summary>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
 [RequiresPermission(Permissions.NibrsSubmit)]
@@ -210,6 +213,8 @@ public sealed class GetNibrsSubmissionFileHandler(IApplicationDbContext db, ITen
     {
         var jurisdictionId = tenant.GetJurisdictionId();
         var submission = await NibrsSubmissionSendingSupport.LoadAsync(db, jurisdictionId, request.SubmissionId, cancellationToken);
+        var drawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(submission);
+        NibrsSubmissionSendingSupport.EnsureExportNamesFit(drawnFrom.Count);
         var first = submission.RecordFileDownloaded(DateTime.UtcNow);
         var file = await db.NibrsSubmissionFiles.AsNoTracking()
                        .SingleOrDefaultAsync(f => f.SubmissionId == submission.Id && f.AgencyId == submission.AgencyId, cancellationToken)
@@ -236,7 +241,7 @@ public sealed class GetNibrsSubmissionFileHandler(IApplicationDbContext db, ITen
 
         return new NibrsSubmissionFileDto(submission.Id, file.FileName, file.Content, file.Sha256, file.LineCount, first)
         {
-            DrawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(submission),
+            DrawnFrom = drawnFrom,
         };
     }
 }
@@ -424,18 +429,41 @@ internal static class NibrsSubmissionSendingSupport
     /// agency, source and report type refused it, another recorded the report's first state meanwhile: answered as a stale
     /// read is (409 <c>concurrency</c>), so the clerk reloads and records again, which is then idempotent (D16).
     /// </summary>
+    public static Task SaveAsync(
+        IApplicationDbContext db, NibrsSubmission submission, Guid itemId, NibrsReportStateWrite write, CancellationToken cancellationToken) =>
+        SaveAsync(db, submission, write.FirstRow ? [itemId] : [], cancellationToken);
+
+    /// <summary>As above, for several items whose first report state was added (<paramref name="firstRowItems"/>).</summary>
     public static async Task SaveAsync(
-        IApplicationDbContext db, NibrsSubmission submission, Guid itemId, NibrsReportStateWrite write, CancellationToken cancellationToken)
+        IApplicationDbContext db, NibrsSubmission submission, IReadOnlyCollection<Guid> firstRowItems, CancellationToken cancellationToken)
     {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (write.FirstRow && ex is not DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (firstRowItems.Count > 0 && ex is not DbUpdateConcurrencyException)
         {
-            if (await NibrsSubmissionOutcomes.ReportStateExistsAsync(db, submission, itemId, cancellationToken))
-                throw new RecordVersionConflictException("NIBRS report");
+            foreach (var itemId in firstRowItems)
+            {
+                if (await NibrsSubmissionOutcomes.ReportStateExistsAsync(db, submission, itemId, cancellationToken))
+                    throw new RecordVersionConflictException("NIBRS report");
+            }
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Refuses an export that would name more records than one audit row holds (<c>AuditBehavior.MaxSubjects</c>, with the
+    /// submission itself), as other exports refuse over their cap rather than cut: a record left unnamed would be an open with
+    /// no trail, restricted ones included (owner ruling on #661, question 2).
+    /// </summary>
+    /// <param name="records">The records the file draws from, the submission aside.</param>
+    public static void EnsureExportNamesFit(int records, int max = AuditBehavior<object, object>.MaxSubjects)
+    {
+        if (records + 1 > max)
+        {
+            throw new DomainException("nibrs.submission.too-many-records", string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"This file draws on {records:N0} records, more than the {max - 1:N0} one export's audit can name, so it is not downloaded: every record it holds must be named."));
         }
     }
 
@@ -443,11 +471,12 @@ internal static class NibrsSubmissionSendingSupport
     /// Every record the file draws from (D23): each written item's source, by its kind, id and number, and the arrests and
     /// citations behind its arrestees. Held items are not in the file; the zero report draws on no record.
     /// </summary>
-    public static IReadOnlyList<AuditSubject> DrawnFrom(NibrsSubmission submission)
+    /// <param name="include">The written items to name; every one when not given.</param>
+    public static IReadOnlyList<AuditSubject> DrawnFrom(NibrsSubmission submission, Func<NibrsSubmissionItem, bool>? include = null)
     {
         var subjects = new List<AuditSubject>();
         var named = new HashSet<(string, Guid)>();
-        foreach (var item in submission.Items.Where(i => !i.Held).OrderBy(i => i.DeleteLine ?? i.FirstLine).ThenBy(i => i.Id))
+        foreach (var item in submission.Items.Where(i => !i.Held && (include is null || include(i))).OrderBy(i => i.DeleteLine ?? i.FirstLine).ThenBy(i => i.Id))
         {
             if (item.SourceKind is { } kind && item.SourceId is { } id)
             {
