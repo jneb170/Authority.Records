@@ -15,8 +15,8 @@ namespace Modules.Records.UI.Tests.Services;
 /// </summary>
 public sealed class BlazorCurrentUserContextTests
 {
-    private static readonly Guid Primary = Guid.NewGuid();
-    private static readonly Guid Active = Guid.NewGuid();
+    private static readonly Guid Primary = new("0b0a0000-0000-0000-0000-00000000000a");
+    private static readonly Guid Active = new("0b0a0000-0000-0000-0000-00000000000b");
 
     [Fact]
     public void Asks_the_active_agencys_roles()

@@ -56,8 +56,8 @@ public sealed class PermissionAuthorizationHandler(
         }
     }
 
-    // HttpTenantProvider throws for a user with no agency claim (Super); such a user, with no home agency, holds only
-    // default permissions.
+    // HttpTenantProvider throws for a request with no ActiveAgencyFeature (a Super user's, which has no home agency and so
+    // holds only default permissions); any other user it leaves in no agency holds only jurisdiction-level ones.
     private Guid AgencyId()
     {
         try

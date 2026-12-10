@@ -13,6 +13,9 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// </summary>
 public sealed class RecordsAuthorizationPoliciesTests
 {
+    private static readonly Guid Home = new("0b0a0000-0000-0000-0000-00000000000a");
+    private static readonly Guid Other = new("0b0a0000-0000-0000-0000-00000000000b");
+
     public static TheoryData<string, string> Cases()
     {
         var data = new TheoryData<string, string>();
@@ -36,7 +39,7 @@ public sealed class RecordsAuthorizationPoliciesTests
     [Fact]
     public async Task Agency_setup_is_refused_to_an_admin_with_an_agency_of_their_own()
     {
-        var home = Guid.NewGuid();
+        var home = Home;
         var agencyAdmin = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", home.ToString())], "test"));
 
@@ -51,7 +54,7 @@ public sealed class RecordsAuthorizationPoliciesTests
         // An account with a home agency whose agencies are all closed to it works in no agency (classic B0, D4), where no
         // agency has roles: it is refused every agency-level page, as the API refuses it (D10). A jurisdiction-level policy
         // still follows its own roles and home agency.
-        var home = Guid.NewGuid();
+        var home = Home;
         await using var provider = PagePolicies(agencyId: Guid.Empty);
         foreach (var role in RoleNames.All)
         {
@@ -67,8 +70,8 @@ public sealed class RecordsAuthorizationPoliciesTests
     {
         // Working in its home agency or another: that agency's roles for an agency-level policy, the home agency for a
         // jurisdiction-level one.
-        var home = Guid.NewGuid();
-        var other = Guid.NewGuid();
+        var home = Home;
+        var other = Other;
         var roles = new OfficersTailoredIn(other);
         foreach (var agency in new[] { home, other })
         {
