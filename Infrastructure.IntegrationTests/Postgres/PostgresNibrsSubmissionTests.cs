@@ -131,6 +131,49 @@ public sealed class PostgresNibrsSubmissionTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task On_PostgreSQL_the_unmatched_response_lines_are_listed_by_response_then_line_page_by_page()
+    {
+        await SettingsAsync();
+        await RobberyAsync("26-PG0101", Month.AddDays(2));
+        var prepared = await PrepareAsync(sequence: 1);
+
+        // Sent, then two responses whose lines matched no item, saved out of their order.
+        Guid first, second;
+        await using (var db = Database.CreateAppContext())
+        {
+            var submission = await db.NibrsSubmissions.SingleAsync(s => s.Id == prepared.Id);
+            var today = (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, Database.AgencyId, CancellationToken.None))
+                .Today(DateTime.UtcNow);
+            submission.RecordSent(today, today, null, _user, DateTime.UtcNow);
+            var now = DateTime.UtcNow;
+            var one = submission.RecordResponse(new NibrsSubmissionFileContent("eds-1.txt", "1"u8.ToArray(), 2), NibrsSubmissionResponseKind.ErrorDataSet,
+                hasEndingRecord: false, matched: 0, unmatched: 2, _user, now);
+            var two = submission.RecordResponse(new NibrsSubmissionFileContent("eds-2.txt", "2"u8.ToArray(), 1), NibrsSubmissionResponseKind.ErrorDataSet,
+                hasEndingRecord: false, matched: 0, unmatched: 1, _user, now);
+            db.NibrsSubmissionResponses.AddRange(one, two);
+            db.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(
+                submission, two, null, NibrsSubmissionResultKind.Error, "998", "1", null, null, null, null, null, 1, now));
+            db.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(
+                submission, one, null, NibrsSubmissionResultKind.Error, "997", "1", null, "XQ", null, null, "26-NOTHERE", 2, now));
+            db.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(
+                submission, one, null, NibrsSubmissionResultKind.Warning, "996", "1", null, null, null, null, "26-NOTHERE", 1, now));
+            await db.SaveChangesAsync();
+            (first, second) = (one.Id, two.Id);
+        }
+
+        await using (var db = Database.CreateAppContext())
+        {
+            var handler = new GetNibrsSubmissionResultsHandler(db, new Infrastructure.IntegrationTests.Common.TestTenantProvider(Database.TenantId, Database.AgencyId));
+            var page1 = await handler.Handle(new GetNibrsSubmissionResultsQuery(prepared.Id, PageSize: 2), CancellationToken.None);
+            Assert.Equal(3, page1.Page.TotalCount);
+            Assert.Equal(new (Guid, int, int?, string)[] { (first, 1, 1, "996"), (first, 1, 2, "997") },
+                page1.Page.Items.Select(l => (l.ResponseId, l.ResponseSequence, l.ResponseLine, l.Number)));
+            var page2 = await handler.Handle(new GetNibrsSubmissionResultsQuery(prepared.Id, PageNumber: 2, PageSize: 2), CancellationToken.None);
+            Assert.Equal((second, 2, (int?)1, "998"), page2.Page.Items.Select(l => (l.ResponseId, l.ResponseSequence, l.ResponseLine, l.Number)).Single());
+        }
+    }
+
+    [PostgresFact]
     public async Task On_PostgreSQL_two_prepares_at_once_leave_one_and_a_prepared_one_is_replaced_until_its_file_is_downloaded()
     {
         await SettingsAsync();

@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 
 /// <summary>
 /// The lines of a submission's responses that matched no item of it (roadmap 1.15, "HTTP API", <c>GET
-/// .../results?unmatched=true</c>; owner ruling on 1.15 PR 6, question 2), as the state wrote them, page by page, by response
+/// .../results?unmatched=true</c>; the build packet's question 2, taken as recommended), as the state wrote them, page by page, by response
 /// then line: a number no report of this submission carries (another submission's report), one more than one report carries,
 /// or none at all. A report's own results are on its item (<see cref="GetNibrsSubmissionItemsQuery"/>); only the unmatched lines
 /// are listed here (<paramref name="Unmatched"/> must be true). <c>nibrs.submit</c>, agency-wide only, since an unmatched line

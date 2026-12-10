@@ -679,6 +679,21 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
         Assert.Equal((0, NibrsSubmissionStatus.Closed), ((await LoadAsync(submission.Id)).ResponseCount, (await LoadAsync(submission.Id)).Status));
     }
 
+    /// <summary>The successful audit rows of the unmatched lines' list, each with the records it names.</summary>
+    private async Task<Dictionary<Guid, HashSet<Guid>>> ListRowsAsync()
+    {
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Category == nameof(AuditKind.List) && a.RequestName == nameof(GetNibrsSubmissionResultsQuery) && a.Outcome == AuditOutcomes.Succeeded)
+            .Select(a => new { a.Id, a.AggregateId })
+            .ToListAsync();
+        var ids = rows.Select(r => r.Id).ToList();
+        var listed = (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => ids.Contains(x.AuditEntryId)).ToListAsync())
+            .ToLookup(x => x.AuditEntryId);
+        // A row naming one record keeps it on the row; one naming several lists them all.
+        return rows.ToDictionary(r => r.Id, r => listed[r.Id].Any() ? listed[r.Id].Select(x => x.RecordId ?? Guid.Empty).ToHashSet() : [r.AggregateId]);
+    }
+
     [Fact]
     public async Task The_unmatched_lines_are_listed_to_the_clerk_by_response_and_line_naming_the_reports_they_may_be_about()
     {
@@ -703,31 +718,30 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
         var second = await LoadResponseAsync(submission, File(Error("998", null, line: null)), "eds-2.txt");
 
         // By response, then line; a matched line is its report's, on the item, never here.
+        var before = await ListRowsAsync();
         var page1 = await Send(new GetNibrsSubmissionResultsQuery(submission.Id, PageSize: 1));
         var line = Assert.Single(page1.Page.Items);
         Assert.Equal((first.ResponseId, 1, (int?)2, "999", "26-NOTHERE", "XQ"),
             (line.ResponseId, line.ResponseSequence, line.ResponseLine, line.Number, line.ReturnedNumber, line.ValueInError));
         Assert.Equal(2, page1.Page.TotalCount);
+        // Its line names a report no item of this submission carries: its list names the submission alone.
+        var page1Row = Assert.Single(await ListRowsAsync(), r => !before.ContainsKey(r.Key));
+        Assert.True(page1Row.Value.SetEquals([submission.Id]), string.Join(", ", page1Row.Value));
+        before = await ListRowsAsync();
         var page2 = await Send(new GetNibrsSubmissionResultsQuery(submission.Id, PageNumber: 2, PageSize: 1));
         var unattributed = Assert.Single(page2.Page.Items);
         Assert.Equal((second.ResponseId, 2, "998", (string?)null), (unattributed.ResponseId, unattributed.ResponseSequence, unattributed.Number, unattributed.ReturnedNumber));
 
-        // Each list names the submission, and the second, whose line names neither a line nor a report, every record the file
-        // draws from, as the response's download does.
+        // Its line names neither a line nor a report: its list names every record the file draws from, as the response's
+        // download does.
+        var page2Row = Assert.Single(await ListRowsAsync(), r => !before.ContainsKey(r.Key));
+        Assert.True(page2Row.Value.SetEquals([submission.Id, robbery, arrest, other]), string.Join(", ", page2Row.Value));
         await using (var db = CreateDb())
         {
-            var lists = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
-                .Where(a => a.Category == nameof(AuditKind.List) && a.RequestName == nameof(GetNibrsSubmissionResultsQuery) && a.Outcome == AuditOutcomes.Succeeded)
-                .ToListAsync();
-            var ids = lists.Select(e => e.Id).ToList();
-            // A row naming one record keeps it on the row; one naming several lists them all.
-            var listed = (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => ids.Contains(x.AuditEntryId)).ToListAsync())
-                .ToLookup(x => x.AuditEntryId);
-            var named = lists.Select(e => listed[e.Id].Any() ? listed[e.Id].Select(x => x.RecordId).ToHashSet() : [e.AggregateId]).ToList();
-            Assert.Contains(named, n => n.SetEquals([submission.Id]));
-            Assert.Contains(named, n => n.SetEquals([submission.Id, robbery, arrest, other]));
             // The state's text never reaches the trail.
-            Assert.All(lists, x => Assert.DoesNotContain("NOTHERE", x.Payload));
+            Assert.All(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => a.RequestName == nameof(GetNibrsSubmissionResultsQuery)).ToListAsync(),
+                x => Assert.DoesNotContain("NOTHERE", x.Payload));
         }
 
         // Only the unmatched lines are listed here, and another agency's submission, or none, is not found.

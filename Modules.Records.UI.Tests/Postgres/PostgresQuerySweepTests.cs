@@ -612,7 +612,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
         await SendAsync(OfficerEmail, new GetNibrsSubmissionItemsQuery(submissionId));
         runs += 2;
-        // The response lines matched to no item (1.15 PR 6a): the join to their responses, in order, under nibrs.submit.
+        // The response lines matched to no item (1.15 PR 6a), under nibrs.submit: the count over the join to their responses (this
+        // submission has none, so the page itself is not read; its order runs on PostgreSQL in PostgresNibrsSubmissionTests).
         await EnsureAccountAsync(ClerkEmail, RoleNames.Records, enrolMfa: true);
         await SendAsync(ClerkEmail, new GetNibrsSubmissionResultsQuery(submissionId));
         runs++;

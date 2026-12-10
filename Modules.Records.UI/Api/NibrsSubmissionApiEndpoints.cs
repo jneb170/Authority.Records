@@ -207,7 +207,8 @@ public static class NibrsSubmissionApiEndpoints
     private static async Task<IResult> PrepareAsync(PrepareNibrsSubmissionRequest request, ISender sender, CancellationToken ct)
     {
         var id = await sender.Send(new PrepareNibrsSubmissionCommand(
-            request.Year ?? 0, request.Month ?? 0, request.ZeroReport ?? false, request.Include, request.IncludeRejectedFrom), ct);
+            request.Year ?? 0, request.Month ?? 0, request.ZeroReport ?? false,
+            request.Include?.Select(s => s is null ? null! : new NibrsReportSource(s.Kind, s.Id)).ToList(), request.IncludeRejectedFrom), ct);
         return TypedResults.Accepted($"{ApiRoutes.V1}/nibrs/submissions/{id}", new CreatedItemResponse(id));
     }
 
@@ -301,7 +302,7 @@ public static class NibrsSubmissionApiEndpoints
     /// server delivers no more than it states), any other body into a buffer that grows as it comes, never reserving the most
     /// at once.
     /// </summary>
-    private static async Task<byte[]> ReadBoundedAsync(HttpRequest request, int max, CancellationToken ct)
+    internal static async Task<byte[]> ReadBoundedAsync(HttpRequest request, int max, CancellationToken ct)
     {
         if (request.ContentLength is { } stated && stated <= max)
         {
@@ -359,7 +360,12 @@ public sealed record LoadNibrsResponseParameters(string? FileName = null, DateOn
 /// <param name="Include">Reports the last preparation listed rather than took, added by their kind and id.</param>
 /// <param name="IncludeRejectedFrom">An earlier sent submission whose rejected reports are all added.</param>
 public sealed record PrepareNibrsSubmissionRequest(
-    int? Year, int? Month, bool? ZeroReport = null, IReadOnlyList<NibrsReportSource>? Include = null, Guid? IncludeRejectedFrom = null);
+    int? Year, int? Month, bool? ZeroReport = null, IReadOnlyList<NibrsReportSourceRequest>? Include = null, Guid? IncludeRejectedFrom = null);
+
+/// <summary>A report added by name: the record it is kept under. A null entry goes on to the validator, which refuses it.</summary>
+/// <param name="Kind">Incident, Arrest or Citation. Required: left out, it would name another record than meant.</param>
+/// <param name="Id">The record's id.</param>
+public sealed record NibrsReportSourceRequest([property: JsonRequired] NibrsReportSourceKind Kind, Guid Id);
 
 /// <summary>Discarding a submission.</summary>
 /// <param name="NotUploaded">True confirms a downloaded file was not uploaded to the state.</param>

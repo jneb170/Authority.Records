@@ -17629,7 +17629,14 @@
         ],
         "type": "object"
       },
-      "NibrsReportSource": {
+      "NibrsReportSourceKind": {
+        "enum": [
+          "Incident",
+          "Arrest",
+          "Citation"
+        ]
+      },
+      "NibrsReportSourceRequest": {
         "properties": {
           "id": {
             "format": "uuid",
@@ -17644,13 +17651,6 @@
           "id"
         ],
         "type": "object"
-      },
-      "NibrsReportSourceKind": {
-        "enum": [
-          "Incident",
-          "Arrest",
-          "Citation"
-        ]
       },
       "NibrsReportStatus": {
         "enum": [
@@ -19998,7 +19998,7 @@
         "properties": {
           "include": {
             "items": {
-              "$ref": "#/components/schemas/NibrsReportSource"
+              "$ref": "#/components/schemas/NibrsReportSourceRequest"
             },
             "type": [
               "null",

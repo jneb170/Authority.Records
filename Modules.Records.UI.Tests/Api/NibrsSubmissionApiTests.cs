@@ -319,6 +319,9 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         // A report added by name is its kind, as a string, and its id.
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions,
             new { year = 2026, month = 11, include = new[] { new { kind = "Warrant", id = Guid.NewGuid() } } }), HttpStatusCode.BadRequest)));
+        // Its kind is required: left out, it would name another record than meant.
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions,
+            new { year = 2026, month = 11, include = new[] { new { id = Guid.NewGuid() } } }), HttpStatusCode.BadRequest)));
         var unnamed = await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions,
             new { year = 2026, month = 11, include = new[] { new { kind = "Incident", id = Guid.Empty } } }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(unnamed));
