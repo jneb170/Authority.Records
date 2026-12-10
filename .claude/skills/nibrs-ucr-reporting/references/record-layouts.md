@@ -274,7 +274,9 @@ Returned for data quality checks. The data was accepted. Length 149.
 | 72-149 | 78 | Violation Message |
 
 The figure for this record is cramped in the source PDF. Confirm the order of Violation
-Number and Data Value in Violation against a real WDS file before relying on it.
+Number and Data Value in Violation against a real WDS file before relying on it. In
+Authority.Records the reader follows this table (`NibrsResponseLayouts.WarningDataSet`, roadmap
+1.15 PR 5c) and `ResponseReaderTests` pins it, so a correction is that one table.
 
 ## Implementation notes for this codebase
 

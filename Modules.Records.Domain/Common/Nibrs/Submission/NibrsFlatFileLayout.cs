@@ -43,8 +43,9 @@ public sealed record NibrsField(string Name, int Start, int Length, NibrsFieldFi
 
 /// <summary>
 /// One segment's position table (roadmap 1.15, D6): its level, its length and every field the writer may set. The writer,
-/// the tests' reader and, in PR 5, the response reader all read positions from here; no other code takes a substring of
-/// a line. Positions not covered by a field stay blank.
+/// the tests' reader and the response loading (a submission's own lines) read positions from here, and the response reader
+/// its records' from <see cref="NibrsResponseLayouts"/>; no other code takes a substring of a line. Positions not covered by
+/// a field stay blank.
 /// </summary>
 public sealed class NibrsSegmentLayout
 {
