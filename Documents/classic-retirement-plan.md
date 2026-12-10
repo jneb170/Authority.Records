@@ -194,7 +194,7 @@ bUnit test covered.
 
 | PR | Content | Packets unblocked | Size | Model / effort |
 |---|---|---|---|---|
-| B0 | The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency); B0b left | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
+| ~~B0~~ | ~~The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency)~~ Built: #652 and #660 (B0a), #665 (B0b, the React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
 | B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users` | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |

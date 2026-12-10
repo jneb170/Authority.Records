@@ -18,7 +18,7 @@ import {
   type QueryFunctionContext,
   type QueryKey,
 } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useUnsavedGuard } from './useUnsavedGuard';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../api/agency';
 import { deleteNarrative, narrativeLockRoutes, readNarrative, saveNarrative, type Narrative } from '../api/narratives';
@@ -1030,7 +1030,7 @@ function NarrativeFields({
 
 /** Leaving the screen (a link in the app, closing the tab) with unsaved narrative text asks first. */
 function LeaveGuard({ dirty }: { dirty: boolean }) {
-  const blocker = useBlocker({ shouldBlockFn: () => dirty, enableBeforeUnload: () => dirty, withResolver: true });
+  const blocker = useUnsavedGuard(dirty);
   return (
     <ConfirmDialog
       isOpen={blocker.status === 'blocked'}

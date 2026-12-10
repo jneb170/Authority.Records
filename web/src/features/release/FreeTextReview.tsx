@@ -9,6 +9,7 @@ import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import type { ReleaseCopyElement, ReleaseReason, ReleaseSpanInput } from './api';
 import { findOccurrences, pieces, placeholderOf, spansOf } from './copyText';
 import styles from './release.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 /** What stands in, character for character, for a victim's details a preparer may not see (`PseudonymText.MaskCharacter`). */
 const victimMask = '\u2588';
@@ -96,6 +97,8 @@ export function FreeTextReview({
   const [words, setWords] = useState('');
   const [note, setNote] = useState(element.note ?? '');
   const [message, setMessage] = useState<string>();
+  // What the clerk typed counts as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(reason !== '' || words !== '' || note !== (element.note ?? ''));
   const textRef = useRef<HTMLDivElement>(null);
   const chosen = reasons.find((r) => r.code === reason);
   const needsNote = spans.some((s) => reasons.find((r) => r.code === s.reasonCode)?.needsNote);

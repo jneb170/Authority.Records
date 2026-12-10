@@ -19,6 +19,7 @@ import { OrderStatus } from './OrderStatus';
 import { Conditions, History, OrderFacts, Parties, Service, historyUserIds } from './orderSections';
 import { serviceLabel } from './labels';
 import styles from './protectionOrders.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 export function ProtectionOrderScreen({ id }: { id: string }) {
   const user = useCurrentUser();
@@ -127,10 +128,13 @@ function OrderNotFound() {
     document.title = 'Protection order not found — Authority Records';
   }, []);
   return (
-    <PageHeader
-      eyebrow="Protection orders"
-      title="Protection order not found"
-      meta="There is no protection order at this address, or it is not in your agency."
-    />
+    <>
+      <PageHeader
+        eyebrow="Protection orders"
+        title="Protection order not found"
+        meta="There is no protection order at this address, or it is not in your agency."
+      />
+      <OtherAgencyHint />
+    </>
   );
 }

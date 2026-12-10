@@ -24,6 +24,7 @@ import {
   type StepKind,
 } from './labels';
 import styles from './release.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 const date = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -114,6 +115,8 @@ function useSend<T extends FieldValues>(
   form: ReturnType<typeof useForm<T>>,
   fieldFor: (name: string) => Path<T> | undefined,
 ) {
+  // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: these dialogs never had one.
+  useReportUnsaved(form.formState.isDirty);
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const send = async (action: () => Promise<unknown>, done: () => void) => {

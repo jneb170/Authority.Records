@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState, type BaseSyntheticEvent } from 'r
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
@@ -50,6 +51,7 @@ import {
 } from './propertyForm';
 import { calendarDate } from './reportFacts';
 import styles from './property.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const formId = 'property';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,6 +82,7 @@ function PropertyNotFound() {
         title="Property item not found"
         meta="There is no item at this address that you can open. It may have been deleted."
       />
+      <OtherAgencyHint />
       <Link to="/property" search={{}}>
         Back to the property index
       </Link>
@@ -266,10 +269,9 @@ function PropertyEditor({
 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock. Not once the item is deleted.
   const unsaved = formState.isDirty;
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved && !deleted.current,
-    enableBeforeUnload: () => unsaved && !deleted.current,
-    withResolver: true,
+  const blocker = useUnsavedGuard(unsaved, {
+    shouldBlock: () => unsaved && !deleted.current,
+    beforeUnload: () => unsaved && !deleted.current,
   });
 
   const title = itemTitle(item);

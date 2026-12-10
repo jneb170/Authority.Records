@@ -30,6 +30,7 @@ import {
   historyUserIds,
 } from './warrantSections';
 import styles from './warrants.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 export function WarrantScreen({ id }: { id: string }) {
   const user = useCurrentUser();
@@ -161,10 +162,13 @@ function WarrantNotFound() {
     document.title = 'Warrant not found — Authority Records';
   }, []);
   return (
-    <PageHeader
-      eyebrow="Warrants"
-      title="Warrant not found"
-      meta="There is no warrant at this address that you can see."
-    />
+    <>
+      <PageHeader
+        eyebrow="Warrants"
+        title="Warrant not found"
+        meta="There is no warrant at this address that you can see."
+      />
+      <OtherAgencyHint />
+    </>
   );
 }

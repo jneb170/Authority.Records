@@ -15,7 +15,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import type { AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -415,7 +416,7 @@ export function useCitationEditing(
   // After an edit ended unsaved the values stay on screen, read only (the banners say so), not the record's facts.
   const showFields = editing || unsaved;
   const readOnly = !editing;
-  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+  const blocker = useUnsavedGuard(unsaved);
 
   const typed = form.watch('issueDate');
   const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;

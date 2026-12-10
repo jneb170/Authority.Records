@@ -2,13 +2,18 @@
 //  - an expired session (401 `unauthenticated`) clears every cached record and shows the sign-in screen;
 //  - a session without a second factor (403 `mfa-required`) goes to the enrolment page, then back here;
 //  - signing in or out in one tab is broadcast to the others, which clear their cache and re-check;
-//  - the session moving to another agency than the page loaded for (409 `agency-changed`, or /auth/me naming another
-//    agency) restarts the page, so nothing loaded in one agency is shown or saved in another (classic B0, D12, D17).
+//  - the session moving to another agency than the page loaded for (409 `agency-changed`, /auth/me naming another
+//    agency, or another tab's switch, broadcast as `agency-changed`) restarts an idle page, or shows an editing one
+//    the notice, so nothing loaded in one agency is shown or saved in another (classic B0, D12, D16, D17).
 // Nothing about the session is kept in browser storage; the cookie is HttpOnly. See Documents/specs/frontend-shell.md.
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { currentReturnPath } from './returnPath';
 
-type Message = { type: 'signed-in'; userId: string } | { type: 'signed-out' };
+type Message =
+  | { type: 'signed-in'; userId: string }
+  | { type: 'signed-out' }
+  // Another tab moved this user's session to `agencyId` (classic B0, D16).
+  | { type: 'agency-changed'; userId: string; agencyId: string };
 
 export interface SessionHandlers {
   /** The session ended or changed hands: drop every cached record and show sign-in. */
@@ -20,10 +25,13 @@ export interface SessionHandlers {
   onUserChanged: () => void;
   /**
    * The session now works in another agency than the one this page loaded for (another tab or the classic view
-   * switched): everything on screen and cached belongs to the agency left, so start the app afresh in the new one.
-   * B0b adds the notice for a tab that is editing; until then every tab restarts.
+   * switched): everything on screen and cached belongs to the agency left. An idle page starts afresh in the new
+   * one; a page that is editing keeps its work and asks (auth/activeAgency.ts, D17). `agencyId` is the session's
+   * agency when the news says it (a broadcast, /auth/me), undefined after a 409 `agency-changed`.
    */
-  onAgencyChanged: () => void;
+  onAgencyChanged: (agencyId?: string) => void;
+  /** Another tab moved the session back to the agency this page loaded for: its saves work again. */
+  onAgencyRestored?: () => void;
 }
 
 const channelName = 'authority-records-session';
@@ -41,8 +49,10 @@ class SessionEvents {
     if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
       this.channel = new BroadcastChannel(channelName);
       this.channel.onmessage = (event: MessageEvent<Message>) => {
-        if (event.data.type === 'signed-out') this.signedOut('elsewhere', false);
-        else if (event.data.userId !== this.userId) this.handlers?.onUserChanged();
+        const message = event.data;
+        if (message.type === 'signed-out') this.signedOut('elsewhere', false);
+        else if (message.userId !== this.userId) this.handlers?.onUserChanged();
+        else if (message.type === 'agency-changed') this.agencyAnnounced(message.agencyId);
       };
     }
   }
@@ -58,10 +68,11 @@ class SessionEvents {
       this.handlers?.onUserChanged();
       return false;
     }
-    // The same user, but the session has moved to another agency (classic B0, D17): the page restarts in that agency.
-    // The header client.ts sends keeps naming the agency loaded for until then, so nothing here saves into the new one.
+    // The same user, but the session has moved to another agency (classic B0, D17): an idle page restarts in it, and
+    // one that is editing shows the notice (auth/activeAgency.ts). The header client.ts sends keeps naming the agency
+    // loaded for meanwhile, so nothing here saves into the new one.
     if (userId !== undefined && this.agencyId !== undefined && agencyId !== undefined && agencyId !== this.agencyId) {
-      this.handlers?.onAgencyChanged();
+      this.handlers?.onAgencyChanged(agencyId ?? undefined);
       return false;
     }
     this.userId = userId;
@@ -87,6 +98,23 @@ class SessionEvents {
 
   announceSignedOut() {
     this.signedOut('elsewhere', true);
+  }
+
+  /**
+   * This tab moved the session to `agencyId` (a switch, or "Switch back"): the other tabs restart, or ask, or learn
+   * that their agency is back. The page's own agency is not changed here: a switching page is about to load afresh,
+   * and one that switched back is in its own agency again.
+   */
+  announceAgencyChanged(agencyId: string) {
+    if (this.userId === undefined) return;
+    this.channel?.postMessage({ type: 'agency-changed', userId: this.userId, agencyId } satisfies Message);
+  }
+
+  private agencyAnnounced(agencyId: string) {
+    // Not yet known (the first /auth/me still on its way): that answer will say where the session is.
+    if (this.agencyId === undefined) return;
+    if (agencyId === this.agencyId) this.handlers?.onAgencyRestored?.();
+    else this.handlers?.onAgencyChanged(agencyId);
   }
 
   private signedOut(reason: 'expired' | 'elsewhere', broadcast: boolean) {

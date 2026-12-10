@@ -42,6 +42,7 @@ import { CopyStatusBadge } from './ReleaseBadges';
 import { ReasonDialog } from './RequestDialogs';
 import { copyKindLabel } from './labels';
 import styles from './release.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 export function ReleaseCopyScreen({ id }: { id: string }) {
   const settings = useAgencySettings();
@@ -49,7 +50,13 @@ export function ReleaseCopyScreen({ id }: { id: string }) {
   useEffect(() => {
     document.title = `${copy ? `${copy.requestNumber}-${copy.sequence}` : 'Release copy'} — Authority Records`;
   }, [copy]);
-  if (error) return <ProblemMessage error={error} action="Could not load the copy" />;
+  if (error)
+    return (
+      <>
+        <ProblemMessage error={error} action="Could not load the copy" />
+        {error instanceof ApiProblem && error.code === ProblemCodes.notFound && <OtherAgencyHint />}
+      </>
+    );
   if (settings.error) return <ProblemMessage error={settings.error} action="Could not load the agency's settings" />;
   if (!copy || !settings.data) return <p role="status">Loading…</p>;
   return <Workbench copy={copy} timeZone={settings.data.timeZoneId} clock={settings.data.timeDisplayFormat} />;

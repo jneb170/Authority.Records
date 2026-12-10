@@ -74,8 +74,11 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
   values stay in the tab order and selectable.
 - **The error summary** (`ErrorSummary`, `form.tsx`) lists every error as a link to its field and takes focus on a
   failed submit; `useForm({ shouldFocusError: false })` so focus goes to the summary, not the first field.
-- **Unsaved changes** are guarded with TanStack Router's `useBlocker` (route changes and closing the tab) and a
-  `ConfirmDialog`, whose Cancel takes focus (`IncidentScreen.tsx`).
+- **Unsaved changes** are guarded with `useUnsavedGuard(unsaved, options)` (`web/src/components/useUnsavedGuard.ts`,
+  TanStack Router's `useBlocker` underneath: route changes and closing the tab) and a `ConfirmDialog`, whose Cancel
+  takes focus (`IncidentScreen.tsx`). The hook also reports the input to the page, so a switch of agency in another
+  tab shows this tab the notice instead of restarting it (classic B0, D17). A form with no prompt on leaving reports
+  its input with `useReportUnsaved(unsaved)`. Never call `useBlocker` directly.
 
 ## Record locks
 

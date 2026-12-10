@@ -10,6 +10,7 @@ import { StatusMessage } from '../components/StatusMessage';
 import { TextField } from '../components/fields';
 import { isTransient } from './useRecordLock';
 import styles from './TakeOverDialog.module.css';
+import { useReportUnsaved } from '../components/useUnsavedGuard';
 
 /** LockTakeoverRules.ReasonMaxLength (Modules.Records.Domain/Common/Primitives/LockableAggregateRoot.cs). */
 export const takeOverReasonMaxLength = 250;
@@ -47,6 +48,8 @@ export interface TakeOverDialogProps {
 }
 
 export function TakeOverDialog({ holder, onCancel, onConfirm, onDone, onRefused }: TakeOverDialogProps) {
+  // The reason counts as unsaved input while the dialog is open (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(holder !== undefined);
   const [busy, setBusy] = useState(false);
   return (
     <ModalOverlay

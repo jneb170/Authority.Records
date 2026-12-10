@@ -17,6 +17,11 @@ const listeners = new Set<Listener>();
 type WithoutLock = (subPath: string) => boolean;
 
 const held = new Set<{ recordPath: string; confirm: Confirm; withoutLock: WithoutLock | undefined }>();
+const editingListeners = new Set<() => void>();
+
+function editingChanged() {
+  for (const listener of [...editingListeners]) listener();
+}
 
 export const lockEvents = {
   /** Called by the HTTP client for every failed request; only lock refusals (409 `record.lock*`) go further. */
@@ -42,8 +47,23 @@ export const lockEvents = {
   holdWhileEditing(recordPath: string, confirm: Confirm, withoutLock?: WithoutLock): () => void {
     const entry = { recordPath, confirm, withoutLock };
     held.add(entry);
+    editingChanged();
     return () => {
       held.delete(entry);
+      editingChanged();
+    };
+  },
+
+  /** True while a screen on this page edits under a record lock (classic B0, D16 and D17: the tab is editing). */
+  editing(): boolean {
+    return held.size > 0;
+  },
+
+  /** Listens for editing under a lock starting or ending; returns the function that stops listening. */
+  subscribeEditing(listener: () => void): () => void {
+    editingListeners.add(listener);
+    return () => {
+      editingListeners.delete(listener);
     };
   },
 

@@ -3,6 +3,7 @@ import { ApiProblem } from '../api/problems';
 import { sessionEvents } from '../auth/sessionEvents';
 import { lockEvents } from './lockEvents';
 import { useRecordLock, type LockRoutes } from './useRecordLock';
+import { TestChannel } from '../test/testChannel';
 
 function routes(): LockRoutes & { calls: string[] } {
   const calls: string[] = [];
@@ -13,38 +14,6 @@ function routes(): LockRoutes & { calls: string[] } {
     release: vi.fn(async () => void calls.push('release')),
     releaseUrl: '/api/v1/things/1/lock',
   };
-}
-
-/**
- * Stands in for BroadcastChannel, which in Node delivers on its own schedule, so a test that slept for it could
- * flake on a busy machine. Messages queue as they are posted, for the channels open at that moment, and arrive
- * only when the test calls deliverAll().
- */
-class TestChannel {
-  static open = new Set<TestChannel>();
-  static queue: { to: TestChannel[]; data: unknown }[] = [];
-
-  static deliverAll() {
-    for (let next = TestChannel.queue.shift(); next; next = TestChannel.queue.shift()) {
-      const { to, data } = next;
-      for (const c of to) if (TestChannel.open.has(c)) c.onmessage?.({ data } as MessageEvent);
-    }
-  }
-
-  onmessage: ((event: MessageEvent) => void) | null = null;
-
-  constructor(readonly name: string) {
-    TestChannel.open.add(this);
-  }
-
-  postMessage(data: unknown) {
-    const to = [...TestChannel.open].filter((c) => c !== this && c.name === this.name);
-    TestChannel.queue.push({ to, data: structuredClone(data) });
-  }
-
-  close() {
-    TestChannel.open.delete(this);
-  }
 }
 
 describe('useRecordLock', () => {
@@ -226,6 +195,48 @@ describe('useRecordLock', () => {
     await act(async () => result.current.noteActivity());
     expect(result.current.mode).toBe('lost');
     expect(result.current.problem?.code).toBe('record.lock.required');
+  });
+
+  it('keeps editing when a renewal is refused because the session is in another agency (classic B0, D14, D17)', async () => {
+    const r = routes();
+    const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+    await act(() => result.current.startEditing());
+
+    r.renew = vi.fn(async () => {
+      throw new ApiProblem(409, { code: 'agency-changed' });
+    });
+    await act(async () => vi.advanceTimersByTime(21_000));
+    await act(async () => result.current.noteActivity());
+    // Nothing ran on the server: the lock is still this user's, so editing goes on until the user chooses (D17).
+    expect(result.current.mode).toBe('editing');
+    expect(result.current.problem).toBeUndefined();
+    // A write waiting on the renewal is not sent meanwhile.
+    await expect(lockEvents.confirmBeforeWrite('/api/v1/things/1')).rejects.toMatchObject({ code: 'agency-changed' });
+
+    // Back in the page's agency, the next renewal carries on as before.
+    r.renew = vi.fn(async () => void r.calls.push('renew'));
+    await act(async () => vi.advanceTimersByTime(21_000));
+    await act(async () => result.current.noteActivity());
+    expect(r.renew).toHaveBeenCalledTimes(1);
+    expect(result.current.mode).toBe('editing');
+  });
+
+  it('does not take the lock again after a lapse when the renewal that asks about a take-over was refused for agency-changed', async () => {
+    const r = routes();
+    const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+    await act(() => result.current.startEditing());
+    await act(async () => vi.advanceTimersByTime(61_000));
+    expect(result.current.mode).toBe('lapsed');
+
+    r.renew = vi.fn(async () => {
+      throw new ApiProblem(409, { code: 'agency-changed' });
+    });
+    r.calls.length = 0;
+    await act(async () => void (await result.current.startEditing()));
+    // Nothing was asked of the server about a take-over: no lock is taken over values that may be stale.
+    expect(r.calls).not.toContain('acquire');
+    expect(result.current.mode).toBe('lapsed');
+    expect(result.current.problem?.code).toBe('agency-changed');
   });
 
   it('tells the screen to re-read the record when the lock changes hands', async () => {

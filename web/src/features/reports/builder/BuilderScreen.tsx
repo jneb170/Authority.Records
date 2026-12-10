@@ -12,7 +12,8 @@
 // began from, and a newer one is refused (409) with the edits kept on screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../../components/useUnsavedGuard';
 import { Copy, Play, Save, Share2, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -74,6 +75,7 @@ import { SaveDialog, ShareDialog } from './dialogs';
 import type { Option, PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
+import { OtherAgencyHint } from '../../../layout/NotFoundScreen';
 
 const custom = 'custom';
 
@@ -124,6 +126,7 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
           title="Report not found"
           meta="There is no saved report you may run at this address."
         />
+        <OtherAgencyHint />
         <ProblemMessage error={saved.error} action="Could not read the saved report" />
         <Link to="/reports" search={{}}>
           Go to the reports
@@ -292,11 +295,7 @@ function Builder({
   const unsaved =
     editable && !!definition && (report ? changedFromSaved : !!start && !sameDefinition(definition, start));
   const leaving = useRef(false);
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved && !leaving.current,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved, { shouldBlock: () => unsaved && !leaving.current });
 
   const problems = definition ? definitionProblems(definition, source) : [];
   const shownProblems = shown ? problems : [];

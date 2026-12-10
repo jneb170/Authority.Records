@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ExternalLink, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -79,6 +80,7 @@ import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -684,7 +686,7 @@ function ArrestEditor({
     showNewest();
     focusWhenPresent(() => document.getElementById('arrest-sec-details'));
   };
-  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+  const blocker = useUnsavedGuard(unsaved);
 
   const snapshot = arrest.atTimeOfName;
   const arresteeName = snapshot
@@ -1267,6 +1269,7 @@ function ArrestNotFound({ onRetry }: { onRetry?: () => void }) {
             : 'There is no arrest at this address, or it is not in your agency.'
         }
       />
+      <OtherAgencyHint />
       <div className={styles.linkRow}>
         {onRetry && <Button onPress={onRetry}>Try again</Button>}
         <Link to="/arrests" search={{}}>
