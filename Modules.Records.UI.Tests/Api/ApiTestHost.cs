@@ -377,9 +377,18 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await users.FindByIdAsync(account.UserId.ToString()) ?? throw new InvalidOperationException($"No account {account.Email}.");
-        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        return await NewSessionAsync(scope.ServiceProvider, user);
+    }
+
+    /// <summary>
+    /// Test arrangement only: a new open session of <paramref name="user"/>, written through the host's session store as a
+    /// sign-in writes it, for any host built on <c>Program</c> (the PostgreSQL host's too). Returns its <c>sid</c>.
+    /// </summary>
+    public static async Task<string> NewSessionAsync(IServiceProvider services, ApplicationUser user)
+    {
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
         var sessionId = SignInAuditRecorder.NewSessionId();
-        await scope.ServiceProvider.GetRequiredService<ISessionStore>().CreateAsync(new UserSession
+        await services.GetRequiredService<ISessionStore>().CreateAsync(new UserSession
         {
             Id = sessionId,
             UserId = user.Id,
