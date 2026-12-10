@@ -74,7 +74,13 @@ function DialogForm({
 }) {
   return (
     <Form id={formId} label={label} onSubmit={(e) => (e.preventDefault(), onSubmit())} className={styles.dialogForm}>
-      <ErrorSummary formId={formId} errors={errors as never} labels={labels} other={unplaced} submitCount={submitCount} />
+      <ErrorSummary
+        formId={formId}
+        errors={errors as never}
+        labels={labels}
+        other={unplaced}
+        submitCount={submitCount}
+      />
       {problem !== undefined && <ProblemMessage error={problem} action={failure} />}
       {children}
       <div className={styles.formActions}>
@@ -280,8 +286,8 @@ export function RecordSentDialog({
         onCancel={onClose}
       >
         <p className={styles.note}>
-          Record it once you have uploaded the file in the state program's portal: the submission is then fixed, and every
-          report in it waits for the state's answer.
+          Record it once you have uploaded the file in the state program's portal: the submission is then fixed, and
+          every report in it waits for the state's answer.
         </p>
         <FormTextField
           formId={formId}
@@ -588,9 +594,9 @@ export function AcceptRestDialog({
         onCancel={onClose}
       >
         <p className={styles.note}>
-          Accepts the {pending === 1 ? 'report' : `${pending.toLocaleString()} reports`} awaiting the state that no loaded
-          response names with an error; one a warning names is accepted with warnings. A replacement left for you, and a
-          report an unmatched error may be about, stay awaiting the state.
+          Accepts the {pending === 1 ? 'report' : `${pending.toLocaleString()} reports`} awaiting the state that no
+          loaded response names with an error; one a warning names is accepted with warnings. A replacement left for
+          you, and a report an unmatched error may be about, stay awaiting the state.
         </p>
         <FormTextField
           formId={formId}
@@ -609,7 +615,9 @@ export function AcceptRestDialog({
             label="DPS reported nothing else"
             description="Texas DPS's own T- errors are not in the FBI's Error Data Set: confirm DPS reported no other error for this file."
             isSelected={nothingElse}
-            onChange={(v) => form.setValue('nothingElse', v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })}
+            onChange={(v) =>
+              form.setValue('nothingElse', v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })
+            }
             error={form.formState.errors.nothingElse?.message}
           />
         )}
@@ -792,9 +800,9 @@ export function StateCopyDialog({
         onCancel={onClose}
       >
         <p className={styles.note}>
-          The state refused {itemName(item)} as a duplicate: it already holds a report under this number that this agency
-          did not record (a file that arrived after all, the previous system, an entry in the portal). The next submission
-          replaces the state's copy: it sends a delete and the whole report.
+          The state refused {itemName(item)} as a duplicate: it already holds a report under this number that this
+          agency did not record (a file that arrived after all, the previous system, an entry in the portal). The next
+          submission replaces the state's copy: it sends a delete and the whole report.
         </p>
         <FormTextField
           formId={formId}

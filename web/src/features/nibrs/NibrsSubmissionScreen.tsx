@@ -58,7 +58,13 @@ import {
   outcomeLabels,
   submissionActionLabels,
 } from './labels';
-import { itemFilterOf, itemTabs, type ItemTab, type NibrsSubmissionSearch, type NibrsSubmissionView } from './listSearch';
+import {
+  itemFilterOf,
+  itemTabs,
+  type ItemTab,
+  type NibrsSubmissionSearch,
+  type NibrsSubmissionView,
+} from './listSearch';
 import { OutcomeBadge, SubmissionStatusBadge } from './SubmissionParts';
 import {
   AcceptRestDialog,
@@ -275,7 +281,7 @@ function SubmissionPage({
           {s.withdrawnAtUtc && <Fact label="Withdrawn" value={when(s.withdrawnAtUtc)} />}
           {s.discardedAtUtc && <Fact label="Discarded" value={when(s.discardedAtUtc)} />}
         </dl>
-        <h3 className={styles.panelTitle}>Counts</h3>
+        <h3 className={styles.subTitle}>Counts</h3>
         <dl className={styles.facts}>
           <Fact label="New reports" value={summary.newReportCount} />
           <Fact label="Replacements" value={summary.replacementCount} />
@@ -398,7 +404,9 @@ function SubmissionPage({
           submissionId={s.summary.id}
           today={today}
           onClose={() => setDialog(undefined)}
-          onLoaded={(loaded, fileName) => void done(loadedText(loaded, fileName), loaded.kind === 'Other' ? 'warning' : 'success')}
+          onLoaded={(loaded, fileName) =>
+            void done(loadedText(loaded, fileName), loaded.kind === 'Other' ? 'warning' : 'success')
+          }
         />
       )}
       {dialog?.kind === 'accept' && (
@@ -472,14 +480,15 @@ function StatusNote({
       if (!s.hasFile)
         return (
           <StatusMessage kind="warning" title="No file">
-            Every report of the month is held, so there is nothing to send. Correct the held reports and prepare the month
-            again, or discard this submission.
+            Every report of the month is held, so there is nothing to send. Correct the held reports and prepare the
+            month again, or discard this submission.
           </StatusMessage>
         );
       return s.fileDownloadedAtUtc ? (
         <StatusMessage kind="info" title="Downloaded, not recorded as sent">
-          The file was downloaded {when(s.fileDownloadedAtUtc)}. Once it is uploaded in the state program's portal, record
-          it as sent; if it was not uploaded, discard it, saying so. Until then the month cannot be prepared again.
+          The file was downloaded {when(s.fileDownloadedAtUtc)}. Once it is uploaded in the state program's portal,
+          record it as sent; if it was not uploaded, discard it, saying so. Until then the month cannot be prepared
+          again.
         </StatusMessage>
       ) : (
         <StatusMessage kind="info" title="Ready to download">
@@ -489,8 +498,8 @@ function StatusNote({
     case 'Sent':
       return (
         <StatusMessage kind="info" title="Awaiting the state">
-          Load the response files the state returns. Once the Error Data Set with its ending record is loaded, accept the
-          reports it names with no error.
+          Load the response files the state returns. Once the Error Data Set with its ending record is loaded, accept
+          the reports it names with no error.
         </StatusMessage>
       );
     case 'Discarded':
@@ -498,7 +507,9 @@ function StatusNote({
     case 'Withdrawn':
       return <StatusMessage kind="info">Withdrawn {when(s.withdrawnAtUtc)}: its reports were due again.</StatusMessage>;
     case 'Closed':
-      return <StatusMessage kind="success">Closed {when(s.closedAtUtc)}: every report in it has an outcome.</StatusMessage>;
+      return (
+        <StatusMessage kind="success">Closed {when(s.closedAtUtc)}: every report in it has an outcome.</StatusMessage>
+      );
     default:
       return null;
   }
@@ -654,7 +665,11 @@ function Items({
 }) {
   const status = s.summary.status;
   const sent = status === 'Sent' || status === 'Closed';
-  const { data: page, error, isFetching } = useQuery(
+  const {
+    data: page,
+    error,
+    isFetching,
+  } = useQuery(
     nibrsSubmissionItemsQuery(s.summary.id, {
       filter: itemFilterOf[view.tab],
       outcome: view.outcome,
@@ -663,9 +678,9 @@ function Items({
     }),
   );
   // The reports chosen to add, kept while paging the list.
-  const [chosen, setChosen] = useState<Map<string, { kind: NonNullable<NibrsSubmissionItem['sourceKind']>; id: string }>>(
-    () => new Map(),
-  );
+  const [chosen, setChosen] = useState<
+    Map<string, { kind: NonNullable<NibrsSubmissionItem['sourceKind']>; id: string }>
+  >(() => new Map());
   const choose = (item: NibrsSubmissionItem, on: boolean) =>
     setChosen((before) => {
       const next = new Map(before);
@@ -677,7 +692,7 @@ function Items({
   return (
     <section className={styles.panel} aria-labelledby="nibrs-submission-items">
       <h2 id="nibrs-submission-items" className={styles.panelTitle}>
-        Reports
+        Its reports
       </h2>
       <Tabs
         label="The submission's reports"
@@ -732,7 +747,9 @@ function Items({
                     item.outcome === 'Rejected' &&
                     item.action === 'Report' &&
                     !item.rejectedAfterAcceptance &&
-                    item.results.some((r) => r.kind === 'Error' && (duplicateErrors as readonly string[]).includes(r.number))
+                    item.results.some(
+                      (r) => r.kind === 'Error' && (duplicateErrors as readonly string[]).includes(r.number),
+                    )
                   }
                   chooser={
                     view.tab === 'listed' && canSubmit && item.sourceKind && item.sourceId
@@ -836,7 +853,7 @@ function ItemCard({
       </dl>
       {item.held && (item.holdReasons.length > 0 || item.heldRules.length > 0 || item.heldRulesNotShown > 0) && (
         <div>
-          <h4 className={styles.panelTitle}>Why it is held</h4>
+          <h4 className={styles.subTitle}>Why it is held</h4>
           <ul className={styles.results}>
             {item.holdReasons.map((r) => (
               <li key={r}>{r}</li>
@@ -857,7 +874,7 @@ function ItemCard({
       )}
       {(item.results.length > 0 || item.resultsWithheld.length > 0) && (
         <div>
-          <h4 className={styles.panelTitle}>What the state said</h4>
+          <h4 className={styles.subTitle}>What the state said</h4>
           <ul className={styles.results}>
             {item.results.map((r, i) => (
               <li key={`${r.kind}-${r.number}-${r.responseLine ?? 'hand'}-${i}`}>
@@ -882,7 +899,7 @@ function ItemCard({
             />
           )}
           {canRecordOutcome && (
-            <Button onPress={onRecordOutcome} aria-label={`Record the outcome of ${name}`}>
+            <Button onPress={onRecordOutcome} aria-label={`Record outcome of ${name}`}>
               Record outcome
             </Button>
           )}
@@ -951,7 +968,8 @@ export function loadedText(r: NibrsResponseLoaded, fileName: string): string {
     `${r.warnedCount.toLocaleString()} with warnings`,
     `${r.unmatchedCount.toLocaleString()} not matched`,
   ];
-  if (r.rejectedAfterAcceptanceCount) parts.push(`${r.rejectedAfterAcceptanceCount.toLocaleString()} rejected after acceptance`);
+  if (r.rejectedAfterAcceptanceCount)
+    parts.push(`${r.rejectedAfterAcceptanceCount.toLocaleString()} rejected after acceptance`);
   if (r.leftForClerkCount) parts.push(`${r.leftForClerkCount.toLocaleString()} left for you to record by hand`);
   return `Loaded ${fileName}: ${r.kind === 'ErrorDataSet' ? 'an Error Data Set' : 'a Warning Data Set'} of ${r.lineCount.toLocaleString()} ${
     r.lineCount === 1 ? 'line' : 'lines'
@@ -1008,7 +1026,12 @@ function DownloadFileButton({
   };
   return (
     <span className={styles.stack}>
-      <Button ref={buttonRef} onPress={() => void download()} isPending={busy} aria-label={busy ? undefined : ariaLabel}>
+      <Button
+        ref={buttonRef}
+        onPress={() => void download()}
+        isPending={busy}
+        aria-label={busy ? undefined : ariaLabel}
+      >
         <FileDown aria-hidden="true" />
         {busy ? busyLabel : label}
       </Button>

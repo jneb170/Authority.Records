@@ -97,15 +97,16 @@ export const submissionStatusLabels: Record<NibrsSubmissionStatus, string> = {
 };
 
 /** The badge tint of each status (the status pairs tokens.test.ts checks); the words carry the meaning. */
-export const submissionStatusTone: Record<NibrsSubmissionStatus, 'draft' | 'open' | 'closed' | 'archived' | 'voided'> = {
-  Preparing: 'draft',
-  Prepared: 'draft',
-  Failed: 'voided',
-  Discarded: 'archived',
-  Sent: 'open',
-  Withdrawn: 'archived',
-  Closed: 'closed',
-};
+export const submissionStatusTone: Record<NibrsSubmissionStatus, 'draft' | 'open' | 'closed' | 'archived' | 'voided'> =
+  {
+    Preparing: 'draft',
+    Prepared: 'draft',
+    Failed: 'voided',
+    Discarded: 'archived',
+    Sent: 'open',
+    Withdrawn: 'archived',
+    Closed: 'closed',
+  };
 
 /** What an item does in the file. */
 export const submissionActionLabels: Record<NibrsSubmissionAction, string> = {
@@ -160,7 +161,11 @@ export function monthsBetween(first: string, last: string): string[] {
   const to = parseMonthKey(last);
   if (!from || !to) return [];
   const months: string[] = [];
-  for (let y = to.year, m = to.month; y > from.year || (y === from.year && m >= from.month); m === 1 ? (y--, (m = 12)) : m--)
+  for (
+    let y = to.year, m = to.month;
+    y > from.year || (y === from.year && m >= from.month);
+    m === 1 ? (y--, (m = 12)) : m--
+  )
     months.push(monthKey(y, m));
   return months;
 }

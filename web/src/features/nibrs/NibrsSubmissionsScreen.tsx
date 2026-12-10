@@ -169,7 +169,12 @@ function monthNameOf(key: string) {
 function SubmissionLine({ submission: s }: { submission: NibrsSubmissionSummary }) {
   return (
     <span className={styles.submissionLine}>
-      <Link to="/nibrs/submissions/$submissionId" params={{ submissionId: s.id }} search={{}} className={styles.recordLink}>
+      <Link
+        to="/nibrs/submissions/$submissionId"
+        params={{ submissionId: s.id }}
+        search={{}}
+        className={styles.recordLink}
+      >
         Submission {s.sequence}
       </Link>
       <SubmissionStatusBadge status={s.status} />

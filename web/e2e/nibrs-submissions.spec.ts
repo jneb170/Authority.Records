@@ -41,7 +41,9 @@ function errorDataSetFor(file: string): { content: string; incidentNumber: strin
   // The segment header (NibrsSegmentLayouts.Header): level at 5, action at 6, month 7-8, year 9-12, ORI 17-25, DE 2 26-37.
   const at = (l: string, start: number, width: number) => l.slice(start - 1, start - 1 + width);
   const deleted = new Set(lines.filter((l) => at(l, 6, 1) === 'D').map((l) => at(l, 26, 12).trim()));
-  const index = lines.findIndex((l) => at(l, 5, 1) === '1' && at(l, 6, 1) === 'I' && !deleted.has(at(l, 26, 12).trim()));
+  const index = lines.findIndex(
+    (l) => at(l, 5, 1) === '1' && at(l, 6, 1) === 'I' && !deleted.has(at(l, 26, 12).trim()),
+  );
   if (index < 0) throw new Error('The downloaded file holds no new incident report.');
   const line = lines[index] as string;
   const [month, year, ori, number] = [at(line, 7, 2), at(line, 9, 4), at(line, 17, 9), at(line, 26, 12).trim()];
@@ -84,7 +86,11 @@ test('the seeded closed submission shows its responses and the state’s answer'
   await expect(responses.getByText('Error Data Set')).toBeVisible();
   await expect(responses.getByText('Warning Data Set')).toBeVisible();
   // The citation the state rejected (error 720), with its number and message.
-  await page.getByRole('combobox', { name: /Outcome/ }).or(page.getByRole('button', { name: /Outcome/ })).first().click();
+  await page
+    .getByRole('combobox', { name: /Outcome/ })
+    .or(page.getByRole('button', { name: /Outcome/ }))
+    .first()
+    .click();
   await page.getByRole('option', { name: 'Rejected' }).click();
   await expect(page).toHaveURL(/outcome=Rejected/);
   await expect(page.getByText(/^Error 720/).first()).toBeVisible();
@@ -95,7 +101,8 @@ test('a visitor prepares the month, downloads the file, records it sent and load
   page,
 }) => {
   test.setTimeout(120_000);
-  const noErrors = watchForErrors(page);
+  // A 422 when the response also fits a submission of the month another run withdrew, until it is confirmed.
+  const noErrors = watchForErrors(page, [422]);
   await signInAsVisitor(page);
   await openSubmissions(page);
 
@@ -109,7 +116,7 @@ test('a visitor prepares the month, downloads the file, records it sent and load
   // Its page, read again until it is prepared.
   await expect(page).toHaveURL(/\/app\/nibrs\/submissions\/[0-9a-f-]{36}/);
   await expect(page.getByText('Ready to download')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Its reports' })).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -137,12 +144,20 @@ test('a visitor prepares the month, downloads the file, records it sent and load
   await expect(load.getByText('Chosen: eds-e2e.txt')).toBeVisible();
   await load.getByRole('button', { name: 'Load response' }).click();
   // A response that also fits another submission of the month is loaded once the clerk says it is this one's.
+  // (a submission of the month withdrawn earlier, by another run on the same demo, holds the same numbers).
   const confirm = load.getByRole('checkbox', { name: "This response is this submission's" });
-  if (await confirm.isVisible().catch(() => false)) {
-    await confirm.check();
+  const loaded = page.getByText(
+    /Loaded eds-e2e\.txt: an Error Data Set of 2 lines with its ending record; 1 matched, 1 rejected/,
+  );
+  await expect(loaded.or(confirm)).toBeVisible();
+  if (await confirm.isVisible()) {
+    // A React Aria checkbox: Space on the box, as from the keyboard.
+    await confirm.focus();
+    await page.keyboard.press('Space');
+    await expect(confirm).toBeChecked();
     await load.getByRole('button', { name: 'Load response' }).click();
   }
-  await expect(page.getByText(/Loaded eds-e2e\.txt: an Error Data Set of 2 lines with its ending record; 1 matched, 1 rejected/)).toBeVisible();
+  await expect(loaded).toBeVisible();
 
   // The report it names is rejected, with the state's number and message; the rest may now be accepted.
   const rejected = page.getByRole('listitem').filter({ hasText: incidentNumber }).first();
@@ -153,10 +168,16 @@ test('a visitor prepares the month, downloads the file, records it sent and load
 
   // Put the demo back: remove the response (its rejection reached no report), then withdraw the submission.
   await page.getByRole('button', { name: 'Remove eds-e2e.txt' }).click();
-  await page.getByRole('alertdialog', { name: 'Remove eds-e2e.txt?' }).getByRole('button', { name: 'Remove response' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Remove eds-e2e.txt?' })
+    .getByRole('button', { name: 'Remove response' })
+    .click();
   await expect(page.getByText(/Removed eds-e2e\.txt\./)).toBeVisible();
   await page.getByRole('button', { name: 'Withdraw' }).click();
-  await page.getByRole('alertdialog', { name: 'Withdraw this submission?' }).getByRole('button', { name: 'Withdraw' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Withdraw this submission?' })
+    .getByRole('button', { name: 'Withdraw' })
+    .click();
   await expect(page.getByText('Withdrawn. Its reports are due again.')).toBeVisible();
   noErrors();
 });

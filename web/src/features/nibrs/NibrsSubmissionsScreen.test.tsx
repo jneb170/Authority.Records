@@ -114,7 +114,11 @@ describe('the NIBRS submissions list', () => {
     const october = screen.getByRole('heading', { name: 'October 2026' }).closest('li') as HTMLElement;
     expect(within(october).getByText('Submission 1')).toBeInTheDocument();
     expect(within(october).getByText('Sent', { selector: 'span' })).toBeInTheDocument();
-    expect(within(october).getByText('14 new, 2 replacements, 0 deletes, 1 held, 11 accepted, 2 rejected, 3 awaiting the state')).toBeInTheDocument();
+    expect(
+      within(october).getByText(
+        '14 new, 2 replacements, 0 deletes, 1 held, 11 accepted, 2 rejected, 3 awaiting the state',
+      ),
+    ).toBeInTheDocument();
     const november = screen.getByRole('heading', { name: 'November 2026' }).closest('li') as HTMLElement;
     expect(within(november).getByText('No submission.')).toBeInTheDocument();
     expect(within(november).getByText('Current month')).toBeInTheDocument();
@@ -170,7 +174,9 @@ describe('the NIBRS submissions list', () => {
     await user.click(await screen.findByRole('button', { name: 'Prepare October 2026' }));
     const dialog = await screen.findByRole('dialog', { name: 'Prepare October 2026' });
     await user.click(within(dialog).getByRole('button', { name: 'Prepare' }));
-    expect(await within(dialog).findByText('A prepared file was downloaded and never recorded as sent.')).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText('A prepared file was downloaded and never recorded as sent.'),
+    ).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   });
 

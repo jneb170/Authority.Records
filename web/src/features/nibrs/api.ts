@@ -152,7 +152,9 @@ export const nibrsSubmissionItemsQuery = (id: string, params: NibrsItemParams, e
     // The page shown stays while the next page of the same list loads, never under another list's name.
     placeholderData: (previous, previousQuery) => {
       const before = previousQuery?.queryKey[5] as NibrsItemParams | undefined;
-      return before?.filter === params.filter && before?.outcome === params.outcome ? keepPreviousData(previous) : undefined;
+      return before?.filter === params.filter && before?.outcome === params.outcome
+        ? keepPreviousData(previous)
+        : undefined;
     },
   });
 
@@ -187,9 +189,7 @@ export const nibrsResponseFile = (id: string, responseId: string) => () =>
   });
 
 export const discardNibrsSubmission = (id: string, notUploaded: boolean) =>
-  unwrap(() =>
-    api.POST('/api/v1/nibrs/submissions/{id}/discard', { params: { path: { id } }, body: { notUploaded } }),
-  );
+  unwrap(() => api.POST('/api/v1/nibrs/submissions/{id}/discard', { params: { path: { id } }, body: { notUploaded } }));
 
 export const recordNibrsSubmissionSent = (id: string, sentOn: string, stateReference: string | null) =>
   unwrap(() =>

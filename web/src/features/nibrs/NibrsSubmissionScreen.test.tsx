@@ -227,7 +227,7 @@ describe('a NIBRS submission’s page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'October 2026, submission 1' })).toBeInTheDocument();
     expect(screen.getByText(/The file is being built/)).toBeInTheDocument();
     expect(actionNames()).toEqual([]);
-    expect(screen.queryByRole('heading', { name: 'Reports' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Its reports' })).not.toBeInTheDocument();
     expect(askedItems).toEqual([]);
   });
 
@@ -281,7 +281,11 @@ describe('a NIBRS submission’s page', () => {
     discard.mockResolvedValue(undefined);
     const user = userEvent.setup();
     mount();
-    await user.click(within((await screen.findByRole('group', { name: 'Submission actions' })) as HTMLElement).getByRole('button', { name: 'Discard' }));
+    await user.click(
+      within((await screen.findByRole('group', { name: 'Submission actions' })) as HTMLElement).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Discard this submission?' });
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
@@ -388,7 +392,7 @@ describe('a NIBRS submission’s page', () => {
     const user = userEvent.setup();
     mount();
     expect(await screen.findByText('Awaiting the state', { selector: 'span' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Record the outcome of Incident #10007' }));
+    await user.click(screen.getByRole('button', { name: 'Record outcome of Incident #10007' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record the outcome of Incident #10007' });
     await user.click(within(dialog).getByRole('button', { name: /Outcome/ }));
     await user.click(await screen.findByRole('option', { name: 'Rejected' }));
@@ -455,7 +459,7 @@ describe('a NIBRS submission’s page', () => {
     expect(screen.getByText('Rejected after acceptance')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'The state holds a copy of Incident #10008' })).not.toBeInTheDocument();
     // A rejection may be marked resolved.
-    expect(screen.getByRole('button', { name: 'Record the outcome of Incident #10008' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Record outcome of Incident #10008' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'The state holds a copy of Incident #10007' }));
     const dialog = await screen.findByRole('dialog', { name: 'The state holds a copy' });
     await user.click(within(dialog).getByRole('button', { name: "Record the state's copy" }));
@@ -476,7 +480,7 @@ describe('a NIBRS submission’s page', () => {
     expect(await screen.findByText(/every report in it has an outcome/)).toBeInTheDocument();
     expect(actionNames()).toEqual(['Load response']);
     expect(await screen.findByText('Accepted', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Record the outcome/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Record outcome/ })).not.toBeInTheDocument();
   });
 
   it('lists the held reports with why, linking to the record’s NIBRS section', async () => {
@@ -496,7 +500,10 @@ describe('a NIBRS submission’s page', () => {
     expect(await screen.findByText('The check found errors: correct them on the record.')).toBeInTheDocument();
     expect(screen.getByText('075, 101')).toBeInTheDocument();
     expect(screen.getByText(/2 more not shown/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Incident #10007/ })).toHaveAttribute('href', '/incidents/10007#nibrs-section');
+    expect(screen.getByRole('link', { name: /Incident #10007/ })).toHaveAttribute(
+      'href',
+      '/incidents/10007#nibrs-section',
+    );
     expect(askedItems[0]?.filter).toBe('Held');
   });
 
@@ -504,7 +511,14 @@ describe('a NIBRS submission’s page', () => {
     submission = make('Prepared');
     items = [
       item({ held: true, rejectedUnchanged: true, holdReasons: ['Rejected before and unchanged.'] }),
-      item({ itemId: 'item-2', sourceKind: 'Arrest', sourceId: '22222222-2222-4222-8222-222222222222', sourceRecordNumber: 30001, held: true, deletedAtState: true }),
+      item({
+        itemId: 'item-2',
+        sourceKind: 'Arrest',
+        sourceId: '22222222-2222-4222-8222-222222222222',
+        sourceRecordNumber: 30001,
+        held: true,
+        deletedAtState: true,
+      }),
     ];
     const user = userEvent.setup();
     mount({ tab: 'listed' });
