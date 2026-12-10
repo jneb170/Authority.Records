@@ -1,6 +1,24 @@
 {
   "components": {
     "schemas": {
+      "AcceptRemainingNibrsItemsRequest": {
+        "properties": {
+          "acceptedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nothingElseReported": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AcknowledgeAuditAlertBody": {
         "properties": {
           "reason": {
@@ -8422,6 +8440,17 @@
           "status",
           "reviewStatus"
         ],
+        "type": "object"
+      },
+      "DiscardNibrsSubmissionRequest": {
+        "properties": {
+          "notUploaded": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
         "type": "object"
       },
       "DiscardReleaseCopyBody": {
@@ -17152,6 +17181,55 @@
         ],
         "type": "object"
       },
+      "NibrsDueCountsDto": {
+        "properties": {
+          "beforeStartMonth": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deletionNeeded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "month": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "newGroupA": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "newGroupB": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "startMonth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "year": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "startMonth",
+          "newGroupA",
+          "newGroupB",
+          "changed",
+          "deletionNeeded",
+          "beforeStartMonth"
+        ],
+        "type": "object"
+      },
       "NibrsFinding": {
         "properties": {
           "errorNumber": {
@@ -17405,6 +17483,13 @@
         ],
         "type": "object"
       },
+      "NibrsOutcomeSource": {
+        "enum": [
+          "Response",
+          "Clerk",
+          null
+        ]
+      },
       "NibrsPropertyCodeListsDto": {
         "properties": {
           "description": {
@@ -17487,6 +17572,37 @@
         ],
         "type": "object"
       },
+      "NibrsRemainingAcceptedDto": {
+        "properties": {
+          "acceptedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "acceptedWithWarningsCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "leftPendingCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "submissionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submissionStatus": {
+            "$ref": "#/components/schemas/NibrsSubmissionStatus"
+          }
+        },
+        "required": [
+          "submissionId",
+          "acceptedCount",
+          "acceptedWithWarningsCount",
+          "leftPendingCount",
+          "submissionStatus"
+        ],
+        "type": "object"
+      },
       "NibrsReportKeys": {
         "properties": {
           "date": {
@@ -17510,6 +17626,22 @@
           "ori",
           "number",
           "date"
+        ],
+        "type": "object"
+      },
+      "NibrsReportSource": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsReportSourceKind"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
         ],
         "type": "object"
       },
@@ -17752,6 +17884,618 @@
         ],
         "type": "object"
       },
+      "NibrsSubmissionAction": {
+        "enum": [
+          "Report",
+          "Replace",
+          "Delete",
+          "ZeroReport"
+        ]
+      },
+      "NibrsSubmissionDto": {
+        "properties": {
+          "closedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discardedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failureReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileDownloadedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileLineCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hasFile": {
+            "type": "boolean"
+          },
+          "includeRejectedFrom": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "includedReportCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsNotShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ori": {
+            "type": "string"
+          },
+          "preparedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reportsCargoTheft": {
+            "type": "boolean"
+          },
+          "responseCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/NibrsSubmissionSummaryDto"
+          },
+          "withdrawnAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "ori",
+          "reportsCargoTheft",
+          "failureReason",
+          "preparedByUserId",
+          "hasFile",
+          "fileLineCount",
+          "fileDownloadedAtUtc",
+          "sentAtUtc",
+          "stateReference",
+          "discardedAtUtc",
+          "withdrawnAtUtc",
+          "closedAtUtc",
+          "responseCount",
+          "includedReportCount",
+          "includeRejectedFrom",
+          "itemsShown",
+          "itemsNotShown"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmissionFormat": {
+        "enum": [
+          "FbiFlatFile",
+          "TexasDpsFlatFile"
+        ]
+      },
+      "NibrsSubmissionItemDto": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/NibrsSubmissionAction"
+          },
+          "deleteLine": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "deleteNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedAtState": {
+            "type": "boolean"
+          },
+          "firstLine": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "heldRules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "heldRulesNotShown": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "holdReasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastLine": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/NibrsSubmissionOutcome"
+          },
+          "outcomeAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcomeSource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsOutcomeSource"
+              }
+            ]
+          },
+          "rejectedAfterAcceptance": {
+            "type": "boolean"
+          },
+          "rejectedUnchanged": {
+            "type": "boolean"
+          },
+          "reportNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportType": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportType"
+              }
+            ]
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionResultDto"
+            },
+            "type": "array"
+          },
+          "resultsWithheld": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sourceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportSourceKind"
+              }
+            ]
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "submissionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submissionId",
+          "itemId",
+          "sourceKind",
+          "sourceId",
+          "sourceRecordNumber",
+          "reportType",
+          "action",
+          "held",
+          "rejectedUnchanged",
+          "deletedAtState",
+          "holdReasons",
+          "heldRules",
+          "heldRulesNotShown",
+          "reportNumber",
+          "deleteNumber",
+          "firstLine",
+          "lastLine",
+          "deleteLine",
+          "outcome",
+          "outcomeAtUtc",
+          "outcomeSource",
+          "rejectedAfterAcceptance",
+          "results",
+          "resultsWithheld"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmissionItemFilter": {
+        "enum": [
+          "Written",
+          "Held",
+          "Listed",
+          null
+        ]
+      },
+      "NibrsSubmissionOutcome": {
+        "enum": [
+          "None",
+          "Pending",
+          "Accepted",
+          "AcceptedWithWarnings",
+          "Rejected",
+          "Withdrawn",
+          "Resolved"
+        ]
+      },
+      "NibrsSubmissionResponseKind": {
+        "enum": [
+          "ErrorDataSet",
+          "WarningDataSet",
+          "Other"
+        ]
+      },
+      "NibrsSubmissionResponseLoadedDto": {
+        "properties": {
+          "deletionsRecorded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "endingRecordLoaded": {
+            "type": "boolean"
+          },
+          "hasEndingRecord": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResponseKind"
+          },
+          "leftForClerkCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lineCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "matchedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejectedAfterAcceptanceCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "replacementsRecorded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "responseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "submissionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submissionStatus": {
+            "$ref": "#/components/schemas/NibrsSubmissionStatus"
+          },
+          "unmatched": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsUnmatchedResultDto"
+            },
+            "type": "array"
+          },
+          "unmatchedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "warnedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "whyOther": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "submissionId",
+          "responseId",
+          "sequence",
+          "kind",
+          "whyOther",
+          "hasEndingRecord",
+          "lineCount",
+          "matchedCount",
+          "unmatchedCount",
+          "rejectedCount",
+          "rejectedAfterAcceptanceCount",
+          "warnedCount",
+          "leftForClerkCount",
+          "deletionsRecorded",
+          "replacementsRecorded",
+          "unmatched",
+          "submissionStatus",
+          "endingRecordLoaded"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmissionResultDto": {
+        "properties": {
+          "dataElement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResultKind"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "recordedByHand": {
+            "type": "boolean"
+          },
+          "responseLine": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "segmentLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submissionRecordNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "valueInError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "number",
+          "segmentLevel",
+          "dataElement",
+          "valueInError",
+          "message",
+          "submissionRecordNumber",
+          "responseLine",
+          "recordedByHand"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmissionResultKind": {
+        "enum": [
+          "Error",
+          "Warning"
+        ]
+      },
+      "NibrsSubmissionResultsDto": {
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PagedResultOfNibrsUnmatchedLineDto"
+          },
+          "submissionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submissionId",
+          "page"
+        ],
+        "type": "object"
+      },
+      "NibrsSubmissionStatus": {
+        "enum": [
+          "Preparing",
+          "Prepared",
+          "Failed",
+          "Discarded",
+          "Sent",
+          "Withdrawn",
+          "Closed"
+        ]
+      },
+      "NibrsSubmissionSummaryDto": {
+        "properties": {
+          "acceptedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "acceptedWithWarningsCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "deleteCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "format": {
+            "$ref": "#/components/schemas/NibrsSubmissionFormat"
+          },
+          "heldCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "newReportCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pendingCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "preparedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rejectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "replacementCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportingMonth": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportingYear": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NibrsSubmissionStatus"
+          },
+          "zeroReportRequested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "reportingYear",
+          "reportingMonth",
+          "sequence",
+          "status",
+          "format",
+          "zeroReportRequested",
+          "preparedAtUtc",
+          "sentOn",
+          "newReportCount",
+          "replacementCount",
+          "deleteCount",
+          "heldCount",
+          "acceptedCount",
+          "acceptedWithWarningsCount",
+          "rejectedCount",
+          "pendingCount"
+        ],
+        "type": "object"
+      },
       "NibrsTexasCodeListsDto": {
         "properties": {
           "extendedCodes": {
@@ -17814,6 +18558,137 @@
           "maxSeizureCount",
           "maxPrecursors",
           "maxPrecursorQuantity"
+        ],
+        "type": "object"
+      },
+      "NibrsUnmatchedLineDto": {
+        "properties": {
+          "dataElement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResultKind"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "responseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "responseLine": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "responseSequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "returnedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "segmentLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "valueInError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "responseId",
+          "responseSequence",
+          "responseLine",
+          "kind",
+          "number",
+          "segmentLevel",
+          "dataElement",
+          "returnedNumber",
+          "valueInError",
+          "message"
+        ],
+        "type": "object"
+      },
+      "NibrsUnmatchedResultDto": {
+        "properties": {
+          "dataElement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResultKind"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "responseLine": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "returnedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "segmentLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submissionRecordNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "valueInError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "responseLine",
+          "kind",
+          "number",
+          "segmentLevel",
+          "dataElement",
+          "returnedNumber",
+          "submissionRecordNumber",
+          "valueInError",
+          "message"
         ],
         "type": "object"
       },
@@ -18255,6 +19130,129 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/NameDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfNibrsSubmissionItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfNibrsSubmissionSummaryDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionSummaryDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfNibrsUnmatchedLineDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsUnmatchedLineDto"
             },
             "type": "array"
           },
@@ -18993,6 +19991,51 @@
         },
         "required": [
           "date"
+        ],
+        "type": "object"
+      },
+      "PrepareNibrsSubmissionRequest": {
+        "properties": {
+          "include": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsReportSource"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "includeRejectedFrom": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "month": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "year": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "zeroReport": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "year",
+          "month"
         ],
         "type": "object"
       },
@@ -22612,6 +23655,66 @@
         },
         "required": [
           "deletedOn"
+        ],
+        "type": "object"
+      },
+      "RecordNibrsItemOutcomeRequest": {
+        "properties": {
+          "answeredOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/NibrsSubmissionOutcome"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "RecordNibrsStateCopyRequest": {
+        "properties": {
+          "receivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "RecordNibrsSubmissionSentRequest": {
+        "properties": {
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sentOn"
         ],
         "type": "object"
       },
@@ -47657,6 +48760,45 @@
         ]
       }
     },
+    "/api/v1/nibrs/due": {
+      "get": {
+        "description": "Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is not set, when nothing new is counted. Audited as a reference read, naming no record.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Year",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Month",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsDueCountsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a month's NIBRS submission would take, counted now: new Group A and Group B reports, changes, deletions, and incidents before the start month",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
     "/api/v1/nibrs/queue": {
       "get": {
         "description": "Needs nibrs.report. Lists, and counts, only reports whose record you may read (incident.read, arrest.read, citation.read). status is ChangedSinceAcceptance or DeletionNeeded, or both when left out (any other is a 400). pageSize defaults to 50; over 200 is a 400.",
@@ -47721,6 +48863,635 @@
         "summary": "Re-evaluate the stored status of the agency's accepted NIBRS reports against their records now",
         "tags": [
           "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions": {
+      "get": {
+        "description": "Needs nibrs.report. A submission's counts are the whole submission's and name no record. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNibrsSubmissionSummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's NIBRS submissions, newest first, with each one's month, status and counts",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      },
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). year and month name the month, from the agency's first NIBRS month (setting NibrsSubmissionStartMonth) to its current month (422 nibrs.submission.start-month-unset, nibrs.submission.month-out-of-range, nibrs.submission.future-month). The agency's ORI must be set (422 nibrs.submission.ori-required). zeroReport asks for a zero report if nothing happened in the month (422 nibrs.submission.zero-report-not-allowed when the month has a report). include adds reports the last preparation listed rather than took, each by its kind (Incident, Arrest, Citation) and id, at most 1000; includeRejectedFrom adds every rejected report of an earlier sent submission (422 nibrs.submission.include-from-not-sent otherwise). Refused while another is being prepared (422 nibrs.submission.in-progress) or a prepared one's file was downloaded and never recorded as sent (422 nibrs.submission.unsent-file-downloaded: record it sent, or discard it confirming it was not uploaded); a prepared one never downloaded, and a failed one of the same month, are discarded by it. The answer is the id at once: GET /nibrs/submissions/{id} says Preparing until the build ends, then Prepared or Failed with failureReason.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareNibrsSubmissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "summary": "Ask for a month's NIBRS submission: 202 with its id; it is built in the background",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}": {
+      "get": {
+        "description": "Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file or a report's projection.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsSubmissionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One NIBRS submission: status, counts, why it failed, when it was prepared, downloaded and sent",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/acceptance": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). acceptedOn is the agency's date the state accepted them (today when left out; not after today, nor before the file was sent). Needs a loaded Error Data Set with its ending record (422 nibrs.submission.no-ending-record); for the Texas format, nothingElseReported true, confirming DPS reported nothing else (422 nibrs.submission.confirm-nothing-else). Refused while a loaded error names neither a line nor a report (422 nibrs.submission.unmatched-errors). A report a warning names is accepted with warnings; a replacement left for you and a report carrying an unmatched error's number stay pending (leftPendingCount). The body may be left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AcceptRemainingNibrsItemsRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsRemainingAcceptedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Accept every written report still pending with no error, once the state's Error Data Set with its ending record is loaded",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/discard": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). A prepared one whose file was downloaded needs notUploaded true, confirming it was not uploaded to the state (422 nibrs.submission.unsent-file-downloaded otherwise). A sent, withdrawn, closed or discarded one is a 422 nibrs.submission.wrong-status. The body may be left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardNibrsSubmissionRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Discard a prepared or failed submission that was never sent: its reports are due again",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/file": {
+      "get": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). An attachment, text/plain (ASCII, lines ended by CR LF). The first download is recorded (from then on the file may be at the state, so preparing again needs it recorded sent or discarded). Audited as an export naming every record the file draws from, juvenile and restricted ones included; refused (422 nibrs.submission.too-many-records) when that is more than one export's audit can name. A submission not prepared, or with no file because every report is held, is a 422 (nibrs.submission.wrong-status, nibrs.submission.no-file).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The submission's file, byte for byte as prepared, for you to upload in the state program's portal",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/items": {
+      "get": {
+        "description": "Needs nibrs.report. Lists only items whose record you may read and your nibrs.report scope reaches, and the zero report. filter is Written, Held or Listed (held for you to add: rejected and unchanged, or deleted at the state and reportable again); outcome lists one outcome only (None, Pending, Accepted, AcceptedWithWarnings, Rejected, Withdrawn, Resolved). The held rules and reasons, and the state's results, are reduced as the check's findings are: those about an arrestee only for a reader who may open every arrest and citation behind the report, those about property only with property.read; resultsWithheld gives one neutral line for each kind withheld. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Filter",
+            "schema": {
+              "$ref": "#/components/schemas/NibrsSubmissionItemFilter"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Outcome",
+            "schema": {
+              "$ref": "#/components/schemas/NibrsSubmissionOutcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNibrsSubmissionItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A submission's items you may see, in the file's order: what each does, why it is held, and the state's results",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/items/{itemId}/outcome": {
+      "put": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). outcome is required: Accepted, AcceptedWithWarnings, Rejected or Resolved (400 otherwise). errors, the state's error numbers (letters, digits and hyphens, such as 056 or T-840), at least one for a rejection, at most 20. answeredOn is the agency's date the state answered (today when left out). Only a sent submission's written reports (422 nibrs.submission.wrong-status, nibrs.submission.item-held); an item not in it is a 404. An outcome already recorded is a 422 nibrs.submission.outcome-recorded, except the same again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsItemOutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record one written report's outcome by hand: accepted, accepted with warnings, rejected with the state's errors, or a rejection resolved",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/items/{itemId}/state-copy": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). Only a rejected first report whose errors include 056 or 759 (422 nibrs.submission.not-duplicate), not one rejected after the state accepted it (422 nibrs.report.copy-on-file). The next submission then replaces the state's copy. receivedOn is the agency's date the state's answer was received (today when left out). An item not in the submission is a 404. The body may be left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RecordNibrsStateCopyRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state holds a copy of a first report it refused as a duplicate (errors 056 or 759)",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/responses": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). The request body is the file itself, sent as text/plain (another Content-Type is a 415), at most 20 MB (400 under errors.Content; the server may refuse a larger body with a 413 before reading it), and not empty (400). fileName is the file's name, required, up to 200 characters with no folder, quote or control character (400 or 422 nibrs.submission.file-name). receivedOn is the agency's date the state answered (today when left out; not after today, nor before the file was sent). The FBI's Error Data Set or Warning Data Set is read and matched; a file in neither format is kept as Other, matches nothing (whyOther says why), and you record outcomes by hand. A file not this submission's is refused whole and nothing recorded (422 nibrs.submission.response-mismatch); one that also fits another sent, closed or withdrawn submission of the same month is refused (422 nibrs.submission.response-ambiguous) until you send it again with thisSubmissionConfirmed true; one already loaded is a 422 nibrs.submission.response-loaded. Only a sent or closed submission (422 nibrs.submission.wrong-status). The answer counts what was matched, rejected and warned, and lists up to 100 unmatched lines (all of them at GET .../results?unmatched=true).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "FileName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedOn",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ThisSubmissionConfirmed",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "$ref": "#/components/schemas/IFormFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsSubmissionResponseLoadedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load a response file the state returned for a sent submission, and record what it says",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/responses/{responseId}": {
+      "delete": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). Only the latest response not removed (422 nibrs.submission.response-not-latest), while none of its outcomes has reached a report (422 nibrs.submission.response-reached-reports), and not once a report it would put back to pending was sent again in another submission (422 nibrs.submission.response-superseded). A removed one is a 422 nibrs.submission.response-removed. The file is kept, marked removed, and can be loaded again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "responseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a response loaded by mistake, latest first: the outcomes it set go back to pending",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      },
+      "get": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). An attachment, text/plain, under the name it was loaded with; a removed response too. Audited as an export naming the submission and every record its lines may be about (a removed response, a file in neither of the FBI's formats, or one with a line naming neither a line nor a report: every written report's); refused (422 nibrs.submission.too-many-records) when that is more than one export's audit can name.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "responseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A response file as loaded, byte for byte as the state returned it",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/results": {
+      "get": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). unmatched must be true (400 otherwise): a report's own results are on its item. A line is unmatched when its number is no report's of this submission, more than one report's, or none; each says which response and line it came from, by response then line. Audited as a list naming the submission and every record the listed lines may be about, as the response's download is; refused (422 nibrs.submission.too-many-records) when that is more than one list's audit can name: download the response instead. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Unmatched",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsSubmissionResultsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The lines of the submission's responses that matched none of its reports, as the state wrote them",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/sent": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). sentOn is the agency's date it was sent: required, not after today (400), nor before the month it reports or the date it was prepared (422 nibrs.submission.sent-before-month, nibrs.submission.sent-before-prepared). stateReference, the state's batch reference, is optional, at most 50 characters. Only a prepared submission with a file (422 nibrs.submission.wrong-status, nibrs.submission.nothing-to-send). The submission is then fixed, and every report written in it waits for its outcome.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsSubmissionSentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that you sent the prepared file to the state program",
+        "tags": [
+          "NIBRS submissions"
+        ]
+      }
+    },
+    "/api/v1/nibrs/submissions/{id}/withdrawal": {
+      "post": {
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). Only a sent submission (422 nibrs.submission.wrong-status), while no response is loaded and no outcome has reached a report (422 nibrs.submission.has-outcomes: remove a response loaded by mistake first). An outcome recorded by hand goes with it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a sent submission the state never received or processed: its reports are due again",
+        "tags": [
+          "NIBRS submissions"
         ]
       }
     },
@@ -54308,6 +56079,9 @@
     },
     {
       "name": "NIBRS"
+    },
+    {
+      "name": "NIBRS submissions"
     },
     {
       "name": "Records release"
