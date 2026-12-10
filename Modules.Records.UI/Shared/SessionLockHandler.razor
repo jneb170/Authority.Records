@@ -1,12 +1,12 @@
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.JSInterop
+@using Microsoft.Extensions.DependencyInjection
 @using global::Shared.Infrastructure.Identity
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject AuthenticationStateProvider AuthenticationState
-@inject SessionValidator Sessions
-@inject TimeProvider Time
+@inject IServiceProvider Services
 @implements IAsyncDisposable
 
 @*
@@ -52,11 +52,15 @@
     {
         try
         {
+            // Resolved here, not injected: a host without sessions (a component test) has nothing to watch.
+            if (Services.GetService<SessionValidator>() is not { } sessions)
+                return;
+            var time = Services.GetService<TimeProvider>() ?? TimeProvider.System;
             var user = (await AuthenticationState.GetAuthenticationStateAsync()).User;
             while (!stop.IsCancellationRequested)
             {
                 // The check every request makes (SessionValidator): the lock decided on the row, its row written once.
-                var check = await Sessions.CheckAsync(user, "SessionLockHandler", stop);
+                var check = await sessions.CheckAsync(user, "SessionLockHandler", stop);
                 if (check.Status == SessionStatus.Locked)
                 {
                     await InvokeAsync(() => Nav.NavigateTo(UnlockAddress(), forceLoad: true));
@@ -65,8 +69,8 @@
                 if (check.Status != SessionStatus.Open || check.LockAtUtc is not { } lockAt)
                     return; // ended or signed out: the circuit's revalidation sends the page to sign in
 
-                var wait = lockAt - Time.GetUtcNow().UtcDateTime;
-                await Task.Delay(wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait, Time, stop);
+                var wait = lockAt - time.GetUtcNow().UtcDateTime;
+                await Task.Delay(wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > MaxWait ? MaxWait : wait, time, stop);
             }
         }
         catch (OperationCanceledException) { }
