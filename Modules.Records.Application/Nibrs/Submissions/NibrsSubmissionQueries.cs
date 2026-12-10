@@ -262,7 +262,8 @@ public sealed class GetNibrsSubmissionItemsHandler(IApplicationDbContext db, ITe
                 i.OutcomeAtUtc, i.OutcomeSource, i.RejectedAfterAcceptance, i.ContributingRecords));
         var (rows, total, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var opensArrestees = await OpensArresteesAsync(rows, access, cancellationToken);
+        var opensArrestees = await NibrsSubmissionQuerySupport.OpensArresteesAsync(
+            db, access, rows.Select(r => (r.ItemId, r.ContributingRecords)), cancellationToken);
         var itemIds = rows.Select(r => r.ItemId).ToList();
         var results = (await db.NibrsSubmissionResults.AsNoTracking()
                 .Where(r => r.SubmissionId == request.SubmissionId && r.ItemId != null && itemIds.Contains(r.ItemId.Value))
@@ -272,30 +273,6 @@ public sealed class GetNibrsSubmissionItemsHandler(IApplicationDbContext db, ITe
             r, opensArrestees.Contains(r.ItemId), access.CanReadProperty,
             NibrsResultDetail.Shown(results[r.ItemId], opensArrestees.Contains(r.ItemId), access.CanReadProperty))).ToList();
         return new PagedResult<NibrsSubmissionItemDto>(items, total, page, request.PageSize);
-    }
-
-    /// <summary>
-    /// The page's items whose every arrest and citation behind the report the reader may open: the permission for its kind,
-    /// and the record visible to them (restrictions and read scope), as <c>NibrsArresteeViews.CanOpen</c> asks of the check's
-    /// findings, here with each record's own visibility too, since an item names no apprehension to read it from.
-    /// </summary>
-    private async Task<HashSet<Guid>> OpensArresteesAsync(IReadOnlyList<ItemRow> rows, RecordAccess access, CancellationToken cancellationToken)
-    {
-        var behind = rows.ToDictionary(r => r.ItemId, r => NibrsContributingRecord.Split(r.ContributingRecords));
-        var arrestIds = behind.Values.SelectMany(c => c).Where(c => c.Kind == NibrsReportSourceKind.Arrest).Select(c => c.Id).Distinct().ToList();
-        var citationIds = behind.Values.SelectMany(c => c).Where(c => c.Kind == NibrsReportSourceKind.Citation).Select(c => c.Id).Distinct().ToList();
-        var visible = new HashSet<Guid>();
-        if (arrestIds.Count > 0 && access.CanReadArrests)
-        {
-            visible.UnionWith(await db.Arrests.AsNoTracking().Where(a => arrestIds.Contains(a.Id)).WhereVisibleTo(access)
-                .Select(a => a.Id).ToListAsync(cancellationToken));
-        }
-        if (citationIds.Count > 0 && access.CanReadCitations)
-        {
-            visible.UnionWith(await db.Citations.AsNoTracking().Where(c => citationIds.Contains(c.Id)).WhereVisibleTo(access)
-                .Select(c => c.Id).ToListAsync(cancellationToken));
-        }
-        return behind.Where(b => b.Value.All(c => visible.Contains(c.Id))).Select(b => b.Key).ToHashSet();
     }
 }
 
@@ -348,10 +325,15 @@ internal static class NibrsSubmissionQuerySupport
     /// and only where the reader's <c>nibrs.report</c> scope reaches it; the zero report names no record and is shown to all.
     /// As for report states, a deleted source does not hide its item: its delete is <c>nibrs.report</c>'s work.
     /// </summary>
-    public static IQueryable<NibrsSubmissionItem> ItemsShown(IApplicationDbContext db, Guid jurisdictionId, Guid submissionId)
+    public static IQueryable<NibrsSubmissionItem> ItemsShown(IApplicationDbContext db, Guid jurisdictionId, Guid submissionId) =>
+        Visible(Submissions(db, jurisdictionId).Where(s => s.Id == submissionId).SelectMany(s => s.Items), db.Access);
+
+    /// <summary>
+    /// <paramref name="items"/> narrowed to those <paramref name="access"/>'s reader may see, as <see cref="ItemsShown"/> says: the
+    /// one filter the submission's items, the work queue's submission kinds and a record's last submission share.
+    /// </summary>
+    public static IQueryable<NibrsSubmissionItem> Visible(IQueryable<NibrsSubmissionItem> items, RecordAccess access)
     {
-        var access = db.Access;
-        var items = Submissions(db, jurisdictionId).Where(s => s.Id == submissionId).SelectMany(s => s.Items);
         if (access.AgencyId == Guid.Empty)
             return items.Where(_ => false);
 
@@ -371,6 +353,45 @@ internal static class NibrsSubmissionQuerySupport
             .WhereInScope(access, scope, RestrictableRecordTypes.Incident, i => i.SourceKind == NibrsReportSourceKind.Incident, i => i.SourceId ?? Guid.Empty)
             .WhereInScope(access, scope, RestrictableRecordTypes.Arrest, i => i.SourceKind == NibrsReportSourceKind.Arrest, i => i.SourceId ?? Guid.Empty)
             .WhereInScope(access, scope, RestrictableRecordTypes.Citation, i => i.SourceKind == NibrsReportSourceKind.Citation, i => i.SourceId ?? Guid.Empty);
+    }
+
+    /// <summary>
+    /// The items whose every arrest and citation behind the report the reader may open: the permission for its kind, and the
+    /// record visible to them (restrictions and read scope), as <c>NibrsArresteeViews.CanOpen</c> asks of the check's
+    /// findings, here with each record's own visibility too, since an item names no apprehension to read it from. Each item
+    /// is given with its stored contributing records (<see cref="NibrsSubmissionItem.ContributingRecords"/>).
+    /// </summary>
+    public static async Task<HashSet<Guid>> OpensArresteesAsync(
+        IApplicationDbContext db, RecordAccess access, IEnumerable<(Guid ItemId, string? ContributingRecords)> items,
+        CancellationToken cancellationToken)
+    {
+        var behind = items.ToDictionary(r => r.ItemId, r => NibrsContributingRecord.Split(r.ContributingRecords));
+        var arrestIds = behind.Values.SelectMany(c => c).Where(c => c.Kind == NibrsReportSourceKind.Arrest).Select(c => c.Id).Distinct().ToList();
+        var citationIds = behind.Values.SelectMany(c => c).Where(c => c.Kind == NibrsReportSourceKind.Citation).Select(c => c.Id).Distinct().ToList();
+        var visible = new HashSet<Guid>();
+        if (arrestIds.Count > 0 && access.CanReadArrests)
+        {
+            visible.UnionWith(await db.Arrests.AsNoTracking().Where(a => arrestIds.Contains(a.Id)).WhereVisibleTo(access)
+                .Select(a => a.Id).ToListAsync(cancellationToken));
+        }
+        if (citationIds.Count > 0 && access.CanReadCitations)
+        {
+            visible.UnionWith(await db.Citations.AsNoTracking().Where(c => citationIds.Contains(c.Id)).WhereVisibleTo(access)
+                .Select(c => c.Id).ToListAsync(cancellationToken));
+        }
+        return behind.Where(b => b.Value.All(c => visible.Contains(c.Id))).Select(b => b.Key).ToHashSet();
+    }
+
+    /// <summary>The state's results on <paramref name="itemIds"/>, by item, in no order (<see cref="NibrsResultDetail"/> orders them).</summary>
+    public static async Task<ILookup<Guid, NibrsSubmissionResult>> ResultsOfAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken)
+    {
+        if (itemIds.Count == 0)
+            return Array.Empty<NibrsSubmissionResult>().ToLookup(r => r.ItemId!.Value);
+        return (await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.AgencyId == agencyId && r.ItemId != null && itemIds.Contains(r.ItemId.Value))
+                .ToListAsync(cancellationToken))
+            .ToLookup(r => r.ItemId!.Value);
     }
 }
 

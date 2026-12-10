@@ -204,6 +204,8 @@ internal static partial class DemoDataset
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // Its first submission, answered, after the report states it records an acceptance on (roadmap 1.15).
+            await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
@@ -242,6 +244,8 @@ internal static partial class DemoDataset
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Last: the state accepts only opened reports, and a case closed as cleared would change one.
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The agency's first NIBRS submission, answered, after the report states it records an acceptance on (roadmap 1.15).
+            await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
 
@@ -426,6 +430,9 @@ internal static partial class DemoDataset
     private sealed record ArrestSeed(
         string Key, string PersonKey, string IncidentKey, string PlaceKey, string ArrestType,
         TimeSpan Ago, string[] Charges, string? Narrative, bool Close);
+
+    /// <summary>The seeded citation's description, by which the demo's later steps find it (<see cref="DemoNibrsSubmissions"/>).</summary>
+    internal static string CitationDescription(string key) => CitationSeeds.Single(s => s.Key == key).Description;
 
     /// <param name="Statute">Printed in the "Sec." blank beside the State Statute box.</param>
     /// <param name="OfficerKey">Key into <see cref="Officers"/>.</param>

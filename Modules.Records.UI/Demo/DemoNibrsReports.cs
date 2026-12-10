@@ -48,9 +48,12 @@ internal static class DemoNibrsReports
         TimeSpan? ChangedAgo,
         Func<Seeding, Incident, NibrsCheckContext, NibrsReportAssessment, Task<NibrsIncidentReport?>> Accepted);
 
+    /// <summary>The narcotics report's acceptance, in days before the seeding day: the day the state answered the demo's first submission (<see cref="DemoNibrsSubmissions"/>).</summary>
+    internal const int NarcoticsAcceptedDaysAgo = 12;
+
     private static readonly Story[] Stories =
     [
-        new("26-004102", AcceptedDaysAgo: 12, ChangedAgo: null, (_, _, _, current) => Task.FromResult(AsSeeded(current))),
+        new("26-004102", AcceptedDaysAgo: NarcoticsAcceptedDaysAgo, ChangedAgo: null, (_, _, _, current) => Task.FromResult(AsSeeded(current))),
         new("26-004512", AcceptedDaysAgo: 3, ChangedAgo: TimeSpan.FromDays(1), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
         new("26-004530", AcceptedDaysAgo: 2, ChangedAgo: TimeSpan.FromHours(5), (_, _, _, current) => Task.FromResult(BeforeInjuryRecorded(current))),
         new("26-004421", AcceptedDaysAgo: 7, ChangedAgo: TimeSpan.FromDays(2), (seeding, incident, context, current) => seeding.BeforeReclassifiedAsync(incident, context, current)),

@@ -363,11 +363,10 @@ Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the
 
 ### 1.15 Texas NIBRS submission
 
-Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part, PR 4 (4a #634, 4b #644) prepares a month, and PR 5 (5a #654, 5b #661, 5c #662) sends it and loads the state's responses; their packets are deleted.
+Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and Segment 8's drug part, PR 4 (4a #634, 4b #644) prepares a month, PR 5 (5a #654, 5b #661, 5c #662) sends it and loads the state's responses, and PR 6 (6a #664, 6b #667) serves it over HTTP with the views' last submission, the queue's submission kinds and the demo; their packets are deleted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.15-pr6](1.15-pr6.md) | the HTTP API | L | Opus `xhigh` | 6a (#664, built), 6b | 1.15 PR 4 and 5 |
 | [1.15-pr8](1.15-pr8.md) | the React screens | L | Opus `high` | 8a, 8b (8b Sonnet `medium`) | 1.15 PR 6 |
 
 ### 1.5 Session and password hardening

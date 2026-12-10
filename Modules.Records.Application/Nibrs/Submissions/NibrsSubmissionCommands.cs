@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -20,7 +21,9 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// file was never downloaded is discarded in the same save (D17), and so is a <see cref="NibrsSubmissionStatus.Failed"/> one
 /// of the same month (owner ruling 6 on #634): each discard is its own change row. A zero report asked for when the month
 /// has a report is refused up front (<c>nibrs.submission.zero-report-not-allowed</c>, D20). <c>nibrs.submit</c>, agency-wide
-/// only (D23).
+/// only (D23). A preparation creates a submission, so it counts against a demo account's create quota
+/// (<see cref="IRateLimitedCommand"/>; the owner's answer on #664, question 3), as the demo
+/// grants <c>nibrs.submit</c> to its Supervisor.
 /// </summary>
 /// <param name="ZeroReport">Write a zero report if nothing happened in the month (D20).</param>
 /// <param name="Include">Reports the last preparation listed rather than took, added by name (D3 (f)): kept on the submission.</param>
@@ -33,7 +36,7 @@ public sealed record PrepareNibrsSubmissionCommand(
     int Month,
     bool ZeroReport = false,
     IReadOnlyList<NibrsReportSource>? Include = null,
-    Guid? IncludeRejectedFrom = null) : IRequest<Guid>, IAuditSubjectSource
+    Guid? IncludeRejectedFrom = null) : IRequest<Guid>, IRateLimitedCommand, IAuditSubjectSource
 {
     /// <summary>
     /// The records the request names, from the request alone (roadmap 1.4, #500): the earlier submission whose rejected items
