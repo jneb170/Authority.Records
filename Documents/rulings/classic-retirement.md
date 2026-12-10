@@ -28,3 +28,14 @@ Source: #660 (classic B0a2)
 - **Q3, leaving a page that holds the selection lock.** The navigation that leaves a page holding the selection lock
   (save or cancel on a create page) stays unchecked and the next one is checked: D19 as written, within the
   specification's residual risk ("A classic tab left on one page").
+
+## Owner decisions (10 December, about 08:13 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #663
+
+- **A classic page in no agency.** A session that works in no agency and whose account has a home agency (the case
+  `ActiveAgencyPermissions` refuses every agency-level permission) is shown the classic layout's no-agency banner,
+  reworded to say the pages are unavailable, in place of the page body (`MainLayout.razor`,
+  `ActiveAgencyPermissions.HoldsNoAgencyPermission`). Not a catch in each page, and no new page policy: the pages no
+  permission guards (the dashboard, the name and location pages) had answered 500 once their requests were refused.
