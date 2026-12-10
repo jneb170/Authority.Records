@@ -554,6 +554,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await ServedAsync(client, citation, mugshot);
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/admin/users")).StatusCode);
+        Assert.Contains(Dashboard, await HtmlAsync(client, "/"));
 
         await host.SetAgencyActiveAsync(harbor, false);
         foreach (var account in new[] { supervisor, administrator })
@@ -577,8 +578,34 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
 
+        // A page no permission guards (the dashboard, a name's or a location's) is not shown either: the layout shows the
+        // banner in its place, so the page sends nothing the server would refuse.
+        foreach (var page in new[] { "/", "/names/1", "/locations/1" })
+        {
+            var html = await HtmlAsync(client, page);
+            Assert.Contains(NoAgencyBanner, html);
+            Assert.DoesNotContain(Dashboard, html);
+            Assert.DoesNotContain("class=\"page-header-title\"", html);
+        }
+
         // A session in an agency that is still open is unchanged.
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
+        var openHome = await HtmlAsync(stillOpen, "/");
+        Assert.Contains(Dashboard, openHome);
+        Assert.DoesNotContain(NoAgencyBanner, openHome);
+    }
+
+    /// <summary>The dashboard's own section, which only the page itself renders.</summary>
+    private const string Dashboard = "class=\"dashboard-hero";
+
+    /// <summary>The classic layout's banner for a session in no agency whose account has a home agency.</summary>
+    private const string NoAgencyBanner = "its pages are unavailable until an administrator restores your agency access";
+
+    private static async Task<string> HtmlAsync(ApiClient client, string path)
+    {
+        var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStringAsync();
     }
 
     [Fact]
