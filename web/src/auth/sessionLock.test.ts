@@ -292,6 +292,29 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
     stop();
   });
 
+  it('does not cover again for a read answered before the unlock but arriving after it', async () => {
+    const h = harness([status(0, 'locked')]);
+    start(h.deps);
+    await flush();
+    let answer: (value: SessionStatus) => void = () => {};
+    h.deps.readStatus.mockImplementationOnce(() => new Promise<SessionStatus>((resolve) => (answer = resolve)));
+    // Shown again: a read goes out, and the user unlocks before its answer comes.
+    window.dispatchEvent(new Event('focus'));
+    await unlockSession('the password', null);
+    expect(sessionLockView().locked).toBe(false);
+
+    answer(status(0, 'locked'));
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+  });
+
+  it('covers for any state but active (it fails closed)', async () => {
+    const h = harness([{ ...status(30 * minute), state: 'unknown' }]);
+    start(h.deps);
+    await flush();
+    expect(sessionLockView().locked).toBe(true);
+  });
+
   it('keeps the cover when the unlock is refused, and asks again what it needs', async () => {
     const h = harness([status(0, 'locked')]);
     const stop = start(h.deps);

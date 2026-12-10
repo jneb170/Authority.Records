@@ -115,7 +115,7 @@ let controller: Controller | undefined;
  * minutes; neither for a demo-button session. Throws the server's refusal for the lock screen to show.
  */
 export function unlockSession(password: string | null, code: string | null): Promise<void> {
-  return controller ? controller.unlock(password, code) : Promise.resolve();
+  return controller ? controller.unlock(password, code) : Promise.reject(new Error('The session has ended.'));
 }
 
 /** "Stay signed in" on the warning before the lock: the press is the user's activity, reported now. */
@@ -171,6 +171,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   let reporting = false;
   let lockWarned: number | undefined; // the lock time the warning before it was shown for
   let endWarned: number | undefined; // the largest warning before the end not yet passed, once shown
+  let unlocks = 0; // counts the unlocks made here, so a read answered before one is not taken after it
 
   const serverNow = () => deps.now() + offsetMs;
   const lockPassed = () => lockAtMs !== undefined && serverNow() >= lockAtMs;
@@ -232,8 +233,9 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
 
   const end = () => {
     if (!running) return;
-    // The cover stays until the shell gives way to sign-in, so nothing of a locked page shows in between.
-    stop(false);
+    // The cover stays until the shell gives way to sign-in (its unmounting stops the lock), so nothing of a locked page
+    // shows in between.
+    halt();
     deps.ended();
   };
 
@@ -244,9 +246,9 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     lockAtMs = utcInstant(status.lockAtUtc);
     endsAtMs = utcInstant(status.endsAtUtc);
     endsAtUtc = status.endsAtUtc;
-    if (status.state === 'locked')
-      cover({ needsCode: status.unlockNeedsCode, demo: status.demo, canUnlock: status.canUnlock }, false);
-    else uncover();
+    // Anything but "active" covers: the page fails closed.
+    if (status.state === 'active') uncover();
+    else cover({ needsCode: status.unlockNeedsCode, demo: status.demo, canUnlock: status.canUnlock }, false);
     warn();
     arm();
   };
@@ -274,11 +276,12 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   };
 
   const askOnce = async () => {
+    const asked = unlocks;
     let status: SessionStatus;
     try {
       status = await deps.readStatus();
     } catch (error) {
-      if (!running) return;
+      if (!running || asked !== unlocks) return;
       // An ended session (401 `unauthenticated`) was reported by the client already, which shows sign-in.
       if (error instanceof ApiProblem && error.status === 401 && !isSessionLocked(error)) return;
       // Offline or a server error: keep the page until its own lock time, asking again meanwhile; then cover it, and
@@ -293,7 +296,8 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       arm();
       return;
     }
-    if (!running) return;
+    // An unlock answered meanwhile is newer than this read, which may have been answered before it.
+    if (!running || asked !== unlocks) return;
     adopt(status);
   };
 
@@ -355,6 +359,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       throw error;
     }
     if (!running) return;
+    unlocks++;
     lastReportedAt = deps.now(); // the unlock moved the lock, as activity does
     adopt(status);
     sessionEvents.announceSessionLock('unlocked');
@@ -385,7 +390,8 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   };
   controller = self;
 
-  function stop(uncoverPage = true) {
+  /** Stops listening and timing; the view stays as it is. */
+  function halt() {
     running = false;
     listeners.forEach((remove) => remove());
     listeners.length = 0;
@@ -393,12 +399,17 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     stopCover();
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
+  }
+
+  /** Stops the lock, and uncovers: the shell that showed the page is gone, or the user signed out. */
+  function stop() {
+    halt();
     if (controller === self) {
       controller = undefined;
-      if (uncoverPage) setView(openView);
+      setView(openView);
     }
   }
 
   void ask();
-  return () => stop();
+  return stop;
 }
