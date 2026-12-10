@@ -316,6 +316,12 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal("validation", Problem.Code(month));
         Assert.True(month.GetProperty("errors").TryGetProperty("Month", out _));
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions, new { }), HttpStatusCode.BadRequest)));
+        // A report added by name is its kind, as a string, and its id.
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions,
+            new { year = 2026, month = 11, include = new[] { new { kind = "Warrant", id = Guid.NewGuid() } } }), HttpStatusCode.BadRequest)));
+        var unnamed = await Problem.ReadAsync(await agency.Clerk.PostAsync(Submissions,
+            new { year = 2026, month = 11, include = new[] { new { kind = "Incident", id = Guid.Empty } } }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(unnamed));
         Assert.Equal("nibrs.submission.month-out-of-range", Problem.Code(await Problem.ReadAsync(
             await agency.Clerk.PostAsync(Submissions, new { year = 2026, month = 10 }), (HttpStatusCode)422)));
         Assert.Equal("nibrs.submission.zero-report-not-allowed", Problem.Code(await Problem.ReadAsync(
@@ -324,7 +330,9 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
             await agency.Clerk.GetAsync("/api/v1/nibrs/due?year=2026&month=0"), HttpStatusCode.BadRequest)));
 
         // One at a time: another while one is being prepared, or while a prepared one's downloaded file was never recorded sent.
-        var id = await AskAsync(agency.Clerk);
+        // This one adds a report by name, which the submission keeps.
+        var id = await AskAsync(agency.Clerk, new { year = 2026, month = 11, include = new[] { new { kind = "Incident", id = Guid.NewGuid() } } });
+        Assert.Equal(1, (await JsonAsync(await agency.Clerk.GetAsync($"{Submissions}/{id}"))).GetProperty("includedReportCount").GetInt32());
         Assert.Equal("nibrs.submission.in-progress", Problem.Code(await Problem.ReadAsync(
             await agency.Clerk.PostAsync(Submissions, November), (HttpStatusCode)422)));
         await host.PrepareNibrsSubmissionsAsync();
