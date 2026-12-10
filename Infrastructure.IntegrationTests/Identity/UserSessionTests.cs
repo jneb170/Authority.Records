@@ -978,16 +978,34 @@ public sealed class AgencySessionLimitsTests : IDisposable
         Assert.Equal(TimeSpan.FromHours(2), await limits.AbsoluteLimitAsync([AgencyA]));
     }
 
-    private async Task SetAsync(Guid agency, string value)
+    [Fact]
+    public async Task The_idle_lock_is_the_strictest_agencys_beside_the_limit_and_bounded_by_the_policy()
+    {
+        // Roadmap 1.5 PR 3a (D5, D8): read with the absolute limit, each from its own setting.
+        await SetAsync(AgencyA, "15", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyB, "10", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyC, "45", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyA, "6");
+        var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal(TimeSpan.FromMinutes(10), await limits.IdleLockAsync([AgencyA, AgencyB, AgencyC]));
+        Assert.Equal(TimeSpan.FromMinutes(15), await limits.IdleLockAsync([AgencyA]));
+        // 45 is past the CJIS 30 minutes, so it is not used: the default is.
+        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([AgencyC]));
+        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([]));
+        Assert.Equal(TimeSpan.FromHours(6), await limits.AbsoluteLimitAsync([AgencyA, AgencyB]));
+    }
+
+    private async Task SetAsync(Guid agency, string value, string key = ConfigurationKeys.SessionAbsoluteLimitHours)
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var existing = await db.AgencyConfigurations.IgnoreQueryFilters()
-            .SingleOrDefaultAsync(c => c.AgencyId == agency && c.Key == ConfigurationKeys.SessionAbsoluteLimitHours);
+            .SingleOrDefaultAsync(c => c.AgencyId == agency && c.Key == key);
         if (existing is not null)
             existing.Update(value);
         else
-            db.AgencyConfigurations.Add(new AgencyConfiguration(Jurisdiction, agency, ConfigurationKeys.SessionAbsoluteLimitHours, value));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Jurisdiction, agency, key, value));
         await db.SaveChangesAsync();
     }
 

@@ -11,12 +11,18 @@ public static class AuditMessages
     /// <summary>Added to the row of a request that failed or was cancelled after its change was saved.</summary>
     public const string ChangesCommitted = "Its change had already been saved.";
 
-    public static string For(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome)
+    /// <param name="exception">
+    /// What refused the request, when one did: a session locked for inactivity is said so, not "no permission" (roadmap 1.5
+    /// PR 3a).
+    /// </param>
+    public static string For(
+        AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome, Exception? exception = null)
     {
         var what = Describe(kind, requestName, subjects, resultCount);
         return outcome switch
         {
             AuditOutcomes.Succeeded => what + ".",
+            AuditOutcomes.Denied when exception is Exceptions.SessionLockedException => $"Refused (session locked): {Lower(what)}.",
             AuditOutcomes.Denied => $"Refused (no permission): {Lower(what)}.",
             AuditOutcomes.NotFound => $"Not found: {Lower(what)}.",
             AuditOutcomes.Rejected => $"Rejected: {Lower(what)}.",
