@@ -2,12 +2,11 @@
 
 **Status:** specification, 9 December 2026, written at `25a55c5`. B0a built: the server and the client header in #652
 (B0a1), the classic header (D19) in #660 (B0a2), the pages' permissions in no agency (D10) in #663. B0b (the React
-selector) not built.
+selector, the notice, the not-found sentence and the `?agency=` prompt: D14, D16 to D18, D20, D21) in #665.
 **Plan row:** `Documents/classic-retirement-plan.md`, "Proposed PR sequence", B0; its Attack notes, finding 1.
 **Owner ruling:** B0 is built before any record page is removed; it blocks classic A1 and A2
 (`Documents/rulings/process.md`, 9 December, about 18:29 UTC).
-**Packets:** classic-B0a (server; built, deleted with B0a2), [classic-B0b](../build-packets/classic-B0b.md)
-(React shell).
+**Packets:** classic-B0a (server; built, deleted with B0a2), classic-B0b (React shell; built, deleted with #665).
 **Owner rulings since the specification:** `Documents/rulings/classic-retirement.md`.
 
 ## The problem

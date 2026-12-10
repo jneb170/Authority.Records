@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -29,7 +30,7 @@ import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
-import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
 import { locationQuery } from '../../api/lookups';
 import {
@@ -124,7 +125,13 @@ export function IncidentScreen({ id, startEditing = false }: { id: string; start
   // "Configurable, with defaults"), so the editor waits for them and says so when they cannot be read.
   const { data: settings, error: settingsError } = useAgencySettings();
   if (!uuid.test(id)) return <NotFoundScreen />;
-  if (error) return <ProblemMessage error={error} action="Could not load the incident" />;
+  if (error)
+    return (
+      <>
+        <ProblemMessage error={error} action="Could not load the incident" />
+        {error instanceof ApiProblem && error.code === ProblemCodes.notFound && <OtherAgencyHint />}
+      </>
+    );
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
   return <IncidentEditor incident={incident} settings={settings} startEditing={startEditing} />;
@@ -421,11 +428,7 @@ function IncidentEditor({
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved || nibrsDraft,
-    enableBeforeUnload: () => unsaved || nibrsDraft,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved || nibrsDraft);
 
   const ambiguous =
     watch('occurredOnChoice') !== undefined || needsChoice(watch('occurredOn'), zone, settings.ambiguousLocalTime);

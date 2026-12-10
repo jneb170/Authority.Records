@@ -250,9 +250,10 @@ export function useRecordLock(
             lose(error);
             return false;
           }
-          if (!isRefusal(error)) {
-            // The server could not say (offline, 429, 5xx): taking the free lock now could save the values on screen
-            // over someone else's, and would end the server's take-over notice. Stay, and say so.
+          // The server could not say (offline, 429, 5xx), or did not look (409 `agency-changed`: the session works in
+          // another agency, classic B0, D17): taking the free lock now could save the values on screen over someone
+          // else's, and would end the server's take-over notice. Stay, and say so.
+          if (!isRefusal(error) || error.code === ProblemCodes.agencyChanged) {
             setProblem(error instanceof ApiProblem ? error : unreachable());
             setMode(from);
             return false;
@@ -307,7 +308,10 @@ export function useRecordLock(
         extend();
         return {};
       } catch (error) {
-        if (isRefusal(error)) {
+        // Not a refusal of the lock: the session works in another agency than this page (classic B0, D14, D17), so
+        // nothing ran. The lock is still this user's, and editing carries on once the session is back in the page's
+        // agency, or lapses on its timer.
+        if (isRefusal(error) && error.code !== ProblemCodes.agencyChanged) {
           lose(error); // a 4xx: the lock lapsed or was taken over, editing is over
           return { refused: error };
         }

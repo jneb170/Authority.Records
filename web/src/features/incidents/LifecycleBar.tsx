@@ -14,6 +14,7 @@ import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } fro
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
 import styles from './incidents.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export interface LifecycleBarProps {
   incident: Incident;
@@ -167,6 +168,8 @@ function ReasonDialog({
   onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
+  // Open only while shown: the reason counts as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const [error, setError] = useState<string>();
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

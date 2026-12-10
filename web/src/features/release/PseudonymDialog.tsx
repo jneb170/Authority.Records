@@ -11,6 +11,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import styles from './release.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 const schema = z
   .object({
@@ -64,6 +65,8 @@ export function PseudonymDialog({
     },
     shouldFocusError: false,
   });
+  // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: the dialog never had one.
+  useReportUnsaved(form.formState.isDirty);
   const basis = useController({ name: 'basis', control: form.control });
   const chosen = useWatch({ control: form.control, name: 'basis' });
   const [problem, setProblem] = useState<unknown>();

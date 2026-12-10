@@ -26,6 +26,7 @@ import {
 import { ArrestPicklists, picklistQuery } from './api';
 import { nameLabel } from './ArresteePicker';
 import styles from './arrests.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 type Field = 'lastOrBusinessName' | 'firstName' | 'middleName' | 'dateOfBirth' | 'sexId' | 'raceId';
 
@@ -66,6 +67,8 @@ export function namePartsFromTyped(typed: string): { last: string; first: string
 }
 
 export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps) {
+  // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const queryClient = useQueryClient();
   const start = namePartsFromTyped(typed);
   const [values, setValues] = useState<Record<Field, string>>({

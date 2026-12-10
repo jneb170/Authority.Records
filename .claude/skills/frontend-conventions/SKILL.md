@@ -159,6 +159,24 @@ lists them). Read the one the screen needs before you build it:
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself.
+- **The active agency is the session's** (classic B0; `Documents/specs/classic-B0-active-agency.md`). The server keeps
+  it on the session row and every `/api/v1` request states the agency the page loaded for (`X-Active-Agency`, set by
+  `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the
+  agency's name from `/auth/me`, or for a user of several agencies a select (`web/src/layout/AgencySwitcher.tsx`) that
+  switches through `web/src/auth/activeAgency.ts` (`switchAgency`): confirm, `PUT /auth/active-agency`, clear the
+  query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/`. It is disabled while the
+  tab is editing. A tab that learns of a switch restarts if idle; if it is editing it keeps the work under a blocking
+  notice (`web/src/layout/AgencyChangedNotice.tsx`): switch back, or discard. A query refused with `agency-changed`
+  neither fails nor is re-sent: it keeps its data and waits (`retryQuery` in the query defaults), and is read anew after
+  "Switch back"; so a query with `retry: false` still shows that refusal as its error. A screen never reads or chooses the
+  agency itself, keeps nothing agency-specific in browser storage, and needs no agency in a query key (the cache is
+  cleared whole). A link may name its agency (`?agency=<id>`): the shell asks before switching and takes it out of the
+  address. A record's not-found page adds `OtherAgencyHint` (`web/src/layout/NotFoundScreen.tsx`).
+- **"Editing" is a lock held or typed input** (`tabEditing()`, `activeAgency.ts`): a lock this tab edits under
+  (`lockEvents`), or a form that reports unsaved input. Every form with typed input reports it: through
+  `useUnsavedGuard` (`web/src/components/useUnsavedGuard.ts`) when it asks before leaving, or `useReportUnsaved` when it
+  has no prompt (a dialog, a subform the parent's Submit waits for). `FormDialog` reports itself while open; a new
+  dialog with typed fields calls `useReportUnsaved(true)` while shown. Never call `useBlocker` directly.
 - **Agency settings** (`useAgencySettings()`, `web/src/api/agency.ts`, from `GET /api/v1/agency/settings`): time zone,
   clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A screen that depends on them waits
   for them and shows the error if they cannot be read, never a guessed zone or timeout (`IncidentScreen`). A module that needs another

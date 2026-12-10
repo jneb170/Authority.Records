@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import type { AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -184,11 +184,7 @@ export function WarrantEditor({
   });
 
   const unsaved = formState.isDirty && (editing || outdated || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved);
 
   // The form stays on screen, read only, after an edit that ended unsaved, so nothing typed is lost unseen.
   const showForm = editing || (formState.isDirty && (outdated || lock.mode === 'lapsed' || lock.mode === 'lost'));

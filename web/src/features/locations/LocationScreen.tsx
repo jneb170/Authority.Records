@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ExternalLink, Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -49,6 +50,7 @@ import {
   type LocationFormValues,
 } from './locationForm';
 import styles from './locations.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const formId = 'location';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -298,11 +300,7 @@ function LocationEditor({
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = formState.isDirty && (editing || outdated || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved && !leaving.current,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved, { shouldBlock: () => unsaved && !leaving.current });
 
   const { data: states } = useQuery(picklistQuery(LocationPicklists.state));
   const title = streetLine(location) || `Location ${location.recordNumber}`;
@@ -532,6 +530,7 @@ function LocationNotFound() {
         title="Location not found"
         meta="There is no location at this address, or it is not in your jurisdiction's index."
       />
+      <OtherAgencyHint />
       <Link to="/locations" search={{}}>
         Back to locations
       </Link>

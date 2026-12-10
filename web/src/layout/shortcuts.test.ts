@@ -45,6 +45,12 @@ describe('leftToControl', () => {
     expect(leftToControl({ key: 's', target: button })).toBe(true);
   });
 
+  it('leaves every key to an alert dialog, so nothing acts behind a confirmation or the agency notice', () => {
+    const button = inside('<div role="alertdialog"><button>Switch back</button></div>', 'button');
+    expect(leftToControl({ key: 'Escape', target: button })).toBe(true);
+    expect(leftToControl({ key: 's', target: button })).toBe(true);
+  });
+
   it('takes Escape from an ordinary field', () => {
     const input = inside('<input />', 'input');
     expect(leftToControl({ key: 'Escape', target: input })).toBe(false);

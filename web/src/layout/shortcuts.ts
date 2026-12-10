@@ -23,8 +23,12 @@ export function matchesBinding(
   return pressed === key || (key === 'esc' && pressed === 'escape');
 }
 
+// An alert dialog too: a confirmation, or the agency notice (classic B0, D17), which no hotkey may act behind.
 function insideOverlay(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest('[role="dialog"], [role="listbox"], [role="menu"]'));
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]'))
+  );
 }
 
 /** Is the key one the focused control keeps for itself? */

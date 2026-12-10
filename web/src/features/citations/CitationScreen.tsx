@@ -45,6 +45,7 @@ import { citationFormId, useCitationEditing } from './CitationEditing';
 import { issueTargets } from './issueTargets';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -764,6 +765,7 @@ function CitationNotFound() {
         title="Citation not found"
         meta="There is no citation at this address, or it is not in your agency."
       />
+      <OtherAgencyHint />
       <div className={styles.linkRow}>
         <Link to="/citations" search={{}}>
           Back to citations

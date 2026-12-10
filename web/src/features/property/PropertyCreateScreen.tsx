@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Save } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -159,11 +160,7 @@ function PropertyCreateForm() {
   });
 
   const unsaved = formState.isDirty && !done.current;
-  const blocker = useBlocker({
-    shouldBlockFn: () => formState.isDirty && !done.current,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved, { shouldBlock: () => formState.isDirty && !done.current });
 
   return (
     <>

@@ -3,8 +3,9 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { isProblem, ProblemCodes } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { incidentByNumberQuery } from './api';
 
 export function IncidentByNumberScreen({ recordNumber }: { recordNumber: string }) {
@@ -17,6 +18,12 @@ export function IncidentByNumberScreen({ recordNumber }: { recordNumber: string 
       void navigate({ to: '/incidents/$incidentId', params: { incidentId: data.id }, search: {}, replace: true });
   }, [data, navigate]);
   if (!valid) return <NotFoundScreen />;
-  if (error) return <ProblemMessage error={error} action={`Could not open incident ${recordNumber}`} />;
+  if (error)
+    return (
+      <>
+        <ProblemMessage error={error} action={`Could not open incident ${recordNumber}`} />
+        {isProblem(error, ProblemCodes.notFound) && <OtherAgencyHint />}
+      </>
+    );
   return <p aria-busy="true">Opening incident {recordNumber}…</p>;
 }

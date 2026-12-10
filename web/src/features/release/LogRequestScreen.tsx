@@ -2,7 +2,8 @@
 // works out the statutory dates on the agency's calendar and stores them; the request opens once logged.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useBlocker, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useAgencySettings } from '../../api/agency';
@@ -53,10 +54,9 @@ function LogRequestForm({ timeZone }: { timeZone: string }) {
   const leaving = useRef(false);
 
   // Leaving with typed details asks first (closing the tab included).
-  const blocker = useBlocker({
-    shouldBlockFn: () => form.formState.isDirty && !leaving.current,
-    enableBeforeUnload: () => form.formState.isDirty && !leaving.current,
-    withResolver: true,
+  const blocker = useUnsavedGuard(form.formState.isDirty, {
+    shouldBlock: () => form.formState.isDirty && !leaving.current,
+    beforeUnload: () => form.formState.isDirty && !leaving.current,
   });
 
   const submit = () =>

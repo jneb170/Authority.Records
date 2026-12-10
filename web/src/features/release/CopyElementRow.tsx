@@ -11,6 +11,7 @@ import { isDecided } from './copyText';
 import { FreeTextReview, MarkedText } from './FreeTextReview';
 import { ElementStateBadges } from './ReleaseBadges';
 import styles from './release.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 /** Each save answers whether it was taken, so a form stays open, with what was typed, after a refusal. */
 export interface ElementActions {
@@ -272,6 +273,8 @@ function WithholdForm({
   const [code, setCode] = useState(initial ?? '');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string>();
+  // Open only while shown: a note typed or another exception chosen counts as unsaved input (classic B0, D17).
+  useReportUnsaved(note !== '' || code !== (initial ?? ''));
   const reason = reasons.find((r) => r.code === code);
   return (
     <div className={styles.reviewPanel}>
