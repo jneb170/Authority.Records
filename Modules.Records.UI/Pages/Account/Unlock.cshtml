@@ -29,9 +29,13 @@
                                 : "You have been away too long to unlock with a password alone, and this account has no authenticator. Sign out and sign in again.")
                         </p>
                     }
-                    else if (Model.Demo)
+                    else if (Model.Demo && Model.Locked)
                     {
                         <p class="ar-auth-card-text">Your demo session locked after a period without activity. Choose Continue to carry on.</p>
+                    }
+                    else if (Model.Demo)
+                    {
+                        <p class="ar-auth-card-text">Choose Continue to carry on.</p>
                     }
                     else if (Model.Locked && Model.NeedsCode)
                     {

@@ -10,6 +10,7 @@
 //    auth/sessionLock.ts).
 // Nothing about the session is kept in browser storage; the cookie is HttpOnly. See Documents/specs/frontend-shell.md.
 import { ApiProblem, ProblemCodes } from '../api/problems';
+import { unsavedChanges } from '../components/useUnsavedGuard';
 import { currentReturnPath } from './returnPath';
 
 type Message =
@@ -146,6 +147,10 @@ class SessionEvents {
     if (this.leaving) return;
     this.leaving = true;
     this.announceSessionLock('locked');
+    // No "Leave site?" for a form with unsaved input: with nobody there to answer it, the prompt would keep the page on
+    // show. The page is hidden first, so nothing of it stays on screen while the unlock page loads, or if it cannot.
+    unsavedChanges.leaveWithoutAsking();
+    document.documentElement.style.visibility = 'hidden';
     window.location.assign(`${unlockPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
   }
 

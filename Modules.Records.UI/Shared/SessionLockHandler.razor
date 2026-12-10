@@ -66,7 +66,7 @@
                     var check = await sessions.CheckAsync(user, "SessionLockHandler", stop);
                     if (check.Status == SessionStatus.Locked)
                     {
-                        await InvokeAsync(() => Nav.NavigateTo(UnlockAddress(), forceLoad: true));
+                        await LeaveAsync();
                         return;
                     }
                     if (check.Status != SessionStatus.Open || check.LockAtUtc is not { } lockAt)
@@ -90,6 +90,26 @@
         {
             // Anything else (the circuit's user unreadable, the navigation refused): the script and the server cover the lock.
         }
+    }
+
+    /// <summary>
+    /// Leaves for the unlock page through the script, which hides the page first and lets no "Leave site?" prompt (a form
+    /// with unsaved edits) keep it on show; through the navigation manager when the script is not there.
+    /// </summary>
+    private async Task LeaveAsync()
+    {
+        if (_module is { } module)
+        {
+            try
+            {
+                await module.InvokeVoidAsync("leave");
+                return;
+            }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+            catch (TaskCanceledException) { }
+        }
+        await InvokeAsync(() => Nav.NavigateTo(UnlockAddress(), forceLoad: true));
     }
 
     private string UnlockAddress()

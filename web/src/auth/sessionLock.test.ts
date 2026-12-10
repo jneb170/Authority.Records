@@ -1,4 +1,5 @@
 import { ApiProblem } from '../api/problems';
+import { unsavedChanges } from '../components/useUnsavedGuard';
 import { TestChannel } from '../test/testChannel';
 import { sessionEvents } from './sessionEvents';
 import { activityIntervalMs, startSessionLock, type SessionLockDeps, type SessionStatus } from './sessionLock';
@@ -176,6 +177,25 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a)', () => {
     stop();
   });
 
+  it('asks once at a time when input keeps coming past the lock time', async () => {
+    const h = harness([status(60_000)]);
+    const stop = startSessionLock(h.deps);
+    await flush();
+    let answer: (value: SessionStatus) => void = () => {};
+    h.deps.readStatus.mockImplementationOnce(() => new Promise<SessionStatus>((resolve) => (answer = resolve)));
+    h.timers.length = 0;
+    h.advance(2 * 60_000);
+
+    for (let event = 0; event < 20; event++) document.dispatchEvent(new Event('pointermove'));
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
+
+    answer(status(60_000, 'locked', serverStart + 2 * 60_000));
+    await flush();
+    expect(h.deps.locked).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('leaves when reporting input is answered session-locked', async () => {
     const h = harness([status(30 * 60_000)]);
     h.deps.reportActivity.mockRejectedValueOnce(new ApiProblem(401, { status: 401, code: 'session-locked' }));
@@ -213,6 +233,7 @@ describe('session-locked is never treated as signed out', () => {
       search: '?q=1',
       hash: '',
     });
+    const leaveWithoutAsking = vi.spyOn(unsavedChanges, 'leaveWithoutAsking');
     try {
       sessionEvents.connect({ onSignedOut, onUserChanged: () => {}, onAgencyChanged: () => {} });
       sessionEvents.setUser(undefined);
@@ -222,9 +243,15 @@ describe('session-locked is never treated as signed out', () => {
 
       expect(onSignedOut).not.toHaveBeenCalled();
       expect(sessionEvents.currentUserId).toBe('user-a');
+      // Nothing of the page stays on show, and no "Leave site?" for unsaved input holds it there.
+      expect(document.documentElement.style.visibility).toBe('hidden');
+      expect(leaveWithoutAsking).toHaveBeenCalledTimes(1);
       expect(assign).toHaveBeenCalledTimes(1);
       expect(assign).toHaveBeenCalledWith(`/account/unlock?returnUrl=${encodeURIComponent('/app/incidents?q=1')}`);
     } finally {
+      leaveWithoutAsking.mockRestore();
+      unsavedChanges.resumeAsking();
+      document.documentElement.style.visibility = '';
       vi.unstubAllGlobals();
       vi.stubGlobal('BroadcastChannel', TestChannel);
     }

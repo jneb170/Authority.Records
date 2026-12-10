@@ -26,8 +26,29 @@ function serverNow() {
     return Date.now() + _offsetMs;
 }
 
-function leave() {
+let _leaving = false;     // on its way to the unlock page
+let _refreshing = false;  // a status read in flight
+
+// Ahead of every other listener (a capture listener at the window runs before the page's own): once the page is leaving
+// for the lock, nothing may ask "Leave site?" (a form with unsaved edits, through Blazor's NavigationLock), which would
+// keep the page on show behind the prompt with nobody there to answer it.
+window.addEventListener('beforeunload', (event) => {
+    if (_leaving) {
+        event.stopImmediatePropagation();
+    }
+}, true);
+
+/**
+ * Leaves for the unlock page, which returns here once the session is unlocked. The page is hidden first, so nothing of it
+ * stays on show while the unlock page loads, or if it cannot load (offline). Its unsaved work is lost (#655).
+ */
+export function leave() {
+    if (_leaving) {
+        return;
+    }
+    _leaving = true;
     stop();
+    document.documentElement.style.visibility = 'hidden';
     const here = location.pathname + location.search + location.hash;
     location.assign(`${UnlockPath}?returnUrl=${encodeURIComponent(here)}`);
 }
@@ -66,22 +87,28 @@ function apply(status) {
         leave();
         return;
     }
+    document.documentElement.style.visibility = '';
     arm();
 }
 
 /** Reads the session's status; a locked session leaves, a signed-out one reloads (the server sends it to sign in). */
 async function refresh() {
-    if (!_running) {
-        return;
+    if (!_running || _refreshing) {
+        return; // one read at a time: input past the lock time fires many events
     }
-    let response;
+    _refreshing = true;
     try {
-        response = await fetch(`${AuthApi}/session`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    } catch {
-        failed(); // offline: keep the page until its own lock time, asking again meanwhile
-        return;
+        let response;
+        try {
+            response = await fetch(`${AuthApi}/session`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        } catch {
+            failed(); // offline: keep the page until its own lock time, asking again meanwhile
+            return;
+        }
+        await follow(response);
+    } finally {
+        _refreshing = false;
     }
-    await follow(response);
 }
 
 /** What any answer of the API means for the page: session-locked leaves, unauthenticated reloads. */
@@ -184,6 +211,8 @@ function listen(target, eventName, handler, options) {
 let _started = false;
 window.addEventListener('pageshow', (event) => {
     if (event.persisted && _started) {
+        // Still hidden if it had left for the lock: it shows again only once the server says the session is active.
+        _leaving = false;
         start();
     }
 });

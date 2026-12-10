@@ -73,9 +73,21 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     timer = deps.setTimer(() => void ask(), wait);
   };
 
-  /** Asks the server. A locked answer leaves; any problem the client reports is handled there (sessionEvents). */
+  let asking = false;
+
+  /** Asks the server, one read at a time (input past the lock time fires many events). */
   const ask = async () => {
-    if (!running) return;
+    if (!running || asking) return;
+    asking = true;
+    try {
+      await askOnce();
+    } finally {
+      asking = false;
+    }
+  };
+
+  /** A locked answer leaves; any problem the client reports is handled there (sessionEvents). */
+  const askOnce = async () => {
     let status: SessionStatus;
     try {
       status = await deps.readStatus();

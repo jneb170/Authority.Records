@@ -528,6 +528,16 @@ public sealed class AuditingSignInManager(
         return SignInResult.Success;
     }
 
+    /// <summary>
+    /// Gives back a recovery code a re-authentication spent when what it would restore could not be recorded, inside the
+    /// credential scope as the check itself ran, so the account-change audit does not record it as the codes replaced.
+    /// </summary>
+    internal async Task GiveBackRecoveryCodeAsync(ApplicationUser user, string recoveryCode)
+    {
+        CredentialStep.Value = Reauthentication;
+        await RestoreRecoveryCodeAsync(user, recoveryCode);
+    }
+
     private Task RecordReauthenticationRefusalAsync(
         SessionState session, SignInResult result, bool wasLockedOut, string purpose, string wrong, bool secondStep)
     {

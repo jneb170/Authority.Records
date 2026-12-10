@@ -200,7 +200,7 @@ public sealed class SessionReauthenticator(
             // not unlock or sign in until an administrator reset their authenticator (as the sign-in's second step does).
             try
             {
-                await manager.RestoreRecoveryCodeAsync(user, SecondFactorCodes.Recovery(code!));
+                await manager.GiveBackRecoveryCodeAsync(user, SecondFactorCodes.Recovery(code!));
             }
             catch (Exception exception)
             {

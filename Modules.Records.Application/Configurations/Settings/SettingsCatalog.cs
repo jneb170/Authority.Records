@@ -1718,10 +1718,11 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.SessionIdleLockMinutes,
             Area = SettingAreas.SignInAndSessions,
             Title = "Idle lock (minutes)",
-            Description = "How many minutes without typing, clicking or scrolling lock a session. A locked page is hidden until the " +
-                          "user gives their password again, and their authenticator or recovery code too once they have been away " +
-                          $"{ConfigurationKeys.SessionUnlockSecondFactorMinutes} minutes. Someone who belongs to several agencies gets the " +
-                          "shortest among them. A change reaches sessions already open within a minute or two.",
+            Description = "How many minutes without typing, clicking or scrolling lock a session. A locked session can do nothing " +
+                          "until the user gives their password again, and their authenticator or recovery code too once they have " +
+                          $"been away {ConfigurationKeys.SessionUnlockSecondFactorMinutes} minutes. Someone who belongs to several agencies " +
+                          "gets the shortest among them. The server applies a change to sessions already open within a minute or two; " +
+                          "a page already open learns of it when it next checks.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinSessionIdleLockMinutes,
             Maximum = ConfigurationKeys.MaxSessionIdleLockMinutes,
