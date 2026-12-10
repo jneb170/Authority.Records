@@ -159,8 +159,10 @@ lists them). Read the one the screen needs before you build it:
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. A locked session (401 `session-locked`, roadmap 1.5)
-  is never "signed out": `auth/sessionLock.ts` and `sessionEvents.ts` take the page to `/account/unlock` (PR 3b: the
-  lock screen), and nothing is replayed.
+  is never "signed out": the shell's lock screen (`layout/LockScreen.tsx`, PR 3b) covers the whole page, which keeps its
+  state and unsaved work, and nothing is replayed; a read refused with it waits and is made again after the unlock
+  (`retryQuery`). A screen does nothing of its own for it, and a new layer (a portal, a toast) is a child of the body
+  so the cover hides it.
 - **The active agency is the session's** (classic B0; `Documents/specs/classic-B0-active-agency.md`). The server keeps
   it on the session row and every `/api/v1` request states the agency the page loaded for (`X-Active-Agency`, set by
   `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the

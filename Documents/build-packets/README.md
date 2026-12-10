@@ -113,8 +113,9 @@ No unbuilt dependency at `b3c335b`:
 
 - **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
-- **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 3b (on PR 3a's branch: 3a is
-  built, #668, and merges with 3b; see "Order between items"), PR 4, PR 5, PR 6a, PR 7a and PR 8, 1.11 PR 3a, 1.20 PR 4 (4a) and PR 7a.
+- **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
+  and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.11 PR 3a, 1.20 PR 4
+  (4a) and PR 7a.
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
@@ -147,7 +148,7 @@ No unbuilt dependency at `b3c335b`:
 - **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
   `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). Recommended order: classic
   B0a (built: #652, #660);
-  then classic B0b (built: #665) and 1.5 PR 3a (built: #668); then 1.5 PR 3b on PR 3a's branch, both merged in one window; then 1.6 PR 4
+  then classic B0b (built: #665) and 1.5 PR 3a (built: #668); then 1.5 PR 3b (built: #669) on PR 3a's branch, both merged in one window; then 1.6 PR 4
   (4b). 1.5 PR 6b (6b-1) is the plan's C1; recommended before the plan's B1 (the Users screen), question 2 of the
   notes. 1.5 PR 7b's prompt on that screen and PR 8's column come after B1. 1.23 PR 9 (9c), if the owner has it built, would measure the sign-in
   page with its notice, `/account/unlock` and `/account/set-password`, so it follows 1.5 PR 3a, PR 4 and 6b-1. 1.5
@@ -161,9 +162,10 @@ No unbuilt dependency at `b3c335b`:
   changes nothing a user sees. A React PR of any item that lands after it passes the rules at every profile, or adds
   a debt entry naming the 1.23 PR that will clear it (the specification's D4).
 - **1.23 PRs 3 to 6** change files every screen imports (`tokens.css`, `fields.tsx`, `DataTable.tsx`, `AppFrame.tsx`,
-  `LockBanner.tsx`): one at a time, between other items' React PRs. **1.5 PR 3a and 3b** change `AppShell.tsx` (as
-  1.23 PR 3 does) and put a lock cover over `AppFrame` that makes the outlet inert (1.23 PRs 4 and 6 change the
-  frame): one after the other, either order; whichever lands second keeps the action slot under the cover.
+  `LockBanner.tsx`): one at a time, between other items' React PRs. **1.5 PR 3a and 3b** (built: #668, #669) change
+  `AppShell.tsx` (as 1.23 PR 3 does) and put the lock screen over the whole viewport, everything else on the body made
+  inert (`LockScreen.tsx`): a 1.23 PR that adds a layer (a portal, the action slot) keeps it a child of the body or of
+  the frame, so the cover still hides it, and keeps the cover's `z-index` (100) the highest.
 - **1.23 PRs 7 to 9** each sweep feature folders other items are building in (the packets name which): run one when
   its folders are quiet, never beside a React PR in the same folder.
 - **Classic A0 before any removal**: after A1 the deploy check's classic list step finds nothing and every deploy
@@ -377,7 +379,6 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.5-pr3b](1.5-pr3b.md) | the lock screen and warnings | M | Opus `xhigh` |  | 1.5 PR 3a (built, #668: on its branch), same window |
 | [1.5-pr4](1.5-pr4.md) | the logon notice | M | Opus `xhigh` |  | nothing unmerged |
 | [1.5-pr5](1.5-pr5.md) | the second factor | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.5-pr6a](1.5-pr6a.md) | password rules and the banned list | M | Opus `xhigh` |  | nothing unmerged |

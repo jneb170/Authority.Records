@@ -221,6 +221,29 @@ describe('useRecordLock', () => {
     expect(result.current.mode).toBe('editing');
   });
 
+  it('keeps editing when a renewal is answered session-locked, and renews again after the unlock (roadmap 1.5 PR 3b)', async () => {
+    const r = routes();
+    const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+    await act(() => result.current.startEditing());
+
+    r.renew = vi.fn(async () => {
+      throw new ApiProblem(401, { status: 401, code: 'session-locked' });
+    });
+    await act(async () => vi.advanceTimersByTime(21_000));
+    await act(async () => result.current.noteActivity());
+    // A failed renewal, as offline: the edit goes on under the lock screen, and is not ended as refused.
+    expect(result.current.mode).toBe('editing');
+    expect(result.current.problem).toBeUndefined();
+    // A write waiting on the renewal is not sent meanwhile.
+    await expect(lockEvents.confirmBeforeWrite('/api/v1/things/1')).rejects.toMatchObject({ code: 'session-locked' });
+
+    // Unlocked: the next input renews the lock as before.
+    r.renew = vi.fn(async () => void r.calls.push('renew'));
+    await act(async () => result.current.noteActivity());
+    expect(r.renew).toHaveBeenCalledTimes(1);
+    expect(result.current.mode).toBe('editing');
+  });
+
   it('does not take the lock again after a lapse when the renewal that asks about a take-over was refused for agency-changed', async () => {
     const r = routes();
     const { result } = renderHook(() => useRecordLock('thing:1', 60, r));

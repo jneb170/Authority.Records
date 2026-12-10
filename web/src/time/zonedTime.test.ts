@@ -1,4 +1,4 @@
-import { formatInstant, resolveLocal, toLocalInput, toOffsetIso } from './zonedTime';
+import { formatClockTime, formatInstant, resolveLocal, toLocalInput, toOffsetIso } from './zonedTime';
 
 const chicago = 'America/Chicago';
 
@@ -43,5 +43,13 @@ describe('formatInstant', () => {
     const instant = Date.UTC(2026, 10, 26, 19, 40);
     expect(formatInstant(instant, chicago, '24h')).toContain('13:40');
     expect(formatInstant(instant, chicago, '12h')).toMatch(/01:40\s?PM/);
+  });
+});
+
+describe('formatClockTime', () => {
+  it('gives the time of day in the zone with the agency clock and no date', () => {
+    const instant = Date.UTC(2026, 10, 26, 19, 40);
+    expect(formatClockTime(instant, chicago, '24h')).toBe('13:40 CST');
+    expect(formatClockTime(instant, chicago, '12h')).toMatch(/^01:40\s?PM CST$/);
   });
 });

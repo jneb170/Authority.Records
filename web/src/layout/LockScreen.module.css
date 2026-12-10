@@ -1,0 +1,95 @@
+/* The lock screen (LockScreen.tsx): an opaque cover over the whole viewport, the top-most layer, with the unlock card. */
+.cover {
+  position: fixed;
+  inset: 0;
+  /* Above every other layer: the frame (10), the dialogs, the command palette and the panels (20). */
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  overflow-y: auto;
+  background: var(--color-canvas);
+}
+
+.modal {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.dialog {
+  padding: var(--space-6);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-raised);
+  outline: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  font-family: var(--font-heading);
+  font-weight: var(--heading-weight);
+}
+
+.brandMark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+  font-weight: 700;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-600);
+}
+
+.titleIcon {
+  flex: none;
+}
+
+.who {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.text {
+  margin: 0 0 var(--space-4);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.form .text {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+/* Everything the lock hides (LockScreen.tsx, useHideOutside): the app and every other portal. Inert and aria-hidden as
+   well; hidden here so nothing shows past the cover, in print or if the cover failed to paint. */
+:global([data-session-hidden]) {
+  visibility: hidden !important;
+}

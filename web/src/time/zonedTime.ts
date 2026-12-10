@@ -92,3 +92,14 @@ export function formatInstant(instant: number, timeZone: string, timeDisplayForm
     timeZoneName: 'short',
   }).format(instant);
 }
+
+/** The time of day of an instant in a zone, with the agency's 12- or 24-hour clock and the zone's abbreviation. */
+export function formatClockTime(instant: number, timeZone: string, timeDisplayFormat: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: timeDisplayFormat === '12h' ? 'h12' : 'h23',
+    timeZoneName: 'short',
+  }).format(instant);
+}
