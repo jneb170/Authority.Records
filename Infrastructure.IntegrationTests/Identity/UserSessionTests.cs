@@ -612,7 +612,7 @@ public sealed class UserSessionTests : IDisposable
         // overwrite it, and both agencies it wrote to are told it did not take effect.
         _audit.Clear();
         var meanwhile = new ActiveAgencySwitcher(new MovingStore(_store, sid, user.Id, third),
-            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>());
+            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>(), _limits, _clock);
         var raced = await meanwhile.SwitchAsync(principal, user.AgencyId, CancellationToken.None);
         Assert.Equal(ActiveAgencySwitchOutcome.ChangedMeanwhile, raced.Outcome);
         Assert.Equal(third, raced.Active.AgencyId);
@@ -626,7 +626,7 @@ public sealed class UserSessionTests : IDisposable
         Assert.True(await _store.SetActiveAgencyAsync(sid, user.Id, user.AgencyId, expected: third));
         _audit.Clear();
         var twice = new ActiveAgencySwitcher(new MovingStore(_store, sid, user.Id, third),
-            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>());
+            scope.ServiceProvider.GetRequiredService<SignInAuditRecorder>(), _provider.GetRequiredService<IServiceScopeFactory>(), _limits, _clock);
         var same = await twice.SwitchAsync(principal, third, CancellationToken.None);
         Assert.Equal(ActiveAgencySwitchOutcome.AlreadyActive, same.Outcome);
         Assert.Equal(third, same.Active.AgencyId);
@@ -678,6 +678,14 @@ public sealed class UserSessionTests : IDisposable
             inner.OpenSignedInBeforeAsync(before, max, afterId, cancellationToken);
         public Task<int> DeleteEndedBeforeAsync(DateTime before, CancellationToken cancellationToken = default) =>
             inner.DeleteEndedBeforeAsync(before, cancellationToken);
+        public Task<bool> RecordActivityAsync(string id, DateTime idleSince, CancellationToken cancellationToken = default) =>
+            inner.RecordActivityAsync(id, idleSince, cancellationToken);
+        public Task<bool> LockAsync(string id, DateTime idleSince, CancellationToken cancellationToken = default) =>
+            inner.LockAsync(id, idleSince, cancellationToken);
+        public Task<bool> ReauthenticatedAsync(string id, string user, DateTime? passwordOnlySince, bool onlyUnlocked = false, CancellationToken cancellationToken = default) =>
+            inner.ReauthenticatedAsync(id, user, passwordOnlySince, onlyUnlocked, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(DateTime idleSince, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.UnlockedIdleSinceAsync(idleSince, max, afterId, cancellationToken);
     }
 
     /// <summary>The accounts database's agencies, and <paramref name="user"/>'s memberships of each but its own.</summary>
@@ -768,6 +776,42 @@ public sealed class UserSessionTests : IDisposable
         return scope;
     }
 
+    [Fact]
+    public async Task A_stamp_checks_renewal_keeps_the_tickets_expiry_so_it_never_slides()
+    {
+        // D3 (roadmap 1.5 PR 3a): the stamp check asks the cookie handler to renew the ticket each minute; with sliding off it
+        // restarts the ticket's clock at the renewal, so the handler's new expiry (now plus expiry less issue) is the old one.
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var signedIn = Cookie()!;
+        _clock.Now += TimeSpan.FromHours(3);
+
+        var (context, expires) = await StampCheckAsync(signedIn);
+
+        Assert.True(context.ShouldRenew);
+        Assert.False(context.Options.SlidingExpiration);
+        var renewedExpiry = _clock.Now + (context.Properties.ExpiresUtc!.Value - context.Properties.IssuedUtc!.Value);
+        Assert.Equal(expires, renewedExpiry);
+    }
+
+    /// <summary>The stamp check on a 12-hour ticket issued at the session's sign-in; the context and the ticket's expiry.</summary>
+    private async Task<(CookieValidatePrincipalContext Context, DateTimeOffset Expires)> StampCheckAsync(ClaimsPrincipal principal)
+    {
+        using var scope = CreateRequestScope(null);
+        var httpContext = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext!;
+        var scheme = await scope.ServiceProvider.GetRequiredService<IAuthenticationSchemeProvider>()
+            .GetSchemeAsync(IdentityConstants.ApplicationScheme);
+        var cookieOptions = scope.ServiceProvider
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        var expires = Start + cookieOptions.ExpireTimeSpan;
+        var properties = new AuthenticationProperties { IssuedUtc = Start, ExpiresUtc = expires };
+        var context = new CookieValidatePrincipalContext(
+            httpContext, scheme!, cookieOptions, new AuthenticationTicket(principal, properties, IdentityConstants.ApplicationScheme));
+        await cookieOptions.Events.ValidatePrincipal(context);
+        return (context, expires);
+    }
+
     /// <summary>Runs the application cookie's OnValidatePrincipal on a ticket due for re-validation.</summary>
     private async Task<ClaimsPrincipal?> RevalidateCookieAsync(ClaimsPrincipal principal)
     {
@@ -801,6 +845,15 @@ public sealed class UserSessionTests : IDisposable
 
         public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(TimeSpan.FromHours(Hours));
+
+        /// <summary>
+        /// Longer than any test here runs between requests, so PR 2's tests, which move the clock by hours, see no idle lock;
+        /// the idle lock's own tests (<c>SessionIdleLockTests</c>) use the real limits.
+        /// </summary>
+        public TimeSpan IdleLock { get; set; } = TimeSpan.FromDays(1);
+
+        public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(IdleLock);
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
@@ -849,6 +902,20 @@ public sealed class UserSessionTests : IDisposable
 
         public Task<int> DeleteEndedBeforeAsync(DateTime endedBeforeUtc, CancellationToken cancellationToken = default) =>
             inner.DeleteEndedBeforeAsync(endedBeforeUtc, cancellationToken);
+
+        public Task<bool> RecordActivityAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default) =>
+            inner.RecordActivityAsync(sessionId, idleSinceUtc, cancellationToken);
+
+        public Task<bool> LockAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default) =>
+            inner.LockAsync(sessionId, idleSinceUtc, cancellationToken);
+
+        public Task<bool> ReauthenticatedAsync(
+            string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default) =>
+            inner.ReauthenticatedAsync(sessionId, userId, passwordOnlySinceUtc, onlyUnlocked, cancellationToken);
+
+        public Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(
+            DateTime idleSinceUtc, int max, string? afterId = null, CancellationToken cancellationToken = default) =>
+            inner.UnlockedIdleSinceAsync(idleSinceUtc, max, afterId, cancellationToken);
     }
 
     /// <summary>Keeps the last ticket signed in per scheme, standing in for the browser's cookies.</summary>
@@ -947,16 +1014,34 @@ public sealed class AgencySessionLimitsTests : IDisposable
         Assert.Equal(TimeSpan.FromHours(2), await limits.AbsoluteLimitAsync([AgencyA]));
     }
 
-    private async Task SetAsync(Guid agency, string value)
+    [Fact]
+    public async Task The_idle_lock_is_the_strictest_agencys_beside_the_limit_and_bounded_by_the_policy()
+    {
+        // Roadmap 1.5 PR 3a (D5, D8): read with the absolute limit, each from its own setting.
+        await SetAsync(AgencyA, "15", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyB, "10", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyC, "45", ConfigurationKeys.SessionIdleLockMinutes);
+        await SetAsync(AgencyA, "6");
+        var limits = new AgencySessionLimits(_provider.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal(TimeSpan.FromMinutes(10), await limits.IdleLockAsync([AgencyA, AgencyB, AgencyC]));
+        Assert.Equal(TimeSpan.FromMinutes(15), await limits.IdleLockAsync([AgencyA]));
+        // 45 is past the CJIS 30 minutes, so it is not used: the default is.
+        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([AgencyC]));
+        Assert.Equal(TimeSpan.FromMinutes(30), await limits.IdleLockAsync([]));
+        Assert.Equal(TimeSpan.FromHours(6), await limits.AbsoluteLimitAsync([AgencyA, AgencyB]));
+    }
+
+    private async Task SetAsync(Guid agency, string value, string key = ConfigurationKeys.SessionAbsoluteLimitHours)
     {
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var existing = await db.AgencyConfigurations.IgnoreQueryFilters()
-            .SingleOrDefaultAsync(c => c.AgencyId == agency && c.Key == ConfigurationKeys.SessionAbsoluteLimitHours);
+            .SingleOrDefaultAsync(c => c.AgencyId == agency && c.Key == key);
         if (existing is not null)
             existing.Update(value);
         else
-            db.AgencyConfigurations.Add(new AgencyConfiguration(Jurisdiction, agency, ConfigurationKeys.SessionAbsoluteLimitHours, value));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Jurisdiction, agency, key, value));
         await db.SaveChangesAsync();
     }
 

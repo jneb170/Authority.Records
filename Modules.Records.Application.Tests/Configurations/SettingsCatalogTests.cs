@@ -325,6 +325,9 @@ public sealed class SettingsCatalogTests
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
+        // Roadmap 1.5 PR 3a: never past the CJIS 30 minutes.
+        { ConfigurationKeys.SessionIdleLockMinutes, null }, { ConfigurationKeys.SessionIdleLockMinutes, " 015 " },
+        { ConfigurationKeys.SessionIdleLockMinutes, "31" }, { ConfigurationKeys.SessionIdleLockMinutes, "4" }, { ConfigurationKeys.SessionIdleLockMinutes, "x" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -526,6 +529,7 @@ public sealed class SettingsCatalogTests
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
             case ConfigurationKeys.SessionAbsoluteLimitHours:
+            case ConfigurationKeys.SessionIdleLockMinutes:
                 // Shared.Infrastructure's AgencySessionLimits resolves each agency's row through AgencySettings, as here; its
                 // read across agencies is tested in Infrastructure.IntegrationTests (AgencySessionLimitsTests).
                 return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
@@ -724,6 +728,24 @@ public sealed class SettingsCatalogTests
         // A value stored outside the bounds is not used: the default is.
         Assert.Equal("12", limit.Resolve("24", StateProfile.Texas));
         Assert.Equal("6", limit.Resolve("6", StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_idle_lock_is_bounded_by_the_cjis_policy_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 3a (D5, D8, D9): IA-5 j (11) and AC-11 fix the 30-minute maximum, and the lock is user administration.
+        var idle = SettingsCatalog.Get(ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.Equal(SettingAreas.SignInAndSessions, idle.Area);
+        Assert.Equal((5, 30, "30"), (idle.MinimumFor(StateProfile.Texas), idle.Maximum, idle.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, idle.Permission);
+        Assert.Contains("IA-5 j (11)", idle.LegalBasis(StateProfile.Texas));
+        Assert.Contains("AC-11", idle.LegalBasis(StateProfile.Texas));
+        Assert.Null(idle.Validate("15"));
+        Assert.NotNull(idle.Validate("31"));
+        Assert.NotNull(idle.Validate("4"));
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("30", idle.Resolve("60", StateProfile.Texas));
+        Assert.Equal("10", idle.Resolve("10", StateProfile.Texas));
     }
 
     [Theory]

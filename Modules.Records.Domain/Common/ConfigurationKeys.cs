@@ -937,6 +937,29 @@ public static class ConfigurationKeys
 
     /// <summary>CJIS IA-5 j (10): re-authenticate at least every 12 hours. No agency may set more.</summary>
     public const int MaxSessionAbsoluteLimitHours = 12;
+
+    /// <summary>
+    /// Whole minutes without activity after which a session locks (roadmap 1.5, D4, D5; CJIS Security Policy IA-5 j (11) and
+    /// AC-11): <see cref="MinSessionIdleLockMinutes"/> to <see cref="MaxSessionIdleLockMinutes"/>, default
+    /// <see cref="DefaultSessionIdleLockMinutes"/>. A session takes the strictest value among every agency its account belongs
+    /// to (D8). Unlocking takes the password, and from <see cref="SessionUnlockSecondFactorMinutes"/> of inactivity the second
+    /// factor too (IA-5 o (2)), so at the default every unlock asks for both.
+    /// </summary>
+    public const string SessionIdleLockMinutes = "SessionIdleLockMinutes";
+
+    /// <summary>The policy's maximum, and the default.</summary>
+    public const int DefaultSessionIdleLockMinutes = 30;
+
+    public const int MinSessionIdleLockMinutes = 5;
+
+    /// <summary>CJIS IA-5 j (11) and AC-11: a session locks after at most 30 minutes of inactivity. No agency may set more.</summary>
+    public const int MaxSessionIdleLockMinutes = 30;
+
+    /// <summary>
+    /// Minutes of inactivity from which an unlock asks for the second factor as well as the password (CJIS IA-5 o (2): a
+    /// password may extend a session only within 30 minutes). Fixed by the policy, not an agency's choice.
+    /// </summary>
+    public const int SessionUnlockSecondFactorMinutes = 30;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

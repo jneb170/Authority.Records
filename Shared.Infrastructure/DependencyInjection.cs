@@ -377,6 +377,10 @@ public static class DependencyInjection
         services.TryAddSingleton<ISessionStore, SessionStore>();
         services.TryAddSingleton<ISessionLimits, DefaultSessionLimits>();
         services.AddScoped<SessionValidator>();
+        // Roadmap 1.5 PR 3a: every MediatR request and management-service call of a browser session is checked against its
+        // row (locked or ended is refused), and the one rule for unlocking and re-authenticating.
+        services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.ISessionGate, SessionGate>());
+        services.AddScoped<SessionReauthenticator>();
         // Classic B0 (D4 to D8): the agency each signed-in request works in, and the one way to change it.
         services.AddScoped<ActiveAgencySwitcher>();
         // Antiforgery tokens are bound to the session, not only the user (D22).
@@ -443,9 +447,10 @@ public static class DependencyInjection
                 options.LoginPath = "/account/login";
                 options.LogoutPath = "/account/logout";
                 options.AccessDeniedPath = "/account/access-denied";
-                // Until roadmap 1.5 PR 3a: then the ticket stops sliding and lasts 12 hours, a backstop to the session's row.
-                options.SlidingExpiration = true;
-                options.ExpireTimeSpan = TimeSpan.FromHours(8);
+                // Roadmap 1.5 (D3): the ticket does not slide and lasts 12 hours, a backstop only. The session's row decides
+                // how long a session lasts (its absolute limit, D6) and when it locks (D5).
+                options.SlidingExpiration = false;
+                options.ExpireTimeSpan = TimeSpan.FromHours(ConfigurationKeys.MaxSessionAbsoluteLimitHours);
             }));
 
         // Roadmap 1.5 (D3): __Host- cookies, Secure on every networked host (SessionCookies).

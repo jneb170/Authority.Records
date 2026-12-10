@@ -19,7 +19,7 @@ public static partial class RequestExceptionClassifier
     /// <summary>The outcome for a request that threw <paramref name="exception"/>.</summary>
     public static string Classify(Exception exception) => exception switch
     {
-        UnauthorizedAccessException => AuditOutcomes.Denied,
+        UnauthorizedAccessException or SessionLockedException => AuditOutcomes.Denied,
         OperationCanceledException => AuditOutcomes.Cancelled,
         DbUpdateConcurrencyException => AuditOutcomes.Conflict,
         ValidationException or DomainException or PossibleDuplicateNameException or PossibleDuplicatePropertyException

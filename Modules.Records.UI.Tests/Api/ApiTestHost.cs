@@ -317,7 +317,10 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         {
             var users = services.GetRequiredService<UserManager<ApplicationUser>>();
             var user = await users.FindByEmailAsync(account.Email) ?? throw new InvalidOperationException($"No account {account.Email}.");
-            http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            // In the account's session, as a browser's request is: the session gate refuses a browser's user without one.
+            http.User = WithSession(
+                await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user),
+                await OpenSessionAsync(account));
             // The agency a new session of the account works in (classic B0, D3, D4), as SessionStateMiddleware would put it.
             if (await services.GetRequiredService<ActiveAgencySwitcher>().NewSessionAsync(user, http.User, CancellationToken.None) is { } active)
                 http.Features.Set(active);
@@ -359,6 +362,69 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         var agency = await accounts.Agencies.SingleAsync(a => a.Id == agencyId);
         agency.SetActive(active);
         await accounts.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Test arrangement only: <paramref name="account"/>'s latest open session, or a new one written for it as a sign-in
+    /// writes it (roadmap 1.5, D1), for work a test sends as that account from a browser: an API request's scope or a
+    /// circuit's, which the session gate checks (PR 3a) and refuses without a session. Returns its <c>sid</c>.
+    /// </summary>
+    public async Task<string> OpenSessionAsync(TestAccount account)
+    {
+        if ((await SessionsOfAsync(account.UserId)).LastOrDefault(s => s.EndedUtc is null) is { } open)
+            return open.Id;
+
+        using var scope = Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByIdAsync(account.UserId.ToString()) ?? throw new InvalidOperationException($"No account {account.Email}.");
+        return await NewSessionAsync(scope.ServiceProvider, user);
+    }
+
+    /// <summary>
+    /// Test arrangement only: a new open session of <paramref name="user"/>, written through the host's session store as a
+    /// sign-in writes it, for any host built on <c>Program</c> (the PostgreSQL host's too). Returns its <c>sid</c>.
+    /// </summary>
+    public static async Task<string> NewSessionAsync(IServiceProvider services, ApplicationUser user)
+    {
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var sessionId = SignInAuditRecorder.NewSessionId();
+        await services.GetRequiredService<ISessionStore>().CreateAsync(new UserSession
+        {
+            Id = sessionId,
+            UserId = user.Id,
+            AgencyId = user.AgencyId == Guid.Empty ? null : user.AgencyId,
+            JurisdictionId = user.JurisdictionId == Guid.Empty ? null : user.JurisdictionId,
+            AuthenticationMethods = SessionMethods.Password,
+            SignedInUtc = now,
+            LastAuthenticatedUtc = now,
+            LastActivityUtc = now,
+        });
+        return sessionId;
+    }
+
+    /// <summary>Test arrangement only: <paramref name="principal"/> carrying <paramref name="sessionId"/> as its <c>sid</c>.</summary>
+    public static System.Security.Claims.ClaimsPrincipal WithSession(System.Security.Claims.ClaimsPrincipal principal, string sessionId)
+    {
+        ((System.Security.Claims.ClaimsIdentity)principal.Identity!).AddClaim(
+            new System.Security.Claims.Claim(Modules.Records.Application.Abstractions.Audit.AuditClaims.SessionId, sessionId));
+        return principal;
+    }
+
+    /// <summary>
+    /// Test arrangement only: makes <paramref name="sessionId"/>'s last activity <paramref name="idleFor"/> ago, unlocked
+    /// (roadmap 1.5 PR 3a), as a session left idle that long is, then drops this process's cached copy, so the next request
+    /// decides its lock on the row.
+    /// </summary>
+    public async Task IdleAsync(string sessionId, TimeSpan idleFor)
+    {
+        using (var scope = Services.CreateScope())
+        {
+            var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+            var at = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime - idleFor;
+            Assert.Equal(1, await accounts.UserSessions.Where(s => s.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastActivityUtc, at).SetProperty(x => x.LockedUtc, (DateTime?)null)));
+        }
+        await ForgetCachedSessionAsync(sessionId);
     }
 
     /// <summary>Test check only: <paramref name="userId"/>'s session rows, oldest first.</summary>

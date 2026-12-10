@@ -94,13 +94,11 @@ public class LoginMfaModel : PageModel
         return Page();
     }
 
-    /// <summary>Authenticator apps often show the six digits as "123 456".</summary>
-    public static string NormalizeAuthenticatorCode(string code)
-        => code.Replace(" ", string.Empty).Replace("-", string.Empty).Trim();
+    /// <inheritdoc cref="SecondFactorCodes.Authenticator"/>
+    public static string NormalizeAuthenticatorCode(string code) => SecondFactorCodes.Authenticator(code);
 
-    /// <summary>Identity stores recovery codes as upper-case "XXXXX-XXXXX" and compares them exactly.</summary>
-    public static string NormalizeRecoveryCode(string code)
-        => code.Replace(" ", string.Empty).Trim().ToUpperInvariant();
+    /// <inheritdoc cref="SecondFactorCodes.Recovery"/>
+    public static string NormalizeRecoveryCode(string code) => SecondFactorCodes.Recovery(code);
 
     public class InputModel
     {

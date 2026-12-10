@@ -184,8 +184,11 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
         if (marked)
             circuit.ServiceProvider.GetRequiredService<CircuitClientAddress>().Set("203.0.113.9");
         var users = circuit.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var principal = await circuit.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
-            .CreateAsync((await users.FindByIdAsync(account.UserId.ToString()))!);
+        // In a session of its own, as a browser's circuit is (roadmap 1.5 PR 3a: the gate refuses a browser's user without one).
+        var principal = ApiTestHost.WithSession(
+            await circuit.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>()
+                .CreateAsync((await users.FindByIdAsync(account.UserId.ToString()))!),
+            await host.OpenSessionAsync(account));
         var authentication = (IHostEnvironmentAuthenticationStateProvider)circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         authentication.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
         return (circuit, account.UserId);

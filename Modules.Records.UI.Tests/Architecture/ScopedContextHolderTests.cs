@@ -55,6 +55,9 @@ public sealed class ScopedContextHolderTests
             "Builds the principal at sign-in and on the cookie's revalidation, each inside one request.",
         [typeof(ActiveUserSecurityStampValidator)] =
             "Validates the cookie once per request, before the request's own work starts.",
+        [typeof(SessionReauthenticator)] =
+            "Reads the session's status and unlocks or re-authenticates it for the unlock page and the reauthenticate "
+            + "endpoint (roadmap 1.5 PR 3a), each inside one request; never from a circuit.",
         [typeof(Modules.Records.UI.Demo.DemoVisitorAccounts)] =
             "Creates a demo visitor's account for the sign-in page, in that one request.",
         [typeof(global::Shared.Infrastructure.Outbox.OutboxCleanupProcessor)] =

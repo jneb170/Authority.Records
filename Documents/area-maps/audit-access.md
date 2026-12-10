@@ -10,7 +10,7 @@
 
 ## Audit: key types
 
-Pipeline order: `Modules.Records.Application/AssemblyReference.cs:20-30` (`AuditBehavior`, `AuthorizationBehavior`, `RecordScopeBehavior`, `DemoRateLimitBehavior`, `ValidationBehavior`, `LockExpiryBehavior`). Audit is outermost.
+Pipeline order: `Modules.Records.Application/AssemblyReference.cs:20-33` (`AuditBehavior`, `SessionGateBehavior`, `AuthorizationBehavior`, `RecordScopeBehavior`, `DemoRateLimitBehavior`, `ValidationBehavior`, `LockExpiryBehavior`). Audit is outermost; the session gate (roadmap 1.5 PR 3a) runs next, before any permission check.
 
 Under `Modules.Records.Application/Abstractions/Audit/`:
 
@@ -119,6 +119,7 @@ For a diff that touches a request, a read of records, an audit row, a role or a 
 - [ ] **Every request is audited and permissioned**, with a baseline line. `RequestAuditCoverageTests.Every_request_declares_how_it_is_audited`, `CommandAuthorizationCoverageTests.Every_request_in_any_folder_requires_a_known_permission_and_keeps_Super_out`, `RequestPermissionBaselineTests.A_new_request_is_added_to_the_baseline`.
 - [ ] **Subjects come from the request alone** (`RequestSubjects`), never a lookup. `AuditBehaviorTests.A_refused_change_names_the_record_it_asked_for_whatever_refused_it`.
 - [ ] **Refusals are recorded**: audit stays outermost; a page refusal goes through `PageRefusalAuditRecorder`. `RequestAuditCoverageTests.The_audit_behavior_runs_first`, `AccessAuditFlowTests.A_refused_request_is_recorded_as_denied`.
+- [ ] **A locked or ended browser session gets nothing** (roadmap 1.5 PR 3a): `SessionGateBehavior` right after the audit, and the management services' proxies, refuse it (`SessionLockedException`, recorded `Denied`, "Refused (session locked)"); work no browser sent passes; `SessionStateMiddleware` answers a locked session only its allowed list; the lock is decided on the row, never from the cache alone, and an unlock's row is written before access is restored. `SessionGateBehaviorTests`, `SessionIdleLockTests`, `SessionLockTests`.
 - [ ] **A read is not shown without its row** (`AuditBehavior.TryWriteAsync`). `AuditBehaviorTests.A_read_is_refused_when_its_row_cannot_be_written`.
 - [ ] **An export names every record it holds, or is refused.** One row names at most `AuditBehavior.MaxSubjects` (50,000), so an export that could hold more refuses rather than cut: list and report exports over the agency's `ExportMaxRows`, the NIBRS file and response downloads past `MaxSubjects` (`NibrsSubmissionSendingSupport.EnsureExportNamesFit`, `NibrsSubmissionExportCapTests.A_download_names_every_record_or_is_refused`), and the list of a NIBRS response's unmatched lines past `MaxListSubjects` (`GetNibrsSubmissionResultsHandler`, 1.15 PR 6a).
 - [ ] **Redaction**: an identifier or secret carries `[AuditRedact]`; each text property of a search, list or report carries that or `[AuditKeep]`. `RequestAuditCoverageTests.Identifiers_and_secrets_never_reach_the_audit_trail` and `Every_text_of_a_search_is_masked_or_kept_on_purpose`.
