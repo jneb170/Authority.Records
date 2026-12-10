@@ -363,6 +363,32 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task Warnings_that_went_into_an_acceptance_on_the_reports_stay_and_warnings_after_it_leave_it_accepted()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var warnedFirst = await RobberyAsync(At(Day(3)), "26-G0001");
+        var warnedLater = await RobberyAsync(At(Day(4)), "26-G0002");
+        var submission = await PrepareAsync();
+        var (first, later) = (ItemOf(submission, warnedFirst), ItemOf(submission, warnedLater));
+        ActInRole(RoleNames.Records);
+        await SendAsync(submission);
+        await LoadResponseAsync(submission, File(Ending()), "eds.txt");
+        var warnings = await LoadResponseAsync(submission, File(Warning("W-0001", first.ReportNumber, first.FirstLine!.Value + 2)), "wds-1.txt");
+        var rest = await Send(new AcceptRemainingNibrsItemsCommand(submission.Id, StateReportedNothingElse: true));
+        Assert.Equal((1, 1), (rest.AcceptedCount, rest.AcceptedWithWarningsCount));
+
+        // Its warnings made an acceptance with warnings, now on the report: the response stays.
+        Assert.Equal("nibrs.submission.response-reached-reports", await RefusedAsync(() =>
+            Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, warnings.ResponseId))));
+
+        // A warning after the acceptance is kept beside it; the outcome stays as the clerk accepted it.
+        var after = await LoadResponseAsync(submission, File(Warning("W-0002", later.ReportNumber, later.FirstLine!.Value + 2)), "wds-2.txt");
+        Assert.Equal(1, after.WarnedCount);
+        Assert.Equal(NibrsSubmissionOutcome.Accepted, ItemOf(await LoadAsync(submission.Id), warnedLater).Outcome);
+        await Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, after.ResponseId));
+    }
+
+    [Fact]
     public async Task Accepting_the_rest_records_each_report_as_sent_so_a_change_made_since_shows_at_once()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));

@@ -213,16 +213,17 @@ public static class NibrsResponseReader
         if (bytes.StartsWith(Utf8ByteOrderMark))
             bytes = bytes[Utf8ByteOrderMark.Length..];
 
-        foreach (var b in bytes)
-        {
-            if (b is not (>= 0x20 and <= 0x7E or 0x0D or 0x0A))
-                return Other(0, "It holds a character outside printable ASCII.");
-        }
-
         var text = System.Text.Encoding.ASCII.GetString(bytes);
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         // A final line break starts no line.
         var lineCount = lines.Length > 0 && lines[^1].Length == 0 ? lines.Length - 1 : lines.Length;
+
+        foreach (var b in bytes)
+        {
+            if (b is not (>= 0x20 and <= 0x7E or 0x0D or 0x0A))
+                return Other(lineCount, "It holds a character outside printable ASCII.");
+        }
+
         var records = Enumerable.Range(0, lineCount)
             .Where(i => !string.IsNullOrWhiteSpace(lines[i]))
             .Select(i => (Line: i + 1, Text: lines[i]))
@@ -239,8 +240,11 @@ public static class NibrsResponseReader
         };
         if (layout is null)
         {
+            // A file whose every line lost its trailing blanks is not told apart: an EDS line is then 140 characters at most,
+            // and a WDS line with a short message as short, at other positions; reading one as the other could reject a report
+            // the state accepted. Kept as other, the clerk records outcomes by hand.
             return Other(lineCount, string.Create(CultureInfo.InvariantCulture,
-                $"Its longest line is {longest} characters: an Error Data Set's are {NibrsResponseLayouts.ErrorDataSetLength} and a Warning Data Set's {NibrsResponseLayouts.WarningDataSetLength}."));
+                $"Its longest line is {longest} characters: an Error Data Set's are {NibrsResponseLayouts.ErrorDataSetLength} and a Warning Data Set's {NibrsResponseLayouts.WarningDataSetLength}. A file whose lines lost their trailing blanks can't be read: ask the state for the file as sent, or record the outcomes by hand."));
         }
 
         var errors = layout == NibrsResponseLayouts.ErrorDataSet.Layout;

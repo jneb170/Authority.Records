@@ -65,8 +65,10 @@ public sealed record LoadNibrsSubmissionResponseCommand(
 /// <summary>
 /// Removes a response loaded against the wrong expectation (roadmap 1.15, "Responses"), latest first, while none of its
 /// outcomes has reached a report state (<see cref="NibrsSubmission.RemoveResponse"/>): the outcomes it set go back to pending, an
-/// acceptance its rejection replaced (D15) comes back, and its result lines go with it. The response itself is kept, marked
-/// removed, and can be loaded again. <c>nibrs.submit</c>, agency-wide only.
+/// acceptance its rejection replaced (D15) comes back, and its result lines go with it. A Warning Data Set sets no outcome, but
+/// its warnings make an acceptance one with warnings: once such an acceptance has reached its report state, the warnings stay
+/// (<c>nibrs.submission.response-reached-reports</c>). The response itself is kept, marked removed, and can be loaded again.
+/// <c>nibrs.submit</c>, agency-wide only.
 /// </summary>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
 [RequiresPermission(Permissions.NibrsSubmit)]
@@ -80,7 +82,8 @@ public sealed record RemoveNibrsSubmissionResponseCommand(Guid SubmissionId, Gui
 /// T- errors do not fit the EDS's three-character error number. Each acceptance is recorded on the report state (D14): a first
 /// report or replacement as the file held it, then the record's current report applied; a delete as deleted; a zero report on
 /// its item. The acceptances are the ending record's response's, so it can no longer be removed. A replacement left pending
-/// for the clerk (an error with no record number) is not accepted. <c>nibrs.submit</c>, agency-wide only.
+/// for the clerk (an error with no record number) is not accepted, nor an item carrying the number of an error matched to no
+/// item (more than one carries it). <c>nibrs.submit</c>, agency-wide only.
 /// </summary>
 /// <param name="AcceptedOn">The date the state accepted them, the agency's, not after today nor before the file was sent; today if not given.</param>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
@@ -91,8 +94,9 @@ public sealed record AcceptRemainingNibrsItemsCommand(Guid SubmissionId, DateOnl
 
 /// <summary>
 /// A response file as loaded, exactly as received (D24), audited as an Export naming the submission, the source of every item
-/// it matched and the arrests and citations behind them, since its lines carry their values in error (D23). A removed response
-/// matches nothing any longer and names every written item's, as the submission's file does. Refused when it would name more
+/// it matched, or whose number an unmatched line carries, and the arrests and citations behind them, since its lines carry
+/// their values in error (D23). A removed response matches nothing any longer, and a file in neither of the FBI's formats
+/// matched nothing to begin with, so each names every written item's, as the submission's file does. Refused when it would name more
 /// records than one audit row holds (<c>AuditBehavior.MaxSubjects</c>). <c>nibrs.submit</c>,
 /// agency-wide only.
 /// </summary>
@@ -402,10 +406,19 @@ public sealed class RemoveNibrsSubmissionResponseHandler(IApplicationDbContext d
         var response = await db.NibrsSubmissionResponses
                            .SingleOrDefaultAsync(r => r.Id == request.ResponseId && r.SubmissionId == submission.Id && r.AgencyId == submission.AgencyId, cancellationToken)
                        ?? throw new InvalidOperationException(NibrsSubmissionResponseSupport.ResponseNotFound);
+        var results = await db.NibrsSubmissionResults.Where(r => r.SubmissionId == submission.Id && r.ResponseId == response.Id).ToListAsync(cancellationToken);
+        if (response.Kind == NibrsSubmissionResponseKind.WarningDataSet && response.RemovedAtUtc is null)
+        {
+            var warned = results.Where(r => r.ItemId != null).Select(r => r.ItemId!.Value).ToHashSet();
+            if (submission.Items.Any(i => warned.Contains(i.Id) && i.Outcome == NibrsSubmissionOutcome.AcceptedWithWarnings && i.ReportStateUpdatedAtUtc is not null))
+            {
+                throw new DomainException("nibrs.submission.response-reached-reports",
+                    "Its warnings went into acceptances already recorded on the reports, so it can't be removed.");
+            }
+        }
         submission.RemoveResponse(response, modification.UserId, DateTime.UtcNow);
 
         // Its result lines go with it (the domain's note): the outcomes they set are undone above.
-        var results = await db.NibrsSubmissionResults.Where(r => r.SubmissionId == submission.Id && r.ResponseId == response.Id).ToListAsync(cancellationToken);
         db.NibrsSubmissionResults.RemoveRange(results);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -441,12 +454,21 @@ public sealed class AcceptRemainingNibrsItemsHandler(IApplicationDbContext db, I
             .ToListAsync(cancellationToken);
         var withErrors = named.Where(n => n.Kind == NibrsSubmissionResultKind.Error).Select(n => n.ItemId).ToHashSet();
         var withWarnings = named.Where(n => n.Kind == NibrsSubmissionResultKind.Warning).Select(n => n.ItemId).ToHashSet();
+        // An error matched to no item because more than one carries its number is still about one of them: neither is
+        // accepted, the clerk decides.
+        var unmatchedErrorNumbers = (await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.SubmissionId == submission.Id && r.ItemId == null && r.Kind == NibrsSubmissionResultKind.Error && r.ReturnedNumber != null)
+                .Select(r => r.ReturnedNumber!)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
 
         var accepted = 0;
         var acceptedWithWarnings = 0;
         var firstRows = new List<Guid>();
         var pending = submission.Items
-            .Where(i => !i.Held && i.Outcome == NibrsSubmissionOutcome.Pending && !withErrors.Contains(i.Id))
+            .Where(i => !i.Held && i.Outcome == NibrsSubmissionOutcome.Pending && !withErrors.Contains(i.Id)
+                        && !NibrsResponseMatching.CarriesAny(i, unmatchedErrorNumbers))
             .OrderBy(i => i.DeleteLine ?? i.FirstLine)
             .Select(i => i.Id)
             .ToList();
@@ -483,15 +505,18 @@ public sealed class GetNibrsSubmissionResponseHandler(IApplicationDbContext db, 
                        ?? throw new InvalidOperationException(NibrsSubmissionResponseSupport.ResponseNotFound);
 
         IReadOnlyList<AuditSubject> drawnFrom;
-        if (response.RemovedAtUtc is null)
+        if (response.RemovedAtUtc is null && response.Kind != NibrsSubmissionResponseKind.Other)
         {
-            var itemIds = (await db.NibrsSubmissionResults.AsNoTracking()
-                    .Where(r => r.SubmissionId == submission.Id && r.ResponseId == response.Id && r.ItemId != null)
-                    .Select(r => r.ItemId!.Value)
-                    .Distinct()
-                    .ToListAsync(cancellationToken))
-                .ToHashSet();
-            drawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(submission, i => itemIds.Contains(i.Id));
+            var lines = await db.NibrsSubmissionResults.AsNoTracking()
+                .Where(r => r.SubmissionId == submission.Id && r.ResponseId == response.Id)
+                .Select(r => new { r.ItemId, r.ReturnedNumber })
+                .ToListAsync(cancellationToken);
+            var itemIds = lines.Where(l => l.ItemId != null).Select(l => l.ItemId!.Value).ToHashSet();
+            // A line matched to no item still carries the values of every report holding its number (more than one).
+            var unmatchedNumbers = lines.Where(l => l.ItemId == null && l.ReturnedNumber != null).Select(l => l.ReturnedNumber!)
+                .ToHashSet(StringComparer.Ordinal);
+            drawnFrom = NibrsSubmissionSendingSupport.DrawnFrom(
+                submission, i => itemIds.Contains(i.Id) || NibrsResponseMatching.CarriesAny(i, unmatchedNumbers));
         }
         else
         {
@@ -600,6 +625,10 @@ public static class NibrsResponseMatching
         }
         return matches;
     }
+
+    /// <summary>Whether an item's lines carry any of <paramref name="numbers"/> (an incident or transaction number as returned).</summary>
+    internal static bool CarriesAny(NibrsSubmissionItem item, IReadOnlySet<string> numbers) =>
+        numbers.Count > 0 && NumbersOf(item).Overlaps(numbers);
 
     /// <summary>The incident or transaction numbers an item's lines carry: its report's, its D's (the accepted one), the zero report's.</summary>
     private static HashSet<string> NumbersOf(NibrsSubmissionItem item)
