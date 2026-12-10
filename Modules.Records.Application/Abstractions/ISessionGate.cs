@@ -52,11 +52,11 @@ public sealed class NoSessionGate : ISessionGate
 public static class SessionGateExtensions
 {
     /// <summary>The refusal for a session that has ended, as the gate words it.</summary>
-    public const string EndedMessage = "Your session has ended. Sign in again.";
+    public const string EndedMessage = SessionEndedException.DefaultMessage;
 
     /// <summary>
-    /// Throws <see cref="SessionLockedException"/> while the session is locked and <see cref="UnauthorizedAccessException"/>
-    /// once it has ended; returns what the gate found otherwise.
+    /// Throws <see cref="SessionLockedException"/> while the session is locked and <see cref="SessionEndedException"/> once it
+    /// has ended; returns what the gate found otherwise.
     /// </summary>
     public static async Task<SessionGateResult> EnsureOpenAsync(this ISessionGate gate, CancellationToken cancellationToken = default)
     {
@@ -64,7 +64,7 @@ public static class SessionGateExtensions
         return result.Status switch
         {
             SessionGateStatus.Locked => throw new SessionLockedException(),
-            SessionGateStatus.Ended => throw new UnauthorizedAccessException(EndedMessage),
+            SessionGateStatus.Ended => throw new SessionEndedException(),
             _ => result,
         };
     }

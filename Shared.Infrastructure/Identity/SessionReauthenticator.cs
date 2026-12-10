@@ -242,7 +242,7 @@ public sealed class SessionReauthenticator(
         if (passwordOnly && current is { Ended: false })
         {
             // Still open: the password's window passed while it was being checked. The row above did not take effect.
-            await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, AuditingSignInManager.ReauthenticateStep, session,
+            await audit.RecordAsync(AuthenticationActions.ReauthenticationNotApplied, AuditingSignInManager.ReauthenticateStep, session,
                 $"{(locked ? "Unlock" : "Re-authentication")} did not take effect: the session reached " +
                 $"{ConfigurationKeys.SessionUnlockSecondFactorMinutes} minutes without activity while the password was checked, " +
                 "so a second factor is required as well.");

@@ -776,6 +776,42 @@ public sealed class UserSessionTests : IDisposable
         return scope;
     }
 
+    [Fact]
+    public async Task A_stamp_checks_renewal_keeps_the_tickets_expiry_so_it_never_slides()
+    {
+        // D3 (roadmap 1.5 PR 3a): the stamp check asks the cookie handler to renew the ticket each minute; with sliding off it
+        // restarts the ticket's clock at the renewal, so the handler's new expiry (now plus expiry less issue) is the old one.
+        await CreateUserAsync("officer@example.com");
+        await PasswordSignInAsync("officer@example.com");
+        var signedIn = Cookie()!;
+        _clock.Now += TimeSpan.FromHours(3);
+
+        var (context, expires) = await StampCheckAsync(signedIn);
+
+        Assert.True(context.ShouldRenew);
+        Assert.False(context.Options.SlidingExpiration);
+        var renewedExpiry = _clock.Now + (context.Properties.ExpiresUtc!.Value - context.Properties.IssuedUtc!.Value);
+        Assert.Equal(expires, renewedExpiry);
+    }
+
+    /// <summary>The stamp check on a 12-hour ticket issued at the session's sign-in; the context and the ticket's expiry.</summary>
+    private async Task<(CookieValidatePrincipalContext Context, DateTimeOffset Expires)> StampCheckAsync(ClaimsPrincipal principal)
+    {
+        using var scope = CreateRequestScope(null);
+        var httpContext = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext!;
+        var scheme = await scope.ServiceProvider.GetRequiredService<IAuthenticationSchemeProvider>()
+            .GetSchemeAsync(IdentityConstants.ApplicationScheme);
+        var cookieOptions = scope.ServiceProvider
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        var expires = Start + cookieOptions.ExpireTimeSpan;
+        var properties = new AuthenticationProperties { IssuedUtc = Start, ExpiresUtc = expires };
+        var context = new CookieValidatePrincipalContext(
+            httpContext, scheme!, cookieOptions, new AuthenticationTicket(principal, properties, IdentityConstants.ApplicationScheme));
+        await cookieOptions.Events.ValidatePrincipal(context);
+        return (context, expires);
+    }
+
     /// <summary>Runs the application cookie's OnValidatePrincipal on a ticket due for re-validation.</summary>
     private async Task<ClaimsPrincipal?> RevalidateCookieAsync(ClaimsPrincipal principal)
     {

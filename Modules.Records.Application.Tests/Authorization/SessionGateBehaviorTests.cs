@@ -34,7 +34,7 @@ public sealed class SessionGateBehaviorTests
     {
         var ran = false;
 
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Gate(SessionGateStatus.Ended).Handle(new Ping(), _ =>
+        var refused = await Assert.ThrowsAsync<SessionEndedException>(() => Gate(SessionGateStatus.Ended).Handle(new Ping(), _ =>
         {
             ran = true;
             return Task.FromResult(Unit.Value);
@@ -42,6 +42,9 @@ public sealed class SessionGateBehaviorTests
 
         Assert.False(ran);
         Assert.Equal(SessionGateExtensions.EndedMessage, refused.Message);
+        // What catches a refusal still catches it, and the audit records it as one.
+        Assert.IsAssignableFrom<UnauthorizedAccessException>(refused);
+        Assert.Equal(AuditOutcomes.Denied, RequestExceptionClassifier.Classify(refused));
     }
 
     [Theory]

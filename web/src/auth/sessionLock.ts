@@ -7,8 +7,8 @@
 // fires at the lock time and asks the server before leaving (activity in another tab may have moved it); nothing polls
 // while the user is idle. A read that fails is asked again within a minute, and once the lock time has passed with the
 // server out of reach the page leaves. When the page is shown again (visibilitychange, pageshow, focus) it decides first
-// by itself, leaving at once when the lock time has passed (a hidden tab's timers slow, a sleeping device's stop, and a
-// page from the back-forward cache runs none), and otherwise asks the server. A lock or activity announced by another tab
+// by itself, hiding at once when the lock time has passed (a hidden tab's timers slow, a sleeping device's stop, and a
+// page from the back-forward cache runs none), and then asks the server, which decides whether it leaves. A lock or activity announced by another tab
 // is a reason to ask, never the answer. Never counted as activity: the status read, a timer, a refetch.
 import { api, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
@@ -101,8 +101,15 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     }
     offsetMs = Date.parse(status.nowUtc) - deps.now();
     lockAtMs = Date.parse(status.lockAtUtc);
-    if (status.state === 'locked') leave();
-    else arm();
+    if (status.state === 'locked') {
+      leave();
+      return;
+    }
+    if (hiddenForLock) {
+      hiddenForLock = false;
+      document.documentElement.style.visibility = '';
+    }
+    arm();
   };
 
   const onInput = () => {
@@ -131,10 +138,17 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       });
   };
 
+  // Shown again past the lock time this page holds: hidden at once, before the server is asked, and left only if the server
+  // says locked or cannot be reached; activity in another tab may have moved the lock, and then the page shows again with
+  // its work intact.
+  let hiddenForLock = false;
   const onShown = () => {
     if (!running || document.visibilityState === 'hidden') return;
-    if (passed()) leave();
-    else void ask();
+    if (passed()) {
+      hiddenForLock = true;
+      document.documentElement.style.visibility = 'hidden';
+    }
+    void ask();
   };
 
   const listeners: (() => void)[] = [];

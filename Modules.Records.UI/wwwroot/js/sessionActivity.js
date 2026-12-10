@@ -7,7 +7,7 @@
 // from GET /api/v1/auth/session), never the workstation's, and decides again whenever it is shown (visibilitychange,
 // pageshow, focus): a hidden tab's timers slow, a sleeping laptop's stop, and a page restored from the back-forward cache
 // runs none, while the circuit's own timer (SessionLockHandler.razor) cannot reach a browser that slept. First from what it
-// holds (leaving at once when the lock time has passed), then by asking the server.
+// holds (hiding at once when the lock time has passed), then by asking the server, which decides whether it leaves.
 
 const ActivityIntervalMs = 60_000;
 const AuthApi = '/api/v1/auth';
@@ -190,13 +190,15 @@ function onInput() {
     void report();
 }
 
+// Shown again (a tab brought back, a laptop woken): past the lock time it holds, the page is hidden at once, before the
+// server is asked, and leaves only if the server says locked or cannot be reached; activity in another tab may have moved
+// the lock, and then the page shows again with its work intact.
 function onShown() {
     if (!_running || document.visibilityState === 'hidden') {
         return;
     }
     if (_lockAtMs !== null && serverNow() >= _lockAtMs) {
-        leave();
-        return;
+        document.documentElement.style.visibility = 'hidden';
     }
     void refresh();
 }

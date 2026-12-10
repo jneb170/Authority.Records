@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// <summary>
 /// Refuses every MediatR request of a browser session that is locked for inactivity or has ended (roadmap 1.5 PR 3a, D1,
 /// D5; CJIS AC-11, IA-5 j (11)), before any permission check or handler runs: <see cref="Exceptions.SessionLockedException"/>
-/// while locked, <see cref="UnauthorizedAccessException"/> once ended. Work with no user, and work the host runs as a user
+/// while locked, <see cref="Exceptions.SessionEndedException"/> once ended. Work with no user, and work the host runs as a user
 /// outside any request or circuit (the demo seeder), passes (<see cref="SessionGateStatus.NoSession"/>; the owner's answer
 /// on #620).
 /// </summary>

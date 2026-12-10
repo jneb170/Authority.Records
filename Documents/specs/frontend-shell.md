@@ -207,7 +207,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   (`BroadcastChannel`), which clear and show sign-in; on `pageshow` with `persisted` (a page
   restored from the back/forward cache) the app clears the cache and re-checks `/me`.
 - **No background keep-alive**: nothing polls on a timer while the user is idle, so an
-  unattended screen lets the 8-hour sliding cookie run out and does not count as activity
+  unattended screen does not count as activity and locks at the agency's idle limit (roadmap 1.5 PR 3a: one timer to the
+  lock time, `auth/sessionLock.ts`; the server's session row decides)
   (`ActivityCircuitHandler`, `ApplicationMaintenanceMiddleware`). TanStack Query refetches
   on window focus and after the user's own actions only, not on reconnect (a car computer on patchy coverage
   reconnects often). Idle-session lock

@@ -13,3 +13,16 @@ public sealed class SessionLockedException : Exception
 
     public SessionLockedException() : base(DefaultMessage) { }
 }
+
+/// <summary>
+/// Thrown when work is asked of a browser session that has ended, or of a browser's user with no session (roadmap 1.5,
+/// D1, D2): the session gate's refusal of what <c>SessionStateMiddleware</c> would have refused had the session ended a
+/// moment sooner. An <see cref="UnauthorizedAccessException"/>, so what catches a refusal still catches it; the HTTP API
+/// answers it 401 <c>unauthenticated</c>, as it answers the cookie.
+/// </summary>
+public sealed class SessionEndedException : UnauthorizedAccessException
+{
+    public const string DefaultMessage = "Your session has ended. Sign in again.";
+
+    public SessionEndedException() : base(DefaultMessage) { }
+}

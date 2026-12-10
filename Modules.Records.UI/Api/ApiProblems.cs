@@ -228,6 +228,8 @@ public static class ApiProblems
 
         // SessionGateBehavior's, for a session locked between the middleware's check and the request's (D5).
         SessionLockedException => SessionLocked(),
+        // The gate's, for a session that ended between the middleware's check and the request's: as for its cookie.
+        SessionEndedException => ForStatus(StatusCodes.Status401Unauthorized),
 
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",

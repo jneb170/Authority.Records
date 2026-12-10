@@ -23,6 +23,7 @@ public static class AuditMessages
         {
             AuditOutcomes.Succeeded => what + ".",
             AuditOutcomes.Denied when exception is Exceptions.SessionLockedException => $"Refused (session locked): {Lower(what)}.",
+            AuditOutcomes.Denied when exception is Exceptions.SessionEndedException => $"Refused (session ended): {Lower(what)}.",
             AuditOutcomes.Denied => $"Refused (no permission): {Lower(what)}.",
             AuditOutcomes.NotFound => $"Not found: {Lower(what)}.",
             AuditOutcomes.Rejected => $"Rejected: {Lower(what)}.",

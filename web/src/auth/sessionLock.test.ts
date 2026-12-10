@@ -132,18 +132,56 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a)', () => {
     stop();
   });
 
-  it('leaves at once when shown after the lock time, without waiting for the server', async () => {
+  it('hides at once when shown after the lock time, and leaves when the server says locked', async () => {
     const h = harness([status(60_000)]);
     const stop = startSessionLock(h.deps);
     await flush();
-    const reads = h.deps.readStatus.mock.calls.length;
+    let answer: (value: SessionStatus) => void = () => {};
+    h.deps.readStatus.mockImplementationOnce(() => new Promise<SessionStatus>((resolve) => (answer = resolve)));
 
     // The device slept: no timer ran, and the lock time has passed by the server's clock.
     h.timers.length = 0;
     h.advance(10 * 60_000);
     document.dispatchEvent(new Event('visibilitychange'));
+    // Hidden before the server answers, so nothing of the page is on show while it asks.
+    expect(document.documentElement.style.visibility).toBe('hidden');
+    expect(h.deps.locked).not.toHaveBeenCalled();
+
+    answer(status(60_000, 'locked', serverStart + 10 * 60_000));
+    await flush();
     expect(h.deps.locked).toHaveBeenCalledTimes(1);
-    expect(h.deps.readStatus.mock.calls.length).toBe(reads);
+    document.documentElement.style.visibility = '';
+    stop();
+  });
+
+  it('shows again, with its work, when the server says activity elsewhere moved the lock', async () => {
+    const h = harness([status(60_000)]);
+    const stop = startSessionLock(h.deps);
+    await flush();
+    h.deps.readStatus.mockResolvedValueOnce(status(20 * 60_000, 'active', serverStart + 10 * 60_000));
+
+    h.timers.length = 0;
+    h.advance(10 * 60_000);
+    window.dispatchEvent(new Event('focus'));
+    expect(document.documentElement.style.visibility).toBe('hidden');
+    await flush();
+
+    expect(document.documentElement.style.visibility).toBe('');
+    expect(h.deps.locked).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('asks the server when another tab announces the lock or activity', async () => {
+    const h = harness([status(30 * 60_000)]);
+    const stop = startSessionLock(h.deps);
+    await flush();
+    // Another tab of the same user, on the session channel.
+    const otherTab = new TestChannel('authority-records-session');
+    otherTab.postMessage({ type: 'session-lock', userId: 'user-a', event: 'activity' });
+    TestChannel.deliverAll();
+    otherTab.close();
+    await flush();
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
     stop();
   });
 

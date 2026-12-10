@@ -172,6 +172,13 @@ public static class AuthenticationActions
     public const string Reauthenticated = "Reauthenticated";
 
     /// <summary>
+    /// A <see cref="SessionUnlocked"/> or <see cref="Reauthenticated"/> row was written but what it records did not take
+    /// effect (the session reached 30 minutes without activity while a password alone was checked), recorded as failed so
+    /// the trail does not say the session was restored.
+    /// </summary>
+    public const string ReauthenticationNotApplied = "ReauthenticationNotApplied";
+
+    /// <summary>
     /// The session moved from one agency to another at its user's request (classic B0, D8): one row in the agency left and
     /// one in the agency entered, each naming the other, written before the session moves.
     /// </summary>

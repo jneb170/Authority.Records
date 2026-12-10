@@ -184,6 +184,33 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task The_unlock_page_says_what_is_missing_or_wrong_and_signs_out_for_someone_else()
+    {
+        var (client, sessionId, officer) = await SignedInAsync();
+        using var _client = client;
+        await host.IdleAsync(sessionId, PastTheLock);
+
+        // Past 30 minutes the password alone is not checked: the code is asked for, beside its field.
+        var form = await client.Http.GetStringAsync("/account/unlock");
+        var noCode = await PostFormAsync(client, "/account/unlock", form, ("Input.Password", ApiTestHost.Password));
+        Assert.Equal(HttpStatusCode.OK, noCode.StatusCode);
+        form = await noCode.Content.ReadAsStringAsync();
+        Assert.Contains("Enter the code from your authenticator app, or a recovery code.", form);
+
+        var wrong = await PostFormAsync(client, "/account/unlock", form,
+            ("Input.Password", "not-the-password"), ("Input.Code", Totp.Code(officer.AuthenticatorKey!)));
+        form = await wrong.Content.ReadAsStringAsync();
+        Assert.Contains("That password or code was not accepted.", form);
+        Assert.NotNull((await RowAsync(client, sessionId)).LockedUtc);
+
+        // "Sign in as someone else": the session ends as a sign-out, and the sign-in page follows.
+        var signOut = await PostFormAsync(client, "/account/unlock?handler=SignOut", form);
+        Assert.Equal(HttpStatusCode.Redirect, signOut.StatusCode);
+        Assert.Contains("/account/login", signOut.Headers.Location!.OriginalString, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(SessionEndReasons.SignOut, (await RowAsync(client, sessionId)).EndReason);
+    }
+
+    [Fact]
     public async Task The_management_services_refuse_a_locked_circuit_with_a_denied_row()
     {
         var (client, sessionId, officer) = await SignedInAsync(RoleNames.Admin);
