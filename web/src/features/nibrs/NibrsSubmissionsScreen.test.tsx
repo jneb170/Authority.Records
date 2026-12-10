@@ -28,6 +28,7 @@ vi.mock('../../auth/session', () => ({
 let due: Omit<NibrsDueCounts, 'year' | 'month'>;
 let submissions: NibrsSubmissionSummary[] = [];
 let listFailure: unknown;
+let total: number | undefined;
 const prepare = vi.fn<(body: PrepareNibrsSubmissionBody) => Promise<{ id: string }>>();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -40,7 +41,12 @@ vi.mock('./api', async (original) => ({
     queryFn: () =>
       listFailure
         ? Promise.reject(listFailure)
-        : Promise.resolve({ items: submissions, pageNumber: page, pageSize: size, totalCount: submissions.length }),
+        : Promise.resolve({
+            items: submissions,
+            pageNumber: page,
+            pageSize: size,
+            totalCount: total ?? submissions.length,
+          }),
   }),
   prepareNibrsSubmission: (body: PrepareNibrsSubmissionBody) => prepare(body),
 }));
@@ -85,6 +91,7 @@ const months = () =>
 beforeEach(() => {
   permissions = ['nibrs.report', 'nibrs.submit'];
   listFailure = undefined;
+  total = undefined;
   prepare.mockReset();
   navigate.mockClear();
   // Fixed months: the server names the agency's current month, so the list never depends on today's date.
@@ -193,5 +200,23 @@ describe('the NIBRS submissions list', () => {
     listFailure = new ApiProblem(403, { status: 403, code: 'forbidden', title: 'Forbidden', detail: 'You may not.' });
     mount();
     expect(await screen.findByText('You may not.')).toBeInTheDocument();
+  });
+
+  it('never says a month has no submission when its submissions may be on a later page', async () => {
+    // A page of one: the October submission shown, September's and August's on later pages.
+    submissions = [summary()];
+    total = 3;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NibrsSubmissionsScreen page={1} size={1} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('list', { name: 'Months' });
+    const text = (month: string) =>
+      (screen.getByRole('heading', { name: month }).closest('li') as HTMLElement).textContent;
+    expect(text('November 2026')).toContain('No submission.');
+    expect(text('September 2026')).toContain('Its submissions, if any, are on a later page.');
+    expect(text('August 2026')).toContain('Its submissions, if any, are on a later page.');
   });
 });

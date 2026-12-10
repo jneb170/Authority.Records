@@ -131,6 +131,26 @@ export const outcomeLabels: Record<NibrsSubmissionOutcome, string> = {
 export const manualOutcomes = ['Accepted', 'AcceptedWithWarnings', 'Rejected', 'Resolved'] as const;
 export type ManualOutcome = (typeof manualOutcomes)[number];
 
+/**
+ * The outcomes the server takes by hand from an item's outcome now (NibrsSubmission.RecordOutcome and ResolveRejection):
+ * one awaiting the state takes any answer; an accepted one can still be rejected (an error the state passes on after
+ * accepting it, D15); a rejected one can only be marked resolved. Anything else is refused (outcome-recorded), so nothing
+ * is offered.
+ */
+export function manualOutcomesFrom(outcome: NibrsSubmissionOutcome): ManualOutcome[] {
+  switch (outcome) {
+    case 'Pending':
+      return ['Accepted', 'AcceptedWithWarnings', 'Rejected'];
+    case 'Accepted':
+    case 'AcceptedWithWarnings':
+      return ['Rejected'];
+    case 'Rejected':
+      return ['Resolved'];
+    default:
+      return [];
+  }
+}
+
 /** The state's errors that say it already holds a report under this number (RecordNibrsStateCopyCommand). */
 export const duplicateErrors = ['056', '759'] as const;
 

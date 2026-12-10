@@ -273,3 +273,11 @@
   margin: var(--space-4) 0 var(--space-2);
   font-size: var(--font-size-300);
 }
+
+/* A long file name or number wraps rather than scroll the page sideways at phone width. */
+.responseLine .mono,
+.itemBody .mono,
+.results .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

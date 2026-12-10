@@ -54,6 +54,7 @@ import {
   duplicateErrors,
   itemHref,
   itemName,
+  manualOutcomesFrom,
   monthName,
   outcomeLabels,
   submissionActionLabels,
@@ -208,9 +209,10 @@ function SubmissionPage({
       )}
       <StatusNote submission={s} when={when} canSubmit={canSubmit} />
 
-      {canSubmit && (status === 'Prepared' || status === 'Failed' || sent) && (
+      {canSubmit && (status === 'Prepared' || status === 'Failed' || status === 'Withdrawn' || sent) && (
         <div className={styles.actions} role="group" aria-label="Submission actions">
-          {status === 'Prepared' && s.hasFile && (
+          {/* The file stays downloadable once sent or withdrawn (NibrsSubmission.RecordFileDownloaded): an upload to redo. */}
+          {s.hasFile && (status === 'Prepared' || status === 'Withdrawn' || sent) && (
             <DownloadFileButton
               label="Download file"
               busyLabel="Downloading the file…"
@@ -249,12 +251,15 @@ function SubmissionPage({
               Accept the rest
             </Button>
           )}
-          {status === 'Sent' && active.length === 0 && (
-            <Button variant="danger" onPress={() => setDialog({ kind: 'withdraw' })}>
-              <Undo2 aria-hidden="true" />
-              Withdraw
-            </Button>
-          )}
+          {/* Withdrawn only while no response is loaded and no outcome reached a report: an acceptance by hand does. */}
+          {status === 'Sent' &&
+            active.length === 0 &&
+            summary.acceptedCount + summary.acceptedWithWarningsCount === 0 && (
+              <Button variant="danger" onPress={() => setDialog({ kind: 'withdraw' })}>
+                <Undo2 aria-hidden="true" />
+                Withdraw
+              </Button>
+            )}
           {(status === 'Prepared' || status === 'Failed') && (
             <Button variant="danger" onPress={() => setDialog({ kind: 'discard' })}>
               <Ban aria-hidden="true" />
@@ -378,7 +383,7 @@ function SubmissionPage({
           }
         >
           Only for a file the state never received or processed. Its reports are due again and go into the month's next
-          preparation; an outcome recorded by hand goes with it.
+          preparation; a rejection recorded by hand goes with it.
         </ConfirmDialog>
       )}
       {dialog?.kind === 'remove' && (
@@ -741,10 +746,11 @@ function Items({
                 <ItemCard
                   item={item}
                   showOutcome={sent && !item.held}
-                  canRecordOutcome={canAct && !item.held && (item.outcome === 'Pending' || item.outcome === 'Rejected')}
+                  canRecordOutcome={canAct && !item.held && manualOutcomesFrom(item.outcome).length > 0}
                   canStateCopy={
                     canAct &&
-                    item.outcome === 'Rejected' &&
+                    // A rejection the clerk marked resolved still names the copy (RecordNibrsStateCopyHandler).
+                    (item.outcome === 'Rejected' || item.outcome === 'Resolved') &&
                     item.action === 'Report' &&
                     !item.rejectedAfterAcceptance &&
                     item.results.some(

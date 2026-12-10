@@ -31,7 +31,7 @@ import {
   type NibrsReportSourceRequest,
   type NibrsResponseLoaded,
 } from './api';
-import { itemName, manualOutcomes, monthName, outcomeLabels, type ManualOutcome } from './labels';
+import { itemName, manualOutcomesFrom, monthName, outcomeLabels, type ManualOutcome } from './labels';
 import type { NibrsSubmissionItem } from './api';
 import styles from './nibrs.module.css';
 
@@ -720,11 +720,11 @@ export function OutcomeDialog({
           label="Outcome"
           isRequired
           placeholder="Choose the outcome"
-          options={manualOutcomes.map((o) => ({ id: o, label: outcomeLabels[o] }))}
+          options={manualOutcomesFrom(item.outcome).map((o) => ({ id: o, label: outcomeLabels[o] }))}
           selectedKey={outcome || undefined}
           onSelectionChange={outcomeField.onChange}
           error={form.formState.errors.outcome?.message}
-          description="Resolved marks an error the state passed on after accepting the report as dealt with."
+          description="Rejected, on a report the state accepted, records an error it passed on afterwards; Resolved marks a rejection as dealt with, with nothing to send again."
         />
         {outcome === 'Rejected' && (
           <FormTextField

@@ -42,6 +42,8 @@ const outcome = vi.fn<(id: string, itemId: string, body: unknown) => Promise<voi
 const accept = vi.fn<(id: string, on: string, nothingElse: boolean) => Promise<unknown>>();
 const stateCopy = vi.fn<(id: string, itemId: string, on: string) => Promise<void>>();
 const withdraw = vi.fn<(id: string) => Promise<void>>();
+const sentCall = vi.fn<(id: string, on: string, reference: string | null) => Promise<void>>();
+const load = vi.fn<(id: string, file: Blob, query: Record<string, unknown>) => Promise<unknown>>();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nibrsSubmissionQuery: (sid: string) => ({
@@ -103,6 +105,8 @@ vi.mock('./api', async (original) => ({
   acceptRemainingNibrsItems: (sid: string, on: string, nothingElse: boolean) => accept(sid, on, nothingElse),
   recordNibrsStateCopy: (sid: string, itemId: string, on: string) => stateCopy(sid, itemId, on),
   withdrawNibrsSubmission: (sid: string) => withdraw(sid),
+  recordNibrsSubmissionSent: (sid: string, on: string, reference: string | null) => sentCall(sid, on, reference),
+  loadNibrsResponse: (sid: string, file: Blob, query: Record<string, unknown>) => load(sid, file, query),
 }));
 
 const { NibrsSubmissionScreen } = await import('./NibrsSubmissionScreen');
@@ -217,7 +221,7 @@ beforeEach(() => {
   items = [item()];
   askedItems.length = 0;
   navigate.mockClear();
-  for (const f of [discard, outcome, accept, stateCopy, withdraw]) f.mockReset();
+  for (const f of [discard, outcome, accept, stateCopy, withdraw, sentCall, load]) f.mockReset();
 });
 
 describe('a NIBRS submission’s page', () => {
@@ -296,13 +300,13 @@ describe('a NIBRS submission’s page', () => {
     submission = make('Sent');
     const { unmount } = mount();
     await screen.findByText(/Load the response files the state returns/);
-    expect(actionNames()).toEqual(['Load response', 'Withdraw']);
+    expect(actionNames()).toEqual(['Download file', 'Load response', 'Withdraw']);
     unmount();
 
     submission = make('Sent', { responses: [response()], responseCount: 1 });
     mount();
     expect(await screen.findByText('eds-1.txt')).toBeInTheDocument();
-    expect(actionNames()).toEqual(['Load response', 'Accept the rest']);
+    expect(actionNames()).toEqual(['Download file', 'Load response', 'Accept the rest']);
     expect(screen.getByRole('button', { name: 'Download eds-1.txt' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove eds-1.txt' })).toBeInTheDocument();
     // The line matched to no report, as the state wrote it.
@@ -466,11 +470,11 @@ describe('a NIBRS submission’s page', () => {
     await waitFor(() => expect(stateCopy).toHaveBeenCalledWith(id, 'item-1', expect.any(String)));
   });
 
-  it('withdrawn, says so and offers nothing', async () => {
+  it('withdrawn, says so and offers only the file again', async () => {
     submission = make('Withdrawn');
     mount();
     expect(await screen.findByText(/Withdrawn .*: its reports were due again\./)).toBeInTheDocument();
-    expect(actionNames()).toEqual([]);
+    expect(actionNames()).toEqual(['Download file']);
   });
 
   it('closed, says every report has an outcome and still takes a response', async () => {
@@ -478,9 +482,10 @@ describe('a NIBRS submission’s page', () => {
     items = [item({ outcome: 'Accepted' })];
     mount();
     expect(await screen.findByText(/every report in it has an outcome/)).toBeInTheDocument();
-    expect(actionNames()).toEqual(['Load response']);
+    expect(actionNames()).toEqual(['Download file', 'Load response']);
     expect(await screen.findByText('Accepted', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Record outcome/ })).not.toBeInTheDocument();
+    // An accepted report may still be rejected by hand: an error the state passed on after accepting it (D15).
+    expect(screen.getByRole('button', { name: 'Record outcome of Incident #10007' })).toBeInTheDocument();
   });
 
   it('lists the held reports with why, linking to the record’s NIBRS section', async () => {
@@ -529,5 +534,144 @@ describe('a NIBRS submission’s page', () => {
     await user.click(screen.getByRole('button', { name: 'Prepare again with these (1)' }));
     expect(await screen.findByRole('dialog', { name: 'Prepare October 2026 again' })).toBeInTheDocument();
     expect(screen.getByText(/Adds the report you chose/)).toBeInTheDocument();
+  });
+
+  it('offers no Withdraw once an acceptance by hand reached a report', async () => {
+    submission = make('Sent');
+    submission.summary.acceptedCount = 1;
+    mount();
+    await screen.findByText(/Load the response files the state returns/);
+    expect(actionNames()).toEqual(['Download file', 'Load response']);
+  });
+
+  it('offers by hand only the outcomes the server takes from the item’s outcome now', async () => {
+    submission = make('Closed');
+    items = [
+      item({ outcome: 'Accepted' }),
+      item({ itemId: 'item-2', sourceRecordNumber: 10008, outcome: 'Rejected' }),
+      item({ itemId: 'item-3', sourceRecordNumber: 10009, outcome: 'Resolved' }),
+    ];
+    const user = userEvent.setup();
+    mount();
+    // A resolved rejection has no outcome left to record.
+    await screen.findByRole('button', { name: 'Record outcome of Incident #10007' });
+    expect(screen.queryByRole('button', { name: 'Record outcome of Incident #10009' })).not.toBeInTheDocument();
+    const options = async (name: string) => {
+      await user.click(screen.getByRole('button', { name: `Record outcome of ${name}` }));
+      const dialog = await screen.findByRole('dialog', { name: `Record the outcome of ${name}` });
+      await user.click(within(dialog).getByRole('button', { name: /Outcome/ }));
+      const shown = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      await user.keyboard('{Escape}');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      return shown;
+    };
+    expect(await options('Incident #10007')).toEqual(['Rejected']);
+    expect(await options('Incident #10008')).toEqual(['Resolved']);
+  });
+
+  it('offers "The state holds a copy" on a duplicate rejection the clerk marked resolved', async () => {
+    submission = make('Closed');
+    items = [
+      item({
+        outcome: 'Resolved',
+        results: [
+          {
+            kind: 'Error',
+            number: '759',
+            segmentLevel: '6',
+            dataElement: null,
+            message: null,
+            valueInError: null,
+            recordedByHand: true,
+            responseLine: null,
+            submissionRecordNumber: null,
+          },
+        ],
+      }),
+    ];
+    mount();
+    expect(
+      await screen.findByRole('button', { name: 'The state holds a copy of Incident #10007' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('(recorded by hand)', { exact: false })).toBeInTheDocument();
+  });
+
+  it('records the file as sent on the day and with the reference given', async () => {
+    submission = make('Prepared');
+    sentCall.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Record as sent' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record as sent' });
+    await user.type(within(dialog).getByRole('textbox', { name: "State's reference" }), 'DPS-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Record as sent' }));
+    await waitFor(() =>
+      expect(sentCall).toHaveBeenCalledWith(id, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), 'DPS-1'),
+    );
+    expect(await screen.findByText(/Recorded as sent\./)).toBeInTheDocument();
+  });
+
+  it('loads a response as it is, and sends it again confirmed when it also fits another submission', async () => {
+    submission = make('Sent');
+    load
+      .mockRejectedValueOnce(
+        new ApiProblem(422, {
+          status: 422,
+          code: 'nibrs.submission.response-ambiguous',
+          title: 'Refused',
+          detail: 'This response also fits another submission of the month.',
+        }),
+      )
+      .mockResolvedValueOnce({
+        responseId: 'r',
+        submissionId: id,
+        sequence: 1,
+        kind: 'ErrorDataSet',
+        hasEndingRecord: true,
+        endingRecordLoaded: true,
+        lineCount: 2,
+        matchedCount: 1,
+        unmatchedCount: 0,
+        rejectedCount: 1,
+        warnedCount: 0,
+        rejectedAfterAcceptanceCount: 0,
+        leftForClerkCount: 0,
+        deletionsRecorded: 0,
+        replacementsRecorded: 0,
+        submissionStatus: 'Sent',
+        unmatched: [],
+        whyOther: null,
+      });
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Load response' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Load a response' });
+    expect((await axe(dialog)).violations).toEqual([]);
+    // Nothing is sent without a file.
+    await user.click(within(dialog).getByRole('button', { name: 'Load response' }));
+    expect(load).not.toHaveBeenCalled();
+    expect(within(dialog).getAllByText('Choose the response file.').length).toBeGreaterThan(0);
+    const file = new File(['EDS LINE\r\n'], 'eds-1.txt', { type: 'text/plain' });
+    await user.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, file);
+    expect(within(dialog).getByText('Chosen: eds-1.txt')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Load response' }));
+    expect(
+      await within(dialog).findByText('This response also fits another submission of the month.'),
+    ).toBeInTheDocument();
+    expect(load).toHaveBeenLastCalledWith(
+      id,
+      file,
+      expect.objectContaining({ fileName: 'eds-1.txt', thisSubmissionConfirmed: false }),
+    );
+    await user.click(within(dialog).getByRole('checkbox', { name: "This response is this submission's" }));
+    await user.click(within(dialog).getByRole('button', { name: 'Load response' }));
+    await waitFor(() =>
+      expect(load).toHaveBeenLastCalledWith(id, file, expect.objectContaining({ thisSubmissionConfirmed: true })),
+    );
+    expect(
+      await screen.findByText(
+        'Loaded eds-1.txt: an Error Data Set of 2 lines with its ending record; 1 matched, 1 rejected, 0 with warnings, 0 not matched.',
+      ),
+    ).toBeInTheDocument();
   });
 });
