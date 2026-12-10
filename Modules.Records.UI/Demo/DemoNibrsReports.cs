@@ -12,8 +12,9 @@ namespace Modules.Records.UI.Demo;
 
 /// <summary>
 /// NIBRS report states on seeded incidents (roadmap 1.2 PR 9), so the NIBRS work queue has work in it and the incident
-/// pages' Report status panels show each status. Until 1.15 sends files, a records clerk records by hand that the state
-/// accepted a report; this records what such a clerk would have, dated from the seeding day:
+/// pages' Report status panels show each status. It records what a records clerk would have recorded by hand (1.2's manual
+/// acceptance, for reports keyed into the state's portal; a report a 1.15 submission sends is accepted from the state's
+/// answer instead), dated from the seeding day:
 /// <list type="bullet">
 /// <item>the Haggard Park narcotics report, accepted as it stands (Accepted, so not in the queue);</item>
 /// <item>the Walgreens burglary, accepted before its method of entry was corrected to forced (the Offense segment

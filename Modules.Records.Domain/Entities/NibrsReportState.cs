@@ -97,7 +97,10 @@ public sealed class NibrsReportState : AggregateRoot, IMultiTenant, IAgencyOwned
     /// change made since (while the clerk was keying the report into the state's portal) is refused as a conflict
     /// (<see cref="RecordVersionConflictException"/>) rather than recorded as accepted. Allowed whatever the check
     /// finds: the state's own edits decide acceptance. Allowed from every status: a Deleted report that is reportable
-    /// again is accepted as if it never was. A response file's acceptance is <see cref="RecordSentAcceptance"/> (roadmap 1.15).
+    /// again is accepted as if it never was. This is the clerk's acceptance of a report keyed into the state's portal, or of a
+    /// correction; a report a submission sent is accepted as the file held it, from the state's answer on the submission's
+    /// item (<see cref="RecordSentAcceptance"/>, roadmap 1.15, D14), and while it waits for that answer the handler refuses
+    /// this (D16).
     /// </summary>
     /// <param name="acceptedOn">The date the state accepted it, not after <paramref name="agencyToday"/>.</param>
     /// <param name="reference">The state's confirmation number, optional, up to <see cref="ReferenceMaxLength"/>.</param>

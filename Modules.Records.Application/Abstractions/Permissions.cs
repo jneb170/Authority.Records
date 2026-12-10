@@ -196,8 +196,9 @@ public static class Permissions
 
     // NIBRS reporting (roadmap 1.2)
     /// <summary>
-    /// Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue of reports to resubmit or
-    /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
+    /// Record that the state accepted or deleted a NIBRS report keyed into its portal, and see the NIBRS work queue of reports
+    /// to resubmit or delete and the agency's submissions; sending files is <see cref="NibrsSubmit"/>'s (1.15). Every record
+    /// it touches also needs that record's read permission.
     /// </summary>
     public const string NibrsReport = "nibrs.report";
 
