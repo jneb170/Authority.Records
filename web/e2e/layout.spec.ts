@@ -28,6 +28,20 @@ test('the navigation opens from the Menu button on a phone', async ({ page, isMo
   await expect(nav).toBeHidden();
 });
 
+test('one agency: the header names it, with no agency selector (classic B0, D16)', async ({ page }) => {
+  await signInAsVisitor(page);
+  const header = page.getByRole('banner');
+  // The demo visitor works in one agency: its name, and nothing to choose.
+  await expect(header.getByText('Agency', { exact: true })).toBeVisible();
+  await expect(header.getByRole('button', { name: /Agency/ })).toHaveCount(0);
+  const me = (await (await page.request.get('/api/v1/auth/me')).json()) as {
+    agencyName: string | null;
+    agencies: unknown[];
+  };
+  expect(me.agencies).toHaveLength(1);
+  await expect(header.getByText(me.agencyName ?? '', { exact: true })).toBeVisible();
+});
+
 test('the app page is never cached and carries the security headers', async ({ request }) => {
   const response = await request.get('/app/incidents');
   expect(response.headers()['cache-control']).toContain('no-store');

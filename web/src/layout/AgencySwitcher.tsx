@@ -63,6 +63,9 @@ function AgencySelect({ user }: { user: CurrentUser }) {
   return (
     <div className={`${frameStyles.agency} ${styles.switcher}`}>
       <SelectField
+        // React Aria links a description to the control only if it is there when the field mounts: a new field for each
+        // reason, so the reason is announced with the select.
+        key={reason ?? 'enabled'}
         label="Agency"
         className={styles.select}
         options={user.agencies.map((a) => ({ id: a.id, label: a.name }))}

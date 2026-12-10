@@ -4,9 +4,10 @@
 // navigation prompt and the browser's own on closing the tab); a few only report it (`useReportUnsaved`), which adds
 // no prompt they did not have.
 import { useBlocker } from '@tanstack/react-router';
-import { useEffect, useId } from 'react';
+import { useEffect, useState } from 'react';
 
-const dirtyForms = new Set<string>();
+// One entry per form holding unsaved input: an object of its own, so no two forms can share one.
+const dirtyForms = new Set<object>();
 const listeners = new Set<() => void>();
 let leavingOnPurpose = false;
 
@@ -39,16 +40,16 @@ export const unsavedChanges = {
 
 /** Reports a form's unsaved input while `unsaved` is true, with no prompt on leaving. */
 export function useReportUnsaved(unsaved: boolean) {
-  const id = useId();
+  const [form] = useState(() => ({}));
   useEffect(() => {
     if (!unsaved) return;
-    dirtyForms.add(id);
+    dirtyForms.add(form);
     notify();
     return () => {
-      dirtyForms.delete(id);
+      dirtyForms.delete(form);
       notify();
     };
-  }, [id, unsaved]);
+  }, [form, unsaved]);
 }
 
 export interface UnsavedGuardOptions {
