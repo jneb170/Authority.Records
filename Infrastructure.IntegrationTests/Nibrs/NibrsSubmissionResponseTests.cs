@@ -284,6 +284,27 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task An_error_naming_neither_line_nor_report_leaves_every_replacement_in_the_file_for_the_clerk()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var replaced = await RobberyAsync(At(Day(3)), "26-U0001");
+        await AcceptIncidentAsync(replaced);
+        var acceptedBefore = (await StoredAsync(NibrsReportSourceKind.Incident, replaced))!.AcceptedFingerprint;
+        await SetVictimAgeAsync(replaced, "41");
+        var submission = await PrepareAsync();
+        var item = ItemOf(submission, replaced);
+        ActInRole(RoleNames.Records);
+        await SendAsync(submission);
+
+        // An error on the report half alone would record the state's deletion, but the other line may be about its D.
+        var loaded = await LoadResponseAsync(submission, File(Error("404", item.ReportNumber, item.FirstLine!.Value + 2), Error("999", null, line: null)));
+        Assert.Equal((1, 0, 0, 1), (loaded.LeftForClerkCount, loaded.RejectedCount, loaded.DeletionsRecorded, loaded.UnmatchedCount));
+        var state = (await StoredAsync(NibrsReportSourceKind.Incident, replaced))!;
+        Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, acceptedBefore), (state.Status, state.AcceptedFingerprint));
+        Assert.Equal(NibrsSubmissionOutcome.Pending, ItemOf(await LoadAsync(submission.Id), replaced).Outcome);
+    }
+
+    [Fact]
     public async Task A_withdrawn_file_may_have_reached_the_state_so_a_response_fitting_it_too_needs_the_clerks_word()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
@@ -615,16 +636,18 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
         var exports = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
             .Where(a => a.Category == nameof(AuditKind.Export) && a.RequestName == nameof(GetNibrsSubmissionResponseQuery)
                         && a.EventType != IRestrictedRecordAccessLog.Opened)
-            .OrderBy(a => a.OccurredOnUtc)
             .ToListAsync();
         Assert.Equal(2, exports.Count);
-        var matched = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == exports[0].Id).ToListAsync();
+        // Told apart by what each named, not by when it was written.
+        var ids = exports.Select(e => e.Id).ToList();
+        var subjects = (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => ids.Contains(x.AuditEntryId)).ToListAsync())
+            .GroupBy(x => x.AuditEntryId).ToList();
+        var matched = Assert.Single(subjects, g => !g.Any(x => x.RecordId == untouched)).ToList();
         Assert.Contains(matched, x => x.RecordType == AuditSubjects.NibrsSubmission && x.RecordId == submission.Id);
         Assert.Contains(matched, x => x.RecordType == AuditSubjects.Incident && x.RecordId == robbery);
         Assert.Contains(matched, x => x.RecordType == AuditSubjects.Arrest && x.RecordId == arrest);
         Assert.Equal(3, matched.Count);
-        var all = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == exports[1].Id).Select(x => x.RecordId).ToListAsync();
-        Assert.Contains(untouched, all);
+        var all = Assert.Single(subjects, g => g.Any(x => x.RecordId == untouched)).Select(x => x.RecordId).ToList();
         Assert.Equal(4, all.Count);
         // The file's text never reaches the trail.
         Assert.All(exports, x => Assert.DoesNotContain("NOTHERE", x.Payload));

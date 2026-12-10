@@ -27,7 +27,7 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// number that is given names a line of this submission's file carrying the very incident or transaction number the record
 /// names. Otherwise the whole file is refused (<c>nibrs.submission.response-mismatch</c>) and nothing is recorded: a line
 /// matched to the wrong report would record an outcome, an acceptance or a deletion, the state never made. A response that
-/// passes the same checks against another sent submission of the same month, a withdrawn one included (the state may have
+/// passes the same checks against another sent or closed submission of the same month, a withdrawn one included (the state may have
 /// received it after all; a correction run whose reports sit at the same lines; an EDS holding only its ending record fits
 /// any), could be either's: it is refused
 /// (<c>nibrs.submission.response-ambiguous</c>) unless the clerk confirms it answers this one
@@ -40,7 +40,8 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// state stays accepted). A replacement's halves are judged by line: an error on its report and none on its D records the
 /// state's deletion; an error on its D and none on the report records that the state holds what was sent (D14); errors on both
 /// leave the report state as it is; an error with no record number on a replacement leaves it pending for the clerk's outcome,
-/// since it cannot say which half failed. A warning (a WDS) only marks its item; the clerk's
+/// since it cannot say which half failed, and so does any error on a replacement when the same file holds an error naming
+/// neither a line nor a report. A warning (a WDS) only marks its item; the clerk's
 /// <see cref="AcceptRemainingNibrsItemsCommand"/> then accepts it with warnings.</item>
 /// </list>
 /// A file already loaded against any of the agency's submissions (its SHA-256, a removed one aside) is refused
@@ -284,9 +285,11 @@ public sealed class LoadNibrsSubmissionResponseHandler(IApplicationDbContext db,
         var firstRows = new List<Guid>();
         if (read.Kind == NibrsSubmissionResponseKind.ErrorDataSet)
         {
+            // An error naming neither a line nor a report may be about either half of any replacement: none is judged by line.
+            var unattributed = matches.Any(m => m.Item is null && m.Record.SubmissionRecordNumber is null && m.Record.IncidentNumber is null);
             foreach (var errors in matches.Where(m => m.Item is not null).GroupBy(m => m.Item!.Id))
             {
-                var write = await RejectAsync(submission, response, errors.ToList(), receivedOn, today, userId, now, counts, cancellationToken);
+                var write = await RejectAsync(submission, response, errors.ToList(), unattributed, receivedOn, today, userId, now, counts, cancellationToken);
                 if (write.FirstRow)
                     firstRows.Add(errors.Key);
             }
@@ -314,13 +317,13 @@ public sealed class LoadNibrsSubmissionResponseHandler(IApplicationDbContext db,
     /// item's rejection: an item already rejected (by hand or an earlier response) or resolved keeps its state as it is.
     /// </summary>
     private async Task<NibrsReportStateWrite> RejectAsync(
-        NibrsSubmission submission, NibrsSubmissionResponse response, IReadOnlyList<NibrsResponseMatch> errors, DateOnly receivedOn,
-        DateOnly today, Guid userId, DateTime now, OutcomeCounts counts, CancellationToken cancellationToken)
+        NibrsSubmission submission, NibrsSubmissionResponse response, IReadOnlyList<NibrsResponseMatch> errors, bool unattributed,
+        DateOnly receivedOn, DateOnly today, Guid userId, DateTime now, OutcomeCounts counts, CancellationToken cancellationToken)
     {
         var item = errors[0].Item!;
         var before = item.Outcome;
         var replacementPending = item.Action == NibrsSubmissionAction.Replace && before == NibrsSubmissionOutcome.Pending;
-        if (replacementPending && errors.Any(e => e.Half == NibrsLineHalf.Unknown))
+        if (replacementPending && (unattributed || errors.Any(e => e.Half == NibrsLineHalf.Unknown)))
         {
             counts.LeftForClerk++;
             return NibrsReportStateWrite.Unchanged;
