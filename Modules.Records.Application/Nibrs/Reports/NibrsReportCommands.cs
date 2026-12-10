@@ -239,8 +239,9 @@ internal static class NibrsReportCommandSupport
     /// record what the state did not do, or make the response's deletion fail (<c>nibrs.report.already-deleted</c>). Also
     /// while the agency has a submission being prepared, whose items are not saved until it is built: an acceptance or
     /// deletion recorded meanwhile would not be in what the preparation read, so the file would send a first report the state
-    /// then holds (056) or a delete of a report it deleted. Asked after the caller's reads are checked, so it tells nothing of
-    /// a record they may not read.
+    /// then holds (056) or a delete of a report it deleted. A submission left preparing by a stopped host is built again from
+    /// nothing when <c>NibrsSubmissionWorker</c> next runs (D18), or marked failed, which lifts this. Asked after the caller's
+    /// reads are checked, so it tells nothing of a record they may not read.
     /// </summary>
     public static async Task EnsureNotPendingAtStateAsync(
         IApplicationDbContext db, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, CancellationToken cancellationToken)

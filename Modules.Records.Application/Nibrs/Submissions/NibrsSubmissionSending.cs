@@ -78,8 +78,9 @@ public sealed record WithdrawNibrsSubmissionCommand(Guid SubmissionId) : IReques
 /// D14: a first report or replacement as the file held it, then the record's current report applied; a delete as deleted),
 /// rejected with the state's error numbers (the report state is left as it is; a rejection of a report already accepted is
 /// D15's, and the report state stays accepted), or <see cref="NibrsSubmissionOutcome.Resolved"/> for a rejection that needed
-/// no change (D15). The same outcome again changes nothing. <c>nibrs.submit</c>, agency-wide only. A refusal names the
-/// submission; a success's rows name the item's source record.
+/// no change (D15). The same outcome again changes nothing, though a rejection recorded again keeps the error numbers not yet
+/// kept (at most 20 a report, <c>nibrs.submission.too-many-errors</c> beyond). <c>nibrs.submit</c>, agency-wide only. A refusal
+/// names the submission; a success's rows name the item's source record.
 /// </summary>
 /// <param name="Errors">The state's error numbers for a rejection (at least one; 056 or 759 lets the clerk then record the state's copy).</param>
 /// <param name="AnsweredOn">The date the state answered, the agency's, not after today nor before the file was sent; today if not given.</param>
@@ -98,8 +99,9 @@ public sealed record RecordNibrsSubmissionOutcomeCommand(
 /// that arrived after all, the previous RMS, a portal entry. The report state keeps the keys sent and no projection
 /// (<see cref="NibrsReportState.RecordStateCopy"/>), so the report is changed since acceptance ("The state holds a copy this
 /// agency did not record: replace it") and the next submission sends a D and the whole report (D4). Only for a rejected first
-/// report whose errors include 056 or 759 (<c>nibrs.submission.not-duplicate</c> otherwise). <c>nibrs.submit</c>, agency-wide
-/// only.
+/// report whose errors include 056 or 759 (<c>nibrs.submission.not-duplicate</c> otherwise), not one rejected after the state
+/// accepted it (D15: the copy it holds is the one recorded, <c>nibrs.report.copy-on-file</c>); a rejection the clerk marked
+/// resolved still counts. Recorded again, it changes nothing (D16). <c>nibrs.submit</c>, agency-wide only.
 /// </summary>
 /// <param name="ReceivedOn">The date the state's answer was received, the agency's, not after today nor before the file was sent; today if not given.</param>
 [ScopeCheckedInHandler(NibrsSubmissionCommandSupport.AgencyWide)]
@@ -292,7 +294,9 @@ public sealed class RecordNibrsSubmissionOutcomeHandler(IApplicationDbContext db
         var write = NibrsReportStateWrite.Unchanged;
         if (request.Outcome == NibrsSubmissionOutcome.Resolved)
         {
-            submission.ResolveRejection(request.ItemId, now);
+            // Resolved again changes nothing, as any outcome recorded again does.
+            if (submission.Items.FirstOrDefault(i => i.Id == request.ItemId)?.Outcome != NibrsSubmissionOutcome.Resolved)
+                submission.ResolveRejection(request.ItemId, now);
         }
         else
         {
@@ -309,8 +313,13 @@ public sealed class RecordNibrsSubmissionOutcomeHandler(IApplicationDbContext db
                 .Where(r => r.SubmissionId == submission.Id && r.ItemId == item.Id && r.Kind == NibrsSubmissionResultKind.Error)
                 .Select(r => r.Number)
                 .ToListAsync(cancellationToken);
-            var room = Math.Max(0, RecordNibrsSubmissionOutcomeValidator.MaxErrors - kept.Count);
-            foreach (var number in request.Errors!.Select(e => e.Trim().ToUpperInvariant()).Distinct().Except(kept, StringComparer.Ordinal).Take(room))
+            var added = request.Errors!.Select(e => e.Trim().ToUpperInvariant()).Distinct().Except(kept, StringComparer.Ordinal).ToList();
+            if (kept.Count + added.Count > RecordNibrsSubmissionOutcomeValidator.MaxErrors)
+            {
+                throw new DomainException("nibrs.submission.too-many-errors",
+                    $"At most {RecordNibrsSubmissionOutcomeValidator.MaxErrors} error numbers are kept for one report, and {kept.Count} are kept already.");
+            }
+            foreach (var number in added)
             {
                 db.NibrsSubmissionResults.Add(NibrsSubmissionResult.Returned(
                     submission, response: null, item, NibrsSubmissionResultKind.Error, number, segmentLevel: null, dataElement: null,

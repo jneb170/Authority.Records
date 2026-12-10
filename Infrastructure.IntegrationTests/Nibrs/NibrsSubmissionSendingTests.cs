@@ -230,16 +230,23 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         var accepted = (await StoredAsync(NibrsReportSourceKind.Incident, changed))!;
         Assert.Equal((NibrsReportStatus.Accepted, ItemOf(submission, changed).Fingerprint), (accepted.Status, accepted.AcceptedFingerprint));
         Assert.Equal(NibrsSubmissionStatus.Closed, (await LoadAsync(submission.Id)).Status);
+        // Only a rejection is resolved.
+        Assert.Equal("nibrs.submission.not-rejected", await RefusedAsync(() => OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Resolved)));
 
         // D15: an FBI error after the state accepted it: the item is rejected, the report state stays accepted.
-        var afterAcceptance = await OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Rejected, ["640"]);
+        var afterAcceptance = await OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Rejected, ["640", "056"]);
         Assert.Equal((NibrsSubmissionOutcome.Rejected, true), (afterAcceptance.Outcome, afterAcceptance.RejectedAfterAcceptance));
         var kept = (await StoredAsync(NibrsReportSourceKind.Incident, changed))!;
         Assert.Equal((NibrsReportStatus.Accepted, accepted.AcceptedFingerprint, accepted.AcceptedAtUtc), (kept.Status, kept.AcceptedFingerprint, kept.AcceptedAtUtc));
 
-        // Needing no change, the clerk marks it resolved; only a rejection is resolved.
+        // Even with a 056, a replacement is no first report the state could hold apart: no copy to record.
+        Assert.Equal("nibrs.submission.not-duplicate", await RefusedAsync(() =>
+            Send(new RecordNibrsStateCopyCommand(submission.Id, ItemOf(submission, changed).Id))));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, changed))!.Status);
+
+        // Needing no change, the clerk marks it resolved; resolved again changes nothing.
         Assert.Equal(NibrsSubmissionOutcome.Resolved, (await OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Resolved)).Outcome);
-        Assert.Equal("nibrs.submission.not-rejected", await RefusedAsync(() => OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Resolved)));
+        Assert.Equal(NibrsSubmissionOutcome.Resolved, (await OutcomeAsync(submission, changed, NibrsSubmissionOutcome.Resolved)).Outcome);
         // A rejected report can't then be recorded accepted by hand.
         Assert.Equal("nibrs.submission.outcome-recorded", await RefusedAsync(() => OutcomeAsync(submission, fresh, NibrsSubmissionOutcome.Accepted)));
     }
@@ -355,5 +362,81 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         // Nothing at the state and nothing preparing: the manual acceptance is allowed.
         await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, robbery, fingerprint, today, null));
         Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, robbery))!.Status);
+    }
+
+    [Fact]
+    public async Task A_group_b_report_and_a_zero_report_take_their_outcome_by_hand_and_another_agency_reaches_none()
+    {
+        // A zero report for the month before, with nothing in it; and a Group B arrest in the month.
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var zeroMonth = Month.AddMonths(-1);
+        var zero = await PrepareAsync(zeroReport: true, month: zeroMonth);
+        var zeroItem = Assert.Single(zero.Items);
+        Assert.Equal(NibrsSubmissionAction.ZeroReport, zeroItem.Action);
+        var arrest = await DisorderlyConductArrestAsync(Day(14).ToDateTime(new TimeOnly(10, 0)), "AR-26-S701");
+        ActInRole(RoleNames.Records);
+        var today = await AgencyTodayAsync();
+        await Send(new RecordNibrsSubmissionSentCommand(zero.Id, today));
+
+        // The zero report accepted is kept on its item: no report state, and the submission closes.
+        var zeroOutcome = await Send(new RecordNibrsSubmissionOutcomeCommand(zero.Id, zeroItem.Id, NibrsSubmissionOutcome.Accepted));
+        Assert.Equal((NibrsSubmissionOutcome.Accepted, false, NibrsSubmissionStatus.Closed),
+            (zeroOutcome.Outcome, zeroOutcome.ReportStateUpdated, zeroOutcome.SubmissionStatus));
+
+        ActWith(null);
+        var submission = await PrepareAsync();
+        Assert.Equal(NibrsReportType.GroupBArrest, ItemOf(submission, arrest).ReportType);
+        ActInRole(RoleNames.Records);
+        await Send(new RecordNibrsSubmissionSentCommand(submission.Id, today));
+
+        // Another agency reaches none of it: sent, outcome, copy.
+        ActAs(UserB, AgencyB);
+        ActInRole(RoleNames.Records);
+        var itemId = ItemOf(submission, arrest).Id;
+        foreach (var act in new Func<Task>[]
+                 {
+                     () => Send(new RecordNibrsSubmissionSentCommand(submission.Id, today)),
+                     () => Send(new RecordNibrsSubmissionOutcomeCommand(submission.Id, itemId, NibrsSubmissionOutcome.Accepted)),
+                     () => Send(new RecordNibrsStateCopyCommand(submission.Id, itemId)),
+                 })
+        {
+            Assert.Equal(NibrsSubmissionCommandSupport.NotFound, (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message);
+        }
+        ActAs(UserA, AgencyA);
+        ActInRole(RoleNames.Records);
+        Assert.Null(await StoredAsync(NibrsReportSourceKind.Arrest, arrest));
+
+        // The Group B report accepted by hand: recorded as sent, built in system mode, so it is Accepted as it stands.
+        await Send(new RecordNibrsSubmissionOutcomeCommand(submission.Id, itemId, NibrsSubmissionOutcome.Accepted));
+        var stored = (await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!;
+        Assert.Equal((NibrsReportType.GroupBArrest, NibrsReportStatus.Accepted, ItemOf(submission, arrest).Fingerprint),
+            (stored.ReportType, stored.Status, stored.AcceptedFingerprint));
+
+        // D15 with a 759: the copy the state holds is the one this agency recorded accepted, so none is recorded over it.
+        await Send(new RecordNibrsSubmissionOutcomeCommand(submission.Id, itemId, NibrsSubmissionOutcome.Rejected, ["759"]));
+        Assert.Equal("nibrs.report.copy-on-file", await RefusedAsync(() => Send(new RecordNibrsStateCopyCommand(submission.Id, itemId))));
+        var kept = (await StoredAsync(NibrsReportSourceKind.Arrest, arrest))!;
+        Assert.Equal((NibrsReportStatus.Accepted, stored.AcceptedFingerprint), (kept.Status, kept.AcceptedFingerprint));
+    }
+
+    [Fact]
+    public async Task Error_numbers_past_twenty_for_one_report_are_refused_not_dropped()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var robbery = await RobberyAsync(At(Day(11)), "26-S0801");
+        var submission = await PrepareAsync();
+        ActInRole(RoleNames.Records);
+        await Send(new RecordNibrsSubmissionSentCommand(submission.Id, await AgencyTodayAsync()));
+
+        var first = Enumerable.Range(101, 15).Select(n => n.ToString()).ToList();
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, first);
+        var more = Enumerable.Range(201, 6).Select(n => n.ToString()).Append("056").ToList();
+        Assert.Equal("nibrs.submission.too-many-errors", await RefusedAsync(() =>
+            OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, more)));
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Rejected, ["056", "101"]);
+        await using var db = CreateDb();
+        var numbers = await db.NibrsSubmissionResults.AsNoTracking().Where(r => r.ItemId == ItemOf(submission, robbery).Id).Select(r => r.Number).ToListAsync();
+        Assert.Equal(16, numbers.Count);
+        Assert.Contains("056", numbers);
     }
 }

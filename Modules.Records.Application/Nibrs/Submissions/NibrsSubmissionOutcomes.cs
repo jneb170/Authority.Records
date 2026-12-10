@@ -107,6 +107,12 @@ public static class NibrsSubmissionOutcomes
         if (item.Action != NibrsSubmissionAction.Report
             || item.Outcome is not (NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved))
             throw new InvalidOperationException("Only a rejected first report can name a copy the state holds.");
+        // Rejected after the state accepted it (D15): the copy the state holds is the one this agency recorded accepted.
+        if (item.RejectedAfterAcceptance)
+        {
+            throw new DomainException("nibrs.report.copy-on-file",
+                "The state accepted this report, and this agency records its copy: replace or delete it in the next submission.");
+        }
         if (item.ReportStateUpdatedAtUtc is not null)
             return NibrsReportStateWrite.Unchanged;
 
