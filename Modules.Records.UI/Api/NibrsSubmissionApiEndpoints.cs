@@ -251,11 +251,12 @@ public static class NibrsSubmissionApiEndpoints
     private static async Task<NibrsSubmissionResponseLoadedDto> LoadResponseAsync(
         Guid id, [AsParameters] LoadNibrsResponseParameters parameters, HttpRequest request, ISender sender, CancellationToken ct)
     {
-        // No checks of its own before the request (routing has already refused a Content-Type the route does not accept):
-        // the permission comes first, so a refusal is audited, and the validator judges the file (empty, its size, its name)
-        // and the reader its content. Kestrel refuses a body over the route's RequestSizeLimit with a 413; reading at most one
-        // byte past the limit keeps the buffer bounded where that limit is not applied (the test server), and the validator
-        // refuses what was read.
+        // No checks of its own (routing has already refused a Content-Type the route does not accept): the body is read,
+        // then the request checks the permission first, so a refusal is audited as the request's, and its validator judges the
+        // file (empty, its size, its name) and the reader its content. Reading the body before that check costs at most the
+        // route's limit, as the print logo's upload does: Kestrel refuses a body over the route's RequestSizeLimit with a 413,
+        // and reading at most one byte past the limit keeps the buffer bounded where that limit is not applied (the test
+        // server), the validator refusing what was read.
         var content = await ReadBoundedAsync(request, LoadNibrsSubmissionResponseValidator.MaxBytes + 1, ct);
         return await sender.Send(new LoadNibrsSubmissionResponseCommand(
             id, parameters.FileName ?? string.Empty, content, parameters.ReceivedOn, parameters.ThisSubmissionConfirmed ?? false), ct);

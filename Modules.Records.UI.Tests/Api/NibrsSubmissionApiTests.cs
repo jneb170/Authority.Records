@@ -70,7 +70,7 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
     }
 
     /// <summary>A new agency of the host's jurisdiction (Texas, the default), with its ORI and first NIBRS month unless left out.</summary>
-    private async Task<Agency> AgencyAsync(bool ori = true, bool startMonth = true)
+    private async Task<Agency> AgencyAsync(bool ori = true, bool startMonth = true, bool holdErrors = false)
     {
         var agencyId = Guid.NewGuid();
         var writer = await host.CreateUserAsync(RoleNames.Supervisor, agencyId);
@@ -79,8 +79,8 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
             await host.SetAgencySettingAsync(agencyId, ConfigurationKeys.AgencyOri, Ori);
         if (startMonth)
             await host.SetAgencySettingAsync(agencyId, ConfigurationKeys.NibrsSubmissionStartMonth, NibrsSettings.StartMonth(Month));
-        // What the check finds does not hold a report, so the file carries every report these tests make.
-        await host.SetAgencySettingAsync(agencyId, ConfigurationKeys.NibrsHoldReportsWithErrors, NibrsSettings.No);
+        // Unless asked, what the check finds does not hold a report, so the file carries every report these tests make.
+        await host.SetAgencySettingAsync(agencyId, ConfigurationKeys.NibrsHoldReportsWithErrors, holdErrors ? NibrsSettings.Yes : NibrsSettings.No);
         return new Agency(agencyId, writer, await host.SignedInAsync(writer), clerk, await host.SignedInAsync(clerk));
     }
 
@@ -388,9 +388,12 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         }
 
         // Outcomes by hand: a rejection with the state's duplicate error lets the clerk record the state's copy.
-        Assert.Equal(HttpStatusCode.NoContent,
-            (await agency.Clerk.PutAsync($"{Submissions}/{sent}/items/{item}/outcome", new { outcome = "Rejected", errors = new[] { "056" } })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{sent}/items/{item}/state-copy", new { })).StatusCode);
+        var today = await TodayAsync(agency);
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PutAsync($"{Submissions}/{sent}/items/{item}/outcome",
+            new { outcome = "Rejected", errors = new[] { "056" }, answeredOn = today })).StatusCode);
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await agency.Clerk.PostAsync($"{Submissions}/{sent}/items/{item}/state-copy", new { receivedOn = "2999-01-01" }), HttpStatusCode.BadRequest)));
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{sent}/items/{item}/state-copy", new { receivedOn = today })).StatusCode);
         Assert.Equal("Rejected", Assert.Single(await ItemsAsync(agency.Clerk, sent)).GetProperty("outcome").GetString());
     }
 
@@ -404,6 +407,54 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{id}/withdrawal")).StatusCode);
         Assert.Equal("Withdrawn", await StatusAsync(agency.Clerk, id));
         Assert.Equal("Withdrawn", Assert.Single(await ItemsAsync(agency.Clerk, id)).GetProperty("outcome").GetString());
+    }
+
+    [Fact]
+    public async Task AResponseThatFitsAWithdrawnSubmissionToo_IsLoadedOnceTheClerkConfirmsWhich_OnTheDatesGiven()
+    {
+        using var agency = await AgencyAsync();
+        await RobberyAsync(agency, $"Ambiguous robbery {Guid.NewGuid():N}");
+        var withdrawn = await SentAsync(agency);
+        Assert.Equal(HttpStatusCode.NoContent, (await agency.Clerk.PostAsync($"{Submissions}/{withdrawn}/withdrawal")).StatusCode);
+        // Its report is due again, so the month is prepared and sent again.
+        var id = await SentAsync(agency);
+        var today = await TodayAsync(agency);
+
+        // The withdrawn file may have reached the state after all: an Error Data Set holding only its ending record fits both.
+        Assert.Equal("nibrs.submission.response-ambiguous", Problem.Code(await Problem.ReadAsync(
+            await UploadAsync(agency.Clerk, id, File(Ending())), (HttpStatusCode)422)));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await UploadAsync(agency.Clerk, id, File(Ending()), "?fileName=eds.txt&thisSubmissionConfirmed=true&receivedOn=2999-01-01"), HttpStatusCode.BadRequest)));
+        var loaded = await JsonAsync(await UploadAsync(agency.Clerk, id, File(Ending()), $"?fileName=eds.txt&thisSubmissionConfirmed=true&receivedOn={today}"));
+        Assert.True(loaded.GetProperty("endingRecordLoaded").GetBoolean());
+        Assert.Equal(0, (await JsonAsync(await agency.Clerk.GetAsync($"{Submissions}/{withdrawn}"))).GetProperty("responseCount").GetInt32());
+
+        var rest = await JsonAsync(await agency.Clerk.PostAsync($"{Submissions}/{id}/acceptance", new { acceptedOn = today, nothingElseReported = true }));
+        Assert.Equal((1, "Closed"), (rest.GetProperty("acceptedCount").GetInt32(), rest.GetProperty("submissionStatus").GetString()));
+        Assert.Equal("Accepted", Assert.Single(await ItemsAsync(agency.Clerk, id)).GetProperty("outcome").GetString());
+    }
+
+    [Fact]
+    public async Task AMonthWhoseEveryReportIsHeld_HasNoFileToDownloadOrSend_AndListsWhatHoldsIt()
+    {
+        using var agency = await AgencyAsync(holdErrors: true);
+        // A robbery with no victim or offender: the check's errors hold it.
+        var id = await CreateCompleteIncidentAsync(agency.Writer, $"Held robbery {Guid.NewGuid():N}");
+        await host.SendAsAsync(agency.WriterAccount, new SaveIncidentOffenseCommand(id, null, "120", Robbery));
+        await host.SetIncidentStatusAsync(id, RecordStatus.Open);
+        var submission = await PreparedAsync(agency);
+
+        var page = await JsonAsync(await agency.Clerk.GetAsync($"{Submissions}/{submission}"));
+        Assert.Equal((false, 1), (page.GetProperty("hasFile").GetBoolean(), page.GetProperty("summary").GetProperty("heldCount").GetInt32()));
+        var held = Assert.Single(await ItemsAsync(agency.Clerk, submission, "?filter=Held"));
+        Assert.Equal((id, true), (held.GetProperty("sourceId").GetGuid(), held.GetProperty("held").GetBoolean()));
+        Assert.NotEmpty(held.GetProperty("heldRules").EnumerateArray());
+        Assert.Empty(await ItemsAsync(agency.Clerk, submission, "?filter=Written"));
+
+        Assert.Equal("nibrs.submission.no-file", Problem.Code(await Problem.ReadAsync(
+            await agency.Clerk.GetAsync($"{Submissions}/{submission}/file"), (HttpStatusCode)422)));
+        Assert.Equal("nibrs.submission.nothing-to-send", Problem.Code(await Problem.ReadAsync(
+            await agency.Clerk.PostAsync($"{Submissions}/{submission}/sent", new { sentOn = await TodayAsync(agency) }), (HttpStatusCode)422)));
     }
 
     [Fact]

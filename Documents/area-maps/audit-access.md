@@ -82,7 +82,7 @@ Under `Shared.Infrastructure/`:
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |
 | `Identity/UserRecordAccess.cs` | Another user's `RecordAccess`, from their roles and units. |
 
-Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:157-173` (`AddPrincipalOnlyTenancy`); pages and circuits get `BlazorTenantProvider`, which follows the same session's agency through the classic header's `Modules.Records.UI/Services/ActiveAgencyContext.cs` (D19; `MainLayout.razor`'s `FollowSessionAgencyAsync` reloads a page whose session has moved). The request's agency is put on it by `Modules.Records.UI/Middleware/SessionStateMiddleware.cs` (`InvokeAsync`); the page's stated agency is checked by `Modules.Records.UI/Api/ApiActiveAgencyFilter.cs` (409 `agency-changed`).
+Tenant per request scope: `Modules.Records.UI/Api/RecordsApi.cs:158-174` (`AddPrincipalOnlyTenancy`); pages and circuits get `BlazorTenantProvider`, which follows the same session's agency through the classic header's `Modules.Records.UI/Services/ActiveAgencyContext.cs` (D19; `MainLayout.razor`'s `FollowSessionAgencyAsync` reloads a page whose session has moved). The request's agency is put on it by `Modules.Records.UI/Middleware/SessionStateMiddleware.cs` (`InvokeAsync`); the page's stated agency is checked by `Modules.Records.UI/Api/ApiActiveAgencyFilter.cs` (409 `agency-changed`).
 
 ## Entry points
 

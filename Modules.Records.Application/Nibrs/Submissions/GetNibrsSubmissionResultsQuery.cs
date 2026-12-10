@@ -110,15 +110,25 @@ public sealed class GetNibrsSubmissionResultsHandler(IApplicationDbContext db, I
         var drawnFrom = lines.Count == 0
             ? []
             : NibrsSubmissionSendingSupport.DrawnFrom(submission, i => unattributed || NibrsResponseMatching.CarriesAny(i, numbers));
-        if (drawnFrom.Count + 1 > AuditBehavior<object, object>.MaxListSubjects)
-        {
-            throw new DomainException("nibrs.submission.too-many-records", string.Create(CultureInfo.InvariantCulture,
-                $"These lines may be about {drawnFrom.Count:N0} records, more than the {AuditBehavior<object, object>.MaxListSubjects - 1:N0} one list's audit can name, so they are not listed: download the response, whose audit names them all."));
-        }
+        EnsureListNamesFit(drawnFrom.Count);
 
         return new NibrsSubmissionResultsDto(submission.Id, new PagedResult<NibrsUnmatchedLineDto>(lines, total, page, request.PageSize))
         {
             DrawnFrom = drawnFrom,
         };
+    }
+
+    /// <summary>
+    /// Refuses a page whose lines may be about more records than one list's audit row names (<c>AuditBehavior.MaxListSubjects</c>,
+    /// with the submission itself), rather than listing them with some unnamed, as the downloads refuse past their cap.
+    /// </summary>
+    /// <param name="records">The records the listed lines may be about, the submission aside.</param>
+    internal static void EnsureListNamesFit(int records, int max = AuditBehavior<object, object>.MaxListSubjects)
+    {
+        if (records + 1 > max)
+        {
+            throw new DomainException("nibrs.submission.too-many-records", string.Create(CultureInfo.InvariantCulture,
+                $"These lines may be about {records:N0} records, more than the {max - 1:N0} one list's audit can name, so they are not listed: download the response, whose audit names them all."));
+        }
     }
 }
