@@ -766,6 +766,26 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Builds every NIBRS submission waiting in Preparing as the submission worker's pass does (roadmap 1.15, D18): the host
+    /// runs no background service, so a month asked for stays Preparing until this runs. Returns how many it prepared or failed.
+    /// </summary>
+    public Task<int> PrepareNibrsSubmissionsAsync() =>
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Nibrs.NibrsSubmissionWorker>(Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
+    public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        return (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, agencyId, CancellationToken.None)).Today(DateTime.UtcNow);
+    }
+
+    /// <summary>
     /// Replays every domain event stored in the outbox through the app's outbox processor, as after a restart that
     /// finds them unprocessed: the projections run again over what they already applied.
     /// </summary>
