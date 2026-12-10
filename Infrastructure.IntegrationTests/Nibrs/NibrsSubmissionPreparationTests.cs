@@ -472,6 +472,37 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task The_due_counts_name_the_due_day_and_the_months_past_due_with_nothing_sent()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        await SetAsync(ConfigurationKeys.NibrsSubmissionDueDay, "1");
+        await RobberyAsync(At(Day(3)), "26-P0001");
+        var next = Month.AddMonths(1);
+
+        // Both months from the start month were due on the first of the month after them, weeks ago; the month before the
+        // start month and the agency's current month are not past due.
+        var counts = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.Equal(new DateOnly(next.Year, next.Month, 1), counts.DueOn);
+        Assert.Contains(StartMonth(Month), counts.PastDueMonths);
+        Assert.Contains(StartMonth(Month.AddMonths(-1)), counts.PastDueMonths);
+        Assert.DoesNotContain(StartMonth(Month.AddMonths(-2)), counts.PastDueMonths);
+        Assert.DoesNotContain(counts.CurrentMonth, counts.PastDueMonths);
+        Assert.Equal(counts.PastDueMonths.OrderDescending(StringComparer.Ordinal), counts.PastDueMonths);
+
+        // A prepared submission is not a sent one; once sent, its month is no longer past due, and the other month still is.
+        var submission = await PrepareAsync();
+        Assert.Contains(StartMonth(Month), (await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month))).PastDueMonths);
+        await RecordSentAsync(submission.Id);
+        var afterSending = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        Assert.DoesNotContain(StartMonth(Month), afterSending.PastDueMonths);
+        Assert.Contains(StartMonth(Month.AddMonths(-1)), afterSending.PastDueMonths);
+
+        // The due day is the agency's setting.
+        await SetAsync(ConfigurationKeys.NibrsSubmissionDueDay, "15");
+        Assert.Equal(new DateOnly(next.Year, next.Month, 15), (await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month))).DueOn);
+    }
+
+    [Fact]
     public async Task The_due_counts_count_by_query_only_what_the_caller_may_read()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));

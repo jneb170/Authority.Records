@@ -43,7 +43,10 @@ public static class NibrsSubmissionApiEndpoints
             .WithDescription("Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose "
                 + "record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the "
                 + "preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is "
-                + "not set, when nothing new is counted. Audited as a reference read, naming no record.");
+                + "not set, when nothing new is counted. currentMonth is the agency's month now (YYYY-MM), the last one that can be "
+                + "prepared; dueOn the day the month's submission is due (setting NibrsSubmissionDueDay of the following month); "
+                + "pastDueMonths the months from the start month whose due day has passed with no submission recorded as sent, newest "
+                + "first. Audited as a reference read, naming no record.");
 
         var submissions = api.MapGroup("/nibrs/submissions").WithTags(Tag);
 
@@ -71,7 +74,9 @@ public static class NibrsSubmissionApiEndpoints
             .WithSummary("One NIBRS submission: status, counts, why it failed, when it was prepared, downloaded and sent")
             .WithDescription("Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many "
                 + "others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file "
-                + "or a report's projection.");
+                + "or a report's projection. responses lists the response files loaded for it in the order loaded, removed ones "
+                + "marked, with what each is and how many of its lines matched, never their text (GET .../responses/{responseId} "
+                + "downloads one, under nibrs.submit).");
 
         submissions.MapGet("/{id:guid}/items", ItemsAsync).Produces<PagedResult<NibrsSubmissionItemDto>>()
             .WithSummary("A submission's items you may see, in the file's order: what each does, why it is held, and the state's results")
