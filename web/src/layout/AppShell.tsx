@@ -1,13 +1,14 @@
-// The signed-in layout: AppFrame with the user's navigation, agency, user menu and preferences.
+// The signed-in layout: AppFrame with the user's navigation, agency (AgencySwitcher), user menu and preferences.
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut, Monitor, Moon, Sun } from 'lucide-react';
-import { useAgencySettings } from '../api/agency';
 import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
 import { Button } from '../components/Button';
 import { SelectField } from '../components/fields';
 import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
+import { AgencyChangedNotice, AgencyLinkPrompt } from './AgencyChangedNotice';
+import { AgencySwitcher } from './AgencySwitcher';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
 import { MaintenanceBanner } from './MaintenanceBanner';
@@ -23,7 +24,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function SignedInShell({ user, children }: { user: CurrentUser; children: ReactNode }) {
-  const { data: settings } = useAgencySettings();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const queryClient = useQueryClient();
   const initials = (user.displayName ?? user.email ?? '?')
@@ -80,10 +80,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
       }
       header={
         <>
-          <div className={frameStyles.agency}>
-            <span className={frameStyles.agencyLabel}>Agency</span>
-            <span className={frameStyles.agencyName}>{settings?.agencyName ?? '…'}</span>
-          </div>
+          <AgencySwitcher user={user} />
           <CommandPalette sections={sections} />
           <div className={`${frameStyles.user} ${styles.user}`}>
             <span className={frameStyles.avatar} aria-hidden="true">
@@ -114,6 +111,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     >
       {children}
       <WhatsNewPanel userId={user.userId} />
+      {/* Classic B0: the notice for an editing tab whose session moved (D17), and a link's agency (D21). */}
+      <AgencyChangedNotice user={user} />
+      <AgencyLinkPrompt user={user} />
     </AppFrame>
   );
 }

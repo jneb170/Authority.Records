@@ -307,7 +307,10 @@ export function useRecordLock(
         extend();
         return {};
       } catch (error) {
-        if (isRefusal(error)) {
+        // Not a refusal of the lock: the session works in another agency than this page (classic B0, D14, D17), so
+        // nothing ran. The lock is still this user's, and editing carries on once the session is back in the page's
+        // agency, or lapses on its timer.
+        if (isRefusal(error) && error.code !== ProblemCodes.agencyChanged) {
           lose(error); // a 4xx: the lock lapsed or was taken over, editing is over
           return { refused: error };
         }

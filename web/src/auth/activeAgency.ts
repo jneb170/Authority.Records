@@ -1,0 +1,159 @@
+// The agency the session works in, as the React app chooses and follows it (classic B0, D14, D16 to D18, D21;
+// Documents/specs/classic-B0-active-agency.md). The server is the authority throughout: it decides which agencies the
+// account may work in, keeps the choice on the session, and refuses a request stating another agency than the
+// session's (409 `agency-changed`). Here:
+//  - a switch: `PUT /auth/active-agency`, then the query cache cleared whole, the other tabs told (`agency-changed` on
+//    the session channel) and `/app/` loaded afresh, so nothing of the agency left stays on screen or in memory (D16,
+//    D18). Never while this tab is editing; the antiforgery token is kept (D13). Record locks are not touched (D14);
+//  - a tab that learns the session moved (a broadcast, a 409, /auth/me): if it is idle it restarts the same way; if it
+//    is editing (a record lock held by this tab, or a form with typed input) it keeps the work on screen and shows
+//    the notice (AgencyChangedNotice.tsx), which switches back or discards (D17).
+// Nothing agency-specific is kept in browser storage (D18).
+import { useSyncExternalStore } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { api, unwrap } from '../api/client';
+import { unsavedChanges } from '../components/useUnsavedGuard';
+import { lockEvents } from '../locks/lockEvents';
+import { sessionQuery, type CurrentUser } from './session';
+import { sessionEvents } from './sessionEvents';
+
+/** The agencies the session may switch to (/auth/me's `agencies`, the active one included); none for a Super user. */
+export function agenciesOf(user: CurrentUser | null | undefined): CurrentUser['agencies'] {
+  return user?.agencies ?? [];
+}
+
+/** Why this tab counts as editing: a record lock it edits under, or typed input not saved; undefined when idle. */
+export type EditingReason = 'lock' | 'unsaved' | undefined;
+
+/** Whether this tab is editing now (D16, D17). */
+export function tabEditing(): EditingReason {
+  if (lockEvents.editing()) return 'lock';
+  if (unsavedChanges.any()) return 'unsaved';
+  return undefined;
+}
+
+function subscribeEditing(listener: () => void): () => void {
+  const stopLocks = lockEvents.subscribeEditing(listener);
+  const stopForms = unsavedChanges.subscribe(listener);
+  return () => {
+    stopLocks();
+    stopForms();
+  };
+}
+
+/** Whether this tab is editing, kept current as locks are taken and forms are typed in. */
+export function useTabEditing(): EditingReason {
+  return useSyncExternalStore(subscribeEditing, tabEditing);
+}
+
+/** The full page load that starts the app afresh. An object, so a test can watch it. */
+export const page = {
+  load(href: string) {
+    window.location.assign(href);
+  },
+};
+
+// Set once the page has begun loading afresh: a late answer (another 409, /auth/me) then changes nothing, so the load
+// that a switch chose (the link's address, D21) is not replaced by `/app/`.
+let restarting = false;
+
+function restart(queryClient: QueryClient, href = '/app/') {
+  restarting = true;
+  queryClient.clear();
+  page.load(href);
+}
+
+/** Refused before it is sent: this tab is editing, and a switch would leave that work behind (D16). */
+export class EditingInProgress extends Error {
+  constructor() {
+    super('Save or discard what you are editing before you switch agency.');
+    this.name = 'EditingInProgress';
+  }
+}
+
+/**
+ * Moves the session to `agencyId` and starts the app afresh at `href` (`/app/` unless a link named the agency, D21).
+ * Throws the server's refusal (404 `not-found` for an agency the account may not work in, 503 `audit-unavailable`
+ * when the switch could not be recorded), and then nothing has changed here either.
+ */
+export async function switchAgency(queryClient: QueryClient, agencyId: string, href = '/app/'): Promise<void> {
+  if (tabEditing()) throw new EditingInProgress();
+  const user = await unwrap(() => api.PUT('/api/v1/auth/active-agency', { body: { agencyId } }));
+  restarting = true;
+  queryClient.clear();
+  if (user.agencyId) sessionEvents.announceAgencyChanged(user.agencyId);
+  page.load(href);
+}
+
+/**
+ * "Switch back" on the notice: moves the session back to the agency this page loaded for, and the page carries on
+ * with its work (D17). The other tabs are told, as for any switch. Throws the server's refusal.
+ */
+export async function switchBack(queryClient: QueryClient): Promise<void> {
+  const agencyId = sessionEvents.currentAgencyId;
+  if (!agencyId) return;
+  const user = await unwrap(() => api.PUT('/api/v1/auth/active-agency', { body: { agencyId } }));
+  if (user.agencyId !== agencyId) return; // moved again meanwhile: the notice stays, and says where
+  queryClient.setQueryData<CurrentUser | null>(sessionQuery.queryKey, user);
+  sessionEvents.announceAgencyChanged(agencyId);
+  setNotice(undefined);
+}
+
+/** "Discard and continue" on the notice: what is typed here is dropped, and the app starts afresh where the session is. */
+export function discardAndContinue(queryClient: QueryClient) {
+  unsavedChanges.leaveWithoutAsking();
+  setNotice(undefined);
+  restart(queryClient);
+}
+
+/**
+ * The session works in another agency than this page loaded for. An idle tab restarts in it; an editing tab keeps
+ * its work and shows the notice. `agencyId` is the session's agency when the news said it.
+ */
+export function followAgencyChange(queryClient: QueryClient, agencyId?: string) {
+  if (restarting) return;
+  if (tabEditing()) setNotice({ sessionAgencyId: agencyId, seq: ++noticeSeq });
+  else restart(queryClient);
+}
+
+/** Another tab moved the session back to this page's agency: the notice, if shown, has nothing left to say. */
+export function followAgencyRestored() {
+  setNotice(undefined);
+}
+
+// ----- The notice's state, outside React so the session events can open it ------------------------------------------
+
+export interface AgencyNotice {
+  /** The agency the session works in now, when the news said it; the notice asks /auth/me as well. */
+  sessionAgencyId: string | undefined;
+  /** Counts the news, so each piece has the notice ask again where the session is. */
+  seq: number;
+}
+
+let notice: AgencyNotice | undefined;
+let noticeSeq = 0;
+const noticeListeners = new Set<() => void>();
+
+function setNotice(next: AgencyNotice | undefined) {
+  if (notice === undefined && next === undefined) return;
+  notice = next;
+  for (const listener of [...noticeListeners]) listener();
+}
+
+function subscribeNotice(listener: () => void): () => void {
+  noticeListeners.add(listener);
+  return () => {
+    noticeListeners.delete(listener);
+  };
+}
+
+/** The notice to show, if any (AgencyChangedNotice.tsx). */
+export function useAgencyNotice(): AgencyNotice | undefined {
+  return useSyncExternalStore(subscribeNotice, () => notice);
+}
+
+/** For tests: forgets the notice and any restart begun. */
+export function resetActiveAgencyForTests() {
+  restarting = false;
+  setNotice(undefined);
+}

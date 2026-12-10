@@ -63,6 +63,7 @@ import {
 } from './vehicleForm';
 import { normalizeVin } from './vin';
 import styles from './vehicles.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const formId = 'vehicle';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -94,6 +95,7 @@ function VehicleNotFound() {
         title="Vehicle not found"
         meta="There is no vehicle at this address that you can open. It may have been deleted."
       />
+      <OtherAgencyHint />
       <Link to="/vehicles" search={{}}>
         Back to the vehicle index
       </Link>

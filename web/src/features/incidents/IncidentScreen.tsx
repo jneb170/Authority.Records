@@ -30,7 +30,7 @@ import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
-import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
 import { locationQuery } from '../../api/lookups';
 import {
@@ -125,7 +125,13 @@ export function IncidentScreen({ id, startEditing = false }: { id: string; start
   // "Configurable, with defaults"), so the editor waits for them and says so when they cannot be read.
   const { data: settings, error: settingsError } = useAgencySettings();
   if (!uuid.test(id)) return <NotFoundScreen />;
-  if (error) return <ProblemMessage error={error} action="Could not load the incident" />;
+  if (error)
+    return (
+      <>
+        <ProblemMessage error={error} action="Could not load the incident" />
+        {error instanceof ApiProblem && error.code === ProblemCodes.notFound && <OtherAgencyHint />}
+      </>
+    );
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
   return <IncidentEditor incident={incident} settings={settings} startEditing={startEditing} />;

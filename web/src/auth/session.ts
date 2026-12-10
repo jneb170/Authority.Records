@@ -11,12 +11,16 @@ export type SignInOptions = components['schemas']['SignInOptionsResponse'];
 /** The signed-in user, or null when nobody is. Never retried: a 401 is an answer, not a failure. */
 export const sessionQuery = queryOptions({
   queryKey: ['session'],
-  queryFn: async (): Promise<CurrentUser | null> => {
+  queryFn: async ({ client }): Promise<CurrentUser | null> => {
     try {
       const me = await unwrap(() => api.GET('/api/v1/auth/me'));
-      // A different user, or another agency, than this page loaded for: the page restarts (sessionEvents), so keep
-      // nothing of theirs here.
-      if (!sessionEvents.setUser(me.userId, me.agencyId ?? null)) return null;
+      if (!sessionEvents.setUser(me.userId, me.agencyId ?? null)) {
+        // Another agency for the same user: an idle page restarts, and one that is editing keeps what it loaded with
+        // (its user, permissions and agency) on screen beside the notice until the user chooses (activeAgency.ts,
+        // D17). A different user: the page restarts, so keep nothing of theirs here.
+        if (me.userId !== sessionEvents.currentUserId) return null;
+        return client.getQueryData<CurrentUser | null>(['session']) ?? null;
+      }
       return me;
     } catch (error) {
       if (error instanceof ApiProblem && error.status === 401) {

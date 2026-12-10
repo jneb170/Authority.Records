@@ -1,0 +1,16 @@
+/* The header's agency select (classic B0, D16): room for a long agency name, and the reason it is disabled below it
+   (the field's description). On a phone the header gives it the width the search box leaves (AppFrame.module.css). */
+.switcher {
+  min-width: 0;
+}
+
+.select {
+  width: 16rem;
+  max-width: 100%;
+}
+
+@media (max-width: 52rem) {
+  .select {
+    width: 100%;
+  }
+}

@@ -59,6 +59,7 @@ import { NameMugshots } from './NameMugshots';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import styles from './names.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -107,6 +108,7 @@ function NameNotFound() {
         title="Name not found"
         meta="There is no name at this address that you can open. It may have been deleted."
       />
+      <OtherAgencyHint />
       <Link
         to="/names"
         search={lastNameSearch(user.userId).search}

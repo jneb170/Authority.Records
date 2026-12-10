@@ -80,6 +80,7 @@ import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -1268,6 +1269,7 @@ function ArrestNotFound({ onRetry }: { onRetry?: () => void }) {
             : 'There is no arrest at this address, or it is not in your agency.'
         }
       />
+      <OtherAgencyHint />
       <div className={styles.linkRow}>
         {onRetry && <Button onPress={onRetry}>Try again</Button>}
         <Link to="/arrests" search={{}}>

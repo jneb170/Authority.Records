@@ -75,6 +75,7 @@ import { SaveDialog, ShareDialog } from './dialogs';
 import type { Option, PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
+import { OtherAgencyHint } from '../../../layout/NotFoundScreen';
 
 const custom = 'custom';
 
@@ -125,6 +126,7 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
           title="Report not found"
           meta="There is no saved report you may run at this address."
         />
+        <OtherAgencyHint />
         <ProblemMessage error={saved.error} action="Could not read the saved report" />
         <Link to="/reports" search={{}}>
           Go to the reports

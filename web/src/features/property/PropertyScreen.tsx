@@ -51,6 +51,7 @@ import {
 } from './propertyForm';
 import { calendarDate } from './reportFacts';
 import styles from './property.module.css';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const formId = 'property';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,6 +82,7 @@ function PropertyNotFound() {
         title="Property item not found"
         meta="There is no item at this address that you can open. It may have been deleted."
       />
+      <OtherAgencyHint />
       <Link to="/property" search={{}}>
         Back to the property index
       </Link>

@@ -8,6 +8,7 @@ import './theme/fonts';
 import './theme/tokens.css';
 import './theme/global.css';
 import { ApiProblem } from './api/problems';
+import { followAgencyChange, followAgencyRestored } from './auth/activeAgency';
 import { sessionQuery } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
 import { createAppRouter } from './router';
@@ -56,12 +57,10 @@ sessionEvents.connect({
     queryClient.clear();
     window.location.assign('/app/');
   },
-  onAgencyChanged: () => {
-    // Likewise for the agency left (classic B0, D16): its records, settings, time zone and permissions all go. /app/, not
-    // the current address, because the record on screen belongs to the agency left.
-    queryClient.clear();
-    window.location.assign('/app/');
-  },
+  // The session moved to another agency (classic B0, D16, D17): an idle page starts afresh at /app/ (the record on
+  // screen belongs to the agency left), and a page that is editing keeps its work and asks (auth/activeAgency.ts).
+  onAgencyChanged: (agencyId) => followAgencyChange(queryClient, agencyId),
+  onAgencyRestored: followAgencyRestored,
 });
 
 // A page restored from the back/forward cache may show records from before a sign-out: clear and re-check.
