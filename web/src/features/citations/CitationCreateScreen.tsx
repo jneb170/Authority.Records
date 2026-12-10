@@ -263,7 +263,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     save: busy || leaving || incidentPending ? undefined : () => void submit(),
     release: cancel,
   });
-  const blocker = useUnsavedGuard(entered && noId === undefined && !uncertain, {
+  // Reported while the outcome of a create is unknown too: the typed values stay on screen to recover from.
+  const blocker = useUnsavedGuard(entered && noId === undefined, {
     shouldBlock: () => entered && !leavingNow.current && noId === undefined && !uncertain,
     beforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
   });

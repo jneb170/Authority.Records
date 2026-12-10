@@ -2,12 +2,12 @@
 // afresh, and an editing one keeps its work under a blocking notice until the user switches back or discards. The
 // work in progress is the release request's correction, a form with no prompt on leaving, and a record lock.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { forgetAntiforgeryToken } from '../api/client';
+import { activeAgencyHeaders, forgetAntiforgeryToken, unwrap } from '../api/client';
 import { ApiProblem } from '../api/problems';
 import type { CurrentUser } from '../auth/session';
 import { TestChannel } from '../test/testChannel';
@@ -72,6 +72,8 @@ const json = (status: number, body: unknown) =>
   });
 
 let sessionNow: typeof first;
+let reads = 0;
+let refuseReads = false;
 let switchAnswer: (agencyId: string) => Response;
 const switches: unknown[] = [];
 const heard: unknown[] = [];
@@ -82,6 +84,8 @@ let stopEditing = () => {};
 beforeEach(() => {
   request = testRequest();
   sessionNow = second;
+  reads = 0;
+  refuseReads = false;
   switches.length = 0;
   heard.length = 0;
   switchAnswer = (agencyId) => json(200, sessionIn(agencyId === first.id ? first : second));
@@ -99,7 +103,7 @@ beforeEach(() => {
     onSignedOut: () => {},
     onUserChanged: () => {},
     onAgencyChanged: (agencyId) => activeAgency.followAgencyChange(client, agencyId),
-    onAgencyRestored: activeAgency.followAgencyRestored,
+    onAgencyRestored: () => activeAgency.followAgencyRestored(client),
   });
   sessionEvents.setUser(undefined);
   sessionEvents.setUser('u', first.id);
@@ -113,6 +117,12 @@ beforeEach(() => {
       const path = new URL(r.url, 'http://localhost').pathname;
       if (path === '/api/v1/auth/antiforgery') return json(200, { headerName: 'X-CSRF', requestToken: 't' });
       if (path === '/api/v1/auth/me') return json(200, sessionIn(sessionNow));
+      if (path === '/api/v1/things/1') {
+        reads += 1;
+        return refuseReads
+          ? json(409, { code: 'agency-changed', status: 409, title: 'Agency changed' })
+          : json(200, { name: `read ${reads}` });
+      }
       if (path === '/api/v1/auth/active-agency' && r.method === 'PUT') {
         const body = (await r.json()) as { agencyId: string };
         switches.push(body);
@@ -243,7 +253,61 @@ describe('a tab that hears another tab switched (D17)', () => {
   });
 });
 
+/** A record read through the client, as a screen reads it: its error, if any, takes the place of the record. */
+function Thing() {
+  const { data, error } = useQuery({
+    queryKey: ['thing'],
+    queryFn: () =>
+      unwrap(async () => {
+        const response = await fetch('/api/v1/things/1', { headers: activeAgencyHeaders() });
+        const body = (await response.json()) as { name: string };
+        return response.ok ? { data: body, response } : { error: body, response };
+      }),
+  });
+  if (error) return <p>Could not load the thing</p>;
+  return <p>{data ? data.name : 'Loading'}</p>;
+}
+
 describe('a tab that learns late (D17)', () => {
+  it('keeps a record whose refetch is refused while editing, sends nothing more, and reads it again after Switch back', async () => {
+    // The query defaults main.tsx applies.
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: activeAgency.retryQuery(() => false), retryDelay: activeAgency.retryQueryDelay },
+      },
+    });
+    vi.spyOn(client, 'clear');
+    client.setQueryData(['session'], sessionIn(first));
+    const user = userEvent.setup();
+    mount(<Thing />);
+    expect(await screen.findByText('read 1')).toBeInTheDocument();
+    act(() => {
+      stopEditing = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+
+    // The classic header moved the session (no broadcast); the tab's next read is refused.
+    refuseReads = true;
+    // Not awaited: the refused read waits for the user's choice.
+    act(() => void client.invalidateQueries({ queryKey: ['thing'] }));
+    const notice = await screen.findByRole('alertdialog', { name: 'Your session is now working in Second PD' });
+    expect(screen.getByText('read 1')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load the thing')).toBeNull();
+    expect(reads).toBe(2); // the refused read is not sent again while the user chooses
+
+    refuseReads = false;
+    await user.click(within(notice).getByRole('button', { name: 'Switch back to First PD' }));
+    expect(await screen.findByText('read 3')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
+  it('lets other failures fail as before', () => {
+    const retry = activeAgency.retryQuery(() => false);
+    expect(retry(0, new ApiProblem(409, { status: 409, code: 'concurrency' }))).toBe(false);
+    expect(retry(5, new ApiProblem(409, { status: 409, code: 'agency-changed' }))).toBe(true);
+    expect(activeAgency.retryQueryDelay(1, new ApiProblem(500, { status: 500 }))).toBe(2000);
+  });
+
   it('shows the notice on a 409 agency-changed while it edits under a record lock, and restarts when idle', async () => {
     mount();
     act(() => {

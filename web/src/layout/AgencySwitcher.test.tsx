@@ -263,7 +263,7 @@ describe('a link that names its agency (D21)', () => {
     expect(order).toEqual([]);
     expect((await axe(container.ownerDocument.body)).violations).toEqual([]);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Switch to Second PD' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Switch agency' }));
     await waitFor(() => expect(order).toEqual(['request', 'clear', 'broadcast', 'load']));
     expect(switches).toEqual([{ agencyId: second.id }]);
     // Then the link's own address, without the parameter.
@@ -274,7 +274,7 @@ describe('a link that names its agency (D21)', () => {
     const user = userEvent.setup();
     mountAt(`/app/?agency=${second.id}`, userIn([first, second]));
     const dialog = await screen.findByRole('alertdialog', { name: 'Switch to Second PD?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Stay in First PD' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Stay here' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(order).toEqual([]);
   });

@@ -8,7 +8,13 @@ import './theme/fonts';
 import './theme/tokens.css';
 import './theme/global.css';
 import { ApiProblem } from './api/problems';
-import { followAgencyChange, followAgencyRestored } from './auth/activeAgency';
+import {
+  followAgencyChange,
+  followAgencyRestored,
+  pageRestored,
+  retryQuery,
+  retryQueryDelay,
+} from './auth/activeAgency';
 import { sessionQuery } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
 import { createAppRouter } from './router';
@@ -37,7 +43,9 @@ const queryClient = new QueryClient({
       // unattended session alive (CJIS AC-11). Window focus is the user coming back, so it refetches.
       refetchOnReconnect: false,
       refetchIntervalInBackground: false,
-      retry: (count, error) => !(error instanceof ApiProblem && error.status < 500) && count < 2,
+      // A read refused because the session moved to another agency waits for the user's choice (auth/activeAgency.ts).
+      retry: retryQuery((count, error) => !(error instanceof ApiProblem && error.status < 500) && count < 2),
+      retryDelay: retryQueryDelay,
       staleTime: 15_000,
     },
   },
@@ -60,12 +68,13 @@ sessionEvents.connect({
   // The session moved to another agency (classic B0, D16, D17): an idle page starts afresh at /app/ (the record on
   // screen belongs to the agency left), and a page that is editing keeps its work and asks (auth/activeAgency.ts).
   onAgencyChanged: (agencyId) => followAgencyChange(queryClient, agencyId),
-  onAgencyRestored: followAgencyRestored,
+  onAgencyRestored: () => followAgencyRestored(queryClient),
 });
 
 // A page restored from the back/forward cache may show records from before a sign-out: clear and re-check.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) {
+    pageRestored();
     queryClient.clear();
     void router.invalidate();
   }

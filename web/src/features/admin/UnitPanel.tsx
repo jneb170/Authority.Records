@@ -34,6 +34,7 @@ import { UnitDialog, type UnitDialogMode } from './UnitDialog';
 import { describeUnit, unitPath } from './unitTree';
 import { useFocusFirstInvalid } from './useFocusFirstInvalid';
 import styles from './admin.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export function UnitPanel({
   unit,
@@ -171,6 +172,8 @@ function DefaultRestriction({
   const headingId = `unit-${unit.id}-restriction`;
   const formRef = useRef<HTMLFormElement>(null);
   const focusFirstInvalid = useFocusFirstInvalid(formRef);
+  // A reason typed or another category chosen counts as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(values.reason !== '' || values.category !== current);
 
   if (current && !held.some((c) => c === current))
     return (

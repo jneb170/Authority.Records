@@ -13,6 +13,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding } from '../../layout/shortcuts';
 import { hotkeyActions, myHotkeysQuery, refreshHotkeys, setMyHotkeys, type MyHotkeys } from './api';
 import styles from './hotkeys.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 type Values = Record<(typeof hotkeyActions)[number]['key'], string>;
 
@@ -60,6 +61,8 @@ function ShortcutForm({ mine }: { mine: MyHotkeys }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const [notice, setNotice] = useState<string>();
+  // Bindings typed and not saved count as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(JSON.stringify(values) !== JSON.stringify(valuesOf(mine)));
 
   // A 400 `validation` puts each message on its field (the command's property names); anything else is a message.
   const server =

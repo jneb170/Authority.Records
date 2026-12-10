@@ -36,6 +36,11 @@ export const unsavedChanges = {
   leaveWithoutAsking() {
     leavingOnPurpose = true;
   },
+
+  /** The page is shown again after all (back-forward cache): the browser asks before closing it, as before. */
+  resumeAsking() {
+    leavingOnPurpose = false;
+  },
 };
 
 /** Reports a form's unsaved input while `unsaved` is true, with no prompt on leaving. */

@@ -166,7 +166,9 @@ lists them). Read the one the screen needs before you build it:
   switches through `web/src/auth/activeAgency.ts` (`switchAgency`): confirm, `PUT /auth/active-agency`, clear the
   query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/`. It is disabled while the
   tab is editing. A tab that learns of a switch restarts if idle; if it is editing it keeps the work under a blocking
-  notice (`web/src/layout/AgencyChangedNotice.tsx`): switch back, or discard. A screen never reads or chooses the
+  notice (`web/src/layout/AgencyChangedNotice.tsx`): switch back, or discard. A query refused with `agency-changed`
+  neither fails nor is re-sent: it keeps its data and waits (`retryQuery` in the query defaults), and is read anew after
+  "Switch back"; so a query with `retry: false` still shows that refusal as its error. A screen never reads or chooses the
   agency itself, keeps nothing agency-specific in browser storage, and needs no agency in a query key (the cache is
   cleared whole). A link may name its agency (`?agency=<id>`): the shell asks before switching and takes it out of the
   address. A record's not-found page adds `OtherAgencyHint` (`web/src/layout/NotFoundScreen.tsx`).

@@ -9,6 +9,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { readLicenceScan, type LicenceScan } from './api';
 import styles from './names.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export interface LicenceScanPanelProps {
   onScanned: (scan: LicenceScan) => void;
@@ -35,6 +36,8 @@ export function LicenceScanPanel({
   onAddAddress,
 }: LicenceScanPanelProps) {
   const [text, setText] = useState('');
+  // A scan pasted or typed and not yet read counts as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(text !== '');
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<LicenceScan>();
   const [problem, setProblem] = useState<unknown>();

@@ -9,6 +9,11 @@
   max-width: 100%;
 }
 
+/* On a narrow header the name wraps; the chevron keeps its size, so the control still reads as a select. */
+.select svg {
+  flex: none;
+}
+
 @media (max-width: 52rem) {
   .select {
     width: 100%;

@@ -60,6 +60,7 @@ import {
   type ReportPersons,
 } from './people';
 import styles from './people.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export interface PeopleSectionProps {
   incident: Incident;
@@ -95,6 +96,8 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
     onDraft?.(addHasInput);
     return () => onDraft?.(false);
   }, [addHasInput, onDraft]);
+  // Counts as unsaved (classic B0, D17) with no prompt of its own: the report's Submit already waits for it.
+  useReportUnsaved(addHasInput);
   if (adding && !rules.canAdd && !addHasInput) setAdding(false);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */

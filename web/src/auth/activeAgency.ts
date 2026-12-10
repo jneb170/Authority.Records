@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
+import { ApiProblem, ProblemCodes } from '../api/problems';
 import { unsavedChanges } from '../components/useUnsavedGuard';
 import { lockEvents } from '../locks/lockEvents';
 import { sessionQuery, type CurrentUser } from './session';
@@ -63,6 +64,42 @@ function restart(queryClient: QueryClient, href = '/app/') {
   page.load(href);
 }
 
+// ----- Reads refused because the session moved ------------------------------------------------------------------------
+
+/** A request refused because the session works in another agency than this page (409 `agency-changed`). */
+export function isAgencyChanged(error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 409 && error.code === ProblemCodes.agencyChanged;
+}
+
+// The longest a timer can wait: in effect, until the user chooses.
+const untilChosen = 2_147_483_647;
+
+/**
+ * The query defaults' retry rule (main.tsx): a read refused for `agency-changed` neither fails nor is sent again. It
+ * waits, keeping the data it had, so a screen that shows its error in place of the form (a refetch on window focus,
+ * say) does not unmount the work the notice keeps (D17). The page then loads afresh, or after "Switch back" the read
+ * is made anew (`readAgain`). Every other failure follows `otherwise`.
+ */
+export function retryQuery(otherwise: (count: number, error: unknown) => boolean) {
+  return (count: number, error: unknown) => isAgencyChanged(error) || otherwise(count, error);
+}
+
+/** The delay that goes with `retryQuery`: TanStack Query's own for every other failure. */
+export function retryQueryDelay(count: number, error: unknown): number {
+  return isAgencyChanged(error) ? untilChosen : Math.min(1000 * 2 ** count, 30_000);
+}
+
+/** The session is back in this page's agency: the reads that waited (or failed, where a query takes no retry) go again. */
+function readAgain(queryClient: QueryClient) {
+  const waiting = queryClient
+    .getQueryCache()
+    .findAll({ predicate: (q) => isAgencyChanged(q.state.fetchFailureReason) || isAgencyChanged(q.state.error) });
+  if (waiting.length === 0) return;
+  const filters = { predicate: (q: (typeof waiting)[number]) => waiting.includes(q) };
+  // Cancelled first, back to the data they had; then read anew where a screen shows them.
+  void queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters));
+}
+
 /** Refused before it is sent: this tab is editing, and a switch would leave that work behind (D16). */
 export class EditingInProgress extends Error {
   constructor() {
@@ -97,6 +134,7 @@ export async function switchBack(queryClient: QueryClient): Promise<void> {
   queryClient.setQueryData<CurrentUser | null>(sessionQuery.queryKey, user);
   sessionEvents.announceAgencyChanged(agencyId);
   setNotice(undefined);
+  readAgain(queryClient);
 }
 
 /** "Discard and continue" on the notice: what is typed here is dropped, and the app starts afresh where the session is. */
@@ -117,8 +155,18 @@ export function followAgencyChange(queryClient: QueryClient, agencyId?: string) 
 }
 
 /** Another tab moved the session back to this page's agency: the notice, if shown, has nothing left to say. */
-export function followAgencyRestored() {
+export function followAgencyRestored(queryClient: QueryClient) {
   setNotice(undefined);
+  readAgain(queryClient);
+}
+
+/**
+ * The page came back from the browser's back-forward cache after it had begun to load afresh: it listens again, and
+ * the browser asks again before a tab with unsaved input closes. main.tsx then reads the session again.
+ */
+export function pageRestored() {
+  restarting = false;
+  unsavedChanges.resumeAsking();
 }
 
 // ----- The notice's state, outside React so the session events can open it ------------------------------------------

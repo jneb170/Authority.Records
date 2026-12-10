@@ -6,7 +6,7 @@
 //  - `AgencyLinkPrompt` (D21): a link that says which agency it is for (`?agency=<id>`). When that is another of the
 //    user's agencies, the shell asks before switching, and switches only on a click; any other value is ignored
 //    without a word. The parameter is taken out of the address either way, and no GET ever changes the agency.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
@@ -29,6 +29,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
 import dialogStyles from '../components/ConfirmDialog.module.css';
+import styles from './AgencyChangedNotice.module.css';
 import { SwitchProblem } from './AgencySwitcher';
 
 /** The name of one of the user's agencies, or a neutral phrase when the list does not hold it. */
@@ -56,12 +57,13 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const bodyId = useId();
 
   // The session is back in this page's agency (switched back in the classic view, say): nothing is left to ask.
   const back = where.data !== undefined && where.data.agencyId === user.agencyId;
   useEffect(() => {
-    if (back) followAgencyRestored();
-  }, [back]);
+    if (back) followAgencyRestored(queryClient);
+  }, [back, queryClient]);
 
   const here = user.agencyName ?? agencyName(user, user.agencyId) ?? 'the agency this page was opened in';
   const now =
@@ -90,12 +92,12 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
   return (
     <ModalOverlay isOpen={!back} isDismissable={false} isKeyboardDismissDisabled className={dialogStyles.overlay}>
       <Modal className={dialogStyles.modal}>
-        <Dialog role="alertdialog" className={dialogStyles.dialog}>
+        <Dialog role="alertdialog" aria-describedby={bodyId} className={dialogStyles.dialog}>
           <Heading slot="title" className={dialogStyles.title}>
             Your session is now working in {now}
           </Heading>
           <div className={dialogStyles.body}>
-            <p>
+            <p id={bodyId}>
               This page was opened in {here}, and what you are editing here belongs to it. Nothing here can be saved
               until the session is back in {here}.
             </p>
@@ -107,7 +109,7 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
               problem !== undefined && <ProblemMessage error={problem} action={`Could not switch back to ${here}`} />
             )}
           </div>
-          <div className={dialogStyles.actions}>
+          <div className={`${dialogStyles.actions} ${styles.actions}`}>
             {!gone && (
               // The choice that loses nothing takes focus (WAI-ARIA APG: the least destructive action).
               // eslint-disable-next-line jsx-a11y/no-autofocus
@@ -185,8 +187,9 @@ export function AgencyLinkPrompt({ user }: { user: CurrentUser }) {
     <ConfirmDialog
       isOpen={link !== undefined}
       title={`Switch to ${link?.name ?? 'another agency'}?`}
-      confirmLabel={busy ? 'Switching…' : `Switch to ${link?.name ?? 'that agency'}`}
-      cancelLabel={`Stay in ${user.agencyName ?? 'this agency'}`}
+      // Short: the question names both agencies, and the buttons share one row.
+      confirmLabel={busy ? 'Switching…' : 'Switch agency'}
+      cancelLabel="Stay here"
       onCancel={() => {
         if (!busy) setLink(undefined);
       }}
