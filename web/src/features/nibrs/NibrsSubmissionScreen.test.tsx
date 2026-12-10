@@ -626,9 +626,7 @@ describe('a NIBRS submission’s page', () => {
     ];
     const user = userEvent.setup();
     mount();
-    // A resolved rejection has no outcome left to record.
     await screen.findByRole('button', { name: 'Record outcome of Incident #10007' });
-    expect(screen.queryByRole('button', { name: 'Record outcome of Incident #10009' })).not.toBeInTheDocument();
     const options = async (name: string) => {
       await user.click(screen.getByRole('button', { name: `Record outcome of ${name}` }));
       const dialog = await screen.findByRole('dialog', { name: `Record the outcome of ${name}` });
@@ -638,8 +636,10 @@ describe('a NIBRS submission’s page', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       return shown;
     };
-    expect(await options('Incident #10007')).toEqual(['Rejected']);
-    expect(await options('Incident #10008')).toEqual(['Resolved']);
+    // Accepted again records the acceptance on the report; rejected again adds error numbers not kept yet (a 056).
+    expect(await options('Incident #10007')).toEqual(['Accepted', 'Rejected']);
+    expect(await options('Incident #10008')).toEqual(['Rejected', 'Resolved']);
+    expect(await options('Incident #10009')).toEqual(['Rejected']);
   });
 
   it('offers "The state holds a copy" on a duplicate rejection the clerk marked resolved', async () => {

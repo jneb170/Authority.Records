@@ -656,7 +656,7 @@ const outcomeSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['errors'],
-        message: 'Error numbers are letters, digits and hyphens, such as 056 or T-840.',
+        message: 'Error numbers are letters, digits and hyphens, such as 056.',
       });
   });
 type OutcomeValues = z.infer<typeof outcomeSchema>;
@@ -733,7 +733,7 @@ export function OutcomeDialog({
           selectedKey={outcome || undefined}
           onSelectionChange={outcomeField.onChange}
           error={form.formState.errors.outcome?.message}
-          description="Rejected, on a report the state accepted, records an error it passed on afterwards; Resolved marks a rejection as dealt with, with nothing to send again."
+          description="Rejected again adds error numbers not recorded yet; on a report the state accepted, it records an error the state passed on afterwards. Resolved marks a rejection as dealt with, with nothing to send again."
         />
         {outcome === 'Rejected' && (
           <FormTextField
@@ -741,7 +741,7 @@ export function OutcomeDialog({
             name="errors"
             control={form.control}
             label="State's error numbers"
-            description="As the state gave them, separated by commas or spaces, such as 056, T-840."
+            description="As the state gave them, separated by commas or spaces, such as 056, 404."
             isRequired
             mono
           />

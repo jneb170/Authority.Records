@@ -503,6 +503,8 @@ function StatusNote({
       return (
         <StatusMessage kind="error" title="The preparation failed">
           {s.failureReason ?? 'No reason was recorded.'}
+          {s.includedReportCount > 0 &&
+            ' The reports added to it by name are not carried over: add them again from the list of the next preparation.'}
           {canSubmit && ' Prepare the month again once it is put right, or discard this one.'}
         </StatusMessage>
       );
@@ -517,8 +519,7 @@ function StatusNote({
       return s.fileDownloadedAtUtc ? (
         <StatusMessage kind="info" title="Downloaded, not recorded as sent">
           The file was downloaded {when(s.fileDownloadedAtUtc)}. Once it is uploaded in the state program's portal,
-          record it as sent; if it was not uploaded, discard it, saying so. Until then the month cannot be prepared
-          again.
+          record it as sent; if it was not uploaded, discard it, saying so. Until then no month can be prepared.
         </StatusMessage>
       ) : (
         <StatusMessage kind="info" title="Ready to download">

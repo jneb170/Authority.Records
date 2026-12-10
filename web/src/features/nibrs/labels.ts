@@ -132,20 +132,25 @@ export const manualOutcomes = ['Accepted', 'AcceptedWithWarnings', 'Rejected', '
 export type ManualOutcome = (typeof manualOutcomes)[number];
 
 /**
- * The outcomes the server takes by hand from an item's outcome now (NibrsSubmission.RecordOutcome and ResolveRejection):
- * one awaiting the state takes any answer; an accepted one can still be rejected (an error the state passes on after
- * accepting it, D15); a rejected one can only be marked resolved. Anything else is refused (outcome-recorded), so nothing
- * is offered.
+ * The outcomes the server takes by hand from an item's outcome now (RecordNibrsSubmissionOutcomeHandler,
+ * NibrsSubmission.RecordOutcome and ResolveRejection): one awaiting the state takes any answer; an accepted one can be
+ * accepted again (which records the acceptance on the report if it did not reach it) or still be rejected (an error the
+ * state passes on after accepting it, D15); a rejected or resolved one can be rejected again to add error numbers not
+ * kept yet (a 056 entered on a second try, for the state's copy), and a rejected one marked resolved. Anything else is
+ * refused (outcome-recorded), so it is not offered.
  */
 export function manualOutcomesFrom(outcome: NibrsSubmissionOutcome): ManualOutcome[] {
   switch (outcome) {
     case 'Pending':
       return ['Accepted', 'AcceptedWithWarnings', 'Rejected'];
     case 'Accepted':
+      return ['Accepted', 'Rejected'];
     case 'AcceptedWithWarnings':
-      return ['Rejected'];
+      return ['AcceptedWithWarnings', 'Rejected'];
     case 'Rejected':
-      return ['Resolved'];
+      return ['Rejected', 'Resolved'];
+    case 'Resolved':
+      return ['Rejected'];
     default:
       return [];
   }

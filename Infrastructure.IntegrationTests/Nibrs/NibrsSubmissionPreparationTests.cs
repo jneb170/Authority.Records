@@ -472,6 +472,17 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
     }
 
     [Fact]
+    public async Task With_no_start_month_no_month_is_past_due_and_the_due_day_is_the_default()
+    {
+        await Send(new Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration.SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, Ori));
+        var counts = await Send(new GetNibrsDueCountsQuery(Month.Year, Month.Month));
+        var next = Month.AddMonths(1);
+        Assert.Null(counts.StartMonth);
+        Assert.Empty(counts.PastDueMonths);
+        Assert.Equal(new DateOnly(next.Year, next.Month, ConfigurationKeys.DefaultNibrsSubmissionDueDay), counts.DueOn);
+    }
+
+    [Fact]
     public async Task The_due_counts_name_the_due_day_and_the_months_past_due_with_nothing_sent()
     {
         await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
@@ -487,6 +498,12 @@ public sealed class NibrsSubmissionPreparationTests : NibrsSubmissionHarness
         Assert.Contains(StartMonth(Month.AddMonths(-1)), counts.PastDueMonths);
         Assert.DoesNotContain(StartMonth(Month.AddMonths(-2)), counts.PastDueMonths);
         Assert.DoesNotContain(counts.CurrentMonth, counts.PastDueMonths);
+        await using (var db = CreateDb())
+        {
+            var today = (await Modules.Records.Application.Configurations.AgencyNibrsSettings.GetAsync(db, AgencyA, CancellationToken.None))
+                .Today(DateTime.UtcNow);
+            Assert.Equal(StartMonth(today), counts.CurrentMonth);
+        }
         Assert.Equal(counts.PastDueMonths.OrderDescending(StringComparer.Ordinal), counts.PastDueMonths);
 
         // A prepared submission is not a sent one; once sent, its month is no longer past due, and the other month still is.
