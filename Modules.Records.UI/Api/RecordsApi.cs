@@ -72,6 +72,7 @@ public static class RecordsApi
             ProtectionOrderApiEndpoints.AddJsonConverters(options.SerializerOptions);
             WarrantApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
 
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
@@ -247,6 +248,7 @@ public static class RecordsApi
         api.MapAgencySetupApi();
         api.MapOutputApi();
         api.MapNibrsApi();
+        api.MapNibrsSubmissionApi();
         api.MapMyWorkApi();
         api.MapReportApi();
         api.MapPublicOutputApi();
