@@ -1,18 +1,24 @@
-// The idle lock in the React shell, PR 3a's interim client (roadmap 1.5, D4, D5): the user's input is reported to the
-// server at most once a minute, and the page leaves for /account/unlock once the session has locked, coming back after
-// the unlock. PR 3b replaces the leaving with the lock screen over the page.
+// The idle lock in the React shell (roadmap 1.5, D4, D5): the user's input is reported to the server at most once a
+// minute, the lock screen covers the page once the session has locked (layout/LockScreen.tsx, PR 3b), and the warnings
+// come two minutes before the lock and 15 and 5 minutes before the absolute limit (layout/SessionWarning.tsx).
 //
-// The server decides; the page follows. Its lock time comes from GET /api/v1/auth/session, timed from the server's
-// clock (the offset to nowUtc), never the workstation's: a clock five minutes slow would lock five minutes late. One timer
-// fires at the lock time and asks the server before leaving (activity in another tab may have moved it); nothing polls
-// while the user is idle. A read that fails is asked again within a minute, and once the lock time has passed with the
-// server out of reach the page leaves. When the page is shown again (visibilitychange, pageshow, focus) it decides first
-// by itself, hiding at once when the lock time has passed (a hidden tab's timers slow, a sleeping device's stop, and a
-// page from the back-forward cache runs none), and then asks the server, which decides whether it leaves. A lock or activity announced by another tab
-// is a reason to ask, never the answer. Never counted as activity: the status read, a timer, a refetch.
+// The server decides; the page follows. Its lock and end times come from GET /api/v1/auth/session, timed from the
+// server's clock (the offset to nowUtc), never the workstation's: a clock five minutes slow would lock five minutes late.
+// One timer wakes the page at the next of those moments and asks the server there (activity in another tab may have
+// moved the lock); nothing polls while the user is idle. A read that fails is asked again within a minute; once the lock
+// time has passed with the server out of reach the page is covered, and once the end has passed it shows sign-in. When
+// the page is shown again (visibilitychange, pageshow, focus), or the user's input comes past the lock time, it decides
+// first by itself, covering at once when the lock time has passed (a hidden tab's timers slow, a sleeping device's stop,
+// and a page from the back-forward cache runs none), and then asks the server, which uncovers it if the session is not
+// locked. A lock, unlock or activity announced by another tab is a reason to ask, never the answer. Never counted as
+// activity: the status read, a timer, a refetch.
+//
+// The page under the cover keeps its state and unsaved work; nothing is cleared or replayed until the unlock.
+import { useSyncExternalStore } from 'react';
 import { api, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import type { components } from '../api/schema.gen';
+import { utcInstant } from '../time/zonedTime';
 import { sessionEvents } from './sessionEvents';
 
 export type SessionStatus = components['schemas']['SessionStatusResponse'];
@@ -20,14 +26,118 @@ export type SessionStatus = components['schemas']['SessionStatusResponse'];
 /** How often input is reported at most, and how long a failed read waits before it is asked again. */
 export const activityIntervalMs = 60_000;
 
+/** The warning before the lock (fixed, not a setting: the spec's "What CJIS fixes, and what an agency may choose"). */
+export const lockWarningMs = 2 * 60_000;
+
+/** The warnings before the absolute limit, largest first (fixed, as above). */
+export const endWarningsMs = [15 * 60_000, 5 * 60_000] as const;
+
 const inputEvents = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
+
+/** How a locked session unlocks, as the server said (GET session). */
+export interface UnlockInfo {
+  /** The password and an authenticator or recovery code: inactivity reached 30 minutes (D5). */
+  needsCode: boolean;
+  /** A demo-button session: "Continue", no password (D16). */
+  demo: boolean;
+  /** False when nothing on the lock screen can unlock it (no second factor past 30 minutes, the demo off). */
+  canUnlock: boolean;
+}
+
+/** What the shell shows of the idle lock. */
+export interface SessionLockView {
+  /** The cover is up: the page is hidden and inert behind the lock screen. */
+  locked: boolean;
+  /** How the session unlocks, once the server has said since the cover went up; undefined while it is asked. */
+  unlock: UnlockInfo | undefined;
+  /** Covered by the page's own arithmetic, and the server could not be reached to say more. */
+  unreachable: boolean;
+  /** The minutes left when the warning before the lock became due; undefined when it is not due. */
+  lockWarningMinutes: number | undefined;
+  /** The absolute limit and the minutes left when its latest warning became due; undefined when none is due. */
+  endWarning: { endsAtUtc: string; minutes: number } | undefined;
+}
+
+const openView: SessionLockView = {
+  locked: false,
+  unlock: undefined,
+  unreachable: false,
+  lockWarningMinutes: undefined,
+  endWarning: undefined,
+};
+
+// ----- The view, outside React so the HTTP client's news can change it ------------------------------------------------
+
+let view: SessionLockView = openView;
+const viewListeners = new Set<() => void>();
+
+function setView(next: SessionLockView) {
+  if (
+    next.locked === view.locked &&
+    next.unlock?.needsCode === view.unlock?.needsCode &&
+    next.unlock?.demo === view.unlock?.demo &&
+    next.unlock?.canUnlock === view.unlock?.canUnlock &&
+    next.unreachable === view.unreachable &&
+    next.lockWarningMinutes === view.lockWarningMinutes &&
+    next.endWarning?.endsAtUtc === view.endWarning?.endsAtUtc &&
+    next.endWarning?.minutes === view.endWarning?.minutes
+  )
+    return;
+  view = next;
+  viewListeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  viewListeners.add(listener);
+  return () => viewListeners.delete(listener);
+}
+
+/** The idle lock as the shell shows it now. */
+export function sessionLockView(): SessionLockView {
+  return view;
+}
+
+/** The idle lock as the shell shows it, kept current. */
+export function useSessionLock(): SessionLockView {
+  return useSyncExternalStore(subscribe, sessionLockView);
+}
+
+interface Controller {
+  unlock: (password: string | null, code: string | null) => Promise<void>;
+  staySignedIn: () => void;
+  check: () => void;
+}
+
+let controller: Controller | undefined;
+
+/**
+ * Unlocks the session (POST /api/v1/auth/reauthenticate, D5): the password, and the code once inactivity reached 30
+ * minutes; neither for a demo-button session. Throws the server's refusal for the lock screen to show.
+ */
+export function unlockSession(password: string | null, code: string | null): Promise<void> {
+  return controller ? controller.unlock(password, code) : Promise.resolve();
+}
+
+/** "Stay signed in" on the warning before the lock: the press is the user's activity, reported now. */
+export function staySignedIn() {
+  controller?.staySignedIn();
+}
+
+/** Asks the server again (the lock screen's "Try again" when it could not be reached). */
+export function checkSessionLock() {
+  controller?.check();
+}
+
+// ----- The lock -------------------------------------------------------------------------------------------------------
 
 /** What the lock depends on, replaceable in tests. */
 export interface SessionLockDeps {
   now: () => number;
   readStatus: () => Promise<SessionStatus>;
   reportActivity: () => Promise<void>;
-  locked: () => void;
+  reauthenticate: (password: string | null, code: string | null) => Promise<SessionStatus>;
+  /** The absolute limit passed with the server out of reach: the shell clears its cache and shows sign-in. */
+  ended: () => void;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
 }
@@ -38,10 +148,14 @@ const defaultDeps: SessionLockDeps = {
   reportActivity: async () => {
     await unwrap(() => api.POST('/api/v1/auth/session/activity'));
   },
-  locked: () => sessionEvents.sessionLocked(),
+  reauthenticate: (password, code) =>
+    unwrap(() => api.POST('/api/v1/auth/reauthenticate', { body: { password, code } })),
+  ended: () => sessionEvents.sessionEnded(),
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (handle) => window.clearTimeout(handle as number),
 };
+
+const isSessionLocked = (error: unknown) => error instanceof ApiProblem && error.code === ProblemCodes.sessionLocked;
 
 /** Starts the lock for the signed-in user. Returns the way to stop it (the shell unmounting, a sign-out). */
 export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () => void {
@@ -49,73 +163,150 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   let running = true;
   let offsetMs = 0; // server time minus this browser's
   let lockAtMs: number | undefined; // in server time
+  let endsAtMs: number | undefined; // in server time
+  let endsAtUtc: string | undefined;
   let timer: unknown;
+  let failed = false; // the last read got no answer
   let lastReportedAt = Number.NEGATIVE_INFINITY;
   let reporting = false;
+  let lockWarned: number | undefined; // the lock time the warning before it was shown for
+  let endWarned: number | undefined; // the largest warning before the end not yet passed, once shown
 
   const serverNow = () => deps.now() + offsetMs;
-  const passed = () => lockAtMs !== undefined && serverNow() >= lockAtMs;
+  const lockPassed = () => lockAtMs !== undefined && serverNow() >= lockAtMs;
+  const endPassed = () => endsAtMs !== undefined && serverNow() >= endsAtMs;
 
-  const leave = () => {
-    if (!running) return;
-    stop();
-    deps.locked();
+  /** Covers the page: with how it unlocks once the server has said, or as unreachable. */
+  const cover = (unlock: UnlockInfo | undefined, unreachable: boolean) => {
+    const confirmedNow = unlock !== undefined && view.unlock === undefined;
+    setView({ ...view, locked: true, unlock, unreachable, lockWarningMinutes: undefined });
+    // The other tabs ask the server once it has said so here.
+    if (confirmedNow) sessionEvents.announceSessionLock('locked');
   };
 
-  /** One timer: to the lock time, or after a failed read within a minute (never later than the lock time). */
-  const arm = (afterFailure = false) => {
+  const uncover = () => {
+    if (!view.locked) return;
+    setView({ ...view, locked: false, unlock: undefined, unreachable: false });
+  };
+
+  /** The warnings due now, from the times the page holds. Each keeps its text while shown (one announcement each). */
+  const warn = () => {
+    const now = serverNow();
+    let lockWarningMinutes: number | undefined;
+    if (!view.locked && lockAtMs !== undefined && now >= lockAtMs - lockWarningMs && now < lockAtMs) {
+      if (lockWarned !== lockAtMs || view.lockWarningMinutes === undefined) {
+        lockWarned = lockAtMs;
+        lockWarningMinutes = Math.max(1, Math.ceil((lockAtMs - now) / 60_000));
+      } else lockWarningMinutes = view.lockWarningMinutes;
+    }
+    let endWarning: SessionLockView['endWarning'];
+    const endsAt = endsAtMs;
+    if (endsAt !== undefined && endsAtUtc !== undefined && now < endsAt) {
+      const due = endWarningsMs.filter((before) => now >= endsAt - before).at(-1);
+      if (due !== undefined) {
+        endWarning =
+          endWarned === due && view.endWarning
+            ? view.endWarning
+            : { endsAtUtc, minutes: Math.min(due / 60_000, Math.ceil((endsAt - now) / 60_000)) };
+        endWarned = due;
+      }
+    }
+    setView({ ...view, lockWarningMinutes, endWarning });
+  };
+
+  /** One timer, to the next moment the page acts on; within a minute after a failed read. */
+  const arm = () => {
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
     if (!running) return;
-    const untilLock = lockAtMs === undefined ? Number.POSITIVE_INFINITY : Math.max(lockAtMs - serverNow(), 1_000);
-    const wait = afterFailure ? Math.min(untilLock, activityIntervalMs) : untilLock;
-    if (wait === Number.POSITIVE_INFINITY) return;
-    timer = deps.setTimer(() => void ask(), wait);
+    const now = serverNow();
+    const moments: number[] = [];
+    if (lockAtMs !== undefined && !view.locked) moments.push(lockAtMs - lockWarningMs, lockAtMs);
+    const endsAt = endsAtMs;
+    if (endsAt !== undefined) moments.push(...endWarningsMs.map((before) => endsAt - before), endsAt);
+    let wait = Math.min(...moments.filter((moment) => moment > now).map((moment) => moment - now));
+    if (failed) wait = Math.min(wait, activityIntervalMs);
+    if (!Number.isFinite(wait)) return;
+    timer = deps.setTimer(() => void ask(), Math.max(wait, 1_000));
   };
 
-  let asking = false;
+  const end = () => {
+    if (!running) return;
+    // The cover stays until the shell gives way to sign-in, so nothing of a locked page shows in between.
+    stop(false);
+    deps.ended();
+  };
 
-  /** Asks the server, one read at a time (input past the lock time fires many events). */
-  const ask = async () => {
-    if (!running || asking) return;
-    asking = true;
-    try {
-      await askOnce();
-    } finally {
-      asking = false;
+  /** Takes the server's answer: the times, and whether the session is locked. */
+  const adopt = (status: SessionStatus) => {
+    failed = false;
+    offsetMs = utcInstant(status.nowUtc) - deps.now();
+    lockAtMs = utcInstant(status.lockAtUtc);
+    endsAtMs = utcInstant(status.endsAtUtc);
+    endsAtUtc = status.endsAtUtc;
+    if (status.state === 'locked')
+      cover({ needsCode: status.unlockNeedsCode, demo: status.demo, canUnlock: status.canUnlock }, false);
+    else uncover();
+    warn();
+    arm();
+  };
+
+  /** One read at a time; news while one is on its way asks once more after it (it may have started too early). */
+  let asking: Promise<void> | undefined;
+  let askAgain = false;
+  const ask = (): Promise<void> => {
+    if (!running) return Promise.resolve();
+    if (asking) {
+      askAgain = true;
+      return asking;
     }
+    asking = (async () => {
+      try {
+        do {
+          askAgain = false;
+          await askOnce();
+        } while (askAgain && running);
+      } finally {
+        asking = undefined;
+      }
+    })();
+    return asking;
   };
 
-  /** A locked answer leaves; any problem the client reports is handled there (sessionEvents). */
   const askOnce = async () => {
     let status: SessionStatus;
     try {
       status = await deps.readStatus();
     } catch (error) {
-      // `session-locked` and `unauthenticated` were reported by the client already. Offline or a server error: keep the
-      // page until its own lock time, asking again meanwhile, and leave once that time has passed.
-      if (error instanceof ApiProblem && error.code === ProblemCodes.sessionLocked) leave();
-      else if (passed()) leave();
-      else arm(true);
+      if (!running) return;
+      // An ended session (401 `unauthenticated`) was reported by the client already, which shows sign-in.
+      if (error instanceof ApiProblem && error.status === 401 && !isSessionLocked(error)) return;
+      // Offline or a server error: keep the page until its own lock time, asking again meanwhile; then cover it, and
+      // past the end show sign-in.
+      failed = true;
+      if (endPassed()) {
+        end();
+        return;
+      }
+      if (view.locked || lockPassed() || isSessionLocked(error)) cover(view.unlock, view.unlock === undefined);
+      warn();
+      arm();
       return;
     }
-    offsetMs = Date.parse(status.nowUtc) - deps.now();
-    lockAtMs = Date.parse(status.lockAtUtc);
-    if (status.state === 'locked') {
-      leave();
-      return;
-    }
-    if (hiddenForLock) {
-      hiddenForLock = false;
-      document.documentElement.style.visibility = '';
-    }
-    arm();
+    if (!running) return;
+    adopt(status);
+  };
+
+  /** Covered by the page's own arithmetic: the lock time has passed. The server is asked next, and may uncover it. */
+  const coverAtLockTime = () => {
+    if (!view.locked && lockPassed()) cover(undefined, false);
   };
 
   const onInput = () => {
-    if (!running || reporting) return;
-    // Past the lock time input cannot unlock: ask, and leave if the server agrees.
-    if (passed()) {
+    if (!running || view.locked || reporting) return;
+    // Past the lock time input cannot unlock: cover, and ask.
+    if (lockPassed()) {
+      coverAtLockTime();
       void ask();
       return;
     }
@@ -130,7 +321,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
         return ask(); // the lock moved: read the new time rather than guess it
       })
       .catch((error: unknown) => {
-        if (error instanceof ApiProblem && error.code === ProblemCodes.sessionLocked) leave();
+        if (isSessionLocked(error)) lockedByServer();
         else lastReportedAt = Number.NEGATIVE_INFINITY; // offline: the next input tries again
       })
       .finally(() => {
@@ -138,17 +329,35 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       });
   };
 
-  // Shown again past the lock time this page holds: hidden at once, before the server is asked, and left only if the server
-  // says locked or cannot be reached; activity in another tab may have moved the lock, and then the page shows again with
-  // its work intact.
-  let hiddenForLock = false;
+  // Shown again: covered at once when the lock time this page holds has passed, before the server is asked; the server
+  // uncovers it if activity elsewhere moved the lock (the page shows again with its work intact).
   const onShown = () => {
     if (!running || document.visibilityState === 'hidden') return;
-    if (passed()) {
-      hiddenForLock = true;
-      document.documentElement.style.visibility = 'hidden';
-    }
+    coverAtLockTime();
     void ask();
+  };
+
+  /** A request was answered `session-locked`: cover, and ask how the session unlocks. */
+  const lockedByServer = () => {
+    if (!running) return;
+    if (!view.locked) cover(undefined, false);
+    if (view.unlock === undefined) void ask();
+  };
+
+  const unlock = async (password: string | null, code: string | null) => {
+    let status: SessionStatus;
+    try {
+      status = await deps.reauthenticate(password, code);
+    } catch (error) {
+      // What the refusal may have changed (the code now needed, the session no longer unlockable, the account locked
+      // out and the session ended) is read again.
+      if (error instanceof ApiProblem) void ask();
+      throw error;
+    }
+    if (!running) return;
+    lastReportedAt = deps.now(); // the unlock moved the lock, as activity does
+    adopt(status);
+    sessionEvents.announceSessionLock('unlocked');
   };
 
   const listeners: (() => void)[] = [];
@@ -161,16 +370,35 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   listen(window, 'pageshow', onShown);
   listen(window, 'focus', onShown);
   const stopNews = sessionEvents.onSessionLockNews(() => void ask());
+  const stopCover = sessionEvents.onSessionLocked(lockedByServer);
 
-  function stop() {
+  // A new shell starts uncovered (an ended session's cover stays only until the shell gives way to sign-in).
+  setView(openView);
+  const self: Controller = {
+    unlock,
+    staySignedIn: () => {
+      if (view.locked) return;
+      lastReportedAt = Number.NEGATIVE_INFINITY;
+      onInput();
+    },
+    check: () => void ask(),
+  };
+  controller = self;
+
+  function stop(uncoverPage = true) {
     running = false;
     listeners.forEach((remove) => remove());
     listeners.length = 0;
     stopNews();
+    stopCover();
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
+    if (controller === self) {
+      controller = undefined;
+      if (uncoverPage) setView(openView);
+    }
   }
 
   void ask();
-  return stop;
+  return () => stop();
 }

@@ -106,9 +106,19 @@ export function isTransient(error: unknown): boolean {
   return error instanceof ApiProblem && (error.status === 429 || error.status >= 500);
 }
 
-/** The server's answer that a lock step may not be done (a 4xx), as against a failure to get an answer. */
+/**
+ * The server's answer that a lock step may not be done (a 4xx), as against a failure to get an answer. A locked session
+ * (401 `session-locked`, roadmap 1.5) is not a refusal of the lock: like being offline, editing goes on under the lock
+ * screen, lapses by its own timeout, and the lock is renewed again after the unlock.
+ */
 function isRefusal(error: unknown): error is ApiProblem {
-  return error instanceof ApiProblem && error.status >= 400 && error.status < 500 && !isTransient(error);
+  return (
+    error instanceof ApiProblem &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    !isTransient(error) &&
+    error.code !== ProblemCodes.sessionLocked
+  );
 }
 
 /** What a renewal came to: nothing (renewed), the server's refusal, or a failure to reach it. */

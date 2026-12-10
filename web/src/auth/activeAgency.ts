@@ -77,29 +77,45 @@ export function isAgencyChanged(error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 409 && error.code === ProblemCodes.agencyChanged;
 }
 
+/** A request refused because the session is locked (401 `session-locked`, roadmap 1.5): it waits for the unlock. */
+export function isSessionLocked(error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 401 && error.code === ProblemCodes.sessionLocked;
+}
+
+const waitsForUser = (error: unknown) => isAgencyChanged(error) || isSessionLocked(error);
+
 // The longest a timer can wait: in effect, until the user chooses.
 const untilChosen = 2_147_483_647;
 
 /**
- * The query defaults' retry rule (main.tsx): a read refused for `agency-changed` neither fails nor is sent again. It
- * waits, keeping the data it had, so a screen that shows its error in place of the form (a refetch on window focus,
- * say) does not unmount the work the notice keeps (D17). The page then loads afresh, or after "Switch back" the read
- * is made anew (`readAgain`). Every other failure follows `otherwise`.
+ * The query defaults' retry rule (main.tsx): a read refused for `agency-changed`, or for `session-locked`, neither fails
+ * nor is sent again. It waits, keeping the data it had, so a screen that shows its error in place of the form (a
+ * refetch on window focus, say) does not unmount the work the notice or the lock screen keeps (D17; roadmap 1.5 PR 3b).
+ * The page then loads afresh, or after "Switch back" or the unlock the read is made anew (`readAgain`). Every other
+ * failure follows `otherwise`.
  */
 export function retryQuery(otherwise: (count: number, error: unknown) => boolean) {
-  return (count: number, error: unknown) => isAgencyChanged(error) || otherwise(count, error);
+  return (count: number, error: unknown) => waitsForUser(error) || otherwise(count, error);
 }
 
 /** The delay that goes with `retryQuery`: TanStack Query's own for every other failure. */
 export function retryQueryDelay(count: number, error: unknown): number {
-  return isAgencyChanged(error) ? untilChosen : Math.min(1000 * 2 ** count, 30_000);
+  return waitsForUser(error) ? untilChosen : Math.min(1000 * 2 ** count, 30_000);
+}
+
+/**
+ * The session is unlocked (roadmap 1.5 PR 3b, layout/LockScreen.tsx): the reads that waited for it (or failed, where a
+ * query takes no retry) go again.
+ */
+export function readAfterUnlock(queryClient: QueryClient) {
+  readAgain(queryClient, isSessionLocked);
 }
 
 /** The session is back in this page's agency: the reads that waited (or failed, where a query takes no retry) go again. */
-function readAgain(queryClient: QueryClient) {
+function readAgain(queryClient: QueryClient, refusedFor: (error: unknown) => boolean = isAgencyChanged) {
   const waiting = queryClient
     .getQueryCache()
-    .findAll({ predicate: (q) => isAgencyChanged(q.state.fetchFailureReason) || isAgencyChanged(q.state.error) });
+    .findAll({ predicate: (q) => refusedFor(q.state.fetchFailureReason) || refusedFor(q.state.error) });
   if (waiting.length === 0) return;
   const filters = { predicate: (q: (typeof waiting)[number]) => waiting.includes(q) };
   // Cancelled first, back to the data they had; then read anew where a screen shows them.
