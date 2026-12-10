@@ -33,6 +33,9 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>The most reports the clerk can add to one preparation by name (<see cref="IncludedReports"/>).</summary>
     public const int MaxIncludedReports = 1000;
 
+    /// <summary>An item the request names that is not in the submission: a 404 over HTTP, as a child the route names under its parent.</summary>
+    public const string ItemNotFoundCode = "nibrs.submission.item-not-found";
+
     /// <summary>D17's refusal for a prepared submission whose file was downloaded: it may be at the state.</summary>
     public static DomainException UnsentFileDownloaded() => new("nibrs.submission.unsent-file-downloaded",
         "This submission's file was downloaded, so it may be at the state. Record it as sent, or discard it confirming it was not uploaded.");
@@ -538,7 +541,7 @@ public sealed class NibrsSubmission : AggregateRoot, IMultiTenant, IAgencyOwned
     private NibrsSubmissionItem WrittenItem(Guid itemId)
     {
         var item = _items.FirstOrDefault(i => i.Id == itemId)
-                   ?? throw new DomainException("nibrs.submission.item-not-found", "That report is not in this submission.");
+                   ?? throw new DomainException(ItemNotFoundCode, "That report is not in this submission.");
         if (item.Held)
             throw new DomainException("nibrs.submission.item-held", "That report was held out of the file, so the state has no outcome for it.");
         return item;

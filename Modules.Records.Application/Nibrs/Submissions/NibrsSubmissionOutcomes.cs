@@ -239,7 +239,7 @@ public static class NibrsSubmissionOutcomes
     private static NibrsSubmissionItem WrittenItem(NibrsSubmission submission, Guid itemId)
     {
         var item = submission.Items.FirstOrDefault(i => i.Id == itemId)
-                   ?? throw new DomainException("nibrs.submission.item-not-found", "That report is not in this submission.");
+                   ?? throw new DomainException(NibrsSubmission.ItemNotFoundCode, "That report is not in this submission.");
         if (item.Held)
             throw new DomainException("nibrs.submission.item-held", "That report was held out of the file, so the state has no outcome for it.");
         if (item.Action != NibrsSubmissionAction.ZeroReport && (item.SourceKind is null || item.SourceId is null || item.SourceRecordNumber is null))

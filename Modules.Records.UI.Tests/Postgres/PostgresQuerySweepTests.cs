@@ -109,6 +109,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// <summary>A Command member: reads the audit log without managing it (roadmap 1.4 PR 5c, D20).</summary>
     private const string CommandEmail = "sweep.command@query-sweep.example";
 
+    /// <summary>A records clerk: holds nibrs.submit, the restricted permission the NIBRS submission's own requests need (roadmap 1.15).</summary>
+    private const string ClerkEmail = "sweep.clerk@query-sweep.example";
+
     private static readonly bool[] BothWays = [false, true];
 
     private static readonly StringComparer EnUs = StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), ignoreCase: false);
@@ -609,6 +612,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
         await SendAsync(OfficerEmail, new GetNibrsSubmissionItemsQuery(submissionId));
         runs += 2;
+        // The response lines matched to no item (1.15 PR 6a), under nibrs.submit: the count over the join to their responses (this
+        // submission has none, so the page itself is not read; its order runs on PostgreSQL in PostgresNibrsSubmissionTests).
+        await EnsureAccountAsync(ClerkEmail, RoleNames.Records, enrolMfa: true);
+        await SendAsync(ClerkEmail, new GetNibrsSubmissionResultsQuery(submissionId));
+        runs++;
         await InApiScopeAsync(AdminEmail, async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();

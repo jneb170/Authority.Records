@@ -115,7 +115,10 @@ apply to all of them. The section names are unchanged.
 - **Files.** A route that returns a file (a report PDF, a CSV export: `OutputApiEndpoints`) declares it with
   `.Produces(200, typeof(IFormFile), "application/pdf")`, which the document gives as a binary string (`byte[]` would
   read as base64 text), and answers `TypedResults.File(bytes, type, fileName)`, an attachment. One that writes a log
-  row is a `POST` with the antiforgery token even though it changes no record. Their request bodies
+  row is a `POST` with the antiforgery token even though it changes no record. The one exception is the NIBRS submission's
+  `GET /nibrs/submissions/{id}/file` (1.15 PR 6a): its first download sets `FileDownloadedAtUtc` (D17), and its
+  specification keeps it a `GET`, like the other stored-file downloads (`GET /release-copies/{id}/file`), since that write
+  only makes D17's rule stricter, never looser. Their request bodies
   (`PrintReportRequest`, the `*ExportRequest` records) live beside the routes in `OutputApiEndpoints.cs`, not in
   `ApiContracts.cs`, so the prints track does not edit the API track's shared files.
 - **Uploads.** A route that takes a file (the print logo, `PUT /api/v1/configuration/print-logo`) reads the file

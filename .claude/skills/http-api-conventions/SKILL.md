@@ -41,6 +41,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`)
 - the record prints and list exports
 - NIBRS
+- NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`)
 - the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
 - arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
@@ -247,7 +248,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; an unsafe request without `X-Active-Agency` from an account in more than one agency, or a header that is not one agency id; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction") |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction"); a NIBRS submission's item that is not in the submission the route names (`NibrsSubmission.ItemNotFoundCode`, 1.15 PR 6a) |
 | 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |

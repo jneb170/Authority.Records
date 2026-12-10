@@ -358,7 +358,7 @@ public sealed class RecordNibrsStateCopyHandler(IApplicationDbContext db, ITenan
         if (submission.Status is not (NibrsSubmissionStatus.Sent or NibrsSubmissionStatus.Closed))
             throw new DomainException("nibrs.submission.wrong-status", "Only a sent submission has the state's answers.");
         var item = submission.Items.FirstOrDefault(i => i.Id == request.ItemId)
-                   ?? throw new DomainException("nibrs.submission.item-not-found", "That report is not in this submission.");
+                   ?? throw new DomainException(NibrsSubmission.ItemNotFoundCode, "That report is not in this submission.");
         if (item.Held)
             throw new DomainException("nibrs.submission.item-held", "That report was held out of the file, so the state has no outcome for it.");
         // A rejection the clerk marked resolved is still a rejection: the copy it names can still be recorded.
