@@ -49016,7 +49016,7 @@
     },
     "/api/v1/nibrs/submissions/{id}/discard": {
       "post": {
-        "description": "Needs nibrs.submit (restricted access, held agency-wide only). A prepared one whose file was downloaded needs notUploaded true, confirming it was not uploaded to the state (422 nibrs.submission.unsent-file-downloaded otherwise). A sent, withdrawn, closed or discarded one is a 422 nibrs.submission.wrong-status. The body may be left out.",
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). A prepared one whose file was downloaded needs notUploaded true, confirming it was not uploaded to the state (422 nibrs.submission.unsent-file-downloaded otherwise). One being prepared, sent, withdrawn, closed or discarded is a 422 nibrs.submission.wrong-status. The body may be left out.",
         "parameters": [
           {
             "in": "path",
