@@ -305,7 +305,8 @@ public sealed class RecordNibrsSubmissionOutcomeHandler(IApplicationDbContext db
 
         if (request.Outcome == NibrsSubmissionOutcome.Rejected)
         {
-            // The state's numbers, kept as result lines recorded by hand (no response): the work queue and the item show them.
+            // The state's numbers, kept as result lines recorded by hand (no response): the state copy's check reads them, and
+            // the item's and the work queue's views will show them (PR 6).
             // A rejection recorded again (or one resolved) changes no outcome, but a number not kept yet is added, so a 056
             // entered on a second try still lets the clerk record the state's copy; the same numbers again change nothing.
             var item = submission.Items.Single(i => i.Id == request.ItemId);

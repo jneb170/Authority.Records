@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.ReadModels;
@@ -271,6 +272,9 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         // No outcome before it is sent.
         Assert.Equal("nibrs.submission.wrong-status", await RefusedAsync(() => OutcomeAsync(submission, voided, NibrsSubmissionOutcome.Accepted)));
         await Send(new RecordNibrsSubmissionSentCommand(submission.Id, today));
+        // Sent, it still waits for the state's answer.
+        Assert.Equal("nibrs.report.pending-at-state", await RefusedAsync(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, voided, today))));
 
         // The delete accepted: the state deleted its copy.
         await OutcomeAsync(submission, voided, NibrsSubmissionOutcome.Accepted);
@@ -389,6 +393,17 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         ActInRole(RoleNames.Records);
         await Send(new RecordNibrsSubmissionSentCommand(submission.Id, today));
 
+        // 1.2's manual acceptance of the Group B report waits for the state's answer (D16), but only once the caller may read
+        // the record: one without arrest.read is told it is not found, never that it waits at the state.
+        ActWith(null);
+        var shown = (await Send(new GetArrestNibrsQuery(arrest))).ReportStatus!.CurrentFingerprint!;
+        Assert.Equal("nibrs.report.pending-at-state", await RefusedAsync(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrest, shown, today, null))));
+        ActWith(new HashSet<string> { Permissions.NibrsReport, Permissions.IncidentRead });
+        Assert.Equal("Arrest not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrest, shown, today, null)))).Message);
+        ActInRole(RoleNames.Records);
+
         // Another agency reaches none of it: sent, outcome, copy.
         ActAs(UserB, AgencyB);
         ActInRole(RoleNames.Records);
@@ -438,5 +453,107 @@ public sealed class NibrsSubmissionSendingTests : NibrsSubmissionHarness
         var numbers = await db.NibrsSubmissionResults.AsNoTracking().Where(r => r.ItemId == ItemOf(submission, robbery).Id).Select(r => r.Number).ToListAsync();
         Assert.Equal(16, numbers.Count);
         Assert.Contains("056", numbers);
+    }
+
+    [Fact]
+    public async Task An_acceptance_by_hand_builds_the_report_as_the_agencys_whoever_records_it()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), holdErrors: false);
+        var person = await CreateNameAsync("Moreno", "Ana", new DateTime(1988, 4, 4));
+        var robbery = await RobberyAsync(At(Day(8)), "26-S0901");
+        var arrestee = await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-S901", person);
+        await Send(new LinkArrestToIncidentCommand(arrestee, robbery));
+        ActWith(new HashSet<string> { Permissions.ArrestRead, Permissions.RecordRestrict, Permissions.RestrictedSensitive });
+        await Send(new Modules.Records.Application.Restrictions.RestrictRecordCommand(
+            RestrictableRecordTypes.Arrest, arrestee, Modules.Records.Application.Restrictions.RestrictionCategories.Sensitive, "Informant."));
+        ActWith(null);
+        var submission = await PrepareAsync();
+        Assert.Contains(ItemOf(submission, robbery).ContributingRecordList, r => r.Id == arrestee);
+
+        // Another clerk, who did not write the records and may not see the sensitive arrest: the report recorded and the
+        // record's report now are both built from every record, so nothing reads as changed (D18).
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActInRole(RoleNames.Records, new HashSet<string>(RolePermissions.For(RoleNames.Records).Except([Permissions.RestrictedSensitive])));
+        await Send(new RecordNibrsSubmissionSentCommand(submission.Id, await AgencyTodayAsync()));
+        await OutcomeAsync(submission, robbery, NibrsSubmissionOutcome.Accepted);
+        var stored = (await StoredAsync(NibrsReportSourceKind.Incident, robbery))!;
+        Assert.Equal((NibrsReportStatus.Accepted, ItemOf(submission, robbery).Fingerprint, ItemOf(submission, robbery).Fingerprint),
+            (stored.Status, stored.AcceptedFingerprint, stored.CurrentFingerprint));
+        Assert.Null(stored.ChangeSummary);
+    }
+
+    [Fact]
+    public async Task A_rejected_replacements_halves_are_recorded_apart_and_nothing_else_records_a_deletion()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1));
+        var reportHeld = await RobberyAsync(At(Day(3)), "26-S1001");
+        var deleteHeld = await RobberyAsync(At(Day(4)), "26-S1002");
+        var voided = await RobberyAsync(At(Day(5)), "26-S1003");
+        foreach (var incident in new[] { reportHeld, deleteHeld, voided })
+            await AcceptIncidentAsync(incident);
+        await SetVictimAgeAsync(reportHeld, "41");
+        await SetVictimAgeAsync(deleteHeld, "42");
+        await Send(new VoidIncidentCommand(voided, "Entered twice."));
+        var prepared = await PrepareAsync();
+        Assert.Equal(NibrsSubmissionAction.Replace, ItemOf(prepared, reportHeld).Action);
+        Assert.Equal(NibrsSubmissionAction.Delete, ItemOf(prepared, voided).Action);
+        ActInRole(RoleNames.Records);
+        var today = await AgencyTodayAsync();
+        await Send(new RecordNibrsSubmissionSentCommand(prepared.Id, today));
+        foreach (var incident in new[] { reportHeld, deleteHeld, voided })
+            await OutcomeAsync(prepared, incident, NibrsSubmissionOutcome.Rejected, ["101"]);
+
+        // What PR 5c's response loading calls for each half of a replacement it can tell apart ("Responses" 4).
+        await using (var db = CreateDb())
+        {
+            var submission = await db.NibrsSubmissions.SingleAsync(s => s.Id == prepared.Id);
+            var now = DateTime.UtcNow;
+            // An error on the D only: the state holds what was sent.
+            var held = await NibrsSubmissionOutcomes.RecordReplacementReportAcceptedAsync(
+                db, submission, ItemOf(prepared, reportHeld).Id, today, today, UserA, now, CancellationToken.None);
+            Assert.True(held.Changed);
+            // An error on the report only: the state deleted its copy.
+            var deleted = await NibrsSubmissionOutcomes.RecordDeletionAsync(
+                db, submission, ItemOf(prepared, deleteHeld).Id, today, today, UserA, now, CancellationToken.None);
+            Assert.True(deleted.Changed);
+            // A rejected delete never records a deletion, an accepted replacement's half is the acceptance's, and a rejected
+            // item records no acceptance.
+            await Assert.ThrowsAsync<InvalidOperationException>(() => NibrsSubmissionOutcomes.RecordDeletionAsync(
+                db, submission, ItemOf(prepared, voided).Id, today, today, UserA, now, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => NibrsSubmissionOutcomes.RecordAcceptanceAsync(
+                db, submission, ItemOf(prepared, voided).Id, today, today, UserA, now, CancellationToken.None));
+            await db.SaveChangesAsync();
+        }
+
+        var accepted = (await StoredAsync(NibrsReportSourceKind.Incident, reportHeld))!;
+        Assert.Equal((NibrsReportStatus.Accepted, ItemOf(prepared, reportHeld).Fingerprint), (accepted.Status, accepted.AcceptedFingerprint));
+        Assert.Equal(NibrsReportStatus.Deleted, (await StoredAsync(NibrsReportSourceKind.Incident, deleteHeld))!.Status);
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, (await StoredAsync(NibrsReportSourceKind.Incident, voided))!.Status);
+        var after = await LoadAsync(prepared.Id);
+        Assert.NotNull(ItemOf(after, reportHeld).ReportStateUpdatedAtUtc);
+        Assert.NotNull(ItemOf(after, deleteHeld).ReportStateUpdatedAtUtc);
+        Assert.Null(ItemOf(after, voided).ReportStateUpdatedAtUtc);
+    }
+
+    [Fact]
+    public async Task A_held_report_is_not_in_the_file_and_its_download_does_not_name_it()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), holdErrors: true);
+        var written = await RobberyAsync(At(Day(8)), "26-S1101");
+        var faulty = await RobberyAsync(At(Day(9)), "26-S1102", victim: Victim("40") with { Injuries = [] }); // DE 33 missing
+        var submission = await PrepareAsync();
+        Assert.True(ItemOf(submission, faulty).Held);
+        Assert.False(ItemOf(submission, written).Held);
+        ActInRole(RoleNames.Records);
+
+        await Send(new GetNibrsSubmissionFileQuery(submission.Id));
+        await using var db = CreateDb();
+        var export = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Category == nameof(AuditKind.Export) && a.RequestName == nameof(GetNibrsSubmissionFileQuery)
+                        && a.EventType != IRestrictedRecordAccessLog.Opened)
+            .ToListAsync());
+        var named = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == export.Id).Select(x => x.RecordId).ToListAsync();
+        Assert.Contains(written, named);
+        Assert.DoesNotContain(faulty, named);
     }
 }

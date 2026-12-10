@@ -50,7 +50,32 @@ public static class NibrsSubmissionOutcomes
             return NibrsReportStateWrite.Unchanged;
         if (item.Action == NibrsSubmissionAction.Delete)
             return await RecordDeletionAsync(db, submission, item, acceptedOn, agencyToday, userId, nowUtc, cancellationToken);
+        return await AcceptSentAsync(db, submission, item, acceptedOn, agencyToday, userId, nowUtc, cancellationToken);
+    }
 
+    /// <summary>
+    /// The report half of a replacement the state now holds though the item is rejected (PR 5c, "Responses" 4: an error on the
+    /// D, "not on file", and none on the report): recorded as sent (D14), then the current report applied, as an acceptance is.
+    /// Only for a replacement rejected or resolved; an accepted one is <see cref="RecordAcceptanceAsync"/>'s.
+    /// </summary>
+    public static async Task<NibrsReportStateWrite> RecordReplacementReportAcceptedAsync(
+        IApplicationDbContext db, NibrsSubmission submission, Guid itemId, DateOnly acceptedOn, DateOnly agencyToday, Guid userId,
+        DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var item = WrittenItem(submission, itemId);
+        if (item.Action != NibrsSubmissionAction.Replace
+            || item.Outcome is not (NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved))
+            throw new InvalidOperationException("Only a rejected replacement's report half is recorded apart from its outcome.");
+        if (item.ReportStateUpdatedAtUtc is not null)
+            return NibrsReportStateWrite.Unchanged;
+        return await AcceptSentAsync(db, submission, item, acceptedOn, agencyToday, userId, nowUtc, cancellationToken);
+    }
+
+    /// <summary>The report as the file held it recorded as the state's (D14), then the record's current report applied.</summary>
+    private static async Task<NibrsReportStateWrite> AcceptSentAsync(
+        IApplicationDbContext db, NibrsSubmission submission, NibrsSubmissionItem item, DateOnly acceptedOn, DateOnly agencyToday, Guid userId,
+        DateTime nowUtc, CancellationToken cancellationToken)
+    {
         var sent = SentReport(item);
         var state = await FindAsync(db, submission, item, cancellationToken);
         var first = state is null;
@@ -75,8 +100,10 @@ public static class NibrsSubmissionOutcomes
     }
 
     /// <summary>
-    /// A delete the state carried out: an accepted delete, or (PR 5c) a replacement whose D went through while its report was
-    /// refused. The report state must exist: a delete names a report the state accepted (D4).
+    /// A delete the state carried out: an accepted delete, or (PR 5c, "Responses" 4) a rejected replacement whose D went
+    /// through while its report was refused. Nothing else: a rejected delete, or an accepted replacement (whose report the
+    /// state now holds), is refused, so a slip in matching cannot record a deletion the state never made. The report state
+    /// must exist: a delete names a report the state accepted (D4).
     /// </summary>
     /// <param name="deletedOn">The date the state deleted it (agency-local).</param>
     public static Task<NibrsReportStateWrite> RecordDeletionAsync(
@@ -84,10 +111,10 @@ public static class NibrsSubmissionOutcomes
         DateTime nowUtc, CancellationToken cancellationToken)
     {
         var item = WrittenItem(submission, itemId);
-        if (item.Action is not (NibrsSubmissionAction.Delete or NibrsSubmissionAction.Replace))
-            throw new InvalidOperationException("Only a delete or a replacement's delete is recorded as a deletion.");
-        if (item.Outcome is NibrsSubmissionOutcome.None or NibrsSubmissionOutcome.Pending or NibrsSubmissionOutcome.Withdrawn)
-            throw new InvalidOperationException("A deletion is recorded once the item has an outcome.");
+        var accepted = item.Outcome is NibrsSubmissionOutcome.Accepted or NibrsSubmissionOutcome.AcceptedWithWarnings;
+        var rejected = item.Outcome is NibrsSubmissionOutcome.Rejected or NibrsSubmissionOutcome.Resolved;
+        if (!(item.Action == NibrsSubmissionAction.Delete && accepted) && !(item.Action == NibrsSubmissionAction.Replace && rejected))
+            throw new InvalidOperationException("Only an accepted delete, or a rejected replacement's delete, is recorded as a deletion.");
         if (item.ReportStateUpdatedAtUtc is not null)
             return Task.FromResult(NibrsReportStateWrite.Unchanged);
         return RecordDeletionAsync(db, submission, item, deletedOn, agencyToday, userId, nowUtc, cancellationToken);
