@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ArrowLeft, ArrowRight, Building2, Check } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -156,11 +156,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
 
   // Read during render: React Hook Form computes isDirty only for a form that reads it.
   const entered = formState.isDirty && !result;
-  const blocker = useBlocker({
-    shouldBlockFn: () => entered,
-    enableBeforeUnload: () => entered,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(entered);
 
   if (result)
     return (

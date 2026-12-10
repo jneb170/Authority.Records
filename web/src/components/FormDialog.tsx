@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import styles from './FormDialog.module.css';
+import { useReportUnsaved } from './useUnsavedGuard';
 
 export interface FormDialogProps {
   isOpen: boolean;
@@ -17,6 +18,8 @@ export interface FormDialogProps {
  * focus on its first field (the dialog pattern) and owns its buttons.
  */
 export function FormDialog({ isOpen, title, onCancel, children }: FormDialogProps) {
+  // A form dialog counts as unsaved input while it is open (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(isOpen);
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={(open) => !open && onCancel()} isDismissable className={styles.overlay}>
       <Modal className={styles.modal}>

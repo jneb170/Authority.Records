@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { FilePlus2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -117,11 +118,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const [leaving, setLeaving] = useState(false);
 
   const entered = formState.isDirty || staged.add.length > 0;
-  const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leaving,
-    enableBeforeUnload: () => entered && !leaving,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(entered && !leaving);
 
   const occurredOn = watch('occurredOn');
   const date = occurredOnDate(occurredOn);

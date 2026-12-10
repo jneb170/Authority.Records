@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useController, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Star, Trash2, UserPlus } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -305,10 +306,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     save: busy || leaving ? undefined : () => void submit(),
     release: cancel,
   });
-  const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leavingNow.current && noId === undefined && !uncertain,
-    enableBeforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
-    withResolver: true,
+  const blocker = useUnsavedGuard(entered && noId === undefined && !uncertain, {
+    shouldBlock: () => entered && !leavingNow.current && noId === undefined && !uncertain,
+    beforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
   });
 
   const typed = useWatch({ control, name: 'arrestedAt' });

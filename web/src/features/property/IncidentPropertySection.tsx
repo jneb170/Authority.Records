@@ -69,6 +69,7 @@ import {
 } from './reportFacts';
 import styles from './property.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -878,6 +879,8 @@ function LinkForm({
   });
   const { control, handleSubmit, formState } = form;
   const hasInput = Boolean(item) || formState.isDirty;
+  // Counts as unsaved (classic B0, D17) with no prompt of its own: the report's Submit already waits for it.
+  useReportUnsaved(hasInput);
   useEffect(() => {
     onHasInput(hasInput);
     return () => onHasInput(false);
@@ -1034,6 +1037,8 @@ function FactsForm({
   const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
   const queryClient = useQueryClient();
   const { control, handleSubmit, formState } = form;
+  // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: the form never had one.
+  useReportUnsaved(formState.isDirty);
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);

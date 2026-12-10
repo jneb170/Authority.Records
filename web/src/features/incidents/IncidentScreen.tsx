@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -421,11 +422,7 @@ function IncidentEditor({
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved || nibrsDraft,
-    enableBeforeUnload: () => unsaved || nibrsDraft,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved || nibrsDraft);
 
   const ambiguous =
     watch('occurredOnChoice') !== undefined || needsChoice(watch('occurredOn'), zone, settings.ambiguousLocalTime);

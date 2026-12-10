@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Save } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -178,11 +179,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   });
 
   const unsaved = formState.isDirty && !done.current;
-  const blocker = useBlocker({
-    shouldBlockFn: () => formState.isDirty && !done.current,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved, { shouldBlock: () => formState.isDirty && !done.current });
   const open = (nameId: string) => void navigate({ to: '/names/$nameId', params: { nameId } });
 
   return (

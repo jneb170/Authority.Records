@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { FilePlus2, Save, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -149,10 +150,9 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
 
   // Read during render: React Hook Form computes isDirty only for a form that reads it.
   const entered = formState.isDirty;
-  const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leaving.current,
-    enableBeforeUnload: () => entered && !leaving.current,
-    withResolver: true,
+  const blocker = useUnsavedGuard(entered, {
+    shouldBlock: () => entered && !leaving.current,
+    beforeUnload: () => entered && !leaving.current,
   });
 
   return (

@@ -28,6 +28,7 @@ import {
   terminationKindLabel,
 } from './labels';
 import styles from './protectionOrders.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export type ActionKind =
   'service' | 'modification' | 'expiry' | 'custody' | 'termination' | 'related' | 'unlink' | 'links' | 'withdraw';
@@ -390,6 +391,8 @@ function EntryDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const queryClient = useQueryClient();
   // The agency's today, never the browser's, taken once when the dialog opens.
   const [v, setV] = useState<Values>(() => ({

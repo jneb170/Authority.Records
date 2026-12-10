@@ -16,6 +16,7 @@ import dialogStyles from './ConfirmDialog.module.css';
 import { createLocation, picklistQuery, type Location, type LocationRequest } from '../api/lookups';
 import { locationLine, locationSub } from './LocationPicker';
 import styles from './pickers.module.css';
+import { useReportUnsaved } from './useUnsavedGuard';
 
 type Field = 'streetNumber' | 'streetAddress' | 'aptSuite' | 'city' | 'zip' | 'commonPlaceName';
 
@@ -63,6 +64,8 @@ export function NewLocationDialog({
   onCancel,
   onChosen,
 }: NewLocationDialogProps) {
+  // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const queryClient = useQueryClient();
   const states = useQuery({ ...picklistQuery('State'), enabled: canReadPicklists });
   const [values, setValues] = useState<Record<Field, string>>(() => ({

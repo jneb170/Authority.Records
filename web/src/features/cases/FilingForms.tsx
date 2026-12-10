@@ -5,7 +5,6 @@
 // statutory statement printed on the packet) and its refusal is shown as it words it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useController,
@@ -26,6 +25,7 @@ import { CheckboxField, SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
 import { toLocalInput, utcInstant } from '../../time/zonedTime';
 import { filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
@@ -722,11 +722,6 @@ export function flatErrors<T extends FieldValues>(errors: FieldErrors<T>): Field
   };
   for (const [key, value] of Object.entries(errors)) walk(value, key);
   return flat as FieldErrors<T>;
-}
-
-/** Leaving with something typed asks first (frontend-conventions, "Unsaved changes"). */
-function useUnsavedGuard(unsaved: boolean) {
-  return useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 }
 
 function UnsavedDialog({ guard }: { guard: ReturnType<typeof useUnsavedGuard> }) {

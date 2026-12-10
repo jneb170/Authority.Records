@@ -5,7 +5,7 @@
 // one on screen.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { z } from 'zod';
@@ -759,7 +759,7 @@ export function StepForm({
   const unsaved = formState.isDirty && !sending;
   useEffect(() => onDirtyChange?.(formState.isDirty), [formState.isDirty, onDirtyChange]);
   useEffect(() => onSendingChange?.(sending), [sending, onSendingChange]);
-  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+  const blocker = useUnsavedGuard(unsaved);
 
   // The form's first field takes the focus when it opens (claimFocus, so the page heading does not take it back).
   const first = spec.fields[0];

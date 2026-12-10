@@ -8,6 +8,7 @@ import { Button } from './Button';
 import { ProblemMessage } from './ProblemMessage';
 import { TextField } from './fields';
 import dialogStyles from './ConfirmDialog.module.css';
+import { useReportUnsaved } from './useUnsavedGuard';
 
 /** The domain's limit on return comments (ReportReviewRules.MaxCommentsLength). */
 export const reviewCommentsMax = 2000;
@@ -71,6 +72,8 @@ export function ReturnReviewDialog({
   busyLabel = 'Returning…',
 }: ReturnReviewDialogProps) {
   const [comments, setComments] = useState('');
+  // Open only while shown: what is typed counts as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const [error, setError] = useState<string>();
   const [failure, setFailure] = useState<unknown>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);

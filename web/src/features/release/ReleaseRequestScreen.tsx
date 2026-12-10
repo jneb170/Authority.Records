@@ -48,6 +48,7 @@ import {
   type RequestFormValues,
 } from './requestForm';
 import styles from './release.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 type Dialog =
   | { kind: 'step' }
@@ -692,6 +693,8 @@ function CorrectionForm({
     defaultValues: requestValues(request, timeZone),
     shouldFocusError: false,
   });
+  // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: the correction never had one.
+  useReportUnsaved(form.formState.isDirty);
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const submit = form.handleSubmit(async (values) => {

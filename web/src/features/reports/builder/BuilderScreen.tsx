@@ -12,7 +12,8 @@
 // began from, and a newer one is refused (409) with the edits kept on screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../../components/useUnsavedGuard';
 import { Copy, Play, Save, Share2, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -292,11 +293,7 @@ function Builder({
   const unsaved =
     editable && !!definition && (report ? changedFromSaved : !!start && !sameDefinition(definition, start));
   const leaving = useRef(false);
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved && !leaving.current,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  });
+  const blocker = useUnsavedGuard(unsaved, { shouldBlock: () => unsaved && !leaving.current });
 
   const problems = definition ? definitionProblems(definition, source) : [];
   const shownProblems = shown ? problems : [];

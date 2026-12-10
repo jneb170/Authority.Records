@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Save, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
@@ -112,10 +113,9 @@ function CreateForm({ timeZoneId, options }: { timeZoneId: string; options: Warr
     release: cancel,
   });
   const entered = formState.isDirty;
-  const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leaving.current,
-    enableBeforeUnload: () => entered && !leaving.current,
-    withResolver: true,
+  const blocker = useUnsavedGuard(entered, {
+    shouldBlock: () => entered && !leaving.current,
+    beforeUnload: () => entered && !leaving.current,
   });
 
   // A charge line's errors, as links in the summary.

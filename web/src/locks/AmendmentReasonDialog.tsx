@@ -9,6 +9,7 @@ import { Button } from '../components/Button';
 import { TextField } from '../components/fields';
 import { ProblemMessage } from '../components/ProblemMessage';
 import styles from './TakeOverDialog.module.css';
+import { useReportUnsaved } from '../components/useUnsavedGuard';
 
 /** ReportReviewRules.MaxAmendmentReasonLength (Modules.Records.Domain/Common/ReportApproval.cs). */
 export const amendmentReasonMaxLength = 500;
@@ -28,6 +29,8 @@ export interface AmendmentReasonDialogProps {
 }
 
 export function AmendmentReasonDialog({ isOpen, onCancel, onConfirm }: AmendmentReasonDialogProps) {
+  // The reason counts as unsaved input while the dialog is open (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(isOpen);
   const [busy, setBusy] = useState(false);
   return (
     <ModalOverlay

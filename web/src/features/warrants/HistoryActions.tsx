@@ -42,6 +42,7 @@ import {
   type StatusKind,
 } from './labels';
 import styles from './warrants.module.css';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export type ActionKind =
   | 'confirmation'
@@ -583,6 +584,8 @@ export function EntryDialog({
   onClose: () => void;
   onDone: (extra?: string) => void;
 }) {
+  // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
+  useReportUnsaved(true);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   // The agency's today and now, never the browser's, taken once when the dialog opens.

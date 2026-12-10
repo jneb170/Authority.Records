@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
@@ -367,10 +368,9 @@ function NameProfile({
   // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
   // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
   const baseVersion = useEditBaseVersion(name.version, unsaved);
-  const blocker = useBlocker({
-    shouldBlockFn: () => unsaved && !deleted.current,
-    enableBeforeUnload: () => unsaved && !deleted.current,
-    withResolver: true,
+  const blocker = useUnsavedGuard(unsaved, {
+    shouldBlock: () => unsaved && !deleted.current,
+    beforeUnload: () => unsaved && !deleted.current,
   });
 
   // The form shows while editing, and read only while there are changes still to save.
