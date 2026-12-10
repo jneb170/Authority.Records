@@ -228,7 +228,7 @@ describe('a tab that hears another tab switched (D17)', () => {
     await user.click(within(notice).getByRole('button', { name: 'Switch back to First PD' }));
     expect(await within(notice).findByText(/You cannot work in First PD now/)).toBeInTheDocument();
     expect(within(notice).queryByRole('button', { name: 'Switch back to First PD' })).toBeNull();
-    expect(within(notice).getByRole('button', { name: 'Discard and continue in Second PD' })).toBeInTheDocument();
+    expect(within(notice).getByRole('button', { name: 'Discard and continue in Second PD' })).toHaveFocus();
     expect(activeAgency.page.load).not.toHaveBeenCalled();
   });
 

@@ -6,7 +6,7 @@
 //  - `AgencyLinkPrompt` (D21): a link that says which agency it is for (`?agency=<id>`). When that is another of the
 //    user's agencies, the shell asks before switching, and switches only on a click; any other value is ignored
 //    without a word. The parameter is taken out of the address either way, and no GET ever changes the agency.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
@@ -68,6 +68,11 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
     where.data?.agencyName ?? agencyName(user, where.data?.agencyId ?? notice.sessionAgencyId) ?? 'another agency';
   // The page's agency is not one the account may work in any more: switching back would be refused.
   const gone = problem instanceof ApiProblem && problem.code === ProblemCodes.notFound;
+  // "Switch back", which had the focus, goes once it is refused for good: the one choice left takes it.
+  const discard = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (gone) discard.current?.focus();
+  }, [gone]);
 
   const onSwitchBack = async () => {
     if (busy) return;
@@ -111,8 +116,7 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
               </Button>
             )}
             <Button
-              // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus={gone}
+              ref={discard}
               variant={gone ? 'primary' : 'secondary'}
               isDisabled={busy}
               onPress={() => discardAndContinue(queryClient)}
