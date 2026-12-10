@@ -271,10 +271,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
   citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
 - **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
   fails otherwise). Recommended: cover them.
-- **1.5 PR 3a and 3b:** what is still built on the frozen classic pages ([1.5-attack-notes](1.5-attack-notes.md),
-  question 1). Recommended: the activity script and leaving for the unlock page at the lock time, and no classic
-  lock screen or warnings. (The seeder question was answered on #620: only requests from a browser are gated,
-  `Documents/rulings/1.5.md`.)
 - **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
   the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
   Recommended: 1.14's, and correct the 1.19 wording.
