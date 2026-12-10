@@ -122,49 +122,63 @@ public sealed class NibrsSubmissionCommandValidatorTests
     public void Property_rules_are_those_filed_under_the_property_segment_and_the_writers_own(string rule, bool property) =>
         Assert.Equal(property, NibrsHeldDetail.IsPropertyRule(rule));
 
-    [Fact]
-    public void The_preparations_own_reasons_are_neither_but_the_arrest_awaiting_approval()
-    {
-        // Every fixed reason the preparation gives, so a new one is not left to be read by its words.
-        var own = typeof(NibrsHoldReasons).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-            .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(string)
-                        && f.Name is not (nameof(NibrsHoldReasons.CheckErrorsPrefix) or nameof(NibrsHoldReasons.ArrestAwaitsApproval)))
-            .Select(f => (string)f.GetRawConstantValue()!)
-            .Concat([NibrsHoldReasons.CheckErrors(1), NibrsHoldReasons.CheckErrors(7)])
-            .ToList();
-        Assert.Contains(NibrsHoldReasons.NotBuilt, own);
+    [Theory]
+    [InlineData("101", false)]
+    [InlineData("T-943", false)]
+    [InlineData("028", false)]
+    [InlineData("RMS-999", true)]
+    [InlineData("", true)]
+    public void A_rule_neither_the_check_nor_the_writers_know_is_unknown(string rule, bool unknown) =>
+        Assert.Equal(unknown, NibrsHeldDetail.IsUnknownRule(rule));
 
-        Assert.All(own, r => Assert.False(NibrsHeldDetail.IsArresteeReason(r) || NibrsHeldDetail.IsPropertyReason(r), r));
-        Assert.True(NibrsHeldDetail.IsArresteeReason(NibrsHoldReasons.ArrestAwaitsApproval));
+    [Fact]
+    public void The_preparations_own_reasons_are_shown_but_the_arrest_awaiting_approval_and_none_reads_as_a_refusal()
+    {
+        // Every fixed reason the preparation gives, so a new one left out of NibrsHoldReasons.Fixed is not missed.
+        var own = typeof(NibrsHoldReasons).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(string) && f.Name != nameof(NibrsHoldReasons.CheckErrorsPrefix))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+        Assert.Equal(own.Order(), NibrsHoldReasons.Fixed.Order());
+
+        Assert.All(own.Concat([NibrsHoldReasons.CheckErrors(1), NibrsHoldReasons.CheckErrors(7)]), r =>
+        {
+            Assert.Null(NibrsHoldReasons.RefusalSegment(r));
+            Assert.Equal(r == NibrsHoldReasons.ArrestAwaitsApproval ? NibrsHeldDetail.HeldReasonKind.Arrestee : NibrsHeldDetail.HeldReasonKind.Shown,
+                NibrsHeldDetail.KindOf(r));
+        });
     }
 
     [Theory]
-    [InlineData("DE 42 Arrest Date on an Arrestee Segment is after the month this submission reports.", true, false)]
-    [InlineData("Level 6 Arrestee (0110): DE 47 Age of Arrestee is longer than its 4 positions.", true, false)]
-    [InlineData("Level 7 Group B Arrest Report (0066): DE 41 Arrest Transaction Number must be digits.", true, false)]
-    [InlineData("DE 17 Date Recovered is after the month this submission reports.", false, true)]
-    [InlineData("Level 3 Property (0307): the segment has 11 property descriptions; it holds 10.", false, true)]
-    [InlineData("Level 3 reports X (over 3 drug types), but Texas Segment 8 carries no drug overflow.", false, true)]
-    [InlineData("DE 3 Incident Date is after the month this submission reports.", false, false)]
-    [InlineData("A Group A incident needs an Offense, a Victim and an Offender Segment.", false, false)]
-    public void A_writer_refusal_is_about_an_arrestee_or_property_by_what_it_names(string reason, bool arrestee, bool property)
+    [InlineData(NibrsSegments.Arrestee, NibrsHeldDetail.HeldReasonKind.Arrestee)]
+    [InlineData(NibrsSegments.GroupB, NibrsHeldDetail.HeldReasonKind.Arrestee)]
+    [InlineData(NibrsSegments.Property, NibrsHeldDetail.HeldReasonKind.Property)]
+    [InlineData(NibrsSegments.Administrative, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.Offense, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.Victim, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.Offender, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.Incident, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.FamilyViolence, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.SexualAssault, NibrsHeldDetail.HeldReasonKind.Shown)]
+    [InlineData(NibrsSegments.Report, NibrsHeldDetail.HeldReasonKind.Shown)]
+    public void A_writer_refusal_is_told_by_the_segment_it_is_about_whatever_its_words(string segment, NibrsHeldDetail.HeldReasonKind kind)
     {
-        Assert.Equal(arrestee, NibrsHeldDetail.IsArresteeReason(reason));
-        Assert.Equal(property, NibrsHeldDetail.IsPropertyReason(reason));
+        // The same words under each segment: only the segment decides (the owner's answer on #644, question 3).
+        var held = NibrsHoldReasons.Refused(new NibrsWriteRefusal(segment, null, "Level 6 Arrestee (0110): the property is not valid."));
+
+        Assert.Equal(segment, NibrsHoldReasons.RefusalSegment(held));
+        Assert.Equal(kind, NibrsHeldDetail.KindOf(held));
     }
 
-    [Fact]
-    public void A_refusal_on_any_field_of_a_property_or_arrest_segment_is_withheld_by_its_segment_whatever_the_field_is_called()
+    [Theory]
+    [InlineData("DE 3 Incident Date is after the month this submission reports.")]
+    [InlineData("Level 4 Victim (0141): Age of Victim (DE 26) has a blank inside it.")]
+    [InlineData("Arrest: DE 42 Arrest Date is after the month this submission reports.")]
+    [InlineData("")]
+    public void A_line_that_names_no_known_segment_is_unknown_and_told_only_to_a_reader_of_everything(string reason)
     {
-        // The writers word a field's refusal "{layout}: {field} {problem}" (NibrsFlatFileLayout), so a field whose name says
-        // neither property nor arrest (Segment 8's "Number of Meth Labs") is still classified, and a new field with it.
-        static IEnumerable<string> Refusals(NibrsSegmentLayout layout) => layout.Fields.Select(f => $"{layout.Name}: {f.Name} is not valid.");
-
-        Assert.All(Refusals(NibrsSegmentLayouts.Property.Layout).Concat(Refusals(NibrsSegmentLayouts.TexasSegment8.Layout)),
-            r => Assert.True(NibrsHeldDetail.IsPropertyReason(r), r));
-        Assert.All(Refusals(NibrsSegmentLayouts.Arrestee.Layout).Concat(Refusals(NibrsSegmentLayouts.GroupBArrest.Layout)),
-            r => Assert.True(NibrsHeldDetail.IsArresteeReason(r), r));
-        Assert.All(Refusals(NibrsSegmentLayouts.Offense.Layout).Concat(Refusals(NibrsSegmentLayouts.Victim.Layout)),
-            r => Assert.False(NibrsHeldDetail.IsPropertyReason(r) || NibrsHeldDetail.IsArresteeReason(r), r));
+        // A refusal held before refusals carried their segment, or anything else this does not know: never guessed from its words.
+        Assert.Null(NibrsHoldReasons.RefusalSegment(reason));
+        Assert.Equal(NibrsHeldDetail.HeldReasonKind.Unknown, NibrsHeldDetail.KindOf(reason));
     }
 }

@@ -173,6 +173,38 @@ public abstract class MasterIndexHarness : IDisposable
     }
 
     /// <summary>
+    /// The NIBRS re-check worker's next pass (roadmap 1.15 PR 5a): every agency a setting change queued is re-checked as the
+    /// host's worker does, with no signed-in user. Returns how many agencies it re-checked with every report rebuilt. The
+    /// acting user is the same afterwards.
+    /// </summary>
+    protected async Task<int> RunNibrsRecheckQueueAsync(Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions? options = null)
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            return await new Shared.Infrastructure.Nibrs.NibrsRecheckWorker(
+                Provider,
+                new StartedLifetime(),
+                Options.Create(options ?? new Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions()),
+                NullLogger<Shared.Infrastructure.Nibrs.NibrsRecheckWorker>.Instance).RunOnceAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+    }
+
+    /// <summary>A host that has started, for a background worker run once by a test.</summary>
+    private sealed class StartedLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => new(canceled: true);
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
+    /// <summary>
     /// The refusal drain's next pass (roadmap 1.3, D22; #505): every refused attempt queued with its "not found" row is
     /// decided and its restricted-record row written, as the host's background service does, with no signed-in user. The
     /// acting user is the same afterwards.

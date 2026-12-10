@@ -210,11 +210,16 @@ public sealed class NibrsFileEntry
 }
 
 /// <summary>
-/// Why the writer cannot write a report (D10). <paramref name="Rule"/> is the rule the refusal repeats at the file's
+/// Why the writer cannot write a report (D10). <paramref name="Segment"/> is what the refusal is about, one of
+/// <see cref="NibrsSegments"/> (the owner's answer on #644, question 3): a reader is told the reason only as they may read
+/// that part of the report (an arrestee, property). <paramref name="Rule"/> is the rule the refusal repeats at the file's
 /// boundary (an FBI error number, a DPS T- number or an RMS- id), or null for the writer's own; <paramref name="Reason"/>
 /// names the segment and field, never a value or another record.
 /// </summary>
-public sealed record NibrsWriteRefusal(string? Rule, string Reason);
+public sealed record NibrsWriteRefusal(string Segment, string? Rule, string Reason)
+{
+    public string Segment { get; init; } = NibrsSegments.Require(Segment);
+}
 
 /// <summary>A report's lines, or the refusals that kept every one of its lines out (both halves of a replacement or neither, D4).</summary>
 public sealed class NibrsWriteResult

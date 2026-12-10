@@ -225,6 +225,8 @@ public static class CourtOrderStoreCatalog
         new("RecordOutputs", CourtOrderStoreClass.Log),
         // Record ids waiting to be built; worked off and deleted.
         new("ReportFactsQueue", CourtOrderStoreClass.Log),
+        // Agencies waiting for the NIBRS re-check after a setting change (1.15 PR 5a); no record named, deleted once re-checked.
+        new("NibrsRecheckQueue", CourtOrderStoreClass.Log),
         // Refused attempts waiting for their restricted-record audit row (1.3, D22; #505); decided within seconds and deleted.
         new("RestrictedRefusalChecks", CourtOrderStoreClass.Log),
 

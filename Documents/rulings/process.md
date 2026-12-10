@@ -123,3 +123,11 @@ Source: #649 (the B0 specification, `Documents/specs/classic-B0-active-agency.md
   specification, D8.
 - No demo account in two agencies; the host tests and Vitest cover the selector (question 6). Carried out in: the
   specification ("Owner questions"); no `DemoSeeder` change.
+
+## Owner decisions (9 December, about 19:45 UTC)
+
+Answered by: the owner
+Source: the conductor, on the build/review split trial
+
+- The build/review split trial is ended (three PRs: about $32, $27 and $45, against about $25 for a single-session PR):
+  builders run their own review rounds again, by the `ship` skill's "Rounds and reviewers by risk".

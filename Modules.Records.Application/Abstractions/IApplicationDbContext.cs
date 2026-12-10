@@ -66,6 +66,9 @@ public interface IApplicationDbContext
     DbSet<NibrsSubmissionResponse> NibrsSubmissionResponses => throw new NotSupportedException("This context has no NIBRS submissions.");
 
     DbSet<NibrsSubmissionResult> NibrsSubmissionResults => throw new NotSupportedException("This context has no NIBRS submissions.");
+
+    /// <summary>Agencies whose accepted NIBRS reports wait for the background re-check after a setting change (roadmap 1.15 PR 5a).</summary>
+    DbSet<Nibrs.Reports.NibrsRecheckQueueEntry> NibrsRecheckQueue => throw new NotSupportedException("This context has no NIBRS re-check queue.");
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>

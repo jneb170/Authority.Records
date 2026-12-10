@@ -598,10 +598,10 @@ public static class NibrsSubmissionPreparation
                     continue;
                 }
 
-                // D10: what the writer can't write completely is held, its refusals the reasons.
+                // D10: what the writer can't write completely is held, its refusals the reasons, each with what it is about.
                 foreach (var refusal in item.Result.Refusals)
                 {
-                    written[i].Reasons.Add(refusal.Reason);
+                    written[i].Reasons.Add(NibrsHoldReasons.Refused(refusal));
                     if (refusal.Rule is { Length: > 0 } rule)
                         written[i].Rules.Add(rule);
                 }
@@ -731,7 +731,8 @@ public static class NibrsSubmissionPreparation
 /// <summary>
 /// Why the preparation holds a report (D3, D5, D12, D21), in words that name no record and carry no value from the report:
 /// they are stored on the item, listed and audited. The writer's refusals (D10) are held with their own words, which name
-/// a segment and field, never a value.
+/// a segment and field, never a value, after the segment they are about (<see cref="Refused"/>), by which a reader is told
+/// them (<c>NibrsHeldDetail</c>).
 /// </summary>
 public static class NibrsHoldReasons
 {
@@ -764,4 +765,29 @@ public static class NibrsHoldReasons
 
     public const string NotBuilt =
         "This report could not be built; the error is in the application log. It stays due.";
+
+    /// <summary>The fixed reasons above, every one shown as it is but <see cref="ArrestAwaitsApproval"/>, which is about an arrestee.</summary>
+    public static readonly IReadOnlySet<string> Fixed = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AwaitsApproval, ArrestAwaitsApproval, BeforeStartMonth, RejectedUnchanged, DeletedAtState, StateCopyShapeUnknown,
+        AcceptedUnreadable, NotBuilt,
+    };
+
+    /// <summary>
+    /// A writer refusal as it is held: <c>"{segment}: {reason}"</c>, the segment one of <see cref="NibrsSegments"/> (the owner's
+    /// answer on #644, question 3), so the reason is told to a reader by what it is about, not by its wording.
+    /// </summary>
+    public static string Refused(NibrsWriteRefusal refusal) => $"{refusal.Segment}{RefusalSeparator}{refusal.Reason}";
+
+    /// <summary>
+    /// The segment a held writer refusal is about (<see cref="Refused"/>), or null for a line that is not one: a fixed reason,
+    /// the check's count, or a refusal held before refusals carried their segment.
+    /// </summary>
+    public static string? RefusalSegment(string reason)
+    {
+        var end = reason.IndexOf(RefusalSeparator, StringComparison.Ordinal);
+        return end > 0 && reason[..end] is var segment && NibrsSegments.All.Contains(segment) ? segment : null;
+    }
+
+    private const string RefusalSeparator = ": ";
 }
