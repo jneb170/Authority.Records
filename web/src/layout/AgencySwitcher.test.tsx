@@ -325,6 +325,17 @@ describe('a link that names its agency (D21)', () => {
     expect(order).toEqual([]);
   });
 
+  it('asks nothing over work in progress, and still takes the parameter out of the address', async () => {
+    act(() => {
+      done = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+    const { router } = mountAt(`/app/names?agency=${second.id}`, userIn([first, second]));
+    await screen.findByRole('heading', { level: 1, name: 'Names' });
+    await waitFor(() => expect(router.history.location.href).toBe('/app/names'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(order).toEqual([]);
+  });
+
   it('asks nothing of a user of one agency', async () => {
     const { router } = mountAt(`/app/?agency=${second.id}`, userIn([first]));
     await screen.findByRole('heading', { level: 1, name: 'Home' });

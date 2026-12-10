@@ -254,9 +254,10 @@ describe('a tab that hears another tab switched (D17)', () => {
 });
 
 /** A record read through the client, as a screen reads it: its error, if any, takes the place of the record. */
-function Thing() {
+function Thing({ retry }: { retry?: false }) {
   const { data, error } = useQuery({
     queryKey: ['thing'],
+    ...(retry === false ? { retry } : {}),
     queryFn: () =>
       unwrap(async () => {
         const response = await fetch('/api/v1/things/1', { headers: activeAgencyHeaders() });
@@ -299,6 +300,30 @@ describe('a tab that learns late (D17)', () => {
     expect(await screen.findByText('read 3')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
+  it('reads again after Switch back a query of its own retry rule, which shows the refusal as its error meanwhile', async () => {
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: activeAgency.retryQuery(() => false), retryDelay: activeAgency.retryQueryDelay },
+      },
+    });
+    vi.spyOn(client, 'clear');
+    client.setQueryData(['session'], sessionIn(first));
+    const user = userEvent.setup();
+    mount(<Thing retry={false} />);
+    expect(await screen.findByText('read 1')).toBeInTheDocument();
+    act(() => {
+      stopEditing = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+    refuseReads = true;
+    await act(() => client.invalidateQueries({ queryKey: ['thing'] }));
+    const notice = await screen.findByRole('alertdialog', { name: 'Your session is now working in Second PD' });
+    expect(screen.getByText('Could not load the thing')).toBeInTheDocument();
+
+    refuseReads = false;
+    await user.click(within(notice).getByRole('button', { name: 'Switch back to First PD' }));
+    expect(await screen.findByText('read 3')).toBeInTheDocument();
   });
 
   it('lets other failures fail as before', () => {
