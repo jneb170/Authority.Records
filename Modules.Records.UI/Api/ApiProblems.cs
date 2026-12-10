@@ -45,7 +45,7 @@ namespace Modules.Records.UI.Api;
 /// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
 /// the tenant query filters hide it, so the API cannot tell the two apart and does not try. The Texas DPS NIBRS
 /// segments for an agency whose state has no addendum (<c>nibrs.texas.unavailable</c>, roadmap 1.2): they do not exist
-/// for it.</description></item>
+/// for it. A NIBRS submission's item the route names that is not in the submission (<c>not-found</c>, roadmap 1.15).</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
 /// <c>record.lock*</c> code, with <c>lockedBy</c> and <c>canTakeOver</c> when another user holds it, and
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
@@ -263,6 +263,11 @@ public static class ApiProblems
         // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.
         DomainException { Code: TexasNibrsAvailability.UnavailableCode } texas =>
             Problem(StatusCodes.Status404NotFound, texas.Code, "Not found", texas.Message),
+
+        // An item a NIBRS submission route names that is not in the submission (roadmap 1.15 PR 6a): a child the route names
+        // under its parent, so a 404 as the parent's would be.
+        DomainException { Code: NibrsSubmission.ItemNotFoundCode } item =>
+            Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found", item.Message),
 
         // A public output built again at issue differs from what was prepared (roadmap 1.21, D40): prepare it again.
         DomainException { Code: PublicOutputCodes.Changed } changed =>

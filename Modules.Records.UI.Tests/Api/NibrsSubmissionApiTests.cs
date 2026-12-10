@@ -447,7 +447,14 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         Array.Fill(tooLarge, (byte)' ');
         var large = await Problem.ReadAsync(await UploadAsync(agency.Clerk, id, tooLarge), HttpStatusCode.BadRequest);
         Assert.Contains("at most 20 MB", large.GetProperty("errors").GetProperty("Content")[0].GetString());
-        Assert.Equal(0, (await JsonAsync(await agency.Clerk.GetAsync($"{Submissions}/{id}"))).GetProperty("responseCount").GetInt32());
+        // A body that does not say its length, far over the limit, is cut off one byte past it and refused the same way.
+        var unknownLength = new UnknownLengthContent(new byte[LoadNibrsSubmissionResponseValidator.MaxBytes * 2]);
+        var cut = await Problem.ReadAsync(await agency.Clerk.PostAsync($"{Submissions}/{id}/responses?fileName=eds.txt", unknownLength), HttpStatusCode.BadRequest);
+        Assert.Contains("at most 20 MB", cut.GetProperty("errors").GetProperty("Content")[0].GetString());
+        // One that does not say its length but fits is read whole.
+        var fits = await JsonAsync(await agency.Clerk.PostAsync($"{Submissions}/{id}/responses?fileName=eds.txt", new UnknownLengthContent(File(Ending()))));
+        Assert.Equal(("ErrorDataSet", true), (fits.GetProperty("kind").GetString(), fits.GetProperty("hasEndingRecord").GetBoolean()));
+        Assert.Equal(1, (await JsonAsync(await agency.Clerk.GetAsync($"{Submissions}/{id}"))).GetProperty("responseCount").GetInt32());
 
         // Kestrel refuses a larger body with a 413 before reading it (the test server applies no limit).
         var routes = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();
@@ -599,5 +606,25 @@ public sealed class NibrsSubmissionApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal(new[] { "None", "Pending", "Accepted", "AcceptedWithWarnings", "Rejected", "Withdrawn", "Resolved" },
             schemas.GetProperty(nameof(NibrsSubmissionOutcome)).GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
         Assert.Contains("outcome", schemas.GetProperty("RecordNibrsItemOutcomeRequest").GetProperty("required").EnumerateArray().Select(v => v.GetString()));
+    }
+
+    /// <summary>A text body that cannot compute its length, so it reaches the server without a Content-Length.</summary>
+    private sealed class UnknownLengthContent : HttpContent
+    {
+        private readonly byte[] _bytes;
+
+        public UnknownLengthContent(byte[] bytes)
+        {
+            _bytes = bytes;
+            Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(_bytes).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 }

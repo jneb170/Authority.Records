@@ -49151,7 +49151,7 @@
     },
     "/api/v1/nibrs/submissions/{id}/items/{itemId}/outcome": {
       "put": {
-        "description": "Needs nibrs.submit (restricted access, held agency-wide only). outcome is required: Accepted, AcceptedWithWarnings, Rejected or Resolved (400 otherwise). errors, the state's error numbers (letters, digits and hyphens, such as 056 or T-840), at least one for a rejection, at most 20. answeredOn is the agency's date the state answered (today when left out). Only a sent submission's written reports (422 nibrs.submission.wrong-status, nibrs.submission.item-held); an item not in it is a 404. An outcome already recorded is a 422 nibrs.submission.outcome-recorded, except the same again.",
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). outcome is required: Accepted, AcceptedWithWarnings, Rejected or Resolved (400 otherwise). errors, the state's error numbers (letters, digits and hyphens, such as 056 or T-840), at least one for a rejection, at most 20. answeredOn is the agency's date the state answered (today when left out). Only a sent or closed submission's written reports (422 nibrs.submission.wrong-status, checked first, then nibrs.submission.item-held); an item not in it is a 404. An outcome already recorded is a 422 nibrs.submission.outcome-recorded, except the same again.",
         "parameters": [
           {
             "in": "path",
@@ -49195,7 +49195,7 @@
     },
     "/api/v1/nibrs/submissions/{id}/items/{itemId}/state-copy": {
       "post": {
-        "description": "Needs nibrs.submit (restricted access, held agency-wide only). Only a rejected first report whose errors include 056 or 759 (422 nibrs.submission.not-duplicate), not one rejected after the state accepted it (422 nibrs.report.copy-on-file). The next submission then replaces the state's copy. receivedOn is the agency's date the state's answer was received (today when left out). An item not in the submission is a 404. The body may be left out.",
+        "description": "Needs nibrs.submit (restricted access, held agency-wide only). Only a rejected first report whose errors include 056 or 759 (422 nibrs.submission.not-duplicate), not one rejected after the state accepted it (422 nibrs.report.copy-on-file). The next submission then replaces the state's copy. receivedOn is the agency's date the state's answer was received (today when left out). Only a sent or closed submission (422 nibrs.submission.wrong-status, checked first); an item not in it is a 404. The body may be left out.",
         "parameters": [
           {
             "in": "path",

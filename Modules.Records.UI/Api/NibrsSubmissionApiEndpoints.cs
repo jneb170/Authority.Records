@@ -4,7 +4,6 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Nibrs.Submissions;
-using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
@@ -170,15 +169,15 @@ public static class NibrsSubmissionApiEndpoints
             .WithDescription(Submit + "outcome is required: Accepted, AcceptedWithWarnings, Rejected or Resolved (400 otherwise). errors, "
                 + $"the state's error numbers (letters, digits and hyphens, such as 056 or T-840), at least one for a rejection, at most "
                 + $"{RecordNibrsSubmissionOutcomeValidator.MaxErrors}. answeredOn is the agency's date the state answered (today when left out). "
-                + "Only a sent submission's written reports (422 nibrs.submission.wrong-status, nibrs.submission.item-held); an item not "
-                + "in it is a 404. An outcome already recorded is a 422 nibrs.submission.outcome-recorded, except the same again.");
+                + "Only a sent or closed submission's written reports (422 nibrs.submission.wrong-status, checked first, then "
+                + "nibrs.submission.item-held); an item not in it is a 404. An outcome already recorded is a 422 nibrs.submission.outcome-recorded, except the same again.");
 
         submissions.MapPost("/{id:guid}/items/{itemId:guid}/state-copy", StateCopyAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the state holds a copy of a first report it refused as a duplicate (errors 056 or 759)")
             .WithDescription(Submit + "Only a rejected first report whose errors include 056 or 759 (422 nibrs.submission.not-duplicate), not "
                 + "one rejected after the state accepted it (422 nibrs.report.copy-on-file). The next submission then replaces the "
-                + "state's copy. receivedOn is the agency's date the state's answer was received (today when left out). An item not in "
-                + "the submission is a 404. The body may be left out.");
+                + "state's copy. receivedOn is the agency's date the state's answer was received (today when left out). Only a sent or "
+                + "closed submission (422 nibrs.submission.wrong-status, checked first); an item not in it is a 404. The body may be left out.");
 
         return submissions;
     }
@@ -257,7 +256,7 @@ public static class NibrsSubmissionApiEndpoints
         // and the reader its content. Kestrel refuses a body over the route's RequestSizeLimit with a 413; reading at most one
         // byte past the limit keeps the buffer bounded where that limit is not applied (the test server), and the validator
         // refuses what was read.
-        var content = await ReadBoundedAsync(request.Body, LoadNibrsSubmissionResponseValidator.MaxBytes + 1, ct);
+        var content = await ReadBoundedAsync(request, LoadNibrsSubmissionResponseValidator.MaxBytes + 1, ct);
         return await sender.Send(new LoadNibrsSubmissionResponseCommand(
             id, parameters.FileName ?? string.Empty, content, parameters.ReceivedOn, parameters.ThisSubmissionConfirmed ?? false), ct);
     }
@@ -278,38 +277,45 @@ public static class NibrsSubmissionApiEndpoints
         Guid id, AcceptRemainingNibrsItemsRequest? request, ISender sender, CancellationToken ct) =>
         sender.Send(new AcceptRemainingNibrsItemsCommand(id, request?.AcceptedOn, request?.NothingElseReported ?? false), ct);
 
-    private static Task<IResult> OutcomeAsync(
-        Guid id, Guid itemId, RecordNibrsItemOutcomeRequest request, ISender sender, CancellationToken ct) =>
-        ItemAsync(() => sender.Send(new RecordNibrsSubmissionOutcomeCommand(id, itemId, request.Outcome, request.Errors, request.AnsweredOn), ct));
-
-    private static Task<IResult> StateCopyAsync(
-        Guid id, Guid itemId, RecordNibrsStateCopyRequest? request, ISender sender, CancellationToken ct) =>
-        ItemAsync(() => sender.Send(new RecordNibrsStateCopyCommand(id, itemId, request?.ReceivedOn), ct));
-
     /// <summary>
-    /// A change to an item the route names: 204, or a 404 when the item is not in the submission, as a child the route names
-    /// under its parent is. The answer carries nothing: the item's outcome is read again from GET .../items.
+    /// An item's outcome: 204, the answer carrying nothing (the item's outcome is read again from GET .../items). An item not
+    /// in the submission is a 404 (<see cref="NibrsSubmission.ItemNotFoundCode"/>, mapped in <see cref="ApiProblems"/>).
     /// </summary>
-    private static async Task<IResult> ItemAsync(Func<Task> send)
+    private static async Task<IResult> OutcomeAsync(
+        Guid id, Guid itemId, RecordNibrsItemOutcomeRequest request, ISender sender, CancellationToken ct)
     {
-        try
-        {
-            await send();
-            return TypedResults.NoContent();
-        }
-        catch (DomainException ex) when (ex.Code == NibrsSubmission.ItemNotFoundCode)
-        {
-            return ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found", ex.Message);
-        }
+        await sender.Send(new RecordNibrsSubmissionOutcomeCommand(id, itemId, request.Outcome, request.Errors, request.AnsweredOn), ct);
+        return TypedResults.NoContent();
     }
 
-    /// <summary>Reads at most <paramref name="max"/> bytes of the body, growing the buffer as it fills rather than reserving the most at once.</summary>
-    private static async Task<byte[]> ReadBoundedAsync(Stream body, int max, CancellationToken ct)
+    private static async Task<IResult> StateCopyAsync(
+        Guid id, Guid itemId, RecordNibrsStateCopyRequest? request, ISender sender, CancellationToken ct)
     {
+        await sender.Send(new RecordNibrsStateCopyCommand(id, itemId, request?.ReceivedOn), ct);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// Reads at most <paramref name="max"/> bytes of the body: a stated length within it into one buffer of that size (the
+    /// server delivers no more than it states), any other body into a buffer that grows as it comes, never reserving the most
+    /// at once.
+    /// </summary>
+    private static async Task<byte[]> ReadBoundedAsync(HttpRequest request, int max, CancellationToken ct)
+    {
+        if (request.ContentLength is { } stated && stated <= max)
+        {
+            var exact = new byte[stated];
+            var filled = 0;
+            int got;
+            while (filled < exact.Length && (got = await request.Body.ReadAsync(exact.AsMemory(filled), ct)) > 0)
+                filled += got;
+            return filled == exact.Length ? exact : exact[..filled];
+        }
+
         using var read = new MemoryStream();
         var buffer = new byte[81920];
         int count;
-        while (read.Length < max && (count = await body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, max - read.Length)), ct)) > 0)
+        while (read.Length < max && (count = await request.Body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, max - read.Length)), ct)) > 0)
             read.Write(buffer, 0, count);
         return read.ToArray();
     }
