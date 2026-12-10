@@ -522,6 +522,51 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task A_session_whose_agencies_are_all_closed_to_it_is_refused_the_classic_pages_and_images_too()
+    {
+        // The pages and images outside /api judged a session in no agency by the default role set, so a supervisor whose
+        // agency was deactivated still opened them. They now apply the API's rule (D10): no agency, no agency permission.
+        var harbor = await AgencyAsync("Harbor Police");
+        var orchard = await AgencyAsync("Orchard Police");
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, harbor);
+        var neighbour = await host.CreateUserAsync(RoleNames.Supervisor, orchard);
+        using var client = await host.SignedInAsync(supervisor);
+        using var stillOpen = await host.SignedInAsync(neighbour);
+        client.StateAgency(harbor);
+        stillOpen.StateAgency(orchard);
+        var (citation, mugshot) = await CitationAndMugshotAsync(client, "Before the agency closed");
+        var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
+
+        // Working in its agency, each is served, as before.
+        async Task ServedAsync(ApiClient who, long number, string image)
+        {
+            foreach (var page in new[] { "/incidents", "/citations", $"/citations/{number}/texas-pdf" })
+                Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(image)).StatusCode);
+        }
+
+        await ServedAsync(client, citation, mugshot);
+        await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
+
+        await host.SetAgencyActiveAsync(harbor, false);
+        await host.ForgetCachedSessionAsync(Assert.Single(await host.SessionsOfAsync(supervisor.UserId)).Id);
+        client.StateAgency(null);
+        Assert.Equal(JsonValueKind.Null, (await MeAsync(client)).GetProperty("agencyId").ValueKind);
+
+        // In no agency, the page policy refuses each page and image before anything is read: a page of a record type it
+        // cannot read at all is not found (PageRefusal), and the image goes to the access-denied page. With the default
+        // role set the pages answered 200, and the image 404 only because no agency owns it.
+        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
+        var image = await client.GetAsync(mugshot);
+        Assert.Equal(HttpStatusCode.Redirect, image.StatusCode);
+        Assert.Equal("/account/access-denied", new Uri(new Uri("http://localhost"), image.Headers.Location!).AbsolutePath);
+
+        // A session in an agency that is still open is unchanged.
+        await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
+    }
+
+    [Fact]
     public async Task A_super_user_works_in_no_agency_and_a_jurisdiction_administrator_in_its_first_by_name()
     {
         var harbor = await AgencyAsync("Harbor Police");

@@ -18,11 +18,11 @@ public sealed partial class ActiveAgencySourceTests
     private static readonly Dictionary<string, string> AgencyClaim = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Identity/RecordsUserClaimsPrincipalFactory.cs"] = "Writes it: the account's own (home) agency; none for Super.",
-        ["Shared.Infrastructure/Identity/HttpCurrentUserContext.cs"] = "The home agency, for a jurisdiction-level permission (D10).",
+        ["Shared.Infrastructure/Identity/HttpCurrentUserContext.cs"] = "The home agency: a jurisdiction-level permission, and whether a session in no agency holds an agency-level one (D10).",
         ["Shared.Infrastructure/Identity/SignInAuditRecorder.cs"] = "A sign-out row's attribution: the home agency (1.4 D19, B0 D9).",
         ["Shared.Infrastructure/Identity/ActiveAgencySwitcher.cs"] = "Whether the principal works in an agency at all (Super has no claim); a row's fallback attribution.",
         ["Modules.Records.UI/Api/AuthApiEndpoints.cs"] = "/auth/me's homeAgencyId and its jurisdiction-level permissions (D11).",
-        ["Modules.Records.UI/Services/BlazorCurrentUserContext.cs"] = "The home agency, for a jurisdiction-level permission on the pages.",
+        ["Modules.Records.UI/Services/BlazorCurrentUserContext.cs"] = "The home agency on the pages, as on the API: a jurisdiction-level permission, and whether a session in no agency holds an agency-level one (D10).",
         ["Modules.Records.UI/Services/BlazorTenantProvider.cs"] = "Only work the host runs as a user with no session (the demo seeder): its account's own agency (D19).",
     };
 

@@ -44,6 +44,67 @@ public sealed class BlazorCurrentUserContextTests
         Assert.False(user.HasPermission(Permissions.IncidentRead));
     }
 
+    [Theory]
+    [MemberData(nameof(Roles))]
+    public void A_session_in_no_agency_holds_nothing_of_the_default_role_set(string role)
+    {
+        // An account with a home agency whose agencies are all closed to it works in no agency (classic B0, D4): no agency
+        // has roles there, so it holds no agency-level permission, as on the API (D10); a jurisdiction-level one is still
+        // its own roles' and home agency's.
+        var principal = InRole(role, home: Primary);
+        var user = Context(principal, activeAgency: Guid.Empty, new TestAuthorization.DefaultRolesOnly());
+
+        foreach (var permission in Permissions.All)
+        {
+            var expected = RolePermissions.IsGrantedInJurisdiction(permission, Primary, principal.IsInRole);
+            Assert.Equal(expected, user.HasPermission(permission));
+            Assert.Equal(expected ? PermissionScope.Agency : null, user.ScopeOf(permission));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Roles))]
+    public void A_session_in_an_agency_is_judged_as_before(string role)
+    {
+        // Working in its home agency or another: the agency's roles for an agency-level permission, the home agency for a
+        // jurisdiction-level one, exactly as before the no-agency rule.
+        var roles = new OfficersWithoutIncidentWriteIn(Active);
+        var principal = InRole(role, home: Primary);
+        foreach (var agency in new[] { Primary, Active })
+        {
+            var user = Context(principal, agency, roles);
+            foreach (var permission in Permissions.All)
+            {
+                Assert.Equal(roles.IsGrantedToUser(agency, Primary, Guid.Empty, permission, principal.IsInRole), user.HasPermission(permission));
+                Assert.Equal(roles.ScopeOfForUser(agency, Primary, Guid.Empty, permission, principal.IsInRole), user.ScopeOf(permission));
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Roles))]
+    public void An_account_with_no_home_agency_keeps_the_default_role_set_in_no_agency(string role)
+    {
+        // A jurisdiction administrator (no agency of its own) and a Super user hold at no agency what they held before B0.
+        var principal = InRole(role, home: null);
+        var roles = new TestAuthorization.DefaultRolesOnly();
+        var user = Context(principal, activeAgency: Guid.Empty, roles);
+
+        foreach (var permission in Permissions.All)
+        {
+            Assert.Equal(roles.IsGrantedToUser(Guid.Empty, Guid.Empty, Guid.Empty, permission, principal.IsInRole), user.HasPermission(permission));
+            Assert.Equal(roles.ScopeOfForUser(Guid.Empty, Guid.Empty, Guid.Empty, permission, principal.IsInRole), user.ScopeOf(permission));
+        }
+        if (role == RoleNames.Admin)
+            Assert.True(user.HasPermission(Permissions.AdminUsers));
+    }
+
+    public static TheoryData<string> Roles() => new(RoleNames.All);
+
+    private static ClaimsPrincipal InRole(string role, Guid? home) => new(new ClaimsIdentity(
+        home is { } agency ? [new Claim(ClaimTypes.Role, role), new Claim("agency", agency.ToString())] : [new Claim(ClaimTypes.Role, role)],
+        "test"));
+
     private static ClaimsPrincipal Officer() => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", Primary.ToString())], "test"));
 
