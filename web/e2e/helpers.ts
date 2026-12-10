@@ -83,17 +83,22 @@ export async function displayNameOf(page: Page): Promise<string> {
 // enrols the admin on a fresh database and keeps the key here for later runs.
 const adminKeyFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'a11y', 'admin-totp-key.txt');
 
-/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it. */
-function totp(base32: string): string {
+/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, at `at` (now by default). */
+function totp(base32: string, at = Date.now()): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
   const h = createHmac('sha1', key).update(counter).digest();
   const o = (h[h.length - 1] ?? 0) & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+/** The local administrator's two-step code at `at` (now by default), once `signInAsAdmin` has enrolled it. */
+export function adminTwoStepCode(at = Date.now()): string {
+  return totp(readFileSync(adminKeyFile, 'utf8').trim(), at);
 }
 
 /**
