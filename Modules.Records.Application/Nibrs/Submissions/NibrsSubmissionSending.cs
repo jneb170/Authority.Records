@@ -232,7 +232,9 @@ public sealed class RecordNibrsSubmissionSentHandler(IApplicationDbContext db, I
         var now = DateTime.UtcNow;
 
         // The domain holds the date to the earliest local date of the preparation anywhere; the agency's own date is known here.
-        if (submission.Status == NibrsSubmissionStatus.Prepared && submission.PreparedAtUtc is { } prepared && request.SentOn < settings.Today(prepared))
+        // A date before the month reported is the domain's refusal, which says so.
+        if (submission.Status == NibrsSubmissionStatus.Prepared && submission.PreparedAtUtc is { } prepared
+            && request.SentOn >= submission.ReportingMonthStart && request.SentOn < settings.Today(prepared))
             throw new DomainException("nibrs.submission.sent-before-prepared", "The date the file was sent can't be before it was prepared.");
 
         submission.RecordSent(request.SentOn, settings.Today(now), request.StateReference, modification.UserId, now);
