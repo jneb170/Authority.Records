@@ -1,10 +1,11 @@
 // The lock screen (roadmap 1.5 PR 3b): the cover over the whole page, how it unlocks, and what it keeps.
 import { useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../api/problems';
+import { retryQuery, retryQueryDelay } from '../auth/activeAgency';
 import type { CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
 import { startSessionLock, type SessionStatus } from '../auth/sessionLock';
@@ -34,6 +35,7 @@ function Page({ dialogOpen }: { dialogOpen: boolean }) {
 
 const stops: (() => void)[] = [];
 afterEach(() => {
+  sessionEvents.setUser(undefined);
   stops.splice(0).forEach((stop) => stop());
   document.title = '';
 });
@@ -223,6 +225,55 @@ describe('LockScreen', () => {
     await lockScreen();
     expect(onSignedOut).not.toHaveBeenCalled();
     expect(sessionEvents.currentUserId).toBe('user-a');
+  });
+
+  it('keeps a read refused while locked waiting with its data, and reads it again after the unlock', async () => {
+    sessionEvents.connect({ onSignedOut: () => {}, onUserChanged: () => {}, onAgencyChanged: () => {} });
+    sessionEvents.setUser(undefined);
+    sessionEvents.setUser('user-a', 'agency-a');
+    let reads = 0;
+    let serverLocked = false;
+    // A screen whose read shows its error in place of its content, under the app's retry rule (main.tsx).
+    function Screen() {
+      const { data, isError } = useQuery({
+        queryKey: ['thing'],
+        queryFn: async () => {
+          reads++;
+          if (serverLocked) throw new ApiProblem(401, { status: 401, code: 'session-locked' });
+          return `version ${reads}`;
+        },
+      });
+      return <p data-testid="screen">{isError ? 'error' : data}</p>;
+    }
+    const h = harness([status(30 * minute)]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: retryQuery(() => false), retryDelay: retryQueryDelay } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Screen />
+        <LockScreen user={user} />
+      </QueryClientProvider>,
+    );
+    stops.push(startSessionLock(h.deps));
+    await waitFor(() => expect(screen.getByTestId('screen')).toHaveTextContent('version 1'));
+
+    // Locked: a read made meanwhile (a refetch on focus) is refused, and waits with the data it had.
+    serverLocked = true;
+    h.deps.readStatus.mockResolvedValue(status(0, 'locked', serverStart + 30 * minute));
+    act(() => sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'session-locked' }), '/api/v1/x'));
+    const dialog = await lockScreen();
+    void client.refetchQueries({ queryKey: ['thing'] });
+    await waitFor(() => expect(reads).toBe(2));
+    await act(flush);
+    expect(screen.getByTestId('screen')).toHaveTextContent('version 1');
+    expect(client.getQueryState(['thing'])?.fetchStatus).toBe('fetching');
+
+    // Unlocked: the read is made again.
+    serverLocked = false;
+    await userEvent.type(within(dialog).getByLabelText(/Password/), 'the password');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unlock' }));
+    await waitFor(() => expect(screen.getByTestId('screen')).toHaveTextContent('version 3'));
   });
 
   it('says so when the server cannot be reached past the lock time, and asks again on Try again', async () => {

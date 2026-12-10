@@ -251,9 +251,14 @@ function useHideOutside(locked: boolean) {
   }, [locked]);
 }
 
-/** The lock screen's own portal, React Aria's live announcer and the focus scope's markers stay as they are. */
+/**
+ * The lock screen's own portal, React Aria's live announcer and the focus scope's markers stay as they are, and so do
+ * custom elements: this app renders none, and a browser extension's overlay (a password manager filling the unlock form)
+ * is one.
+ */
 function keepShown(element: HTMLElement): boolean {
   return (
+    element.tagName.includes('-') ||
     element.hasAttribute(coverMark) ||
     element.querySelector(`[${coverMark}]`) !== null ||
     element.hasAttribute('data-live-announcer') ||

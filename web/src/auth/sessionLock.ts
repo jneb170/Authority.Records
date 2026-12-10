@@ -32,6 +32,18 @@ export const lockWarningMs = 2 * 60_000;
 /** The warnings before the absolute limit, largest first (fixed, as above). */
 export const endWarningsMs = [15 * 60_000, 5 * 60_000] as const;
 
+/**
+ * The longest any agency's idle lock can be (CJIS AC-11, the setting's maximum): until the server has given a lock time,
+ * the page covers itself this long after it started, so a page that never reached the server still covers.
+ */
+export const longestIdleLockMs = 30 * 60_000;
+
+/** How long the read at the lock time may take before the page covers itself by its own arithmetic. */
+export const lockReadGraceMs = 3_000;
+
+/** How long a status read may take before it counts as unanswered (the server out of reach). */
+export const statusReadTimeoutMs = 15_000;
+
 const inputEvents = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
 
 /** How a locked session unlocks, as the server said (GET session). */
@@ -70,6 +82,8 @@ const openView: SessionLockView = {
 
 let view: SessionLockView = openView;
 const viewListeners = new Set<() => void>();
+// Whose session the cover is up for: a shell mounted again for the same user keeps it until the server answers.
+let lockedFor: string | undefined;
 
 function setView(next: SessionLockView) {
   if (
@@ -144,7 +158,7 @@ export interface SessionLockDeps {
 
 const defaultDeps: SessionLockDeps = {
   now: () => Date.now(),
-  readStatus: () => unwrap(() => api.GET('/api/v1/auth/session')),
+  readStatus: () => unwrap(() => api.GET('/api/v1/auth/session', { signal: AbortSignal.timeout(statusReadTimeoutMs) })),
   reportActivity: async () => {
     await unwrap(() => api.POST('/api/v1/auth/session/activity'));
   },
@@ -162,7 +176,8 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   const deps = { ...defaultDeps, ...overrides };
   let running = true;
   let offsetMs = 0; // server time minus this browser's
-  let lockAtMs: number | undefined; // in server time
+  // In server time. Until the server says, the longest lock any agency may have from now (the offset is still 0).
+  let lockAtMs: number | undefined = deps.now() + longestIdleLockMs;
   let endsAtMs: number | undefined; // in server time
   let endsAtUtc: string | undefined;
   let timer: unknown;
@@ -172,6 +187,8 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   let lockWarned: number | undefined; // the lock time the warning before it was shown for
   let endWarned: number | undefined; // the largest warning before the end not yet passed, once shown
   let unlocks = 0; // counts the unlocks made here, so a read answered before one is not taken after it
+  let unlockedAt = Number.NEGATIVE_INFINITY; // when the last unlock here was answered, in this browser's time
+  let graceTimer: unknown; // the read at the lock time, if it takes longer than `lockReadGraceMs`
 
   const serverNow = () => deps.now() + offsetMs;
   const lockPassed = () => lockAtMs !== undefined && serverNow() >= lockAtMs;
@@ -180,6 +197,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   /** Covers the page: with how it unlocks once the server has said, or as unreachable. */
   const cover = (unlock: UnlockInfo | undefined, unreachable: boolean) => {
     const confirmedNow = unlock !== undefined && view.unlock === undefined;
+    lockedFor = sessionEvents.currentUserId;
     setView({ ...view, locked: true, unlock, unreachable, lockWarningMinutes: undefined });
     // The other tabs ask the server once it has said so here.
     if (confirmedNow) sessionEvents.announceSessionLock('locked');
@@ -231,7 +249,28 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     if (lockAtMs !== undefined && !view.locked && lockAtMs <= now) wait = Math.min(wait, 1_000);
     if (failed) wait = Math.min(wait, activityIntervalMs);
     if (!Number.isFinite(wait)) return;
-    timer = deps.setTimer(() => void ask(), Math.max(wait, 1_000));
+    timer = deps.setTimer(wake, Math.max(wait, 1_000));
+  };
+
+  /**
+   * The timer: ask the server. At the lock time a read that does not answer soon (a network that drops requests rather
+   * than refusing them) must not leave the page on show: after a short grace the page covers itself, and the answer,
+   * when it comes, uncovers it if the session is open.
+   */
+  const wake = () => {
+    timer = undefined;
+    const atLockTime = !view.locked && lockPassed();
+    void ask();
+    if (atLockTime && asking && graceTimer === undefined)
+      graceTimer = deps.setTimer(() => {
+        graceTimer = undefined;
+        if (running && asking) coverAtLockTime();
+      }, lockReadGraceMs);
+  };
+
+  const answered = () => {
+    if (graceTimer !== undefined) deps.clearTimer(graceTimer);
+    graceTimer = undefined;
   };
 
   const end = () => {
@@ -284,6 +323,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     try {
       status = await deps.readStatus();
     } catch (error) {
+      answered();
       if (!running || asked !== unlocks) return;
       // An ended session (401 `unauthenticated`) was reported by the client already, which shows sign-in.
       if (error instanceof ApiProblem && error.status === 401 && !isSessionLocked(error)) return;
@@ -299,6 +339,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
       arm();
       return;
     }
+    answered();
     // An unlock answered meanwhile is newer than this read, which may have been answered before it.
     if (!running || asked !== unlocks) return;
     adopt(status);
@@ -344,9 +385,17 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     void ask();
   };
 
-  /** A request was answered `session-locked`: cover, and ask how the session unlocks. */
+  /**
+   * A request was answered `session-locked`: cover, and ask how the session unlocks. Within moments of an unlock here
+   * the answer is to a request sent before it: the server is asked, and covers the page only if it is still locked
+   * (no idle lock comes that soon after an unlock).
+   */
   const lockedByServer = () => {
     if (!running) return;
+    if (deps.now() - unlockedAt < lockReadGraceMs * 3) {
+      void ask();
+      return;
+    }
     if (!view.locked) cover(undefined, false);
     if (view.unlock === undefined) void ask();
   };
@@ -363,6 +412,7 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     }
     if (!running) return;
     unlocks++;
+    unlockedAt = deps.now();
     lastReportedAt = deps.now(); // the unlock moved the lock, as activity does
     adopt(status);
     sessionEvents.announceSessionLock('unlocked');
@@ -380,8 +430,9 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
   const stopNews = sessionEvents.onSessionLockNews(() => void ask());
   const stopCover = sessionEvents.onSessionLocked(lockedByServer);
 
-  // A new shell starts uncovered (an ended session's cover stays only until the shell gives way to sign-in).
-  setView(openView);
+  // A cover up for another user (or nobody) does not carry over. One up for this user does: the shell was mounted again
+  // (a route outside the layout and back) and the page stays covered until the server answers.
+  if (view.locked && lockedFor !== sessionEvents.currentUserId) setView(openView);
   const self: Controller = {
     unlock,
     staySignedIn: () => {
@@ -402,14 +453,18 @@ export function startSessionLock(overrides: Partial<SessionLockDeps> = {}): () =
     stopCover();
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
+    answered();
   }
 
-  /** Stops the lock, and uncovers: the shell that showed the page is gone, or the user signed out. */
+  /**
+   * Stops the lock: the shell is gone. The cover comes down only once nobody is signed in; a shell mounted again for the
+   * same user keeps it until the server says the session is open.
+   */
   function stop() {
     halt();
     if (controller === self) {
       controller = undefined;
-      setView(openView);
+      if (sessionEvents.currentUserId === undefined) setView(openView);
     }
   }
 

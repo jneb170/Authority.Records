@@ -5,6 +5,7 @@ import { TestChannel } from '../test/testChannel';
 import { sessionEvents } from './sessionEvents';
 import {
   activityIntervalMs,
+  lockReadGraceMs,
   sessionLockView,
   staySignedIn,
   startSessionLock,
@@ -38,14 +39,18 @@ function listenAsOtherTab() {
   };
 }
 
-// Every lock a test starts is stopped after it, so a failed test leaves nothing listening for the next.
+// Every lock a test starts is stopped after it, signed out, so a failed test leaves nothing listening or covered for the
+// next.
 const running: (() => void)[] = [];
 function start(deps: Partial<SessionLockDeps>) {
   const stop = startSessionLock(deps);
   running.push(stop);
   return stop;
 }
-afterEach(() => running.splice(0).forEach((stop) => stop()));
+afterEach(() => {
+  sessionEvents.setUser(undefined);
+  running.splice(0).forEach((stop) => stop());
+});
 
 describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
   beforeEach(() => {
@@ -108,6 +113,8 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
     // The other tabs are told, so they ask.
     expect(otherTab.heard()).toContainEqual({ type: 'session-lock', userId: 'user-a', event: 'locked' });
     otherTab.close();
+    // Signed out, the shell goes and the cover comes down.
+    sessionEvents.setUser(undefined);
     stop();
     expect(sessionLockView().locked).toBe(false);
   });
@@ -321,6 +328,66 @@ describe('the idle lock in the shell (roadmap 1.5 PR 3a and 3b)', () => {
     answer(status(0, 'locked'));
     await flush();
     expect(sessionLockView().locked).toBe(false);
+  });
+
+  it('keeps the cover when the shell is mounted again for the same user, until the server answers', async () => {
+    const h = harness([status(0, 'locked')]);
+    const stop = start(h.deps);
+    await flush();
+    expect(sessionLockView().locked).toBe(true);
+    // The shell goes and comes back (a route outside the layout and back), the user still signed in.
+    stop();
+    expect(sessionLockView().locked).toBe(true);
+    let answer: (value: SessionStatus) => void = () => {};
+    h.deps.readStatus.mockImplementationOnce(() => new Promise<SessionStatus>((resolve) => (answer = resolve)));
+    start(h.deps);
+    expect(sessionLockView().locked).toBe(true);
+    answer(status(30 * minute, 'active'));
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+  });
+
+  it('covers by its own arithmetic when the read at the lock time does not answer', async () => {
+    const h = harness([status(2 * minute)]);
+    start(h.deps);
+    await flush();
+    // A network that drops requests: the read never settles.
+    h.deps.readStatus.mockImplementation(() => new Promise<SessionStatus>(() => {}));
+    h.advance(2 * minute);
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+    h.advance(lockReadGraceMs);
+    expect(sessionLockView()).toMatchObject({ locked: true, unlock: undefined });
+  });
+
+  it('covers at the longest lock any agency may have when the server was never reached', async () => {
+    const h = harness([]);
+    h.deps.readStatus.mockRejectedValue(new TypeError('Failed to fetch'));
+    start(h.deps);
+    await flush();
+    for (let step = 0; step < 29; step++) {
+      h.advance(minute);
+      await flush();
+    }
+    expect(sessionLockView().locked).toBe(false);
+    h.advance(minute);
+    await flush();
+    expect(sessionLockView()).toMatchObject({ locked: true, unreachable: true });
+  });
+
+  it('asks rather than covers for a session-locked answer just after an unlock', async () => {
+    const h = harness([status(0, 'locked')]);
+    start(h.deps);
+    await flush();
+    await unlockSession('the password', null);
+    expect(sessionLockView().locked).toBe(false);
+    h.deps.readStatus.mockResolvedValue(status(60 * minute, 'active'));
+    // A request sent before the unlock, answered after it.
+    sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'session-locked' }), '/api/v1/incidents');
+    expect(sessionLockView().locked).toBe(false);
+    await flush();
+    expect(sessionLockView().locked).toBe(false);
+    expect(h.deps.readStatus).toHaveBeenCalledTimes(2);
   });
 
   it('covers for any state but active (it fails closed)', async () => {

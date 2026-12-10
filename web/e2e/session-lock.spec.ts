@@ -15,6 +15,19 @@ async function serverClock(request: APIRequestContext): Promise<{ nowUtc: string
   return response.ok() ? ((await response.json()) as { nowUtc: string; offsetMinutes: number }) : undefined;
 }
 
+/**
+ * Opens a page of the shell and waits until it has read the session's status (GET /api/v1/auth/session) and taken its
+ * times from it: moving the clocks while that read is on its way would leave the page timing from the wrong offset.
+ */
+async function openShell(page: Page, path: string) {
+  const statusRead = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === '/api/v1/auth/session' && r.request().method() === 'GET' && r.ok(),
+  );
+  await page.goto(path);
+  await statusRead;
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+}
+
 /** Time passes on the server and in the browser with no input: the page's timers that fall due run. */
 async function letTimePass(request: APIRequestContext, page: Page, minutes: number) {
   const response = await request.post(`/test/clock/advance?minutes=${minutes}`);
@@ -43,7 +56,7 @@ test('the page is covered at the lock time on its own timer, keeps its unsaved t
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.goto('/app/incidents/new');
+  await openShell(page, '/app/incidents/new');
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed before the lock, never saved.');
@@ -80,7 +93,7 @@ test('an account with a second factor unlocks with its password and code, and a 
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsAdmin(page);
-  await page.goto('/app/');
+  await openShell(page, '/app/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   await letTimePass(request, page, 31);
@@ -109,9 +122,10 @@ test('an account with a second factor unlocks with its password and code, and a 
 test('tabs of one session lock and unlock together', async ({ page, context, request }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
+  await openShell(page, '/app/incidents');
   const other = await context.newPage();
   const noErrorsThere = watchForErrors(other);
-  await other.goto('/app/');
+  await openShell(other, '/app/');
   await expect(other.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
 
   await letTimePass(request, page, 31);
@@ -130,6 +144,7 @@ test('tabs of one session lock and unlock together', async ({ page, context, req
 test('warns two minutes before the lock, and "Stay signed in" keeps the session open', async ({ page, request }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
+  await openShell(page, '/app/incidents');
 
   // Two minutes before the lock: the warning, in a live region under the header.
   await letTimePass(request, page, 28);
@@ -149,6 +164,7 @@ test('warns two minutes before the lock, and "Stay signed in" keeps the session 
 test('at the end of the session the page shows sign-in, locked or not', async ({ page, request }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
+  await openShell(page, '/app/incidents');
   // Twelve hours and a minute: past the absolute limit (D3), no extension, whatever the lock.
   await letTimePass(request, page, 12 * 60 + 1);
   await expect(page).toHaveURL(/\/app\/sign-in/);

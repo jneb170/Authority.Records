@@ -548,8 +548,12 @@ async function runAxe(page) {
             });
             continue;
           }
-          if (p.lockScreen) await showLockScreen(t.page);
-          await gotoReady(t.page, p.route, waitForIdle);
+          if (p.lockScreen) {
+            // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
+            // waitFor holds the check until the lock screen shows.
+            await showLockScreen(t.page);
+            await t.page.goto(BASE + p.route, { waitUntil: 'load' });
+          } else await gotoReady(t.page, p.route, waitForIdle);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });

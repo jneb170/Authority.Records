@@ -13,7 +13,10 @@ import { SessionWarning } from './SessionWarning';
 vi.stubGlobal('BroadcastChannel', TestChannel);
 
 const stops: (() => void)[] = [];
-afterEach(() => stops.splice(0).forEach((stop) => stop()));
+afterEach(() => {
+  sessionEvents.setUser(undefined);
+  stops.splice(0).forEach((stop) => stop());
+});
 
 async function mount(answers: SessionStatus[]) {
   sessionEvents.connect({ onSignedOut: () => {}, onUserChanged: () => {}, onAgencyChanged: () => {} });
