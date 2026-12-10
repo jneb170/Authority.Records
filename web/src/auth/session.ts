@@ -23,8 +23,8 @@ export const sessionQuery = queryOptions({
       }
       return me;
     } catch (error) {
-      // A locked session is not signed out (roadmap 1.5 PR 3a): the page is on its way to the unlock page
-      // (sessionEvents.ts), and keeps its user until then.
+      // A locked session is not signed out (roadmap 1.5 PR 3a and 3b): the lock screen covers the page, which keeps its
+      // user (sessionEvents.ts).
       if (error instanceof ApiProblem && error.code === ProblemCodes.sessionLocked) {
         return client.getQueryData<CurrentUser | null>(['session']) ?? null;
       }

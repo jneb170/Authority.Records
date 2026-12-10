@@ -208,11 +208,22 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   restored from the back/forward cache) the app clears the cache and re-checks `/me`.
 - **No background keep-alive**: nothing polls on a timer while the user is idle, so an
   unattended screen does not count as activity and locks at the agency's idle limit (roadmap 1.5 PR 3a: one timer to the
-  lock time, `auth/sessionLock.ts`; the server's session row decides)
+  next moment the page acts on, `auth/sessionLock.ts`; the server's session row decides)
   (`ActivityCircuitHandler`, `ApplicationMaintenanceMiddleware`). TanStack Query refetches
   on window focus and after the user's own actions only, not on reconnect (a car computer on patchy coverage
-  reconnects often). Idle-session lock
-  (CJIS AC-11) is item 1.5's.
+  reconnects often).
+- **The idle lock** (roadmap 1.5 PR 3b, CJIS AC-11): at the lock time, having asked `GET /api/v1/auth/session`, the
+  shell shows the lock screen (`layout/LockScreen.tsx`) over the whole viewport: the header, the navigation and every
+  portal (an open dialog, popover or menu) are hidden, `inert` and `aria-hidden`, the cover is the top-most layer, and the
+  title drops the record's number. The page keeps its state and unsaved work. It unlocks through
+  `POST /api/v1/auth/reauthenticate`: the password, plus an authenticator or recovery code once inactivity reached 30
+  minutes (every unlock at the default limit), or "Continue" for a demo-button session; "Sign out" is always there. A 401
+  `session-locked` from any call shows the lock screen, never sign-in; reads refused meanwhile wait and are made again
+  after the unlock (`retryQuery`), and a record lock's renewal refused so is a failure, like being offline. Shown again
+  (`visibilitychange`, `pageshow`, `focus`), the page covers itself at once when its own lock time has passed, then asks
+  the server. Tabs of one session lock and unlock together (the session channel; news is a reason to ask). Warnings
+  (`layout/SessionWarning.tsx`, fixed): two minutes before the lock, with "Stay signed in", and 15 and 5 minutes before
+  the absolute limit, at which the shell clears its cache and shows sign-in, locked or not.
 - **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the
   sign-in screen.
 - **Multi-agency users** (classic B0, `classic-B0-active-agency.md`): the API acts in the
