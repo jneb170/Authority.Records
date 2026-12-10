@@ -678,4 +678,65 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
         await Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, loaded.ResponseId));
         Assert.Equal((0, NibrsSubmissionStatus.Closed), ((await LoadAsync(submission.Id)).ResponseCount, (await LoadAsync(submission.Id)).Status));
     }
+
+    [Fact]
+    public async Task The_unmatched_lines_are_listed_to_the_clerk_by_response_and_line_naming_the_reports_they_may_be_about()
+    {
+        await SetUpAgencyAsync(startMonth: Month.AddMonths(-1), holdErrors: false);
+        var person = await CreateNameAsync("Ortega", "Luz", new DateTime(1987, 3, 3));
+        var robbery = await RobberyAsync(At(Day(8)), "26-M0001");
+        var arrest = await DisorderlyConductArrestAsync(Day(12).ToDateTime(new TimeOnly(10, 0)), "AR-26-M01", person);
+        await Send(new LinkArrestToIncidentCommand(arrest, robbery));
+        var other = await RobberyAsync(At(Day(9)), "26-M0002");
+        var submission = await PrepareAsync();
+        var item = ItemOf(submission, robbery);
+
+        // Restricted access: a reader of the reports may not list what the state returned about no report of theirs.
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetNibrsSubmissionResultsQuery(submission.Id)));
+        ActInRole(RoleNames.Records);
+        Assert.Empty((await Send(new GetNibrsSubmissionResultsQuery(submission.Id))).Page.Items);
+        await SendAsync(submission);
+
+        var first = await LoadResponseAsync(submission, File(
+            Error("404", item.ReportNumber, item.FirstLine!.Value + 2),
+            Error("999", "26-NOTHERE", line: null, value: "XQ")), "eds-1.txt");
+        var second = await LoadResponseAsync(submission, File(Error("998", null, line: null)), "eds-2.txt");
+
+        // By response, then line; a matched line is its report's, on the item, never here.
+        var page1 = await Send(new GetNibrsSubmissionResultsQuery(submission.Id, PageSize: 1));
+        var line = Assert.Single(page1.Page.Items);
+        Assert.Equal((first.ResponseId, 1, (int?)2, "999", "26-NOTHERE", "XQ"),
+            (line.ResponseId, line.ResponseSequence, line.ResponseLine, line.Number, line.ReturnedNumber, line.ValueInError));
+        Assert.Equal(2, page1.Page.TotalCount);
+        var page2 = await Send(new GetNibrsSubmissionResultsQuery(submission.Id, PageNumber: 2, PageSize: 1));
+        var unattributed = Assert.Single(page2.Page.Items);
+        Assert.Equal((second.ResponseId, 2, "998", (string?)null), (unattributed.ResponseId, unattributed.ResponseSequence, unattributed.Number, unattributed.ReturnedNumber));
+
+        // Each list names the submission, and the second, whose line names neither a line nor a report, every record the file
+        // draws from, as the response's download does.
+        await using (var db = CreateDb())
+        {
+            var lists = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(a => a.Category == nameof(AuditKind.List) && a.RequestName == nameof(GetNibrsSubmissionResultsQuery) && a.Outcome == AuditOutcomes.Succeeded)
+                .ToListAsync();
+            var ids = lists.Select(e => e.Id).ToList();
+            // A row naming one record keeps it on the row; one naming several lists them all.
+            var listed = (await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => ids.Contains(x.AuditEntryId)).ToListAsync())
+                .ToLookup(x => x.AuditEntryId);
+            var named = lists.Select(e => listed[e.Id].Any() ? listed[e.Id].Select(x => x.RecordId).ToHashSet() : [e.AggregateId]).ToList();
+            Assert.Contains(named, n => n.SetEquals([submission.Id]));
+            Assert.Contains(named, n => n.SetEquals([submission.Id, robbery, arrest, other]));
+            // The state's text never reaches the trail.
+            Assert.All(lists, x => Assert.DoesNotContain("NOTHERE", x.Payload));
+        }
+
+        // Only the unmatched lines are listed here, and another agency's submission, or none, is not found.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new GetNibrsSubmissionResultsQuery(submission.Id, Unmatched: false)));
+        Assert.Equal(NibrsSubmissionCommandSupport.NotFound, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new GetNibrsSubmissionResultsQuery(Guid.NewGuid())))).Message);
+
+        // A removed response's lines go with it.
+        await Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, second.ResponseId));
+        Assert.Equal(1, (await Send(new GetNibrsSubmissionResultsQuery(submission.Id))).Page.TotalCount);
+    }
 }
