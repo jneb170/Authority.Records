@@ -42,6 +42,11 @@ export const ProblemCodes = {
   validation: 'validation',
   antiforgery: 'antiforgery',
   unauthenticated: 'unauthenticated',
+  /**
+   * 401: the session locked for inactivity (roadmap 1.5 PR 3a). Never "signed out": the page goes to /account/unlock and
+   * replays nothing (auth/sessionEvents.ts).
+   */
+  sessionLocked: 'session-locked',
   signInFailed: 'sign-in-failed',
   forbidden: 'forbidden',
   mfaRequired: 'mfa-required',

@@ -1,9 +1,10 @@
 // The signed-in layout: AppFrame with the user's navigation, agency (AgencySwitcher), user menu and preferences.
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
+import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { SelectField } from '../components/fields';
 import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
@@ -32,6 +33,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     .join('')
     .slice(0, 2)
     .toUpperCase();
+
+  // The idle lock (roadmap 1.5 PR 3a): input reported to the server, and the page leaves for the unlock page at the lock.
+  useEffect(() => startSessionLock(), [user.userId]);
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
