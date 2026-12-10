@@ -145,7 +145,7 @@ public static class RecordsApi
     /// (<see cref="ActiveAgencyFeature"/>, classic B0, D4), resolved by <c>SessionStateMiddleware</c> from the server's
     /// record of the session and checked against the account's agencies on every request. Nothing in a header, the query
     /// string or the body can choose them. Everything else (pages, the Blazor circuit) keeps the Blazor-aware providers,
-    /// which follow the agency the user picked in the classic header.
+    /// which follow the same session's agency through the classic header's context (D19).
     /// </summary>
     /// <remarks>
     /// The choice is made when a request's scope first asks for the service. A circuit's scope is created by the

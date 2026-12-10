@@ -23,8 +23,7 @@ public sealed partial class ActiveAgencySourceTests
         ["Shared.Infrastructure/Identity/ActiveAgencySwitcher.cs"] = "Whether the principal works in an agency at all (Super has no claim); a row's fallback attribution.",
         ["Modules.Records.UI/Api/AuthApiEndpoints.cs"] = "/auth/me's homeAgencyId and its jurisdiction-level permissions (D11).",
         ["Modules.Records.UI/Services/BlazorCurrentUserContext.cs"] = "The home agency, for a jurisdiction-level permission on the pages.",
-        ["Modules.Records.UI/Services/BlazorTenantProvider.cs"] = "Classic, before its agency context loads: moves to the resolver in B0a2 (D19).",
-        ["Modules.Records.UI/Services/ActiveAgencyContext.cs"] = "The classic header's default: moves to the resolver in B0a2 (D19).",
+        ["Modules.Records.UI/Services/BlazorTenantProvider.cs"] = "Only work the host runs as a user with no session (the demo seeder): its account's own agency (D19).",
     };
 
     /// <summary>Who may read or set <c>ActiveAgencyFeature</c>, and why.</summary>
@@ -37,6 +36,8 @@ public sealed partial class ActiveAgencySourceTests
         ["Shared.Infrastructure/Identity/HttpCurrentUserContext.cs"] = "The agency whose roles decide a permission (D10).",
         ["Modules.Records.UI/Api/ApiActiveAgencyFilter.cs"] = "Compares the page's stated agency with it (D12).",
         ["Modules.Records.UI/Api/AuthApiEndpoints.cs"] = "Describes it in /auth/me and hands it to the switch (D6, D11).",
+        ["Modules.Records.UI/Services/ActiveAgencyContext.cs"] = "The classic header's agency: a request's answer, or the switcher's for a circuit (D19).",
+        ["Modules.Records.UI/Services/BlazorTenantProvider.cs"] = "A page request's agency before the classic header's context loads (D19).",
     };
 
     /// <summary>Who may read the <c>X-Active-Agency</c> header, and why.</summary>
@@ -87,7 +88,7 @@ public sealed partial class ActiveAgencySourceTests
     [Fact]
     public void Only_the_listed_files_read_the_sessions_stored_agency()
     {
-        // In the accounts' code: the classic header's own ActiveAgencyId (Modules.Records.UI, until B0a2) is another thing.
+        // In the accounts' code: the classic header's own ActiveAgencyId (Modules.Records.UI) is what it shows, another thing.
         var found = FilesMatching(StoredChoiceUse())
             .Where(path => path.StartsWith("Shared.Infrastructure/", StringComparison.Ordinal))
             .Where(path => !path.StartsWith("Shared.Infrastructure/Persistence/Migrations/", StringComparison.Ordinal))
@@ -113,7 +114,7 @@ public sealed partial class ActiveAgencySourceTests
     };
 
     // The store's calls take the session, the user and an agency; the classic header's own SetActiveAgencyAsync(agencyId)
-    // takes one argument and is another thing (it moves onto the switcher in B0a2).
+    // takes one argument and is another thing (it calls the switcher, D19).
     [GeneratedRegex(@"\bClearActiveAgencyAsync\s*\(|\bSetActiveAgencyAsync\s*\(\s*(?:string\s+)?[\w.!]+\s*,\s*(?:string\s+)?[\w.!]+\s*,")]
     private static partial Regex StoredChoiceWrite();
 

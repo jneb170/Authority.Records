@@ -209,7 +209,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   `ActiveAgencyFeature`; the `agency` claim is the home agency only (a jurisdiction-level
   permission follows it). The choice is made per request scope in
   `RecordsApi.AddPrincipalOnlyTenancy`; pages and the Blazor circuit keep
-  `BlazorTenantProvider` and `BlazorCurrentUserContext`.
+  `BlazorTenantProvider` and `BlazorCurrentUserContext`, which follow the same session's agency
+  (the classic header's `ActiveAgencyContext`, D19), as do the pages and images outside `/api`.
 - Nothing in a header, the query string or the body can choose the agency or the
   jurisdiction. Do not add an `agencyId` parameter. A multi-agency user chooses the session's
   agency with `PUT /api/v1/auth/active-agency` (`ActiveAgencySwitcher`: audited in both

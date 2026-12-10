@@ -266,15 +266,15 @@ public sealed class PageNotAuthorizedTests
         }
 
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies =>
-            [new(AgencyA, "Agency A", "A", true), new(AgencyB, "Agency B", "B", false)];
-        public Guid DefaultAgencyId => AgencyA;
+            [new(AgencyA, "Agency A", "A"), new(AgencyB, "Agency B", "B")];
         public string? ActiveAgencyName => null;
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => true;
         public bool HasSelectedAgency => true;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
-        public Task<bool> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(false);
+        public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(AgencySelectionResult.Unchanged);
+        public Task<bool> MatchesSessionAsync() => Task.FromResult(true);
         public IDisposable AcquireSelectionLock() => throw new NotSupportedException();
     }
 

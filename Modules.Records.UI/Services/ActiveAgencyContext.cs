@@ -1,13 +1,28 @@
-using Modules.Records.Application.Abstractions;
 using System.Security.Claims;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.JSInterop;
+using Modules.Records.Application.Abstractions.Audit;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Services;
 
-public sealed record ActiveAgencyOption(Guid Id, string Name, string Code, bool IsDefault);
+public sealed record ActiveAgencyOption(Guid Id, string Name, string Code);
+
+/// <summary>How a choice of agency in the classic header ended (classic B0, D19).</summary>
+public enum AgencySelectionResult
+{
+    /// <summary>Nothing changed: the agency is the one the page shows, or a page holds the selection lock.</summary>
+    Unchanged,
+
+    /// <summary>
+    /// The session works in another agency than the one the page was loaded for: the choice moved it, or it moved or ended
+    /// meanwhile, or the agency chosen is not one the account may work in now. The page reloads from the server, which
+    /// loads it where the session works.
+    /// </summary>
+    Reload,
+
+    /// <summary>The switch could not be recorded, so it did not happen (D8): the session is where it was.</summary>
+    NotRecorded,
+}
 
 public interface IActiveAgencyContext
 {
@@ -15,7 +30,6 @@ public interface IActiveAgencyContext
 
     IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; }
     Guid ActiveAgencyId { get; }
-    Guid DefaultAgencyId { get; }
     string? ActiveAgencyName { get; }
     bool HasLoaded { get; }
     bool HasAvailableAgencies { get; }
@@ -23,28 +37,48 @@ public interface IActiveAgencyContext
     bool IsSelectionLocked { get; }
 
     Task EnsureLoadedAsync();
-    Task<bool> SetActiveAgencyAsync(Guid agencyId);
+
+    /// <summary>Moves the session to <paramref name="agencyId"/> through the one switch the API uses too (D6 to D8).</summary>
+    Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId);
+
+    /// <summary>
+    /// Whether the session still works in the agency this page was loaded for (D19): false once another tab, the React app or
+    /// a reset has moved it, or the session has ended. True before the context has loaded.
+    /// </summary>
+    Task<bool> MatchesSessionAsync();
+
     IDisposable AcquireSelectionLock();
 }
 
+/// <summary>
+/// The classic header's agency (classic B0, D19): the agency the signed-in session works in, which the React app and every
+/// other tab share. It is the server's own record of the session, resolved and checked against the account's agencies
+/// as every request's is (D4, D5), and a choice in the header moves the session through <see cref="ActiveAgencySwitcher"/>,
+/// audited in both agencies (D6 to D8). Nothing the browser stores or sends takes part.
+/// </summary>
 /// <remarks>
-/// It reads the signed-in user's own profile and agencies through the management services' implementations, not their
-/// interfaces. Those interfaces are behind recording proxies (roadmap 1.4, D15), which need <c>ITenantProvider</c>, and
-/// <c>BlazorTenantProvider</c> needs this context: through the interfaces, the two would build each other. Loading a
-/// session's own agencies is not administration, and the session's sign-in is already in the trail.
+/// <para>
+/// A request (a page's prerender, a PDF page) takes the answer <c>SessionStateMiddleware</c> put on it, so the request has
+/// one answer throughout. A circuit has no request of its own: it reads the session through the switcher when it loads, and
+/// again at each navigation (<see cref="MatchesSessionAsync"/>), where the layout reloads the page from the server when the
+/// two differ. Until then the circuit keeps the agency its header shows, so the screen and its actions agree.
+/// </para>
+/// <para>
+/// It reads no profile or agency through the management services: their interfaces are behind recording proxies (roadmap
+/// 1.4, D15), which need <c>ITenantProvider</c>, and <c>BlazorTenantProvider</c> needs this context.
+/// </para>
 /// </remarks>
 public sealed class ActiveAgencyContext(
     AuthenticationStateProvider authStateProvider,
-    UserManagementService userManagementService,
-    AgencyManagementService agencyManagementService,
     IHttpContextAccessor httpContextAccessor,
-    IJSRuntime jsRuntime) : IActiveAgencyContext
+    ActiveAgencySwitcher switcher) : IActiveAgencyContext
 {
-    private const string ActiveAgencyCookieName = "authority-records-active-agency";
+    /// <summary>Names a circuit's check in the row a reset of the session's agency writes (D5).</summary>
+    public const string CircuitStep = "ClassicHeader";
+
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private List<ActiveAgencyOption> _availableAgencies = [];
     private Guid _activeAgencyId;
-    private Guid _defaultAgencyId;
     private bool _hasLoaded;
     private int _selectionLockCount;
 
@@ -52,7 +86,6 @@ public sealed class ActiveAgencyContext(
 
     public IReadOnlyList<ActiveAgencyOption> AvailableAgencies => _availableAgencies;
     public Guid ActiveAgencyId => _activeAgencyId;
-    public Guid DefaultAgencyId => _defaultAgencyId;
     public string? ActiveAgencyName => _availableAgencies.FirstOrDefault(x => x.Id == _activeAgencyId)?.Name;
     public bool HasLoaded => _hasLoaded;
     public bool HasAvailableAgencies => _availableAgencies.Count > 0;
@@ -70,7 +103,11 @@ public sealed class ActiveAgencyContext(
             if (_hasLoaded)
                 return;
 
-            await LoadAsync();
+            // A request has the middleware's answer (none for one that is anonymous or a Super user's); a circuit reads the
+            // session.
+            Apply(httpContextAccessor.HttpContext is { } http
+                ? http.Features.Get<ActiveAgencyFeature>()
+                : await SessionAgencyAsync(await UserAsync()));
             _hasLoaded = true;
         }
         finally
@@ -81,23 +118,40 @@ public sealed class ActiveAgencyContext(
         NotifyChanged();
     }
 
-    public async Task<bool> SetActiveAgencyAsync(Guid agencyId)
+    public async Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId)
     {
         await EnsureLoadedAsync();
 
-        if (IsSelectionLocked)
-            return false;
+        if (IsSelectionLocked || agencyId == _activeAgencyId)
+            return AgencySelectionResult.Unchanged;
 
-        if (agencyId == Guid.Empty || _availableAgencies.All(x => x.Id != agencyId))
-            return false;
+        // Whatever the header sent, even an agency it did not offer: the switch decides, and records a refusal.
+        ActiveAgencySwitchResult result;
+        try
+        {
+            result = await switcher.SwitchAsync(await UserAsync(), agencyId, CancellationToken.None);
+        }
+        catch (AuditUnavailableException)
+        {
+            return AgencySelectionResult.NotRecorded;
+        }
 
-        if (_activeAgencyId == agencyId)
+        // Where the session works now, whatever the outcome: the circuit follows it until the page reloads.
+        var before = _activeAgencyId;
+        Apply(result.Active);
+        NotifyChanged();
+        return result.Outcome is ActiveAgencySwitchOutcome.AlreadyActive && result.Active.AgencyId == before
+            ? AgencySelectionResult.Unchanged
+            : AgencySelectionResult.Reload;
+    }
+
+    public async Task<bool> MatchesSessionAsync()
+    {
+        if (!_hasLoaded)
             return true;
 
-        _activeAgencyId = agencyId;
-        await PersistSelectionAsync(agencyId);
-        NotifyChanged();
-        return true;
+        var now = await SessionAgencyAsync(await UserAsync());
+        return (now?.AgencyId ?? Guid.Empty) == _activeAgencyId;
     }
 
     public IDisposable AcquireSelectionLock()
@@ -107,70 +161,18 @@ public sealed class ActiveAgencyContext(
         return new SelectionLockHandle(this);
     }
 
-    private async Task LoadAsync()
+    private async Task<ClaimsPrincipal> UserAsync() => (await authStateProvider.GetAuthenticationStateAsync()).User;
+
+    /// <summary>The agency the session works in now, read from the session itself; null for a user who works in none.</summary>
+    private Task<ActiveAgencyFeature?> SessionAgencyAsync(ClaimsPrincipal user) =>
+        user.Identity?.IsAuthenticated == true
+            ? switcher.CurrentAsync(user, CircuitStep, CancellationToken.None)
+            : Task.FromResult<ActiveAgencyFeature?>(null);
+
+    private void Apply(ActiveAgencyFeature? active)
     {
-        var authState = await authStateProvider.GetAuthenticationStateAsync();
-        var user = authState.User;
-
-        _defaultAgencyId = ParseGuid(user.FindFirst("agency")?.Value);
-        _activeAgencyId = _defaultAgencyId;
-
-        if (user.Identity?.IsAuthenticated != true || user.IsInRole(RoleNames.Super))
-        {
-            _availableAgencies = [];
-            _activeAgencyId = Guid.Empty;
-            _defaultAgencyId = Guid.Empty;
-            return;
-        }
-
-        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(userId))
-        {
-            _availableAgencies = [];
-            _activeAgencyId = Guid.Empty;
-            return;
-        }
-
-        var userProfile = await userManagementService.GetByIdAsync(userId);
-        if (userProfile is not null && userProfile.PrimaryAgencyId != Guid.Empty)
-            _defaultAgencyId = userProfile.PrimaryAgencyId;
-
-        var agencies = await userManagementService.GetAgenciesForUserAsync(userId);
-
-        if (userProfile is not null &&
-            userProfile.PrimaryAgencyId != Guid.Empty &&
-            agencies.All(x => x.Id != userProfile.PrimaryAgencyId))
-        {
-            var primaryAgency = await agencyManagementService.GetByIdAsync(userProfile.PrimaryAgencyId);
-            if (primaryAgency is not null)
-                agencies.Add(primaryAgency);
-        }
-
-        _availableAgencies = agencies
-            .Where(x => x.IsActive)
-            .GroupBy(x => x.Id)
-            .Select(g => g.First())
-            .OrderBy(x => x.Name)
-            .Select(x => new ActiveAgencyOption(x.Id, x.Name, x.Code, x.Id == _defaultAgencyId))
-            .ToList();
-
-        var persistedAgencyId = ParseGuid(httpContextAccessor.HttpContext?.Request.Cookies[ActiveAgencyCookieName]);
-        var initialAgencyId = persistedAgencyId != Guid.Empty ? persistedAgencyId : _activeAgencyId;
-        _activeAgencyId = ResolveInitialAgencySelection(initialAgencyId);
-    }
-
-    private Guid ResolveInitialAgencySelection(Guid currentSelection)
-    {
-        if (_availableAgencies.Count == 0)
-            return Guid.Empty;
-
-        if (currentSelection != Guid.Empty && _availableAgencies.Any(x => x.Id == currentSelection))
-            return currentSelection;
-
-        if (_defaultAgencyId != Guid.Empty && _availableAgencies.Any(x => x.Id == _defaultAgencyId))
-            return _defaultAgencyId;
-
-        return _availableAgencies[0].Id;
+        _availableAgencies = active?.Agencies.Select(a => new ActiveAgencyOption(a.Id, a.Name, a.Code)).ToList() ?? [];
+        _activeAgencyId = active?.AgencyId ?? Guid.Empty;
     }
 
     private void ReleaseSelectionLock()
@@ -183,12 +185,6 @@ public sealed class ActiveAgencyContext(
     }
 
     private void NotifyChanged() => Changed?.Invoke();
-
-    private ValueTask PersistSelectionAsync(Guid agencyId)
-        => jsRuntime.InvokeVoidAsync("authorityRecordsAgency.setActiveAgency", ActiveAgencyCookieName, agencyId.ToString());
-
-    private static Guid ParseGuid(string? value)
-        => Guid.TryParse(value, out var parsed) ? parsed : Guid.Empty;
 
     private sealed class SelectionLockHandle(ActiveAgencyContext owner) : IDisposable
     {

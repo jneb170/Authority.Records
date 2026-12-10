@@ -14,10 +14,10 @@ public sealed record PermissionRequirement(IReadOnlyList<string> AnyOf) : IAutho
 /// exactly when the server will serve it (roadmap 1.3). Scoped: in a circuit it sees the circuit's active agency.
 /// </summary>
 /// <remarks>
-/// The router authorizes a page before the layout has loaded the active agency, and until then the tenant
-/// provider answers with the user's primary agency. Each agency tailors its roles, so the handler loads the active
-/// agency first; where that cannot happen yet (an HTTP request before any component has rendered), the primary
-/// agency is used, as it is for that request's data.
+/// The router authorizes a page before the layout has loaded the active agency. Each agency tailors its roles, so the
+/// handler loads the active agency first: on an HTTP request, the agency <c>SessionStateMiddleware</c> resolved for it;
+/// in a circuit, the session's (classic B0, D19). Where the context cannot load, the tenant provider's answer is used, as
+/// it is for the request's data.
 /// </remarks>
 public sealed class PermissionAuthorizationHandler(
     IAgencyRolePermissions rolePermissions,
@@ -49,7 +49,7 @@ public sealed class PermissionAuthorizationHandler(
         }
         catch (InvalidOperationException)
         {
-            // The authentication state is not set yet: authorization middleware on a plain HTTP request.
+            // The authentication state is not set yet: the tenant provider's answer applies.
         }
     }
 

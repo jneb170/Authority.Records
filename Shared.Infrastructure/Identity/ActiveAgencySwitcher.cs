@@ -34,7 +34,7 @@ public sealed record ActiveAgencySwitchResult(ActiveAgencySwitchOutcome Outcome,
 /// <summary>
 /// Where a signed-in session works (classic B0): the request's agency, checked against the account's agencies on every
 /// request (D4, D5), and the one way to move the session to another of them (D6 to D8), used by
-/// <c>PUT /api/v1/auth/active-agency</c> and, from B0a2, by the classic header.
+/// <c>PUT /api/v1/auth/active-agency</c> and by the classic header (D19).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -78,6 +78,31 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
                 required: false);
         }
         return active;
+    }
+
+    /// <summary>
+    /// The agency <paramref name="principal"/>'s session works in now, for a Blazor circuit, which has no request of its own to
+    /// carry <c>SessionStateMiddleware</c>'s answer (D19): the session as the store holds it (a copy at most
+    /// <see cref="SessionStore.CacheLifetime"/> old, which this process's own switches clear), resolved and checked against
+    /// the account's agencies as every request's is (D4, D5). Null for a principal that works in no agency (Super); no agency
+    /// for one that names no session, or whose session has ended or is another account's.
+    /// </summary>
+    /// <param name="step">Names the check in the row a reset writes.</param>
+    public async Task<ActiveAgencyFeature?> CurrentAsync(ClaimsPrincipal principal, string step, CancellationToken cancellationToken)
+    {
+        if (!WorksInAnAgency(principal))
+            return null;
+
+        var none = new ActiveAgencyFeature(Guid.Empty, []);
+        var sessionId = principal.FindFirstValue(AuditClaims.SessionId);
+        var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (sessionId is null || userId is null)
+            return none;
+
+        var session = await sessions.FindAsync(sessionId, cancellationToken);
+        if (session is null || session.Ended || !string.Equals(session.UserId, userId, StringComparison.Ordinal))
+            return none;
+        return await ResolveAsync(principal, session, step);
     }
 
     /// <summary>
