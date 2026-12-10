@@ -16,12 +16,14 @@ using Modules.Records.Domain.Factories;
 namespace Modules.Records.Application.Nibrs.Reports;
 
 /// <summary>
-/// Records that the state program accepted a record's NIBRS report as shown (roadmap 1.2, specification section 5).
-/// Until 1.15 sends files, a records clerk records it by hand (some agencies key reports into the DPS portal; T-1872
-/// lists manual entry as a method). <paramref name="ExpectedFingerprint"/> is the fingerprint of the report the clerk
-/// was shown (<see cref="NibrsReportStatusDto.CurrentFingerprint"/>): a change made since is refused with a conflict
-/// (409 <c>concurrency</c> over HTTP), so it is not recorded as accepted. Allowed when the check finds errors: the
-/// state's edits decide acceptance. Needs <c>nibrs.report</c> and the source's read permission.
+/// Records that the state program accepted a record's NIBRS report as shown (roadmap 1.2, specification section 5), for a
+/// report keyed into the state's portal (T-1872 lists manual entry as a method) or a correction. A report a submission sent
+/// is recorded from the state's answer on the submission's item instead (roadmap 1.15, D14: the report as the file held it),
+/// and while one waits at the state for that answer this is refused (D16, <c>nibrs.report.pending-at-state</c>), so a
+/// hand-recorded acceptance never races the response. <paramref name="ExpectedFingerprint"/> is the fingerprint of the
+/// report the clerk was shown (<see cref="NibrsReportStatusDto.CurrentFingerprint"/>): a change made since is refused with
+/// a conflict (409 <c>concurrency</c> over HTTP), so it is not recorded as accepted. Allowed when the check finds errors:
+/// the state's edits decide acceptance. Needs <c>nibrs.report</c> and the source's read permission.
 /// </summary>
 /// <param name="SourceKind">An incident (its Group A report), or the arrest or citation a Group B report is kept under: the apprehension's primary record.</param>
 /// <param name="AcceptedOn">The date the state accepted it, not after the agency's today.</param>
@@ -50,10 +52,12 @@ public sealed record RecordNibrsAcceptanceCommand(
 }
 
 /// <summary>
-/// Records that the state program deleted a record's NIBRS report (action D), as recorded by a records clerk until
-/// 1.15: from <see cref="NibrsReportStatus.DeletionNeeded"/>, and from <see cref="NibrsReportStatus.Accepted"/> or
+/// Records that the state program deleted a record's NIBRS report (action D), keyed into the state's portal: from
+/// <see cref="NibrsReportStatus.DeletionNeeded"/>, and from <see cref="NibrsReportStatus.Accepted"/> or
 /// <see cref="NibrsReportStatus.ChangedSinceAcceptance"/> when the agency withdraws a report for another reason (an
-/// incident referred to another agency, User Manual 1.5). Needs <c>nibrs.report</c> and the source's read permission.
+/// incident referred to another agency, User Manual 1.5). A delete a submission sent is recorded from the state's answer
+/// on the submission's item (roadmap 1.15, D14), and while a report waits at the state for that answer this is refused
+/// (D16, <c>nibrs.report.pending-at-state</c>). Needs <c>nibrs.report</c> and the source's read permission.
 /// </summary>
 [RequiresPermission(Permissions.NibrsReport)]
 [Audited(AuditKind.Change)]
@@ -128,6 +132,8 @@ public sealed class RecordNibrsAcceptanceHandler(
         // The same for the property values and drugs it hashes (roadmap 1.10N): only a reader of property.
         if (!source.OpensProperty)
             throw NibrsReportCommandSupport.MayNotReadProperty();
+        // D16: a report in a prepared or sent submission waits for the state's answer on that submission's item.
+        await NibrsReportCommandSupport.EnsureNotPendingAtStateAsync(db, source.AgencyId, request.SourceKind, request.SourceId, cancellationToken);
 
         var reportType = NibrsReportState.TypeOf(request.SourceKind);
         var settings = await AgencyNibrsSettings.GetAsync(db, source.AgencyId, cancellationToken);
@@ -202,6 +208,9 @@ public sealed class RecordNibrsDeletionHandler(
                                                   && s.SourceId == request.SourceId && s.ReportType == reportType, cancellationToken)
                     ?? throw new InvalidOperationException("NIBRS report not found. The state never accepted a report of this record.");
 
+        // D16: a report in a prepared or sent submission waits for the state's answer on that submission's item.
+        await NibrsReportCommandSupport.EnsureNotPendingAtStateAsync(db, state.AgencyId, request.SourceKind, request.SourceId, cancellationToken);
+
         var settings = await AgencyNibrsSettings.GetAsync(db, state.AgencyId, cancellationToken);
         state.RecordDeletion(request.DeletedOn, settings.Today(DateTime.UtcNow), modification.UserId, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
@@ -222,6 +231,32 @@ internal static class NibrsReportCommandSupport
     /// <summary>The refusal of an acceptance of a report that reports property by a caller without <c>property.read</c>.</summary>
     public static UnauthorizedAccessException MayNotReadProperty() =>
         new("To record that the state accepted this report you need to be able to read the property it reports.");
+
+    /// <summary>
+    /// Refuses a hand-recorded acceptance or deletion of a report that waits at the state for its outcome (roadmap 1.15, D16):
+    /// a written item of a prepared or sent submission with no outcome yet (<see cref="Submissions.NibrsSubmissionFacts.AwaitingOutcome"/>).
+    /// The state's answer, from a response or recorded by the clerk on the item, decides; one recorded by hand meanwhile could
+    /// record what the state did not do, or make the response's deletion fail (<c>nibrs.report.already-deleted</c>). Also
+    /// while the agency has a submission being prepared, whose items are not saved until it is built: an acceptance or
+    /// deletion recorded meanwhile would not be in what the preparation read, so the file would send a first report the state
+    /// then holds (056) or a delete of a report it deleted. A submission left preparing by a stopped host is built again from
+    /// nothing when <c>NibrsSubmissionWorker</c> next runs (D18), or marked failed, which lifts this. Asked after the caller's
+    /// reads are checked, so it tells nothing of a record they may not read.
+    /// </summary>
+    public static async Task EnsureNotPendingAtStateAsync(
+        IApplicationDbContext db, Guid agencyId, NibrsReportSourceKind kind, Guid sourceId, CancellationToken cancellationToken)
+    {
+        if (await Submissions.NibrsSubmissionFacts.AwaitsOutcomeAsync(db, agencyId, kind, sourceId, cancellationToken))
+        {
+            throw new DomainException("nibrs.report.pending-at-state",
+                "This report is in a NIBRS submission waiting for the state's answer. Record the outcome on the submission, or withdraw it if the state never received it.");
+        }
+        if (await db.NibrsSubmissions.AsNoTracking().AnyAsync(s => s.AgencyId == agencyId && s.Status == NibrsSubmissionStatus.Preparing, cancellationToken))
+        {
+            throw new DomainException("nibrs.report.pending-at-state",
+                "A NIBRS submission is being prepared for this agency. Wait for it to finish, then record this.");
+        }
+    }
 
     /// <summary>
     /// Whether <paramref name="access"/> may be given the fingerprint of an incident's report built against

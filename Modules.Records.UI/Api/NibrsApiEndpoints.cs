@@ -125,11 +125,14 @@ public static class NibrsApiEndpoints
             .WithDescription("Needs nibrs.report and the right to open every arrest and citation the report draws on, and property.read "
                 + "when it reports property items (403 otherwise). expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn "
                 + "is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now "
-                + "(a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.");
+                + "(a draft, voided, no Group A offense) is a 422, and so is a report waiting at the state in a NIBRS submission, or any while one "
+                + "is being prepared (422 nibrs.report.pending-at-state: its outcome is recorded on the submission). Takes no lock. The answer "
+                + "carries nothing: read GET /nibrs again.");
         incident.MapPost("/deletion", RecordDeletionAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the state deleted the incident's report")
             .WithDescription("Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already); a deleted or voided "
-                + "incident's report is the usual case. deletedOn is not after today. Takes no lock.");
+                + "incident's report is the usual case. deletedOn is not after today. A report waiting at the state in a NIBRS submission, or any "
+                + "while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.");
 
         MapArrestee(api.MapGroup("/arrests/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Arrest);
         MapArrestee(api.MapGroup("/citations/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Citation);
@@ -264,12 +267,14 @@ public static class NibrsApiEndpoints
             .WithDescription("Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the "
                 + "apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. "
                 + "expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 "
-                + "concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). Takes no lock.");
+                + "concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). A report waiting at the state in a "
+                + "NIBRS submission, or any while one is being prepared, is a 422 nibrs.report.pending-at-state. Takes no lock.");
         group.MapPost("/deletion", kind == NibrsReportSourceKind.Arrest ? RecordArrestDeletionAsync : RecordCitationDeletionAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Record that the state deleted the Group B Arrest Report kept under this {record}")
             .WithDescription("Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). "
-                + "deletedOn is not after today. Takes no lock.");
+                + "deletedOn is not after today. A report waiting at the state in a NIBRS submission, or any while one is being prepared, is a "
+                + "422 nibrs.report.pending-at-state. Takes no lock.");
     }
 
     /// <summary>

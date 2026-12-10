@@ -225,7 +225,7 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
         if (!SettingsEveryReportFollows.Contains(key) || string.Equals(value, previous, StringComparison.Ordinal))
             return;
 
-        // An agency the state accepted no report of (most, until 1.15 sends files) has nothing to re-check. Asked past the
+        // An agency the state accepted no report of has nothing to re-check. Asked past the
         // agency filter, which in a request is the saving user's: it decides, and reads nothing of the rows.
         if (!await db.NibrsReportStates.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AnyAsync(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && s.Status != NibrsReportStatus.Deleted, ct))
