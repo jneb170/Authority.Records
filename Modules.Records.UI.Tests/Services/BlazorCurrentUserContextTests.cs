@@ -109,7 +109,8 @@ public sealed class BlazorCurrentUserContextTests
         [new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", Primary.ToString())], "test"));
 
     private static BlazorCurrentUserContext Context(ClaimsPrincipal user, Guid activeAgency, IAgencyRolePermissions roles)
-        => new(new NoHttpContext(), new FixedAuthState(user), new FixedAgency(activeAgency), roles, new ConfigurationBuilder().Build());
+        => new(new NoHttpContext(), new FixedAuthState(user), new FixedAgency(activeAgency), roles, new ConfigurationBuilder().Build(),
+            new CircuitClientAddress());
 
     private sealed class OfficersWithoutIncidentWriteIn(Guid agencyId) : TestAuthorization.DefaultRolesOnly
     {

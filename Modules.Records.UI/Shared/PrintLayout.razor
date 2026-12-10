@@ -3,3 +3,10 @@
 <div class="print-page-wrapper">
     @Body
 </div>
+
+@* The idle lock's classic part (roadmap 1.5 PR 3a): a print page leaves at the lock as every classic page does. *@
+<AuthorizeView>
+    <Authorized>
+        <SessionLockHandler />
+    </Authorized>
+</AuthorizeView>

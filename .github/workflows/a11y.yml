@@ -450,6 +450,21 @@ jobs:
         working-directory: web
         run: npx playwright test
 
+      # The idle lock's screen (roadmap 1.5 PR 3b) needs the test clock, which only a Development host has
+      # (scripts/run-local-demo.sh --test-clock, Modules.Records.UI/Endpoints/TestClockEndpoints.cs): the run above skipped
+      # web/e2e/session-lock.spec.ts. The same published app and databases, restarted as Development, for that spec alone.
+      - name: Restart the app with the test clock
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+        run: scripts/run-local-demo.sh --no-publish --test-clock
+
+      - name: Session lock end-to-end tests (test clock)
+        working-directory: web
+        env:
+          # Fail rather than skip if the host has no test clock.
+          E2E_REQUIRE_TEST_CLOCK: '1'
+        run: npx playwright test session-lock.spec.ts
+
       - name: Upload the end-to-end report
         if: failure()
         uses: actions/upload-artifact@v7

@@ -14,6 +14,9 @@
 #   scripts/run-local-demo.sh --no-web       # do not build the React app in web/ (served at /app/)
 #   scripts/run-local-demo.sh --no-publish   # reuse an existing $DEMO_WORK_DIR/pub (implies --no-web)
 #   scripts/run-local-demo.sh --publish-only # build web/ and publish to $DEMO_WORK_DIR/pub, then exit
+#   scripts/run-local-demo.sh --test-clock   # start as Development, with the clock tests move forward
+#                                            # (POST /test/clock/advance?minutes=N; roadmap 1.5 PR 3a). Never
+#                                            # production-equivalent: for the idle lock's end-to-end tests only.
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
@@ -50,6 +53,7 @@ SDK_ONLY=0
 NO_WEB=0
 NO_PUBLISH=0
 PUBLISH_ONLY=0
+TEST_CLOCK=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
@@ -59,6 +63,7 @@ for arg in "$@"; do
     --no-web) NO_WEB=1 ;;
     --no-publish) NO_PUBLISH=1; NO_WEB=1 ;;
     --publish-only) PUBLISH_ONLY=1 ;;
+    --test-clock) TEST_CLOCK=1 ;;
     -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo pipefail/d;p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -234,6 +239,8 @@ echo "Starting on $BASE (log: $WORK/app.log)"
 (
   cd "$WORK/pub"
   export ASPNETCORE_ENVIRONMENT=Production
+  # The test clock exists only in a Development host (Modules.Records.UI/Endpoints/TestClockEndpoints.cs).
+  if [[ "$TEST_CLOCK" == 1 ]]; then export ASPNETCORE_ENVIRONMENT=Development; fi
   export ASPNETCORE_URLS="$BASE"
   export DefaultDatabaseProvider=Postgres
   export ConnectionStrings__PostgresAppConnection="$PG_BASE;Database=$PG_APP_DB;Maximum Pool Size=15"

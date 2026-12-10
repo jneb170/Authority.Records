@@ -30,6 +30,12 @@ public sealed record SessionState(
     IReadOnlyList<SessionAgency> UsableAgencies)
 {
     public bool Ended => EndedUtc is not null;
+
+    /// <summary>The user's latest activity (roadmap 1.5 PR 3a, D4): the sign-in until the first.</summary>
+    public DateTime LastActivityUtc { get; init; }
+
+    /// <summary>When the server marked the session locked for inactivity (D5); null while it is not marked.</summary>
+    public DateTime? LockedUtc { get; init; }
 }
 
 /// <summary>
@@ -80,12 +86,46 @@ public interface ISessionStore
     Task<bool> ClearActiveAgencyAsync(string sessionId, string userId, Guid stale, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records the user's activity now in the open session (roadmap 1.5 PR 3a, D4), in one conditional update that also
+    /// decides the lock first: only a row that is not locked and whose last activity is after <paramref name="idleSinceUtc"/>
+    /// (now less the idle limit) is moved, so a reload after the limit locks rather than counts. False when nothing was
+    /// recorded: the session has ended, is locked, has reached the limit, or already has this activity.
+    /// </summary>
+    Task<bool> RecordActivityAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marks the open session locked (D5), only where it is not locked yet and its last activity is at or before
+    /// <paramref name="idleSinceUtc"/>. True only for the one call that marked it, across every process, so only that call
+    /// writes its <c>SessionLocked</c> row (D21); false when the row says otherwise (activity recorded elsewhere meanwhile).
+    /// </summary>
+    Task<bool> LockAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records a re-authentication in the open session of <paramref name="userId"/> (D5, D19): unlocks it, and makes now its
+    /// latest authentication and activity. With <paramref name="passwordOnlySinceUtc"/>, only while its last activity is
+    /// after that time, so a password alone never unlocks a session that has meanwhile been inactive long enough to need the
+    /// second factor too; with <paramref name="onlyUnlocked"/>, only while the row is not marked locked, so a session locked
+    /// meanwhile is unlocked as such, with its own row. The session keeps its <c>sid</c> and its sign-in time (owner
+    /// decision 1). False when nothing was recorded.
+    /// </summary>
+    Task<bool> ReauthenticatedAsync(
+        string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Up to <paramref name="max"/> open sessions signed in before <paramref name="signedInBeforeUtc"/> (those the limit may
     /// have reached), read in one go with their accounts' agencies, in id order, after <paramref name="afterId"/> when
     /// given, so a caller can page through all of them. Not cached.
     /// </summary>
     Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(
         DateTime signedInBeforeUtc, int max, string? afterId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Up to <paramref name="max"/> open, unlocked sessions whose last activity is at or before <paramref name="idleSinceUtc"/>
+    /// (those an idle limit may have reached), in id order after <paramref name="afterId"/>, as
+    /// <see cref="OpenSignedInBeforeAsync"/>. Not cached.
+    /// </summary>
+    Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(
+        DateTime idleSinceUtc, int max, string? afterId = null, CancellationToken cancellationToken = default);
 
     /// <summary>Removes the rows of sessions that ended before <paramref name="endedBeforeUtc"/>.</summary>
     Task<int> DeleteEndedBeforeAsync(DateTime endedBeforeUtc, CancellationToken cancellationToken = default);
@@ -94,8 +134,9 @@ public interface ISessionStore
 /// <inheritdoc cref="ISessionStore"/>
 /// <remarks>
 /// A singleton. Each call works on an accounts context of its own (<see cref="AccountsContextLease"/>), so a Blazor circuit,
-/// a request and a background service never share one. Ending and re-authenticating are single conditional updates, so two
-/// processes, or two requests with the same cookie, cannot both end one session.
+/// a request and a background service never share one. Ending, locking, recording activity and re-authenticating are single
+/// conditional updates, so two processes, or two requests with the same cookie, cannot both end or lock one session, and a
+/// copy read from the cache never decides a lock alone (roadmap 1.5 PR 3a).
 /// </remarks>
 public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time) : ISessionStore
 {
@@ -169,7 +210,11 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
                 return new SessionState(row.Id, row.UserId, row.AgencyId, row.JurisdictionId, row.AuthenticationMethods,
                     row.SignedInUtc, row.LastAuthenticatedUtc, row.EndedUtc, row.EndReason,
                     account.All.Append(row.AgencyId ?? Guid.Empty).Where(a => a != Guid.Empty).Distinct().ToList(),
-                    row.ActiveAgencyId, account.Home, account.Usable);
+                    row.ActiveAgencyId, account.Home, account.Usable)
+                {
+                    LastActivityUtc = row.LastActivityUtc,
+                    LockedUtc = row.LockedUtc,
+                };
             })
             .ToList();
     }
@@ -242,6 +287,70 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.ActiveAgencyId, (Guid?)null), cancellationToken);
         Changed(sessionId);
         return cleared == 1;
+    }
+
+    public async Task<bool> RecordActivityAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default)
+    {
+        if (!IsSessionId(sessionId))
+            return false;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        await using var accounts = AccountsContextLease.Create(scopes);
+        // Never moved back: two processes whose clocks differ a little cannot make the session older than it is.
+        var recorded = await accounts.Context.UserSessions
+            .Where(s => s.Id == sessionId && s.EndedUtc == null && s.LockedUtc == null
+                && s.LastActivityUtc > idleSinceUtc && s.LastActivityUtc < now)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastActivityUtc, now), cancellationToken);
+        if (recorded == 1)
+            Changed(sessionId);
+        return recorded == 1;
+    }
+
+    public async Task<bool> LockAsync(string sessionId, DateTime idleSinceUtc, CancellationToken cancellationToken = default)
+    {
+        if (!IsSessionId(sessionId))
+            return false;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var locked = await accounts.Context.UserSessions
+            .Where(s => s.Id == sessionId && s.EndedUtc == null && s.LockedUtc == null && s.LastActivityUtc <= idleSinceUtc)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LockedUtc, (DateTime?)now), cancellationToken);
+        Changed(sessionId);
+        return locked == 1;
+    }
+
+    public async Task<bool> ReauthenticatedAsync(
+        string sessionId, string userId, DateTime? passwordOnlySinceUtc, bool onlyUnlocked = false, CancellationToken cancellationToken = default)
+    {
+        if (!IsSessionId(sessionId))
+            return false;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var open = accounts.Context.UserSessions.Where(s => s.Id == sessionId && s.UserId == userId && s.EndedUtc == null);
+        if (passwordOnlySinceUtc is { } since)
+            open = open.Where(s => s.LastActivityUtc > since);
+        if (onlyUnlocked)
+            open = open.Where(s => s.LockedUtc == null);
+        var updated = await open.ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.LockedUtc, (DateTime?)null)
+            .SetProperty(x => x.LastActivityUtc, now)
+            .SetProperty(x => x.LastAuthenticatedUtc, now), cancellationToken);
+        Changed(sessionId);
+        return updated == 1;
+    }
+
+    public async Task<IReadOnlyList<SessionState>> UnlockedIdleSinceAsync(
+        DateTime idleSinceUtc, int max, string? afterId = null, CancellationToken cancellationToken = default)
+    {
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var idle = accounts.Context.UserSessions.AsNoTracking()
+            .Where(s => s.EndedUtc == null && s.LockedUtc == null && s.LastActivityUtc <= idleSinceUtc);
+        if (afterId is not null)
+            idle = idle.Where(s => string.Compare(s.Id, afterId) > 0);
+        var rows = await idle.OrderBy(s => s.Id).Take(max).ToListAsync(cancellationToken);
+        return await WithAgenciesAsync(accounts.Context, rows, cancellationToken);
     }
 
     public async Task<IReadOnlyList<SessionState>> OpenSignedInBeforeAsync(

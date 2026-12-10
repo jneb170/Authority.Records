@@ -55,6 +55,7 @@ Modules.Records.UI.Pages.Account.LoginMfaModel	(anonymous)
 Modules.Records.UI.Pages.Account.LoginModel	(anonymous)
 Modules.Records.UI.Pages.Account.LogoutModel	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
 Modules.Records.UI.Pages.Account.MfaModel	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
+Modules.Records.UI.Pages.Account.UnlockModel	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
 Modules.Records.UI.Pages.Cases.FilingPacketPdfModel	Admin,InvestigationsSupervisor,Investigator,Officer,Supervisor
 Modules.Records.UI.Pages.Citations.TexasCitationPdfModel	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 Modules.Records.UI.Pages.ErrorModel	(anonymous)

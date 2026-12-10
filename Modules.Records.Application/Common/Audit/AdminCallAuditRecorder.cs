@@ -207,12 +207,12 @@ public sealed class AdminCallAuditRecorder(
             payload = criteria;
         }
 
-        return Entry(call, payload, call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
+        return Entry(call, payload, call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, call.Subjects, call.ResultCount, call.Outcome, call.Exception));
     }
 
     private AuditAccessEntry Fallback(AdminCallAudit call) =>
         Entry(call with { Subjects = [] }, """{"Unreadable":true}""",
-            call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, [], null, call.Outcome));
+            call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, [], null, call.Outcome, call.Exception));
 
     private AuditAccessEntry Entry(AdminCallAudit call, string payload, string message)
     {

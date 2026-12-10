@@ -20,6 +20,7 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
     private readonly AuthenticationStateProvider _authStateProvider;
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _rolePermissions;
+    private readonly CircuitClientAddress _circuit;
     private readonly string _demoEmail;
 
     public BlazorCurrentUserContext(
@@ -27,12 +28,14 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
         AuthenticationStateProvider authStateProvider,
         ITenantProvider tenantProvider,
         IAgencyRolePermissions rolePermissions,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        CircuitClientAddress circuit)
     {
         _httpContextAccessor = httpContextAccessor;
         _authStateProvider = authStateProvider;
         _tenantProvider = tenantProvider;
         _rolePermissions = rolePermissions;
+        _circuit = circuit;
         _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
     }
 
@@ -80,6 +83,23 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
+
+    /// <summary>
+    /// The signed-in user of the HTTP request (a page's prerender), or of the circuit a browser opened (roadmap 1.5 PR 3a,
+    /// D1). Null in a scope that is neither: the demo seeder sets a user on a scope of its own, which has no session.
+    /// </summary>
+    public ClaimsPrincipal? BrowserUser
+    {
+        get
+        {
+            if (_httpContextAccessor.HttpContext is { } http)
+                return http.User.Identity?.IsAuthenticated == true ? http.User : null;
+            if (!_circuit.IsCircuit)
+                return null;
+            var user = _authStateProvider.GetAuthenticationStateAsync().GetAwaiter().GetResult().User;
+            return user.Identity?.IsAuthenticated == true ? user : null;
+        }
+    }
 
     private static Guid UserIdOf(ClaimsPrincipal user)
         => Guid.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;

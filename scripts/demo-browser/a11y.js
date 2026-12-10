@@ -57,10 +57,13 @@ const VIEWPORTS = (() => {
   return selected;
 })();
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true }.
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true,
+//   lockScreen?: true }.
 // clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
-// not load js/theme.js), checked once, as the sign-in page is. Record numbers are the fresh-database seed (see run-demo skill).
+// not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
+// page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
+// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -130,6 +133,8 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
     { route: '/app/names/new' },
+    // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
+    { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
@@ -319,6 +324,21 @@ async function waitForReactSettled(page, waitForIdle, timeout = 5000) {
   // Re-check once in case a child section started fetching after the main record resolved.
   await waitForIdle(2000, 100);
   await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+}
+
+// The status a locked session's page reads (GET /api/v1/auth/session, roadmap 1.5 PR 3a), for `lockScreen` entries.
+const SESSION_STATUS = '**/api/v1/auth/session';
+async function showLockScreen(page) {
+  await page.route(SESSION_STATUS, (route) => {
+    const now = new Date();
+    return route.fulfill({
+      json: {
+        state: 'locked', nowUtc: now.toISOString(), lockAtUtc: now.toISOString(),
+        endsAtUtc: new Date(now.getTime() + 3600_000).toISOString(),
+        unlockNeedsCode: true, demo: false, canUnlock: true,
+      },
+    });
+  });
 }
 
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
@@ -533,7 +553,12 @@ async function runAxe(page) {
             });
             continue;
           }
-          await gotoReady(t.page, p.route, waitForIdle);
+          if (p.lockScreen) {
+            // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
+            // waitFor holds the check until the lock screen shows.
+            await showLockScreen(t.page);
+            await t.page.goto(BASE + p.route, { waitUntil: 'load' });
+          } else await gotoReady(t.page, p.route, waitForIdle);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
@@ -564,12 +589,14 @@ async function runAxe(page) {
           } else {
             await recordAxe(t.page, p, vp);
           }
+          if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
             await releaseReactLock(t.page);
           }
         } catch (e) {
+          if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

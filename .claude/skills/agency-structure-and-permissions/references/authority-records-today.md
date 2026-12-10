@@ -375,9 +375,9 @@ record through the domain. Lock override exists only as an explicit takeover (#1
 Admin), grant `CanOverrideLocks` for that one call, require a reason, and audit the previous
 holder. A shared name or location locked by another agency's user cannot be taken over.
 
-**Sessions.** Cookie authentication with an eight-hour sliding expiry.
-`ActiveUserSecurityStampValidator` and `RevalidatingIdentityAuthenticationStateProvider`
-end sessions and circuits when a user is deactivated.
+**Sessions.** A server-side session row behind the cookie (roadmap 1.5): a 12-hour ticket that does not slide, the
+agency's absolute limit and idle lock (PR 2, PR 3a), and `ActiveUserSecurityStampValidator` and
+`RevalidatingIdentityAuthenticationStateProvider` ending sessions and circuits when a user is deactivated.
 
 **Audit.** Domain events are written to an audit trail and shown in the Admin and Super
 log viewers. Since roadmap 1.4 every MediatR request is audited as well (`AuditBehavior`,

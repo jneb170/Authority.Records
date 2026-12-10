@@ -153,6 +153,8 @@
     <AuthorizeView>
         <Authorized>
             <ApplicationActivityHandler />
+            @* The idle lock's classic part (roadmap 1.5 PR 3a): activity reported, and the page leaves at the lock. *@
+            <SessionLockHandler />
             @* After the agency has loaded, as the page is: the shortcuts are read, and kept, for the agency it works in. *@
             @if (_clockReady)
             {

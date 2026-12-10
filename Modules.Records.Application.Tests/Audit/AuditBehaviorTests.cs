@@ -190,6 +190,21 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_request_of_a_locked_session_is_recorded_refused_and_says_why()
+    {
+        // Roadmap 1.5 PR 3a: SessionGateBehavior's refusal is an attempt, recorded Denied, and not "no permission".
+        var id = Guid.NewGuid();
+        await Assert.ThrowsAsync<Modules.Records.Application.Common.Exceptions.SessionLockedException>(() => Behavior<ChangeThing, Unit>()
+            .Handle(new ChangeThing(id), _ => throw new Modules.Records.Application.Common.Exceptions.SessionLockedException(), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Denied, entry.Outcome);
+        Assert.Equal("Warning", entry.Severity);
+        Assert.StartsWith("Refused (session locked): ", entry.Message);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, id)], entry.Subjects);
+    }
+
+    [Fact]
     public async Task A_refused_reference_lookup_is_recorded()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -505,6 +520,7 @@ public sealed class AuditBehaviorTests
     public static TheoryData<Exception, string> Failures() => new()
     {
         { new UnauthorizedAccessException("You don't have permission to do this."), AuditOutcomes.Denied },
+        { new Modules.Records.Application.Common.Exceptions.SessionLockedException(), AuditOutcomes.Denied },
         { new ValidationException([new ValidationFailure("Ssn", "SSN 123-45-6789 is not valid") { ErrorCode = "NotValid" }]), AuditOutcomes.Rejected },
         { new DomainException("record.locked", "Locked by another user."), AuditOutcomes.Rejected },
         { new DbUpdateConcurrencyException("changed"), AuditOutcomes.Conflict },
