@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -108,6 +109,11 @@ public static class NibrsReportSources
 /// <param name="Status">The status now; null when the state never accepted it. A report the state deleted stays Deleted.</param>
 /// <param name="ChangeSummary">Which segments differ from what the state accepted, or why the report needs deleting.</param>
 /// <param name="AcceptedKeys">The ORI and the numbers and date the state accepted it under, which a deletion names.</param>
+/// <param name="LastSubmission">
+/// The last submission sent to the state that carried the report, with the state's results on it reduced for this reader
+/// (roadmap 1.15, "Report status and the work queue"; <see cref="NibrsLastSubmissions"/>): given only to a reader who holds
+/// <c>nibrs.report</c> at a scope that covers the record, as the submission's items are. Null otherwise, or when none did.
+/// </param>
 public sealed record NibrsReportStatusDto(
     NibrsReportSourceKind SourceKind,
     Guid SourceId,
@@ -121,7 +127,8 @@ public sealed record NibrsReportStatusDto(
     DateTime? AcceptedAtUtc,
     string? AcceptedReference,
     NibrsReportKeys? AcceptedKeys,
-    DateOnly? DeletedOn)
+    DateOnly? DeletedOn,
+    NibrsLastSubmissionDto? LastSubmission = null)
 {
     /// <summary>The status <paramref name="state"/> has against <paramref name="current"/>, without changing it, for one reader.</summary>
     /// <param name="disclosure">What this reader may be told; see the parameters of this record.</param>

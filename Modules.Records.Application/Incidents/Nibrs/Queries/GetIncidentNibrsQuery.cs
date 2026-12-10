@@ -8,6 +8,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -343,15 +344,26 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         // nibrs.report at a scope that covers the incident (roadmap 1.3, PR 5): the fingerprint is for whoever records acceptance.
         // It hashes the property's values and drugs too (roadmap 1.10N), so a report that draws on property entries gives it
         // only to a reader of property (NibrsReportCommandSupport.OpensProperty, which acceptance also asks).
-        var full = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
-                       RecordTarget.NibrsSource(NibrsReportSourceKind.Incident, incident.Id), cancellationToken)
-                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
+        var holdsReport = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
+            RecordTarget.NibrsSource(NibrsReportSourceKind.Incident, incident.Id), cancellationToken);
+        var full = holdsReport && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
         var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
             NibrsReportSources.Assess(incident, context), state,
             // An incident's not-reported reasons are its own (voided, a draft, no Group A offense). Which segment changed says
             // nothing of the property's values, so only the fingerprint asks for property.read.
             new NibrsReportDisclosure(Fingerprint: full && NibrsReportCommandSupport.OpensProperty(context, db.Access), ReasonDetail: true,
                 Arrestees: full));
+        // The last submission that carried it (roadmap 1.15): for the reader nibrs.report's scope reaches it for, as the
+        // submission's items are, with the state's results reduced as those items reduce them (by the arrests and citations
+        // the item was written from, and property.read).
+        if (holdsReport)
+        {
+            reportStatus = reportStatus with
+            {
+                LastSubmission = await NibrsLastSubmissions.ForAsync(db, incident.JurisdictionId, NibrsReportSourceKind.Incident,
+                    incident.Id, NibrsReportType.GroupAIncident, cancellationToken),
+            };
+        }
 
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
             NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus, property);
