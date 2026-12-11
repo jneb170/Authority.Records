@@ -20,7 +20,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// policies. A signed-out visitor is sent to sign in and comes back through it; a signed-in user the page refused is
 /// refused the same way and recorded once, by the route template and never the query; and nothing a caller types can
 /// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
-/// everyone else to the React home.
+/// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -41,6 +41,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/locations/create", "/app/locations/new" },
         { "/cases", "/app/cases" },
         { "/names/create", "/app/names/new" },
+        { "/incidents/10005/case", "/app/cases/by-incident/10005" },
     };
 
     [Theory]
@@ -119,6 +120,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/cases?queue=mine&returnUrl=//example.org", "/app/cases?queue=mine")]
     [InlineData("/locations?q=Main&returnUrl=//example.org", "/app/locations")]
     [InlineData("/names/create?last=Doe", "/app/names/new")]
+    [InlineData("/incidents/10005/case?queue=open&returnUrl=//example.org", "/app/cases/by-incident/10005")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -138,6 +140,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005%2F..%2Fx/arrests/create")]
     [InlineData("/incidents/99999999999999999999/citations/create")]
     [InlineData("/incidents//citations/create")]
+    [InlineData("/incidents/abc/case")]
+    [InlineData("/incidents/99999999999999999999/case")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -183,6 +187,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [Theory]
     [InlineData("/arrests?status=Open")]
     [InlineData("/")]
+    [InlineData("/incidents/10005/case")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -287,6 +292,27 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.DoesNotContain("query-marker", row.Payload + row.Message);
     }
 
+    [Fact]
+    public async Task A_refused_case_page_address_names_its_incident_as_the_page_did()
+    {
+        // The classic case page named the incident its number found (PageRefusalAuditRecorder, the Cases folder): the row
+        // calls the number IncidentRecordNumber, so its refusal still names that incident (B17). A dispatcher reads neither
+        // cases nor incidents, in an agency of its own.
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
+        using var client = await host.SignedInAsync(dispatcher);
+
+        var refused = await client.GetAsync("/incidents/123456789/case?x=query-marker");
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal("GET /incidents/{IncidentRecordNumber:long}/case", row.RequestName);
+        Assert.Equal("Refused (no permission): endpoint GET /incidents/{IncidentRecordNumber:long}/case (incident 123456789).", row.Message);
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal(123456789, payload.GetProperty("RouteValues").GetProperty("IncidentRecordNumber").GetInt64());
+        Assert.Equal([Permissions.CaseRead, Permissions.IncidentRead], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message);
+    }
+
     [Theory]
     [InlineData("/incidents", "/incidents")]
     [InlineData("/incidents/create", "/incidents/create")]
@@ -297,6 +323,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/arrests/create", "/incidents/{IncidentRecordNumber:long}/arrests/create")]
     [InlineData("/incidents/10005/citations/create", "/incidents/{IncidentRecordNumber:long}/citations/create")]
     [InlineData("/cases", "/cases")]
+    [InlineData("/incidents/10005/case", "/incidents/{IncidentRecordNumber:long}/case")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its

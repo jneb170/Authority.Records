@@ -7,7 +7,7 @@ namespace Modules.Records.UI.Endpoints;
 
 /// <summary>
 /// The addresses of the classic Blazor pages the React app replaced (<c>Documents/classic-retirement-plan.md</c>, group
-/// A), each answered with a redirect to its React screen under <see cref="WebAppEndpoints.BasePath"/>, so a bookmark, a
+/// A, and group B's ports), each answered with a redirect to its React screen under <see cref="WebAppEndpoints.BasePath"/>, so a bookmark, a
 /// link in an e-mail or a sign-in's return address still arrives. The site's root is one of them: the classic home is
 /// removed, and every sign-in without a return address lands there. The owner keeps the table indefinitely (ruling of 9
 /// December, about 17:30 UTC, <c>Documents/rulings/process.md</c>).
@@ -43,7 +43,8 @@ public static class ClassicRedirects
     /// carry the <c>long</c> constraint; <paramref name="Otherwise"/> is the target for a caller without
     /// <paramref name="TargetNeeds"/>.
     /// </summary>
-    /// <param name="Route">The classic page's route template, its parameter names kept.</param>
+    /// <param name="Route">The classic page's route template, its parameter names kept, but an incident's record number is
+    /// always <c>IncidentRecordNumber</c>, so a refusal names the incident (<c>PageRefusalAuditRecorder</c>).</param>
     /// <param name="Target">Where it goes now: a screen under <see cref="WebAppEndpoints.BasePath"/>, or for the root, a
     /// Super user's page, which stays on the server.</param>
     /// <param name="Policies">The page's <c>[Authorize]</c> policies, every one required, as on the page; none for a page
@@ -64,7 +65,7 @@ public static class ClassicRedirects
 
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
-    /// forms; A2: the location list and create form, the case list and the name create form).
+    /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -92,6 +93,11 @@ public static class ClassicRedirects
         // same parameter, with the same lower-case names.
         new("/cases", "/app/cases", [Permissions.CaseRead, Permissions.IncidentRead], Query: ["queue"]),
         new("/names/create", "/app/names/new", [Permissions.NameWrite]),
+        // The case page, found by its incident's number (B17), with the case list's two policies, as the page asked. The
+        // React route reads the incident and replaces itself with the case's own address. The page called the number
+        // RecordNumber and its refusals named the incident; the row's IncidentRecordNumber keeps them naming it.
+        new("/incidents/{IncidentRecordNumber:long}/case", "/app/cases/by-incident/{IncidentRecordNumber}",
+            [Permissions.CaseRead, Permissions.IncidentRead]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>
