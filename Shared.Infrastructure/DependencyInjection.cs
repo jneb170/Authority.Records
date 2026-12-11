@@ -325,13 +325,16 @@ public static class DependencyInjection
 
     /// <summary>
     /// Roadmap 1.4 PR 5b: the identifier key, the user-name key that no lookup holds, the tokenizer that uses them in place
-    /// of the keyless one, and the investigator's lookup. Needs Data Protection, configuration and the accounts database.
+    /// of the keyless one, and the investigator's lookup; and the custody key of evidence custody events' digests (roadmap
+    /// 1.11, D21), which <see cref="AppDbContext"/> needs to save a custody event. Needs Data Protection, configuration and the
+    /// accounts database.
     /// </summary>
     public static IServiceCollection AddAuditIdentifierTokens(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<Audit.Integrity.AuditIdentifierKeyRing>();
         services.TryAddSingleton<Audit.Integrity.AuditUserNameKeyRing>();
+        services.TryAddSingleton<Audit.Integrity.AuditCustodyKeyRing>();
         services.TryAddSingleton<Audit.Integrity.AuditIdentifierTokenizer>();
         services.Replace(ServiceDescriptor.Singleton<Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenizer>(
             sp => sp.GetRequiredService<Audit.Integrity.AuditIdentifierTokenizer>()));

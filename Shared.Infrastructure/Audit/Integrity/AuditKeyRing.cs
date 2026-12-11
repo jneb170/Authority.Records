@@ -10,8 +10,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Audit.Integrity;
 
 /// <summary>
-/// One readable audit key, of any purpose (<see cref="AuditKeyPurposes"/>): the integrity key, the identifier key or the
-/// user-name key. The secret never leaves this object: it computes MACs, and its <see cref="ToString"/> names only its
+/// One readable audit key, of any purpose (<see cref="AuditKeyPurposes"/>): the integrity key, the identifier key, the
+/// user-name key or the custody key. The secret never leaves this object: it computes MACs, and its <see cref="ToString"/> names only its
 /// id, so a key logged or thrown by mistake shows nothing of it.
 /// </summary>
 public sealed class AuditIntegrityKey

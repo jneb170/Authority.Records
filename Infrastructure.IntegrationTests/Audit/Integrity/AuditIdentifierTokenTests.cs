@@ -38,14 +38,14 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var keys = await auth.AuditKeys.AsNoTracking().ToListAsync();
 
         Assert.Equal(
-            [AuditKeyPurposes.Identifier, AuditKeyPurposes.Integrity, AuditKeyPurposes.UserName],
-            keys.Select(k => k.Purpose).Order());
+            [AuditKeyPurposes.Custody, AuditKeyPurposes.Identifier, AuditKeyPurposes.Integrity, AuditKeyPurposes.UserName],
+            keys.Select(k => k.Purpose).Order(StringComparer.Ordinal));
         Assert.All(keys, k =>
         {
             Assert.Equal((AuditKeySources.Generated, (DateTime?)null, (string?)null), (k.Source, k.RetiredUtc, k.KeyCheck));
             Assert.NotNull(k.ProtectedKey);
         });
-        Assert.Equal(3, keys.Select(k => k.Id).Distinct().Count());
+        Assert.Equal(4, keys.Select(k => k.Id).Distinct().Count());
         // A token names its key by the key's id, never by anything of the secret.
         Assert.Equal((await _h.IdentifierKeys.CurrentAsync()).Id, keys.Single(k => k.Purpose == AuditKeyPurposes.Identifier).Id);
     }
@@ -181,9 +181,11 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
 
         // Written in the trail, once per key, in the system's records chain, with no identifier in it.
         var rows = await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced);
-        Assert.Equal(2, rows.Count);
+        Assert.Equal(3, rows.Count);
         Assert.Contains(rows, r => r.Message.Contains("identifier key", StringComparison.Ordinal));
         Assert.Contains(rows, r => r.Message.Contains("user-name key", StringComparison.Ordinal));
+        // The custody key was protected by the same lost Data Protection keys (roadmap 1.11, D21).
+        Assert.Contains(rows, r => r.Message.Contains("custody key", StringComparison.Ordinal));
         Assert.All(rows, r => IdentifierLeakAssert.NotInJson(r.Payload, IdentifierLeakAssert.SsnFragments(Ssn)));
     }
 
@@ -259,12 +261,13 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
     public async Task The_first_start_names_each_key_in_the_trail_once()
     {
         var recorded = await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded);
-        Assert.Equal([AuditKeyPurposes.Identifier, AuditKeyPurposes.UserName], recorded.Select(Purpose).Order());
+        Assert.Equal([AuditKeyPurposes.Custody, AuditKeyPurposes.Identifier, AuditKeyPurposes.UserName], recorded.Select(Purpose).Order(StringComparer.Ordinal));
         Assert.Contains(recorded, r => KeyId(r) == _h.IdentifierKeys.Current().Id);
+        Assert.Contains(recorded, r => KeyId(r) == _h.CustodyKeys.Current().Id);
 
         await _h.RestartAsync();
         await _h.StartAllAsync();
-        Assert.Equal(2, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
+        Assert.Equal(3, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
         Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
     }
 
@@ -358,8 +361,9 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         await _h.RestartAsync();
         await _h.StartAllAsync();
 
-        // The rows passed over name no key, so the keys in use are named again; the verifier reports the changed rows.
-        Assert.Equal(4, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
+        // The rows passed over name no key, so the keys in use (identifier, user-name, custody) are named again; the verifier
+        // reports the changed rows.
+        Assert.Equal(6, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
     }
 
     [Fact]

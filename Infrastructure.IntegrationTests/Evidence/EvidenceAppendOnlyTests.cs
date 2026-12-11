@@ -4,6 +4,8 @@ using Infrastructure.IntegrationTests.Postgres;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Domain.Abstractions;
@@ -12,7 +14,10 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
+using Npgsql;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Infrastructure.IntegrationTests.Evidence;
 
@@ -22,21 +27,37 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// either database); the context refuses, in every save, a changed or deleted custody event and a deleted, soft deleted or
 /// rewritten item; two acts on one item at once give one conflict and no gap or duplicate in the sequence; a location holding an
 /// item is neither moved nor deactivated; tag numbers skip a used tag; the change rows name tags and kinds and hold no name or
-/// typed text. The PostgreSQL triggers come with PR 3a's second part. The scenarios run as the tests of
+/// typed text. PR 3a-2: each custody event's change row carries the event's keyed digest (D21), which an event read back recomputes
+/// to on either database, a changed column of the event (or of what <c>Submitted</c> covers of the item) does not, and a key that
+/// cannot be read answers "could not be checked"; on PostgreSQL, whose database here is built by the migrations, the triggers
+/// refuse what bulk and hand-run SQL would do past the context. The scenarios run as the tests of
 /// <see cref="SqliteEvidenceAppendOnlyTests"/> and <see cref="PostgresEvidenceAppendOnlyTests"/>.
 /// </summary>
-public abstract class EvidenceAppendOnlyScenarios
+public abstract class EvidenceAppendOnlyScenarios : IDisposable
 {
     protected static readonly Guid Jurisdiction = Guid.NewGuid();
     protected static readonly Guid Agency = Guid.NewGuid();
     protected readonly TestTenantProvider Tenant = new(Jurisdiction, Agency);
+
+    /// <summary>The custody key every context here is given: without one, a context refuses to save a custody event.</summary>
+    protected readonly TestCustodyKeys Keys = new();
+
+    public void Dispose() => Keys.Dispose();
 
     private static readonly EvidencePerson Officer = new(Guid.NewGuid(), "Officer Quill", "QL-9");
     private static readonly EvidencePerson Custodian = new(Guid.NewGuid(), "Tech Marsh", "TM-3");
     private static readonly EvidencePerson Detective = new(Guid.NewGuid(), "Det. Vance", null);
     private static readonly DateTime Start = new(2026, 11, 30, 15, 0, 0, DateTimeKind.Utc);
 
-    protected abstract AppDbContext CreateContext();
+    protected AppDbContext CreateContext() => CreateContext(Tenant, Keys.Ring);
+
+    protected AppDbContext CreateContext(ITenantProvider tenant) => CreateContext(tenant, Keys.Ring);
+
+    /// <summary>A context of this database for <paramref name="tenant"/>, given <paramref name="custodyKeys"/> (none: it saves no custody event).</summary>
+    protected abstract AppDbContext CreateContext(ITenantProvider tenant, AuditCustodyKeyRing? custodyKeys);
+
+    /// <summary>Whether this database's triggers refuse bulk and hand-run changes to the chain (PostgreSQL, built by the migrations).</summary>
+    protected abstract bool HasTriggers { get; }
 
     private async Task<EvidenceStorageLocation> LocationAsync(string code, bool temporary = false, Guid? parentId = null)
     {
@@ -415,7 +436,235 @@ public abstract class EvidenceAppendOnlyScenarios
         }
     }
 
-    protected abstract AppDbContext CreateContext(ITenantProvider tenant);
+    public async Task Each_event_is_saved_with_its_keyed_digest_and_recomputes_to_it_when_read_back()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        await using (var db = CreateContext())
+        {
+            // An outside party's person and reference, a due date, a late entry's reason: every kind of column, read back.
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.CheckOut(new EvidenceOutsideParty("DPS-LAB", "Analyst Rowe", "AR-55"), "LAB",
+                new DateOnly(2026, 12, 20), "LABREF-77", new EvidenceAct(Custodian, Start.AddHours(1), Start.AddMinutes(10), "Paper log typed up later")));
+            await db.SaveChangesAsync();
+        }
+
+        var key = await Keys.Ring.CurrentAsync();
+        var rows = await CustodyRowsAsync(itemId);
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal(3, chain.Count);
+        Assert.Equal(chain.Select(e => e.Id).Order(), rows.Keys.Order());
+        foreach (var e in chain)
+        {
+            var stamp = CustodyDigest.Read(rows[e.Id].Payload);
+            Assert.NotNull(stamp);
+            Assert.Matches("^[0-9a-f]{64}$", stamp.Digest);
+            Assert.Equal((key.Id, CustodyDigest.CurrentVersion), (stamp.KeyId, stamp.Version));
+            Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
+        }
+
+        // Another event's row is not this event's, and a row with no digest vouches for nothing.
+        Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, rows[chain[2].Id]));
+        var bare = rows[chain[1].Id];
+        bare.ScrubPayload(payload => RemoveStamp(payload));
+        Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, bare));
+
+        // A version this build does not know (a newer image's row, after a rollback) could not be checked; none below 1 exists.
+        var newer = rows[chain[2].Id];
+        var stamped = CustodyDigest.Read(newer.Payload)!;
+        newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = CustodyDigest.CurrentVersion + 1 }));
+        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+        newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
+        Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+    }
+
+    public async Task A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest()
+    {
+        var (itemId, shelf) = await TakenInAndAcceptedAsync();
+        var rows = await CustodyRowsAsync(itemId);
+
+        // Each change as read, never saved, in a context of its own: the event's columns, ids and sequence included.
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.NewCurrencyAmount)).CurrentValue = 1250.26m);
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.RecordedByName)).CurrentValue = "Tech Marsh Jr");
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.ToLocationPath)).CurrentValue = "SHELF-01 Elsewhere");
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.SealIntact)).CurrentValue = false);
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.OccurredAtUtc)).CurrentValue = e.OccurredAtUtc.AddMilliseconds(1));
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.Sequence)).CurrentValue = 3);
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.NewRetentionClass)).CurrentValue = EvidenceRetentionClasses.General);
+
+        // What the submission covers of the item: its report, tag and intake copy.
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.OwnerId)).CurrentValue = Guid.NewGuid());
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.TagNumber)).CurrentValue = "EV-2026-999999");
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) =>
+            db.Entry(item).Reference(i => i.IntakeCopy).TargetEntry!.Property(nameof(ReportPropertySnapshot.Description)).CurrentValue = "Edited later");
+        // The acceptance does not cover the item, and the item's state is checked by its replay, not by a digest.
+        await AssertAsync(CustodyDigestCheck.Matches, 2, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.OwnerId)).CurrentValue = Guid.NewGuid());
+        await AssertAsync(CustodyDigestCheck.Matches, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.LocationId)).CurrentValue = null);
+        // An amount is compared at its column's scale: the same value written another way is the same.
+        await AssertAsync(CustodyDigestCheck.Matches, 2, (db, _, e) => db.Entry(e).Property(nameof(EvidenceCustodyEvent.NewCurrencyAmount)).CurrentValue = 1250.250m);
+
+        async Task AssertAsync(CustodyDigestCheck expected, int sequence, Action<AppDbContext, EvidenceItem, EvidenceCustodyEvent> change)
+        {
+            await using var db = CreateContext();
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            var e = await db.EvidenceCustodyEvents.SingleAsync(x => x.EvidenceItemId == itemId && x.Sequence == sequence);
+            Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, e, item, rows[e.Id]));
+            change(db, item, e);
+            Assert.Equal(expected, await CustodyDigest.CheckAsync(Keys.Ring, e, item, rows[e.Id]));
+        }
+    }
+
+    public async Task Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers_and_otherwise_breaks_its_digest()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        var rows = await CustodyRowsAsync(itemId);
+
+        // ExecuteUpdate never passes the context's guard. Where no trigger stops it (SQLite), the event no longer matches the
+        // digest its change row carries.
+        await using (var db = CreateContext())
+        {
+            Task Rewrite() => db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == itemId && e.Sequence == 2)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.NewSealNumber, "S-2"));
+            if (HasTriggers)
+                AssertRefusedByTrigger(await Assert.ThrowsAsync<PostgresException>(Rewrite), "EvidenceCustodyEvents");
+            else
+                await Rewrite();
+        }
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal(HasTriggers ? "S-1" : "S-2", chain[1].NewSealNumber);
+        Assert.Equal(HasTriggers ? CustodyDigestCheck.Matches : CustodyDigestCheck.Differs,
+            await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, rows[chain[1].Id]));
+
+        // An item's columns are not refused by a trigger (its state moves), so bulk SQL can point it at another report: its
+        // submission no longer matches. A class changed with no event leaves every digest matching (what a reclassification
+        // changes is on the events), but the item no longer replays from its chain.
+        await using (var db = CreateContext())
+            await db.EvidenceItems.Where(i => i.Id == itemId).ExecuteUpdateAsync(set => set
+                .SetProperty(i => i.OwnerId, Guid.NewGuid())
+                .SetProperty(i => i.RetentionClass, EvidenceRetentionClasses.General));
+        (read, chain) = await ReadAsync(itemId);
+        Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[0], read, rows[chain[0].Id]));
+        Assert.Equal(HasTriggers ? CustodyDigestCheck.Matches : CustodyDigestCheck.Differs,
+            await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, rows[chain[1].Id]));
+        var replay = EvidenceChainReplay.Replay(chain);
+        Assert.True(replay.Succeeded, replay.Message);
+        Assert.Equal((EvidenceRetentionClasses.Currency, EvidenceRetentionClasses.General),
+            (replay.State!.Classification.RetentionClass, read.State.Classification.RetentionClass));
+    }
+
+    public async Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        var other = await LocationAsync("SHELF-NEW");
+        var lost = (await Keys.Ring.CurrentAsync()).Id;
+
+        // The next process cannot read the key its Data Protection keys protected: it makes a new one for what it saves.
+        Keys.LoseDataProtectionKeys();
+        await using (var db = CreateContext())
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.Move(Place(other), new EvidenceAct(Custodian, Start.AddMinutes(40))));
+            await db.SaveChangesAsync();
+        }
+
+        var current = (await Keys.Ring.CurrentAsync()).Id;
+        Assert.NotEqual(lost, current);
+        var rows = await CustodyRowsAsync(itemId);
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal([lost, lost, current], chain.Select(e => CustodyDigest.Read(rows[e.Id].Payload)!.KeyId));
+        var checks = new List<CustodyDigestCheck>();
+        foreach (var e in chain)
+            checks.Add(await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
+        Assert.Equal([CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.Matches], checks);
+
+        // A key no key of the installation has: could not be checked, never verified.
+        var row = rows[chain[2].Id];
+        var stamp = CustodyDigest.Read(row.Payload)!;
+        row.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamp with { KeyId = Guid.NewGuid() }));
+        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
+    }
+
+    public async Task A_context_without_the_custody_key_saves_no_custody_event()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        var other = await LocationAsync("SHELF-NOKEY");
+        await using (var db = CreateContext(Tenant, custodyKeys: null))
+        {
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.Move(Place(other), new EvidenceAct(Custodian, Start.AddMinutes(40))));
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            Assert.Contains("keyed digest", refusal.Message);
+        }
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal((2, 2), (chain.Count, read.LastSequence));
+        Assert.Equal(2, (await CustodyRowsAsync(itemId)).Count);
+    }
+
+    /// <summary>PostgreSQL only (<see cref="HasTriggers"/>): the triggers of the migration <c>AddEvidenceAppendOnlyTriggers</c>.</summary>
+    public async Task The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item()
+    {
+        Assert.True(HasTriggers);
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+
+        (string Sql, string Table)[] refused =
+        [
+            ("UPDATE \"EvidenceCustodyEvents\" SET \"Reason\" = 'Edited by hand'", "EvidenceCustodyEvents"),
+            ("DELETE FROM \"EvidenceCustodyEvents\" WHERE \"Sequence\" = 2", "EvidenceCustodyEvents"),
+            ("TRUNCATE \"EvidenceCustodyEvents\"", "EvidenceCustodyEvents"),
+            ("DELETE FROM \"EvidenceItems\"", "EvidenceItems"),
+            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\"", "Evidence"),
+            ("TRUNCATE \"EvidenceItems\" CASCADE", "Evidence"),
+            // A table the items reference, truncated with everything that references it.
+            ("TRUNCATE \"EvidenceStorageLocations\" CASCADE", "Evidence"),
+        ];
+        foreach (var (sql, table) in refused)
+        {
+            await using var db = CreateContext();
+            AssertRefusedByTrigger(await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql)), table);
+        }
+
+        // EF's bulk methods never pass the context's guard: the triggers refuse them as well.
+        await using (var db = CreateContext())
+        {
+            AssertRefusedByTrigger(await Assert.ThrowsAsync<PostgresException>(() => db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == itemId).ExecuteDeleteAsync()), "EvidenceCustodyEvents");
+            AssertRefusedByTrigger(await Assert.ThrowsAsync<PostgresException>(() => db.EvidenceItems.Where(i => i.Id == itemId).ExecuteDeleteAsync()), "EvidenceItems");
+        }
+
+        // Nothing was removed, and the item's state still moves as its events record (no UPDATE trigger on items).
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal([1, 2], chain.Select(e => e.Sequence));
+        Assert.Null(chain[1].Reason);
+        Assert.Equal(EvidenceStatus.InStorage, read.Status);
+    }
+
+    private static void AssertRefusedByTrigger(PostgresException refusal, string table)
+    {
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, refusal.SqlState);
+        Assert.Contains("roadmap 1.11, D6", refusal.MessageText);
+        Assert.Contains(table, refusal.MessageText);
+    }
+
+    /// <summary>Each custody change row of <paramref name="itemId"/>, by the event it names.</summary>
+    private async Task<Dictionary<Guid, Modules.Records.Application.ReadModels.AuditLogReadModel>> CustodyRowsAsync(Guid itemId)
+    {
+        await using var db = CreateContext();
+        var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.AggregateId == itemId).ToListAsync();
+        return rows.Where(r => EventIdOf(r.Payload) is not null).ToDictionary(r => EventIdOf(r.Payload)!.Value);
+
+        static Guid? EventIdOf(string payload)
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(payload);
+            return json.RootElement.TryGetProperty("CustodyEventId", out var id) ? id.GetGuid() : null;
+        }
+    }
+
+    private static string RemoveStamp(string payload)
+    {
+        var properties = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(payload)!;
+        properties.Remove(CustodyDigest.DigestProperty);
+        properties.Remove(CustodyDigest.KeyIdProperty);
+        properties.Remove(CustodyDigest.VersionProperty);
+        return properties.ToJsonString();
+    }
 
     /// <summary>Which unique index refused a save: PostgreSQL names it; SQLite names its columns.</summary>
     private static bool ViolatesIndex(DbUpdateException refusal, string index) => refusal.InnerException switch
@@ -469,18 +718,31 @@ public sealed class SqliteEvidenceAppendOnlyTests : IDisposable
     [Fact] public Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text() => _scenarios.Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text();
     [Fact] public Task Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused() => _scenarios.Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused();
     [Fact] public Task The_tag_and_the_active_item_are_unique_in_the_agency() => _scenarios.The_tag_and_the_active_item_are_unique_in_the_agency();
+    [Fact] public Task Each_event_is_saved_with_its_keyed_digest_and_recomputes_to_it_when_read_back() => _scenarios.Each_event_is_saved_with_its_keyed_digest_and_recomputes_to_it_when_read_back();
+    [Fact] public Task A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest() => _scenarios.A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest();
+    [Fact] public Task Bulk_sql_that_rewrites_an_event_breaks_its_digest_where_no_trigger_refuses_it() => _scenarios.Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers_and_otherwise_breaks_its_digest();
+    [Fact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
+    [Fact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios.A_context_without_the_custody_key_saves_no_custody_event();
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose()
+    {
+        _scenarios.Dispose();
+        _connection.Dispose();
+    }
 
     private sealed class Scenarios(DbContextOptions<SqliteTestAppDbContext> options) : EvidenceAppendOnlyScenarios
     {
         public AppDbContext Context() => CreateContext();
-        protected override AppDbContext CreateContext() => CreateContext(Tenant);
-        protected override AppDbContext CreateContext(ITenantProvider tenant) => new SqliteTestAppDbContext(options, tenant, new TestDomainEventDispatcher());
+        protected override bool HasTriggers => false;
+        protected override AppDbContext CreateContext(ITenantProvider tenant, AuditCustodyKeyRing? custodyKeys) =>
+            new SqliteTestAppDbContext(options, tenant, new TestDomainEventDispatcher(), custodyKeys: custodyKeys);
     }
 }
 
-/// <summary>The same on a real PostgreSQL: numeric and date columns, the filtered unique index and the token as PostgreSQL runs them.</summary>
+/// <summary>
+/// The same on a real PostgreSQL: numeric and date columns, the filtered unique index and the token as PostgreSQL runs them, on a
+/// database built by the migrations, so the triggers are there and every scenario shows they refuse nothing the application does.
+/// </summary>
 public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
 {
     private readonly PostgresTestDatabase? _database;
@@ -493,7 +755,7 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
         _database = new PostgresTestDatabase();
         _scenarios = new Scenarios(_database);
         using var context = _scenarios.Context();
-        context.Database.EnsureCreated();
+        context.Database.Migrate();
     }
 
     [PostgresFact] public Task An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns() => _scenarios!.An_item_and_its_chain_read_back_as_written_and_replay_to_the_items_columns();
@@ -505,14 +767,52 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
     [PostgresFact] public Task Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text() => _scenarios!.Each_change_row_names_the_tag_and_kind_and_holds_no_name_or_typed_text();
     [PostgresFact] public Task Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused() => _scenarios!.Generated_tags_skip_a_number_already_used_and_a_used_pre_printed_tag_is_refused();
     [PostgresFact] public Task The_tag_and_the_active_item_are_unique_in_the_agency() => _scenarios!.The_tag_and_the_active_item_are_unique_in_the_agency();
+    [PostgresFact] public Task Each_event_is_saved_with_its_keyed_digest_and_recomputes_to_it_when_read_back() => _scenarios!.Each_event_is_saved_with_its_keyed_digest_and_recomputes_to_it_when_read_back();
+    [PostgresFact] public Task A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest() => _scenarios!.A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest();
+    [PostgresFact] public Task Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers() => _scenarios!.Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers_and_otherwise_breaks_its_digest();
+    [PostgresFact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios!.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
+    [PostgresFact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios!.A_context_without_the_custody_key_saves_no_custody_event();
+    [PostgresFact] public Task The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item() => _scenarios!.The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item();
 
-    public void Dispose() => _database?.Dispose();
+    [PostgresFact]
+    public async Task The_migrations_down_removes_exactly_its_triggers_and_functions_and_up_makes_them_again()
+    {
+        await using var db = _scenarios!.Context();
+        var migrations = db.Database.GetMigrations().ToList();
+        var ours = migrations.FindIndex(m => m.EndsWith("_AddEvidenceAppendOnlyTriggers", StringComparison.Ordinal));
+        Assert.True(ours > 0);
+        string[] triggers = ["EvidenceCustodyEvents_append_only", "EvidenceCustodyEvents_no_truncate", "EvidenceItems_never_deleted", "EvidenceItems_no_truncate"];
+        string[] functions = ["EvidenceCustodyEvents_append_only", "EvidenceItems_never_deleted"];
+        Assert.Equal(triggers, Triggers());
+        Assert.Equal(functions, Functions());
+
+        var migrator = db.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+        await migrator.MigrateAsync(migrations[ours - 1]);
+        Assert.Empty(Triggers());
+        Assert.Empty(Functions());
+
+        await migrator.MigrateAsync();
+        Assert.Equal(triggers, Triggers());
+        Assert.Equal(functions, Functions());
+
+        string[] Triggers() => _database!.Query(
+            "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'Evidence%' ORDER BY tgname COLLATE \"C\"").Select(n => n!).ToArray();
+        string[] Functions() => _database!.Query(
+            "SELECT proname FROM pg_proc WHERE proname LIKE 'Evidence%' ORDER BY proname COLLATE \"C\"").Select(n => n!).ToArray();
+    }
+
+    public void Dispose()
+    {
+        _scenarios?.Dispose();
+        _database?.Dispose();
+    }
 
     private sealed class Scenarios(PostgresTestDatabase database) : EvidenceAppendOnlyScenarios
     {
         public AppDbContext Context() => CreateContext();
-        protected override AppDbContext CreateContext() => CreateContext(Tenant);
-        protected override AppDbContext CreateContext(ITenantProvider tenant) =>
-            new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options, tenant, new TestDomainEventDispatcher());
+        protected override bool HasTriggers => true;
+        protected override AppDbContext CreateContext(ITenantProvider tenant, AuditCustodyKeyRing? custodyKeys) =>
+            new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options, tenant, new TestDomainEventDispatcher(),
+                custodyKeys: custodyKeys);
     }
 }

@@ -8,14 +8,16 @@ namespace Shared.Infrastructure.Audit.Integrity;
 public interface IAuditIntegrityRecord;
 
 /// <summary>
-/// Why an audit key exists: the row MACs and chain hashes, the identifier tokens (D11), or the tokens of user names typed
-/// at sign-in, which have a key of their own that no lookup holds (PR 5b).
+/// Why an audit key exists: the row MACs and chain hashes, the identifier tokens (D11), the tokens of user names typed
+/// at sign-in, which have a key of their own that no lookup holds (PR 5b), or the keyed digests of evidence custody events
+/// that their change rows carry (roadmap 1.11, D21). At most 16 characters (<c>AuditKey.Purpose</c>).
 /// </summary>
 public static class AuditKeyPurposes
 {
     public const string Integrity = "integrity";
     public const string Identifier = "identifier";
     public const string UserName = "username";
+    public const string Custody = "custody";
 }
 
 /// <summary>Where a key's secret is: generated and stored protected here, or in the host's configuration only.</summary>
@@ -27,11 +29,11 @@ public static class AuditKeySources
 
 /// <summary>
 /// One key of the installation's audit key ring (table <c>AuditKeys</c>), of one purpose (<see cref="AuditKeyPurposes"/>):
-/// the integrity key, the identifier key or the user-name key. A generated key is stored protected by ASP.NET Data
-/// Protection (purpose <c>Authority.Records.Audit.Keys</c>, and for the identifier and user-name keys that purpose's own
-/// beneath it), so a copy of this database alone cannot read it; a configured one (<c>Audit:IntegrityKey</c> or
+/// the integrity key, the identifier key, the user-name key or the custody key. A generated key is stored protected by ASP.NET
+/// Data Protection (purpose <c>Authority.Records.Audit.Keys</c>, and for the identifier, user-name and custody keys that
+/// purpose's own beneath it), so a copy of this database alone cannot read it; a configured one (<c>Audit:IntegrityKey</c> or
 /// <c>Audit:IdentifierKey</c>) is never stored, only a check value that tells it apart. A retired key is kept, so what it
-/// made (a row's MAC, a token) still checks out or matches while it can be read.
+/// made (a row's MAC, a token, a custody digest) still checks out or matches while it can be read.
 /// </summary>
 public sealed class AuditKey : IAuditIntegrityRecord
 {

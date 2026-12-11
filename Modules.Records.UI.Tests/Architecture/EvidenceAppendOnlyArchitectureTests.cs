@@ -1,0 +1,328 @@
+using System.IO.Enumeration;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.DomainEvents;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Architecture;
+
+/// <summary>
+/// Roadmap 1.11, D6: the chain of custody is append-only and an evidence item is never deleted. The context's save guard
+/// (<see cref="EvidenceAppendOnlyGuard"/>) refuses what passes through the change tracker, and the PostgreSQL triggers refuse the
+/// rest in production; this scan refuses, in the product's source, what would bypass the tracker on the tables the guard protects:
+/// an <c>ExecuteUpdate</c> or <c>ExecuteDelete</c>, and raw SQL, anywhere outside the migrations (which create the tables and
+/// their triggers). SQLite, the tests' database, has no triggers, so without the scan nothing would stop such code before
+/// production. The tables are the guard's own (<see cref="EvidenceAppendOnlyGuard.AppendOnlyTypes"/> and
+/// <see cref="EvidenceAppendOnlyGuard.NeverDeletedTypes"/>), so a type a later PR adds there is scanned for at once.
+/// </summary>
+public sealed partial class EvidenceAppendOnlyArchitectureTests
+{
+    /// <summary>
+    /// Files that name a protected table, set or type and also run bulk changes on other sets, with the sets each of their bulk
+    /// statements must start from, and why. Every bulk statement in them must name one of those sets and no protected name.
+    /// </summary>
+    private static readonly Dictionary<string, (string Reason, string[] Sets)> BulkBesideCustody = new(StringComparer.Ordinal)
+    {
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] =
+            ("The context declares the custody sets; its one bulk update marks this save's outbox rows delivered.", ["OutboxMessages"]),
+    };
+
+    /// <summary>Where SQL naming the tables belongs: the migrations, and the trigger helper they call.</summary>
+    private const string Migrations = "Shared.Infrastructure/Persistence/Migrations/";
+
+    [Fact]
+    public void Nothing_outside_the_migrations_changes_a_custody_table_by_bulk_or_raw_sql()
+    {
+        var offenders = Offenders(FindSolutionRoot(), ProtectedNames());
+
+        Assert.True(offenders.Count == 0,
+            "These files would change the chain of custody past the context's guard (roadmap 1.11, D6): record a custody event "
+            + "through EvidenceItem instead.\n" + string.Join("\n", offenders));
+    }
+
+    [Fact]
+    public void The_scan_looks_for_every_table_the_save_guard_protects()
+    {
+        var names = ProtectedNames();
+        // As PR 3a-2 builds it: the custody events and the items, each by its type, its set and its table.
+        Assert.Superset(new HashSet<string> { "EvidenceCustodyEvent", "EvidenceCustodyEvents", "EvidenceItem", "EvidenceItems" }, names.ToHashSet());
+        Assert.All(EvidenceAppendOnlyGuard.AppendOnlyTypes.Concat(EvidenceAppendOnlyGuard.NeverDeletedTypes), type => Assert.Contains(type.Name, names));
+    }
+
+    [Fact]
+    public void The_scan_finds_bulk_and_raw_sql_on_a_custody_table_and_skips_tests_build_output_worktrees_and_the_migrations()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), "evidence-scan-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(parent, "bin", "Authority.Records");
+        var found = new Dictionary<string, string>
+        {
+            // A bulk statement on a custody set.
+            ["Modules.Records.Application/Evidence/Purge.cs"] = "await db.EvidenceCustodyEvents.Where(e => e.Sequence > 1).ExecuteDeleteAsync(ct);",
+            // The same through a variable: the file names the set, and its bulk statement no allowed set.
+            ["Modules.Records.UI/Services/Tidy.cs"] = "IQueryable<EvidenceItem> items = db.EvidenceItems;\nawait items.ExecuteUpdateAsync(s => s.SetProperty(i => i.Notes, \"\"));",
+            // SQL text naming a table, wherever it is run from.
+            ["Shared.Infrastructure/Persistence/Script.cs"] = "public const string Wipe = \"\"\"\n    DELETE FROM \"EvidenceItems\" WHERE true;\n    \"\"\";",
+            ["Shared.Infrastructure/Persistence/Escaped.cs"] = "const string Sql = \"TRUNCATE TABLE \\\"EvidenceCustodyEvents\\\"\";",
+            // Raw SQL in a file that names a custody type.
+            ["Shared.Infrastructure/Persistence/Raw.cs"] = "var table = nameof(EvidenceItem) + \"s\";\nawait db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"\" + table + \"\\\" SET x = 1\");",
+            [".claude/skills/some-skill/Example.cs"] = "db.EvidenceItems.ExecuteDelete();",
+        };
+        var clean = new Dictionary<string, string>
+        {
+            ["Shared.Infrastructure/Persistence/Reads.cs"] = "var count = await db.EvidenceItems.CountAsync(ct);",
+            ["Shared.Infrastructure/Persistence/Outbox.cs"] = "await db.OutboxMessages.Where(m => m.Done).ExecuteDeleteAsync(ct);",
+            ["Shared.Infrastructure/Persistence/Commented.cs"] = "// never db.EvidenceItems.ExecuteDelete()\n/* nor DELETE FROM \"EvidenceItems\" */\nvar n = 1;",
+            ["Modules.Records.Application/Catalog.cs"] = "[\"EvidenceItems\"] = StoreClass.OtherRecord,",
+        };
+        var skipped = new Dictionary<string, string>
+        {
+            [Migrations + "Postgres/20261211000000_Example.cs"] = "migrationBuilder.Sql(\"DELETE FROM \\\"EvidenceItems\\\"\");",
+            [Migrations + "Example.cs"] = "public const string Sql = \"TRUNCATE \\\"EvidenceCustodyEvents\\\"\";",
+            [".claude/worktrees/agent-1/Shared.Infrastructure/Bad.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            ["Modules.Records.UI/bin/Release/Generated.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            ["Modules.Records.UI/obj/Release/Generated.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            ["web/node_modules/package/Tool.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            ["Infrastructure.IntegrationTests/Evidence/Fixture.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            ["Modules.Records.UI.Tests/Fixture.cs"] = "db.EvidenceItems.ExecuteDelete();",
+        };
+        try
+        {
+            foreach (var (path, source) in found.Concat(clean).Concat(skipped))
+            {
+                var full = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, source);
+            }
+
+            Assert.Equal(found.Keys.Order(StringComparer.Ordinal), Offenders(root, ProtectedNames()).Select(o => o.Path).Distinct().Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(parent))
+                Directory.Delete(parent, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_file_allowed_bulk_beside_the_custody_sets_may_not_turn_it_on_them()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "evidence-scan-" + Guid.NewGuid().ToString("N"));
+        var context = Path.Combine(root, "Shared.Infrastructure/Persistence/AppDbContext.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(context)!);
+        try
+        {
+            const string Declares = "public DbSet<EvidenceItem> EvidenceItems => Set<EvidenceItem>();\n";
+            File.WriteAllText(context, Declares + "await OutboxMessages.Where(m => ids.Contains(m.Id)).ExecuteUpdateAsync(set => set.SetProperty(m => m.Error, (string?)null));");
+            Assert.Empty(Offenders(root, ProtectedNames()));
+
+            File.WriteAllText(context, Declares + "await EvidenceItems.Where(i => i.IsDeleted).ExecuteDeleteAsync();");
+            Assert.Single(Offenders(root, ProtectedNames()));
+
+            File.WriteAllText(context, Declares + "await query.ExecuteDeleteAsync();");
+            Assert.Single(Offenders(root, ProtectedNames()));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_allow_list_names_files_that_exist_and_still_need_it()
+    {
+        // A stale entry would let a new file of the same name through unnoticed.
+        var root = FindSolutionRoot();
+        var names = ProtectedNames();
+        foreach (var (path, (_, sets)) in BulkBesideCustody)
+        {
+            var full = Path.Combine(root, path);
+            Assert.True(File.Exists(full), $"{path} is on the allow-list but does not exist.");
+            var source = WithoutComments(File.ReadAllText(full));
+            Assert.True(NamesAny(source, names), $"{path} is on the allow-list but no longer names a custody table.");
+            var bulk = Statements(source).Where(s => Bulk().IsMatch(s)).ToList();
+            Assert.True(bulk.Count > 0, $"{path} is on the allow-list but no longer runs a bulk change.");
+            Assert.All(bulk, statement => Assert.Contains(sets, set => Regex.IsMatch(statement, $@"\b{set}\b")));
+        }
+    }
+
+    [Fact]
+    public void The_scan_fails_on_a_folder_it_cannot_read()
+    {
+        // A folder the scan cannot read must fail the guard, not go unchecked. Only a non-root user on Unix can be locked out of a
+        // folder (CI runs as one); elsewhere the folder stays readable and this test has nothing to prove.
+        if (OperatingSystem.IsWindows())
+            return;
+        var root = Path.Combine(Path.GetTempPath(), "evidence-scan-" + Guid.NewGuid().ToString("N"));
+        var locked = Path.Combine(root, "Shared.Infrastructure", "Locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "Hidden.cs"), "db.EvidenceItems.ExecuteDelete();");
+        try
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.None);
+            if (CanList(locked))
+                return;
+
+            Assert.Throws<UnauthorizedAccessException>(() => Offenders(root, ProtectedNames()));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static bool CanList(string directory)
+    {
+        try
+        {
+            _ = Directory.GetFileSystemEntries(directory);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Every name a protected table goes by in the product's code: for each type the save guard protects, the type's name, the
+    /// context's set of it and its table, as the model (production's, PostgreSQL) maps them.
+    /// </summary>
+    private static List<string> ProtectedNames()
+    {
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=unused;Database=unused").Options,
+            new NoTenant(), new NoDispatch());
+        var names = new List<string>();
+        foreach (var type in EvidenceAppendOnlyGuard.AppendOnlyTypes.Concat(EvidenceAppendOnlyGuard.NeverDeletedTypes))
+        {
+            names.Add(type.Name);
+            names.Add(db.Model.FindEntityType(type)!.GetTableName()!);
+            names.AddRange(typeof(AppDbContext).GetProperties()
+                .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>)
+                    && p.PropertyType.GenericTypeArguments[0] == type)
+                .Select(p => p.Name));
+        }
+        return names.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The files under <paramref name="root"/>, relative to it, that would change a protected table past the context.</summary>
+    private static List<(string Path, string Why)> Offenders(string root, IReadOnlyCollection<string> names)
+    {
+        var offenders = new List<(string, string)>();
+        foreach (var path in ProductFiles(root))
+        {
+            var source = WithoutComments(File.ReadAllText(Path.Combine(root, path)));
+            var namesAny = NamesAny(source, names);
+            foreach (var statement in Statements(source))
+            {
+                var namesHere = NamesAny(statement, names);
+                if (Bulk().IsMatch(statement))
+                {
+                    if (namesHere)
+                        offenders.Add((path, "a bulk change names a custody table: " + Shorten(statement)));
+                    else if (namesAny && !(BulkBesideCustody.TryGetValue(path, out var allowed)
+                        && allowed.Sets.Any(set => Regex.IsMatch(statement, $@"\b{set}\b"))))
+                        offenders.Add((path, "a bulk change in a file that names a custody table starts from no set allowed here: " + Shorten(statement)));
+                }
+                if (RawSqlApi().IsMatch(statement) && namesAny)
+                    offenders.Add((path, "raw SQL in a file that names a custody table: " + Shorten(statement)));
+            }
+            foreach (var table in names)
+                if (Regex.IsMatch(source, SqlNaming(table), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    offenders.Add((path, $"SQL text names {table}."));
+        }
+        return offenders;
+    }
+
+    /// <summary>A SQL verb or clause followed by the table, quoted as C# writes a PostgreSQL identifier (or not quoted at all).</summary>
+    private static string SqlNaming(string table) =>
+        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|FROM|JOIN|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?{table}\b";
+
+    private static bool NamesAny(string source, IEnumerable<string> names) => names.Any(n => Regex.IsMatch(source, $@"\b{n}\b"));
+
+    private static string Shorten(string statement)
+    {
+        var text = Regex.Replace(statement.Trim(), @"\s+", " ");
+        return text.Length <= 160 ? text : text[..160] + "…";
+    }
+
+    /// <summary>The source cut at each <c>;</c>: a statement, with whatever opened it since the last one.</summary>
+    private static IEnumerable<string> Statements(string source) => source.Split(';');
+
+    private static string WithoutComments(string source) => LineComment().Replace(BlockComment().Replace(source, " "), string.Empty);
+
+    [GeneratedRegex(@"\bExecute(Update|Delete)(Async)?\b")]
+    private static partial Regex Bulk();
+
+    [GeneratedRegex(@"\b(ExecuteSql\w*|FromSql\w*|SqlQuery\w*|CommandText|NpgsqlCommand|SqliteCommand|NpgsqlBatch|CreateCommand)\b|\.Sql\s*\(")]
+    private static partial Regex RawSqlApi();
+
+    // A line comment, including a documentation comment; never "//" inside a string such as a URL's "https://".
+    [GeneratedRegex(@"(?<![:""])//.*$", RegexOptions.Multiline)]
+    private static partial Regex LineComment();
+
+    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
+    private static partial Regex BlockComment();
+
+    /// <summary>The product's C# files under <paramref name="root"/>, relative to it: no tests, build output, agents' worktrees or migrations.</summary>
+    private static List<string> ProductFiles(string root)
+    {
+        // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's worktree
+        // (its files are never listed, and a worktree removed while the scan runs cannot break it), and that it also lists files
+        // ending in .CS or another casing of .cs.
+        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), EnumerationOptions)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
+                !IsAgentWorktree(Relative(root, entry.ToFullPath()) + "/"),
+        };
+        return files
+            .Select(path => Relative(root, path))
+            .Where(path => !IsBuildOutput(path) && !IsTestProject(path) && !path.StartsWith(Migrations, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    private static readonly EnumerationOptions EnumerationOptions = new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = 0, // hidden folders such as .claude and .github are scanned
+        IgnoreInaccessible = false, // a folder the scan cannot read fails the test rather than going unchecked
+    };
+
+    // Judged on the path below the root, so a checkout that itself sits under a folder named bin or obj is still scanned.
+    private static bool IsBuildOutput(string relative) =>
+        relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj" or "node_modules");
+
+    // An agent's worktree (Claude Code's independent review) is a second copy of the repository.
+    private static bool IsAgentWorktree(string relative) => relative.StartsWith(".claude/worktrees/", StringComparison.Ordinal);
+
+    private static bool IsTestProject(string relative) =>
+        relative.Split('/')[0] is var project
+        && (project.EndsWith(".Tests", StringComparison.Ordinal) || project.EndsWith("IntegrationTests", StringComparison.Ordinal));
+
+    private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+
+    private static string FindSolutionRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("Solution root not found.");
+    }
+
+    private sealed class NoTenant : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => Guid.Empty;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) => throw new NotSupportedException();
+    }
+
+    private sealed class NoDispatch : IDomainEventDispatcher
+    {
+        public Task DispatchAsync(IDomainEvent domainEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DispatchAsync(IEnumerable<IDomainEvent> domainEvents, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+}

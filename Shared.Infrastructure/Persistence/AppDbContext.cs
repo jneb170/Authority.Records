@@ -250,7 +250,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
         IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
-        IAuditIdentifierTokenizer? identifierTokenizer = null)
+        IAuditIdentifierTokenizer? identifierTokenizer = null,
+        Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -260,6 +261,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _recordAccess = recordAccess;
         _organization = organization;
         _identifierTokenizer = identifierTokenizer;
+        _custodyKeys = custodyKeys;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -271,6 +273,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// written in its change row as its token. Null where a context is built by hand (tests): the run is then [SSN] or [PHONE].
     /// </summary>
     private readonly IAuditIdentifierTokenizer? _identifierTokenizer;
+
+    /// <summary>
+    /// The custody key (roadmap 1.11, D21): each custody event's change row carries the event's keyed digest, made in the save
+    /// that inserts the event. Null where a context is built by hand (tests) without one: such a context refuses to save a
+    /// custody event, as there is no unkeyed mode (<see cref="StampCustodyDigestAsync"/>).
+    /// </summary>
+    private readonly Audit.Integrity.AuditCustodyKeyRing? _custodyKeys;
 
     /// <summary>
     /// Stamps each new agency record with its author's primary unit today (roadmap 1.3), once, before it is first
@@ -512,7 +521,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
         IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
-        IAuditIdentifierTokenizer? identifierTokenizer = null)
+        IAuditIdentifierTokenizer? identifierTokenizer = null,
+        Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -522,6 +532,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _recordAccess = recordAccess;
         _organization = organization;
         _identifierTokenizer = identifierTokenizer;
+        _custodyKeys = custodyKeys;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -633,7 +644,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
-                AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
+                var changeRow = AuditLogEntryFactory.CreateFromDomainEvent(
                     domainEvent,
                     tenantId.Value,
                     actorUserId,
@@ -642,7 +653,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     domainEvent is IAgencyAuditedDomainEvent agencyEvent
                         ? agencyEvent.AgencyId
                         : ResolveAuditAgencyId(aggregate, actorAgencyId),
-                    _identifierTokenizer));
+                    _identifierTokenizer);
+                // Roadmap 1.11 (D21): a custody event's change row carries its keyed digest, in this save's transaction.
+                if (domainEvent is EvidenceCustodyEventRecordedDomainEvent custodyEvent)
+                    await StampCustodyDigestAsync(changeRow, custodyEvent, cancellationToken);
+                AuditLogReadModels.Add(changeRow);
             }
         }
 
@@ -906,6 +921,31 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.",
                 delivered.Count);
         }
+    }
+
+    /// <summary>
+    /// Roadmap 1.11 (D21): adds to a custody event's change row the event's keyed digest, the custody key's id and the format
+    /// version (<see cref="Audit.Integrity.CustodyDigest"/>), made from the event and its item as this save inserts them, so the
+    /// row and the event commit together and the MAC'd trail vouches for the custody table. A context with no custody key, or a
+    /// key that cannot be loaded or made, refuses the save: no custody event is written without its digest.
+    /// </summary>
+    private async Task StampCustodyDigestAsync(
+        AuditLogReadModel changeRow, EvidenceCustodyEventRecordedDomainEvent recorded, CancellationToken cancellationToken)
+    {
+        if (_custodyKeys is null)
+            throw new InvalidOperationException(
+                "A custody event is saved only with its keyed digest in its change row (roadmap 1.11, D21), and this context has no custody key.");
+
+        // The guard (first in the save) has checked that each event added is saved with its item, whose state it moves.
+        var custodyEvent = ChangeTracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
+            .SingleOrDefault(e => e.State == EntityState.Added && e.Entity.Id == recorded.CustodyEventId)?.Entity
+            ?? throw new InvalidOperationException("A custody event's change row is written only in the save that inserts the event (D21).");
+        var item = ChangeTracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceItem>()
+            .Single(e => e.Entity.Id == custodyEvent.EvidenceItemId).Entity;
+
+        var key = await _custodyKeys.CurrentAsync(cancellationToken);
+        var stamp = Audit.Integrity.CustodyDigest.Stamp(key, custodyEvent, item);
+        changeRow.ScrubPayload(payload => Audit.Integrity.CustodyDigest.WithStamp(payload, stamp));
     }
 
     /// <summary>
