@@ -356,6 +356,14 @@ created without those options sorts by code point there.
 - In a PostgreSQL migration, EF creates tables and columns with their exact names, so
   raw SQL must quote them (`"Incidents"."IsDeleted"`) and use `true` and `false`
   **[run]** (the generated script).
+- **Triggers** (roadmap 1.11 PR 3a-2, D6) **[run]**: `AddEvidenceAppendOnlyTriggers` creates, from
+  `Shared.Infrastructure/Persistence/Migrations/EvidenceAppendOnlyTriggers.cs`, a PL/pgSQL function per table and
+  row and statement triggers raising SQLSTATE `23001`: `EvidenceCustodyEvents` refuses `UPDATE`, `DELETE` and
+  `TRUNCATE`, `EvidenceItems` refuses `DELETE` and `TRUNCATE` (also when another table's `TRUNCATE … CASCADE` reaches
+  them). They exist only in a database built by the migrations: `EnsureCreated` (the SQLite tests, and PostgreSQL tests
+  that use it) builds none, so a test that needs them migrates (`PostgresEvidenceAppendOnlyTests`). The helper is frozen
+  once a migration that calls it has shipped: a change is a new method. They stop no reset, snapshot or restore (each
+  drops or copies whole databases) and no PostgreSQL test (each creates a database of its own).
 
 ## Migrations
 

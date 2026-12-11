@@ -240,9 +240,10 @@ backups while stopped **[docs: same page]**.
   every key name to inject from each secret; a key the task definition names must exist in the secret or the task
   does not start **[unverified]**, so an optional key is listed only once the owner has set it. A key name is not a
   secret; a value never appears in a values file, a plan or a log.
-- **Which audit keys have a host setting**: `Audit:IntegrityKey` and `Audit:IdentifierKey`. The user-name key has
-  none (`AuditUserNameKeyRing`, `ConfiguredSetting => null`) and is always wrapped by Data Protection
-  **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, `AuditIdentifierTokenizer.cs`]**, which is why the
+- **Which audit keys have a host setting**: `Audit:IntegrityKey` and `Audit:IdentifierKey`. The user-name key and the
+  evidence custody key (roadmap 1.11, D21) have none (`AuditUserNameKeyRing`, `AuditCustodyKeyRing`,
+  `ConfiguredSetting => null`) and are always wrapped by Data Protection
+  **[repo: `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs`, `AuditIdentifierTokenizer.cs`, `AuditCustodyKeyRing.cs`]**, which is why the
   key store and the accounts database share a lifetime on AWS too (D22).
 - **Connection strings** are whole strings, as today **[repo: `Shared.Infrastructure/Persistence/DatabaseProviderOptions.cs`]**:
   `Host=<endpoint>;Database=authority_app;Username=authority;Password=...;SSL Mode=VerifyFull;Root Certificate=<path in the image>`.

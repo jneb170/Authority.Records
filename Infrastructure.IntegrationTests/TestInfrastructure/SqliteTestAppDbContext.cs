@@ -31,9 +31,10 @@ public sealed class SqliteTestAppDbContext : AppDbContext
         Modules.Records.Application.Abstractions.IUserLookupService? userLookupService = null,
         Modules.Records.Application.Abstractions.IRecordAccessContext? recordAccess = null,
         Modules.Records.Application.Abstractions.IUserOrganization? organization = null,
-        Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Maintenance.ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Maintenance.ApplicationMaintenanceOptions>? maintenanceOptions = null,
+        Shared.Infrastructure.Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
         : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess,
-            organization: organization, maintenanceOptions: maintenanceOptions)
+            organization: organization, maintenanceOptions: maintenanceOptions, custodyKeys: custodyKeys)
     {
     }
 

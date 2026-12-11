@@ -250,7 +250,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
         IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
-        IAuditIdentifierTokenizer? identifierTokenizer = null)
+        IAuditIdentifierTokenizer? identifierTokenizer = null,
+        Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -260,6 +261,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _recordAccess = recordAccess;
         _organization = organization;
         _identifierTokenizer = identifierTokenizer;
+        _custodyKeys = custodyKeys;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -271,6 +273,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// written in its change row as its token. Null where a context is built by hand (tests): the run is then [SSN] or [PHONE].
     /// </summary>
     private readonly IAuditIdentifierTokenizer? _identifierTokenizer;
+
+    /// <summary>
+    /// The custody key (roadmap 1.11, D21): each custody event's change row carries the event's keyed digest, made in the save
+    /// that inserts the event. Null where a context is built by hand (tests) without one: such a context refuses to save a
+    /// custody event, as there is no unkeyed mode (<see cref="StampCustodyDigestAsync"/>).
+    /// </summary>
+    private readonly Audit.Integrity.AuditCustodyKeyRing? _custodyKeys;
 
     /// <summary>
     /// Stamps each new agency record with its author's primary unit today (roadmap 1.3), once, before it is first
@@ -512,7 +521,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
         IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
-        IAuditIdentifierTokenizer? identifierTokenizer = null)
+        IAuditIdentifierTokenizer? identifierTokenizer = null,
+        Audit.Integrity.AuditCustodyKeyRing? custodyKeys = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -522,6 +532,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _recordAccess = recordAccess;
         _organization = organization;
         _identifierTokenizer = identifierTokenizer;
+        _custodyKeys = custodyKeys;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -566,7 +577,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     {
         // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
         // exemption, before anything else so a refused save writes nothing.
-        EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+        var addedCustodyEvents = EvidenceAppendOnlyGuard.Apply(ChangeTracker);
 
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
@@ -588,6 +599,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
         Guid? tenantId = null;
+        // Roadmap 1.11 (D21): the custody events whose change rows this save stamped with their digests.
+        HashSet<Guid> stampedCustodyEvents = [];
         // The outbox rows of this save's events and notices, in the order they are dispatched below.
         var outboxMessages = new List<OutboxMessage>();
 
@@ -625,6 +638,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 .GroupBy(x => x.Id)
                 .ToDictionary(x => x.Key, x => x.Last());
             var actorAgencyId = TryGetActorAgencyId();
+            CustodyEntries? custodyEntries = null;
 
             foreach (var domainEvent in domainEvents)
             {
@@ -633,7 +647,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
-                AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
+                var changeRow = AuditLogEntryFactory.CreateFromDomainEvent(
                     domainEvent,
                     tenantId.Value,
                     actorUserId,
@@ -642,9 +656,22 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     domainEvent is IAgencyAuditedDomainEvent agencyEvent
                         ? agencyEvent.AgencyId
                         : ResolveAuditAgencyId(aggregate, actorAgencyId),
-                    _identifierTokenizer));
+                    _identifierTokenizer);
+                // Roadmap 1.11 (D21): a custody event's change row carries its keyed digest, in this save's transaction.
+                if (domainEvent is EvidenceCustodyEventRecordedDomainEvent custodyEvent)
+                {
+                    await StampCustodyDigestAsync(changeRow, custodyEvent, custodyEntries ??= CustodyEntries.Of(ChangeTracker), cancellationToken);
+                    stampedCustodyEvents.Add(custodyEvent.CustodyEventId);
+                }
+                AuditLogReadModels.Add(changeRow);
             }
         }
+
+        // Roadmap 1.11 (D21): every custody event this save adds has its change row with its digest, or nothing is written. An
+        // event the item recorded without raising its domain event would otherwise be saved with neither.
+        if (addedCustodyEvents.Any(id => !stampedCustodyEvents.Contains(id)))
+            throw new InvalidOperationException(
+                "A custody event is saved only with its change row and keyed digest (roadmap 1.11, D21); one in this save has neither.");
 
         // Each record given a new content version says so to its read model, through the outbox like a domain event
         // but not as one: nobody did this, so it writes no audit row. The jurisdiction is the record's own, so a save
@@ -906,6 +933,46 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.",
                 delivered.Count);
         }
+    }
+
+    /// <summary>
+    /// Roadmap 1.11 (D21): adds to a custody event's change row the event's keyed digest, the custody key's id and the format
+    /// version (<see cref="Audit.Integrity.CustodyDigest"/>), made from the event and its item as this save inserts them, so the
+    /// row and the event commit together and the MAC'd trail vouches for the custody table. A context with no custody key, or a
+    /// key that cannot be loaded or made, refuses the save: no custody event is written without its digest.
+    /// </summary>
+    private async Task StampCustodyDigestAsync(
+        AuditLogReadModel changeRow, EvidenceCustodyEventRecordedDomainEvent recorded, CustodyEntries entries,
+        CancellationToken cancellationToken)
+    {
+        if (_custodyKeys is null)
+            throw new InvalidOperationException(
+                "A custody event is saved only with its keyed digest in its change row (roadmap 1.11, D21), and this context has no custody key.");
+
+        // The guard (first in the save) has checked that each event added is saved with its item, whose state it moves.
+        if (!entries.AddedEvents.TryGetValue(recorded.CustodyEventId, out var custodyEvent))
+            throw new InvalidOperationException("A custody event's change row is written only in the save that inserts the event (D21).");
+        var item = entries.Items[custodyEvent.EvidenceItemId];
+
+        var key = await _custodyKeys.CurrentAsync(cancellationToken);
+        var stamp = Audit.Integrity.CustodyDigest.Stamp(key, custodyEvent, item);
+        changeRow.ScrubPayload(payload => Audit.Integrity.CustodyDigest.WithStamp(payload, stamp));
+    }
+
+    /// <summary>
+    /// The custody events this save inserts and the evidence items it tracks, by id: read from the change tracker once per save
+    /// (each read runs change detection over every tracked entity), not once per custody event.
+    /// </summary>
+    private sealed record CustodyEntries(
+        IReadOnlyDictionary<Guid, Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> AddedEvents,
+        IReadOnlyDictionary<Guid, Modules.Records.Domain.Entities.Evidence.EvidenceItem> Items)
+    {
+        public static CustodyEntries Of(ChangeTracker tracker) => new(
+            tracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
+                .Where(e => e.State == EntityState.Added)
+                .ToDictionary(e => e.Entity.Id, e => e.Entity),
+            tracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceItem>()
+                .ToDictionary(e => e.Entity.Id, e => e.Entity));
     }
 
     /// <summary>

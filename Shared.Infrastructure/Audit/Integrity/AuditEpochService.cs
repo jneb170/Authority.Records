@@ -355,8 +355,8 @@ public sealed class AuditEpochService(
 }
 
 /// <summary>
-/// Startup's step for audit integrity: the integrity key and the epoch, then the identifier and user-name keys (PR 5b),
-/// before anything else writes.
+/// Startup's step for audit integrity: the integrity key and the epoch, then the identifier and user-name keys (PR 5b), then
+/// the custody key (roadmap 1.11, D21), before anything else writes.
 /// </summary>
 public static class AuditIntegrityStartup
 {
@@ -365,5 +365,8 @@ public static class AuditIntegrityStartup
     {
         await services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, cancellationToken);
         await services.GetRequiredService<AuditIdentifierTokenizer>().EnsureLoadedAsync(cancellationToken);
+        await AuditKeyTrail.RecordAsync(services.GetRequiredService<AuditCustodyKeyRing>(), AuditKeyPurposes.Custody, AuditKeyTrail.Custody,
+            services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ILogger<AuditCustodyKeyRing>>(),
+            services.GetService<AuditAlertBook>(), cancellationToken);
     }
 }

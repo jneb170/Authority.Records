@@ -57,6 +57,23 @@ public sealed class IdentifierLeakAssertTests
         Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "Note": "[SSN:{{token}}]" }""", "kfcrlgsq"));
     }
 
+    /// <summary>
+    /// A custody event's keyed digest (roadmap 1.11, D21), 64 lower-case hex digits, is left out by its shape, whole or with no
+    /// letter or digit touching it; a run of another length, or one with a capital or a letter past f, is checked.
+    /// </summary>
+    [Fact]
+    public void AnHmacInHex_IsLeftOut_ByItsShape_AndAnythingElseBesideItIsChecked()
+    {
+        const string digest = "212551234a1234b0212c55d1234e0f00212551234a1234b0212c55d1234e0f01";
+        IdentifierLeakAssert.NotInJson($$"""{ "CustodyDigest": "{{digest}}", "Note": "digest {{digest}}." }""", Ssn);
+        IdentifierLeakAssert.NotInText($$"""{"CustodyDigest":"{{digest}}","Sequence":3}""", Ssn);
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "Note": "{{digest}} 1234" }""", Ssn));
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "CustodyDigest": "{{digest[..^1]}}" }""", Ssn));
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "CustodyDigest": "{{digest}}0" }""", Ssn));
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "CustodyDigest": "{{digest.ToUpperInvariant()}}" }""", Ssn));
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "CustodyDigest": "x{{digest}}" }""", Ssn));
+    }
+
     [Theory]
     // Not a token: a digit in it, a letter outside its sixteen, a part too long or short, something added before or after.
     [InlineData("idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrl1234sqh")]

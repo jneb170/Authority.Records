@@ -35,6 +35,9 @@ internal static class AuditCanonical
     public const string KeyCheckLabel = "authority-records/audit/key-check/v1";
     public const string IdentifierTokenLabel = "authority-records/audit/identifier-token/v1";
 
+    /// <summary>An evidence custody event's canonical form, format version 1 (roadmap 1.11, D21; <c>CustodyDigest</c>).</summary>
+    public const string CustodyEventLabel = "authority-records/evidence/custody-event/v1";
+
     /// <summary>The content fields: what 1.20 may later replace by a tombstone backed by a row in the records chain.</summary>
     public static byte[] Content(AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects)
     {
@@ -131,6 +134,29 @@ internal static class AuditCanonical
         public Writer Time(string name, DateTime? value) =>
             Field(name, (byte)'t', value is null ? null : Encoding.ASCII.GetBytes(
                 UnixMilliseconds(value.Value).ToString(CultureInfo.InvariantCulture)));
+
+        /// <summary>
+        /// A decimal at its column's <paramref name="scale"/>: rounded as PostgreSQL rounds a numeric to its scale (half away from
+        /// zero) and written with exactly that many decimals, so an amount of 12.5 written and the 12.50 PostgreSQL reads back,
+        /// or the 12.5 SQLite reads back, give the same bytes (roadmap 1.11, D21).
+        /// </summary>
+        public Writer Amount(string name, decimal? value, int scale)
+        {
+            if (value is null)
+                return Field(name, (byte)'m', null);
+            var rounded = decimal.Round(value.Value, scale, MidpointRounding.AwayFromZero);
+            if (rounded == 0m)
+                rounded = 0m; // never a negative zero
+            return Field(name, (byte)'m', Encoding.ASCII.GetBytes(rounded.ToString("F" + scale.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)));
+        }
+
+        /// <summary>A flag: <c>1</c> or <c>0</c>, or null.</summary>
+        public Writer Flag(string name, bool? value) =>
+            Field(name, (byte)'b', value is null ? null : [value.Value ? (byte)'1' : (byte)'0']);
+
+        /// <summary>A calendar date, <c>yyyy-MM-dd</c>: no time and no zone, as the column holds it.</summary>
+        public Writer Date(string name, DateOnly? value) =>
+            Field(name, (byte)'d', value is null ? null : Encoding.ASCII.GetBytes(value.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
 
         public byte[] ToArray() => _bytes.ToArray();
 

@@ -54,6 +54,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public AuditKeyRing Keys => Services.GetRequiredService<AuditKeyRing>();
     public AuditIdentifierKeyRing IdentifierKeys => Services.GetRequiredService<AuditIdentifierKeyRing>();
     public AuditUserNameKeyRing UserNameKeys => Services.GetRequiredService<AuditUserNameKeyRing>();
+    public AuditCustodyKeyRing CustodyKeys => Services.GetRequiredService<AuditCustodyKeyRing>();
     public AuditIdentifierTokenizer Tokenizer => Services.GetRequiredService<AuditIdentifierTokenizer>();
     public IAuditIdentifierTokenLookup Lookup => Services.GetRequiredService<IAuditIdentifierTokenLookup>();
     public AuditAlertBook Alerts => Services.GetRequiredService<AuditAlertBook>();
@@ -138,6 +139,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditRetention>();
         services.AddSingleton<AuditIdentifierKeyRing>();
         services.AddSingleton<AuditUserNameKeyRing>();
+        services.AddSingleton<AuditCustodyKeyRing>();
         services.AddSingleton<AuditIdentifierTokenizer>();
         services.AddSingleton<IAuditIdentifierTokenLookup, AuditIdentifierTokenLookup>();
         services.AddSingleton<AuditAlertBook>();
@@ -189,7 +191,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public Task<AuditEpoch?> StartAsync(bool recordsDatabaseEmpty = false) =>
         Services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, CancellationToken.None);
 
-    /// <summary>Startup's whole step, as <c>Program</c> runs it: the epoch, then the identifier and user-name keys.</summary>
+    /// <summary>Startup's whole step, as <c>Program</c> runs it: the epoch, then the identifier, user-name and custody keys.</summary>
     public Task StartAllAsync(bool recordsDatabaseEmpty = false) =>
         AuditIntegrityStartup.RunAsync(Services, recordsDatabaseEmpty);
 
