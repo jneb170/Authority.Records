@@ -155,7 +155,7 @@ No unbuilt dependency at `b3c335b`:
   PR 7a can start today and is best after 3a and 6b-1. The reasons are in [1.5-attack-notes](1.5-attack-notes.md).
 - **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
   command, which covers 1.3R's new commands and screens whichever lands first.
-- **1.25 cleanup A and #134 step 5** both rewrite `RecordTimeDualWriteTests`.
+- **1.25 cleanup A (built) and #134 step 5** both rewrote `RecordTimeDualWriteTests`; A is on `master`.
 - **1.25 cleanup B and 1.12 PR 10:** B makes `expectedVersion` required on `UpdateLocationDetailsCommand`,
   which 1.12 PR 10 deletes; whichever lands second adjusts.
 - **1.23 PR 2 first, and early.** It adds layout rules to the crawl with a debt list that may only shrink, and
@@ -343,7 +343,7 @@ Spec `Documents/specs/1.25-http-api-remaining.md`. Less is left than the Progres
 | [1.25-pr8](1.25-pr8.md) | Arrests to page parity (what is left: the deleted-arrests list) | S | Opus `xhigh` |  | nothing unmerged |
 | [1.25-pr13](1.25-pr13.md) | Slice F, what is left (the relationship graph) | S | Opus `xhigh` |  | nothing unmerged |
 | [1.25-pr14](1.25-pr14.md) | Slice G, administration no other track owns | M | Opus `xhigh` | proposed | nothing unmerged |
-| [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A, B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
+| [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A (built), B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
 
 ### 1.9 Vehicle index
 
