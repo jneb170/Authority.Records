@@ -96,7 +96,10 @@ export async function submitSecondFactor(
   return step;
 }
 
-/** Ends the session at once (the lock screen's "Sign out"); the shell then shows sign-in (`showSignIn`). */
+/**
+ * Ends the session at once: the lock screen's "Sign out", and the header's once the screens have let the page go
+ * (`signOutAskingFirst`). The shell then shows sign-in (`showSignIn`).
+ */
 export async function signOut(queryClient: QueryClient) {
   try {
     await unwrap(() => api.POST('/api/v1/auth/sign-out'));

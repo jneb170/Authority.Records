@@ -114,7 +114,10 @@ test('Sign out on the lock screen goes to sign-in with no prompt, though the pag
   await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(lock).toBeHidden();
-  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  // Signed out, not still locked: the server answers that nobody is signed in.
+  const me = await page.request.get('/api/v1/auth/me');
+  expect(me.status()).toBe(401);
+  expect(((await me.json()) as { code?: string }).code).toBe('unauthenticated');
   noErrors();
 });
 

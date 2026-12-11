@@ -164,7 +164,13 @@ describe("the header's Sign out with a form's input unsaved", () => {
     expect(client.getQueryData(sessionQuery.queryKey)).toMatchObject({ userId: 'user-a' });
     expect(sessionEvents.currentUserId).toBe('user-a');
 
-    // Nothing waits behind the Cancel: the next navigation goes ahead (once the form lets it) and signs nobody out.
+    // Nothing waits behind the Cancel: a navigation while the input is unsaved asks again and signs nobody out, and
+    // one the form lets go goes ahead.
+    act(() => void router.navigate({ to: '/incidents' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Leave without creating the report?' });
+    await user.click(within(again).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(signOutCalls()).toHaveLength(0);
     await user.clear(screen.getByRole('textbox', { name: 'Narrative' }));
     await act(() => router.navigate({ to: '/incidents' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Incidents' })).toBeInTheDocument();
@@ -216,6 +222,20 @@ describe('signing out with nothing to ask, or once the session has ended', () =>
     expect(screen.queryByText('Something went wrong!')).toBeNull();
     expect(client.getQueryData(sessionQuery.queryKey)).toBeNull();
     // This page did not sign out itself: the session was already gone.
+    expect(signOutCalls()).toHaveLength(0);
+  });
+
+  it('closes a prompt the header opened when the session ends meanwhile, and signs nobody out a second time', async () => {
+    mount();
+    const user = await typeIntoForm();
+    await user.click(headerSignOut());
+    await screen.findByRole('alertdialog', { name: 'Leave without creating the report?' });
+
+    act(() =>
+      sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'unauthenticated' }), '/api/v1/incidents'),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(signOutCalls()).toHaveLength(0);
   });
 
