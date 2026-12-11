@@ -1,0 +1,27 @@
+// A session that works in no agency (classic B0, D10): a Super user, by design; an account whose agency was deactivated
+// or taken away; a jurisdiction administrator while no agency of the jurisdiction is active. It holds no agency's
+// permissions, so the server refuses every agency read (GET /agency/settings and /agency/maintenance-notice answer 403).
+// The shell does not ask for them, and shows what the classic layout's banner said (MainLayout.razor,
+// AgencyBannerMessage), on every screen, as the classic layout did, except to a Super user, whom it never showed it to.
+import type { CurrentUser } from '../auth/session';
+
+/** The Super role's name, as the session lists it (RoleNames.Super). */
+export const superRole = 'Super';
+
+/** Whether the session works in an agency: `/auth/me` reports none (null) for each of the sessions above. */
+export function worksInAgency(user: CurrentUser | null | undefined): boolean {
+  return Boolean(user?.agencyId);
+}
+
+/**
+ * The classic agency banner's message for a session in no agency, or undefined (in an agency, or a Super user). Which of
+ * the two follows the classic layout: an account with a home agency holds no agency's permission at all and its pages
+ * are unavailable (`ActiveAgency.HoldsNoAgencyPermission`), and one without (a jurisdiction administrator) is told
+ * record creation is disabled.
+ */
+export function noAgencyMessage(user: CurrentUser | null | undefined): string | undefined {
+  if (!user || worksInAgency(user) || user.roles.includes(superRole)) return undefined;
+  return user.homeAgencyId
+    ? 'No active agency is available for this session, so its pages are unavailable until an administrator restores your agency access.'
+    : 'No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.';
+}

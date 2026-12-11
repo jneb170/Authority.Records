@@ -14,6 +14,8 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { LockScreen } from './LockScreen';
 import { MaintenanceBanner } from './MaintenanceBanner';
+import { NoAgencyBanner } from './NoAgencyBanner';
+import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { WhatsNewPanel } from './WhatsNewPanel';
 import { isCurrentScreen, visibleNavigation } from './navigation';
@@ -42,6 +44,10 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   useEffect(() => startSessionLock(), [user.userId]);
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
+  // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
+  // agency's settings and maintenance notice are not asked for, since the server refuses both (classic B0, D10), and
+  // the classic agency banner's message shows instead (layout/noAgency.ts).
+  const inAgency = worksInAgency(user);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const screens = sections.flatMap((section) => section.entries.flatMap((entry) => (entry.to ? [entry.to] : [])));
   const nav = sections.map((section) => (
@@ -84,7 +90,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         header={
           <>
             <AgencySwitcher user={user} />
-            <CommandPalette sections={sections} />
+            <CommandPalette sections={sections} inAgency={inAgency} />
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}
@@ -108,8 +114,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
                 Open a record in a second browser to see record locking.
               </div>
             )}
-            <MaintenanceBanner />
-            <SessionWarning />
+            <NoAgencyBanner user={user} />
+            {inAgency && <MaintenanceBanner />}
+            <SessionWarning inAgency={inAgency} />
           </>
         }
       >

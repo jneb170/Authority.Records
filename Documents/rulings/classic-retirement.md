@@ -89,3 +89,19 @@ Source: #674
 
 - **Q1, tests of the archived note's guards.** The tests for the React incident list's archived note guards (`!deleted`
   and `!error`) go in the next Sonnet PR that touches the React incident list; no dedicated PR.
+
+## Owner decisions (11 December, about 07:06 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #676
+
+- **Q1, #676's last round.** `8d16fe7` (comments, and the Auditor's end-to-end test after round 3) is accepted without
+  a fourth review round.
+- **Q2 and Q3, a session in no agency and a Super user in the React app.** One follow-up PR: the React shell skips the
+  agency reads (`/agency/settings`, `/agency/maintenance-notice`) for a session that works in no agency and shows the
+  classic agency banner's message (`web/src/layout/NoAgencyBanner.tsx`), and the React home sends a holder of
+  `super.jurisdictions` with no React screen to `/super/jurisdictions`, as the site's root does
+  (`homeBeforeLoad`, `web/src/layout/areas.ts`). The server's 403s for those reads stay (classic B0, D10).
+- **Q4, the React home's supplement queue.** Added outside #676's packet; accepted.
+- **Q5, the local Super account.** `scripts/run-local-demo.sh` bootstraps a local Super account, for local runs and CI
+  only; accepted.

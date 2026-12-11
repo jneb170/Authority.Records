@@ -1,5 +1,6 @@
-// The signed-in shell's navigation links: Home matches only the root route so another screen does not keep Home
-// marked as the current page.
+// The signed-in shell: its navigation links (Home matches only the root route so another screen does not keep Home
+// marked as the current page), the command palette, the maintenance banner, and a session in no agency, which reads
+// nothing of an agency and sees the classic layout's agency banner.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -30,6 +31,9 @@ function mountAt(
   permissions: string[] = ['records.read', 'name.read'],
   hotkeys?: Record<string, string>,
   notice: MaintenanceNotice | null = null,
+  // The session as /auth/me describes it, over a user of one agency; `agencyReads: false` leaves the agency's settings
+  // and maintenance notice out of the cache, so a read of either would go to the server.
+  { session = {}, agencyReads = true }: { session?: Partial<CurrentUser>; agencyReads?: boolean } = {},
 ) {
   const root = createRootRoute({
     component: () => (
@@ -59,21 +63,28 @@ function mountAt(
     roles: ['Supervisor'],
     isDemoUser: false,
     switchedOffModules: [],
-  } as unknown as CurrentUser);
-  client.setQueryData(agencySettingsQuery.queryKey, {
+    agencyId: 'agency-a',
     agencyName: 'Demo PD',
-    hotkeys,
-    timeZoneId: 'America/Chicago',
-    timeDisplayFormat: '24h',
-  } as never);
-  client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
+    homeAgencyId: 'agency-a',
+    agencies: [],
+    ...session,
+  } as unknown as CurrentUser);
+  if (agencyReads) {
+    client.setQueryData(agencySettingsQuery.queryKey, {
+      agencyName: 'Demo PD',
+      hotkeys,
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+    } as never);
+    client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
+  }
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
   const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { router, ...view };
+  return { router, client, ...view };
 }
 
 describe('AppShell navigation current-page indicator', () => {
@@ -212,5 +223,77 @@ describe('AppShell maintenance banner', () => {
     mountAt('/app/');
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+  });
+});
+
+describe('AppShell for a session in no agency', () => {
+  // What the server refuses such a session (403, classic B0 D10): neither read is made, from the cache or the server.
+  const agencyReads = [agencySettingsQuery.queryKey, maintenanceNoticeQuery.queryKey];
+  const noAgency = (session: Partial<CurrentUser>) =>
+    mountAt('/app/', [], undefined, null, {
+      session: { agencyId: null, agencyName: null, homeAgencyId: null, ...session },
+      agencyReads: false,
+    });
+  let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, 'fetch'>>;
+  beforeEach(() => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch');
+  });
+  afterEach(() => fetchSpy.mockRestore());
+
+  /** Whether the shell asked the server for any of the agency reads, by the cache's record and by the requests sent. */
+  function askedForTheAgency(client: QueryClient): boolean {
+    const urls = fetchSpy.mock.calls.map(([input]) => (input instanceof Request ? input.url : String(input)));
+    const queried = agencyReads.some((queryKey) => {
+      const state = client.getQueryState(queryKey);
+      return (
+        state !== undefined && (state.fetchStatus !== 'idle' || state.dataUpdateCount + state.errorUpdateCount > 0)
+      );
+    });
+    return queried || urls.some((url) => url.includes('/api/v1/agency/'));
+  }
+
+  it('reads neither the agency settings nor the maintenance notice, and shows the classic banner for an agency lost', async () => {
+    const { client } = noAgency({ roles: ['Supervisor'], homeAgencyId: 'home' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const banner = screen.getByTestId('no-agency-banner');
+    expect(banner).toHaveTextContent(
+      'No active agency is available for this session, so its pages are unavailable until an administrator restores your agency access.',
+    );
+    expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+    expect(askedForTheAgency(client)).toBe(false);
+    expect((await axe(banner)).violations).toEqual([]);
+  });
+
+  it('tells a jurisdiction administrator with no agency active that record creation waits for one', async () => {
+    const { client } = noAgency({ roles: ['Admin'] });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.getByTestId('no-agency-banner')).toHaveTextContent(
+      'No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.',
+    );
+    expect(askedForTheAgency(client)).toBe(false);
+  });
+
+  it('shows a Super user no banner, as the classic layout did, and reads nothing of an agency', async () => {
+    const { client } = noAgency({ roles: ['Super'], permissions: ['super.jurisdictions'] });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByTestId('no-agency-banner')).toBeNull();
+    expect(askedForTheAgency(client)).toBe(false);
+  });
+
+  it('still opens the command palette with Ctrl+K, with no agency hotkeys to give way to', async () => {
+    const user = userEvent.setup();
+    const { client } = noAgency({ roles: ['Super'], permissions: ['super.jurisdictions'] });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    expect(await screen.findByRole('combobox', { name: /Go to a screen/ })).toHaveFocus();
+    expect(askedForTheAgency(client)).toBe(false);
+  });
+
+  it('shows no banner to a session in an agency, and reads both', async () => {
+    const { client } = mountAt('/app/', undefined, undefined, null, { agencyReads: false });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByTestId('no-agency-banner')).toBeNull();
+    // The control: the same check finds the reads a session in an agency makes.
+    await waitFor(() => expect(askedForTheAgency(client)).toBe(true));
   });
 });

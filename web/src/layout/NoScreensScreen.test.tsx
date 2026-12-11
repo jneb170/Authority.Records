@@ -1,7 +1,7 @@
-// /app for a user who can read none of its screens. A Super user (no agency's permissions, by design) is pointed at the
-// menu, whose entries open the classic pages; a session that works in no agency is told why it has nothing, as the
-// classic layout's banner told it. Neither is offered a link to the site's root, which redirects back here (classic
-// retirement A1b) or, for a Super user, to the Super pages.
+// /app for a user who can read none of its screens and is not sent to the Super pages. A session that works in no agency
+// gets a page naming that state, whose reason the shell's banner gives (NoAgencyBanner), not repeated here; anyone else is
+// pointed at the menu, whose entries open the classic pages. Neither is offered a link to the site's root, which
+// redirects back here (classic retirement A1b) or, for a Super user, to the Super pages.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
@@ -28,6 +28,8 @@ function show(user: Partial<CurrentUser>) {
 }
 
 describe('NoScreensScreen', () => {
+  // The home route sends a holder of super.jurisdictions to the Super pages first (homeBeforeLoad); were this page shown
+  // to a Super user, it would point at the menu, as for any role in no agency's screens.
   it('points a Super user at the menu, with no link to the site root', () => {
     show({ roles: ['Super'] });
     expect(screen.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeInTheDocument();
@@ -35,22 +37,19 @@ describe('NoScreensScreen', () => {
     expect(screen.queryAllByRole('link')).toEqual([]);
   });
 
-  it('tells a session in no agency whose account has a home agency that its pages are unavailable', () => {
+  it('names the state for a session in no agency whose account has a home agency, the banner giving the reason', () => {
     show({ roles: ['Supervisor'], homeAgencyId: 'home' });
     expect(screen.getByRole('heading', { level: 1, name: 'No active agency' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/so its pages are unavailable until an administrator restores your agency access/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/No active agency is available for this session/)).toBeNull();
     expect(screen.queryByText('Open them from the menu.')).toBeNull();
     expect(screen.queryAllByRole('link')).toEqual([]);
   });
 
-  it('tells a session in no agency whose account has none that record creation waits for one', () => {
+  it('names the state for a session in no agency whose account has none', () => {
     show({ roles: ['Admin'] });
     expect(screen.getByRole('heading', { level: 1, name: 'No active agency' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Record creation is disabled until an administrator assigns you a default agency/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/No active agency is available for this session/)).toBeNull();
+    expect(screen.queryByText('Open them from the menu.')).toBeNull();
   });
 
   it('keeps the menu pointer for a user in an agency who reads no screen here', () => {
