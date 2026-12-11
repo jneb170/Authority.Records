@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -61,6 +62,23 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
             Assert.NotEmpty(r.Policies);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
+        });
+    }
+
+    [Fact]
+    public void Each_row_is_mapped_once_for_GET_and_HEAD_under_exactly_its_policies()
+    {
+        // The real-host refusal tests below reach some rows only; this ties every mapped endpoint to its row.
+        var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+
+        Assert.All(ClassicRedirects.Rows, row =>
+        {
+            var endpoint = Assert.Single(endpoints, e => e.RoutePattern.RawText == row.Route);
+            Assert.Equal([HttpMethods.Get, HttpMethods.Head],
+                endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Order(StringComparer.Ordinal));
+            Assert.Equal(row.Policies.Order(StringComparer.Ordinal),
+                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).Order(StringComparer.Ordinal));
+            Assert.Null(endpoint.Metadata.GetMetadata<IAllowAnonymous>());
         });
     }
 

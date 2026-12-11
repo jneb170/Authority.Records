@@ -1547,9 +1547,9 @@ else if (_incident is not null)
         if (_editContext is not null)
             _editContext.OnFieldChanged -= HandleFieldChanged;
         // Only clean up the timer. The lock is intentionally NOT released here because
-        // the user may be navigating to a child page (e.g. ArrestCreate) that still
-        // requires the lock. The lock is released explicitly via "Release Record" or
-        // automatically when the 10-minute timeout elapses.
+        // the user may be going on to work that still expects it (the React arrest or
+        // citation form "+ Add Arrest" opens, which comes back here). The lock is released
+        // explicitly via "Release Record" or automatically when the timeout elapses.
         StopLockTimer();
         ReleaseAgencySelectionLock();
         return ValueTask.CompletedTask;

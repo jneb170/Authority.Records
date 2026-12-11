@@ -143,7 +143,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 - Host: `App.razor`, `Routes.razor`, `Shared/` (`MainLayout`, `NavMenu`, `NotFoundLayout`, `KeyboardShortcutHandler`,
   `ApplicationActivityHandler`), the `_blazor` hub and `AddRazorComponents`/interactive server wiring in `Program.cs`.
 - All 80 or so `Components/*.razor` (pickers, modals, panels, `NameProfilePanel`, `AuditLogViewer`, NIBRS panels, ...),
-  `ViewModels/`, `Helpers/` (`Debouncer`, `ListPageSizePreference`, view-state helpers), `Interop/`, most of `wwwroot/js`, `wwwroot/css`.
+  `ViewModels/`, `Helpers/` (`ListPageSizePreference`, view-state helpers; `Debouncer` went with the lists in A1a), `Interop/`, most of `wwwroot/js`, `wwwroot/css`.
 - Circuit plumbing: `BlazorTenantProvider`, `BlazorCurrentUserContext`, `CircuitRequests` (the counting `ISender`),
   `RevalidatingIdentityAuthenticationStateProvider`, `UiAuditOrigin`, `RecordLockService` circuit cleanup,
   `KeyboardShortcutService`, `FragmentLanding`, `AuditStatusState`.
