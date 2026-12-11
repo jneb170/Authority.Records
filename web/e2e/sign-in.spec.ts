@@ -50,6 +50,40 @@ test('the demo visitor signs in, and signing out in one tab signs out the other'
   noErrors();
 });
 
+test('another user signing in from another tab starts the first tab afresh, asking nothing about its unsaved text', async ({
+  page,
+  context,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.getByRole('link', { name: /New incident/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
+  const description = page.getByRole('textbox', { name: 'Description' });
+  await description.fill('Typed by the first user, never saved.');
+  // Nobody is at this tab to answer a "Leave site?": one would keep its page on show for the next user.
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+
+  // Someone else signs in from another tab: the shared demo account (Demo/DemoUserDefaults.cs), not this visitor.
+  const other = await context.newPage();
+  await other.goto('/app/sign-in');
+  await other.getByRole('textbox', { name: /Email/ }).fill('demo@authorityrecords.dev');
+  await other.getByLabel(/Password/).fill('Demo@1234');
+  await other.getByRole('button', { name: 'Sign in' }).click();
+  await expect(other.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+
+  // The first tab loads the app afresh for the new user, with nothing of the first user's page left on show.
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(description).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.style.visibility)).toBe('');
+  expect(dialogs).toEqual([]);
+  noErrors();
+});
+
 test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in, and Leave lands on sign-in", async ({
   page,
 }) => {
