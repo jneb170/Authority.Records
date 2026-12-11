@@ -15,11 +15,12 @@ using Modules.Records.UI.Services.Audit;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// Classic retirement A1 (<c>Documents/classic-retirement-plan.md</c>, attack notes 4 and 6 to 8), over the real host: a
+/// Classic retirement A1 (<c>Documents/classic-retirement-plan.md</c>, attack notes 4 and 6 to 9), over the real host: a
 /// removed classic page's address answers a temporary, never-cached redirect to its React screen, under the page's own
 /// policies. A signed-out visitor is sent to sign in and comes back through it; a signed-in user the page refused is
 /// refused the same way and recorded once, by the route template and never the query; and nothing a caller types can
-/// make the redirect leave the site.
+/// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
+/// everyone else to the React home.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -27,6 +28,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
 
     public static TheoryData<string, string> Rows() => new()
     {
+        { "/", "/app/" },
         { "/incidents", "/app/incidents" },
         { "/incidents/create", "/app/incidents/new" },
         { "/arrests", "/app/arrests" },
@@ -57,12 +59,21 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     public void Every_row_is_tested_above_and_names_a_React_screen()
     {
         Assert.Equal(ClassicRedirects.Rows.Count, Rows().Count);
-        Assert.All(ClassicRedirects.Rows, r =>
+        Assert.All(ClassicRedirects.Rows.Where(r => r.Route != "/"), r =>
         {
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
             Assert.NotEmpty(r.Policies);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
         });
+
+        // The home asked only for a signed-in user, as every page did (Pages/_Imports.razor); a Super user went on to the
+        // jurisdictions page, which asks for exactly the permission the row decides by.
+        var root = Assert.Single(ClassicRedirects.Rows, r => r.Route == "/");
+        Assert.Empty(root.Policies);
+        Assert.Equal(("/super/jurisdictions", Permissions.SuperJurisdictions, WebAppEndpoints.BasePath + "/"), (root.Target, root.TargetNeeds, root.Otherwise));
+        var jurisdictions = Assert.Single(typeof(Modules.Records.UI.Shared.NavMenu).Assembly.GetTypes(),
+            t => t.GetCustomAttributes<RouteAttribute>().Any(a => a.Template == root.Target));
+        Assert.Equal([root.TargetNeeds], jurisdictions.GetCustomAttributes<AuthorizeAttribute>(inherit: true).Select(a => a.Policy).OfType<string>());
     }
 
     [Fact]
@@ -76,8 +87,11 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
             var endpoint = Assert.Single(endpoints, e => e.RoutePattern.RawText == row.Route);
             Assert.Equal([HttpMethods.Get, HttpMethods.Head],
                 endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Order(StringComparer.Ordinal));
+            // Every one of the page's policies, and for the home, which named none, a signed-in user (the default policy).
+            var authorize = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
+            Assert.NotEmpty(authorize);
             Assert.Equal(row.Policies.Order(StringComparer.Ordinal),
-                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).Order(StringComparer.Ordinal));
+                authorize.Select(a => a.Policy).OfType<string>().Order(StringComparer.Ordinal));
             Assert.Null(endpoint.Metadata.GetMetadata<IAllowAnonymous>());
         });
     }
@@ -92,6 +106,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents?returnUrl=https://example.org", "/app/incidents")]
     [InlineData("/incidents?returnUrl=//example.org&status=Open", "/app/incidents")]
     [InlineData("/arrests/create?incident=//example.org", "/app/arrests/new")]
+    [InlineData("/?returnUrl=https://example.org&utm_source=x", "/app/")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -136,6 +151,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
+    [InlineData("/")]
     [InlineData("/incidents")]
     [InlineData("/citations/create")]
     [InlineData("/incidents/10005/arrests/create")]
@@ -152,19 +168,68 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         }
     }
 
-    [Fact]
-    public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded()
+    [Theory]
+    [InlineData("/arrests?status=Open")]
+    [InlineData("/")]
+    public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
-        var before = await host.AuditRowsContainingAsync("endpoint GET /arrests");
+        var before = await host.AuditRowsContainingAsync("endpoint GET /");
         using var visitor = host.NewClient();
 
-        var response = await visitor.GetAsync("/arrests?status=Open");
+        var response = await visitor.GetAsync(address);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = new Uri(Site, response.Headers.Location!);
         Assert.Equal("/account/login", location.AbsolutePath, ignoreCase: true);
-        Assert.Equal("/arrests?status=Open", System.Web.HttpUtility.ParseQueryString(location.Query)["returnUrl"]);
-        Assert.Equal(before, await host.AuditRowsContainingAsync("endpoint GET /arrests"));
+        Assert.Equal(address, System.Web.HttpUtility.ParseQueryString(location.Query)["returnUrl"]);
+        Assert.Equal(before, await host.AuditRowsContainingAsync("endpoint GET /"));
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Super, "/super/jurisdictions")]
+    [InlineData(RoleNames.Auditor, "/app/")]
+    [InlineData(RoleNames.Officer, "/app/")]
+    [InlineData(RoleNames.Dispatcher, "/app/")]
+    [InlineData(RoleNames.Admin, "/app/")]
+    public async Task The_root_sends_a_Super_user_to_the_jurisdictions_page_and_every_other_role_to_the_React_home(string role, string landing)
+    {
+        // Finding 9: the classic layout sent a Super user from the home (and any page outside /super) to the jurisdictions
+        // page; a Super user has no agency, and the React app has no screen for them. Every other role, whatever it reads,
+        // lands on the React home, which shows the first screen it can read.
+        var account = await host.CreateUserAsync(role, role == RoleNames.Super ? Guid.Empty : await NewAgencyAsync());
+        using var client = await host.SignedInAsync(account);
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            var response = await client.Http.SendAsync(new HttpRequestMessage(method, "/"));
+
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Equal(landing, response.Headers.Location?.OriginalString);
+            Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
+        }
+        Assert.DoesNotContain(await host.AuditRowsForAsync(account.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+    }
+
+    [Theory]
+    [InlineData(RoleNames.Super, "/super/jurisdictions")]
+    [InlineData(RoleNames.Auditor, "/app/")]
+    public async Task A_sign_in_without_a_return_address_lands_through_the_root(string role, string landing)
+    {
+        // The sign-in form's own landing is the site's root (Login.OnPostAsync, LoginMfa); the root decides from there.
+        var account = await host.CreateUserAsync(role, role == RoleNames.Super ? Guid.Empty : await NewAgencyAsync());
+        using var client = host.NewClient();
+        var password = await Modules.Records.UI.Tests.Account.SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", account.Email), ("Input.Password", ApiTestHost.Password));
+        var signedIn = await Modules.Records.UI.Tests.Account.SignInPageAuditTests.PostFormAsync(client,
+            password.Headers.Location!.OriginalString, ("Input.Code", Totp.Code(account.AuthenticatorKey!)));
+        Assert.Equal("/", signedIn.Headers.Location?.OriginalString);
+
+        var root = await client.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
+        Assert.Equal(landing, root.Headers.Location?.OriginalString);
+        if (role == RoleNames.Super)
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(landing)).StatusCode);
     }
 
     [Fact]
@@ -262,9 +327,12 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         context.Request.QueryString = new QueryString("?issued=correction&returnUrl=%2F%2Fexample.org");
         var nested = ClassicRedirects.Rows.Single(r => r.Route.Contains("arrests/create") && r.Route.StartsWith("/incidents/", StringComparison.Ordinal));
         var citations = ClassicRedirects.Rows.Single(r => r.Route == "/citations");
+        var root = ClassicRedirects.Rows.Single(r => r.Route == "/");
 
         Assert.Equal("/rms/app/incidents/by-number/42", ClassicRedirects.LocationOf(context.Request, nested, nested.Target));
         Assert.Equal("/rms/app/citations?issued=correction", ClassicRedirects.LocationOf(context.Request, citations, citations.Target));
+        Assert.Equal("/rms/super/jurisdictions", ClassicRedirects.LocationOf(context.Request, root, root.Target));
+        Assert.Equal("/rms/app/", ClassicRedirects.LocationOf(context.Request, root, root.Otherwise!));
         Assert.Throws<InvalidOperationException>(() => ClassicRedirects.Fill("/app/incidents/by-number/{IncidentRecordNumber}",
             new RouteValueDictionary { ["IncidentRecordNumber"] = "//example.org" }));
         Assert.Throws<InvalidOperationException>(() => ClassicRedirects.Fill("/app/incidents/by-number/{IncidentRecordNumber}", []));

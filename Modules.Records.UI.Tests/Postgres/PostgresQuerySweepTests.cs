@@ -28,9 +28,6 @@ using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
-using Modules.Records.Application.Common.Queries.GetDashboardCounts;
-using Modules.Records.Application.Common.Queries.GetMapMarkers;
-using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
@@ -513,29 +510,6 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     [PostgresFact]
-    public async Task TheHomePageQueries_Run_WithEachSinceKind()
-    {
-        var demo = await UserAsync(DemoEmail);
-        Assert.NotEmpty(await SendAsync(DemoEmail, new GetRecentActivityQuery(demo.Id, demo.JurisdictionId, 20, IncludeAllUsers: true)));
-        await SendAsync(DemoEmail, new GetRecentActivityQuery(demo.Id, demo.JurisdictionId, 20, IncludeAllUsers: false));
-
-        foreach (var kind in Enum.GetValues<DateTimeKind>())
-        {
-            var weekAgo = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(-7), kind);
-            var counts = await SendAsync(DemoEmail, new GetDashboardCountsQuery(weekAgo));
-            Assert.True(counts.OpenIncidents > 0, $"open incidents ({kind})");
-
-            var since = DateTime.SpecifyKind(DateTime.UtcNow.AddYears(-5), kind);
-            var markers = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, since));
-            Assert.Equal(markers.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, since)));
-        }
-
-        var everything = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, null));
-        Assert.NotEmpty(everything);
-        Assert.Equal(everything.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, null)));
-    }
-
-    [PostgresFact]
     public async Task ThePropertyIndex_ReviewQueues_NameQueues_AndUnpagedLists_Run()
     {
         var demo = await UserAsync(DemoEmail);
@@ -934,7 +908,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// coalesce of the two columns, PostgreSQL refused it (timestamp with and without time zone), so the sort is now
     /// computed from the wall-clock column and the stored offset. One row in the middle loses its instant and offset,
     /// as a row the backfill has not reached; the order is then the one the rule gives, both ways, and the date
-    /// filters, the map and its count still find it.
+    /// filters still find it.
     /// </summary>
     [PostgresFact]
     public async Task TheArrestAndCitationLists_SortARowWithoutItsInstant_AmongTheOthers()
@@ -957,8 +931,6 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.Equal(row.Utc!.Value, DateTime.SpecifyKind(row.Local.AddMinutes(-row.Offset!.Value), DateTimeKind.Utc));
         }
 
-        var markersBefore = (await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, DateTime.UtcNow.AddYears(-5))))
-            .Select(m => m.RecordId).Order().ToList();
         var legacyArrest = arrests.OrderBy(a => a.Key(shift)).ElementAt(arrests.Count / 2);
         var legacyCitation = citations.OrderBy(c => c.Key(shift)).ElementAt(citations.Count / 2);
         await ExecuteAsync($"UPDATE \"ArrestReadModels\" SET \"ArrestedAtUtc\" = NULL, \"ArrestedAtOffsetMinutes\" = NULL WHERE \"Id\" = '{legacyArrest.Id}'");
@@ -985,12 +957,6 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 a => a.GetProperty("id").GetGuid() == legacyArrest.Id);
             Assert.Contains((await SendAsync(DemoEmail, new GetCitationsPageQuery(IssuedFrom: legacyCitation.Local.Date, IssuedTo: legacyCitation.Local.Date))).Items,
                 c => c.Id == legacyCitation.Id);
-
-            // The map compares the instant when there is one, and the wall-clock column in the agency's zone when not.
-            var since = DateTime.UtcNow.AddYears(-5);
-            var markers = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, since));
-            Assert.Equal(markersBefore, markers.Select(m => m.RecordId).Order());
-            Assert.Equal(markers.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, since)));
         }
         finally
         {

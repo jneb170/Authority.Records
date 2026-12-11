@@ -216,23 +216,6 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         Assert.All(await Task.WhenAll(calls), Assert.True);
     }
 
-    // Index's activity and its review queues section render in one request: on one accounts context the second
-    // lookup threw, and the page answered with the error page.
-    [PostgresFact]
-    public async Task TheHomePage_WithItsActivityAndReviewQueues_Renders()
-    {
-        using var api = await SignedInAsDemoAsync();
-
-        for (var i = 0; i < 10; i++)
-        {
-            using var response = await api.GetAsync("/");
-            var html = await response.Content.ReadAsStringAsync();
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET / answered {(int)response.StatusCode} on load {i + 1}");
-            Assert.Contains("Reports needing you", html); // the review queues section, with what it found
-            Assert.DoesNotContain("second operation", html, StringComparison.OrdinalIgnoreCase); // the section shows its error
-        }
-    }
-
     private async Task<ApiClient> SignedInAsDemoAsync()
     {
         var client = host.NewClient();

@@ -23,18 +23,19 @@
             </button>
 
             <div class="@GetSectionContentClass(_operationsExpanded)">
+                @* The home page and the incident, arrest and citation lists are React screens (classic retirement A1): plain
+                   anchors, which the browser loads from the server, as the menu's tests read them (NavMenuAuthorizationTests).
+                   Each list stays lit on its classic record pages, as the NavLink's prefix match lit it (ClassicAreaClass); no
+                   classic page is the home's, so it is never lit. *@
                 <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
-                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
+                    <a href="/app/" class="nav-link" @onclick="OnNavClicked" title="Home">
                         <i class="bi bi-house-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Home</span>
                             <span class="nav-label-short">Home</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
-                @* The incident, arrest and citation lists are React screens (classic retirement A1): plain anchors, which the
-                   browser loads from the server, as the menu's tests read them (NavMenuAuthorizationTests). Each stays lit on its
-                   classic record pages, as the NavLink's prefix match lit it (ClassicAreaClass). *@
                 <AuthorizeView Policy="@Permissions.IncidentRead" Context="navIncidentsAuth">
                     <a href="/app/incidents" class="@ClassicAreaClass("incidents")" @onclick="OnNavClicked" title="Incidents">
                         <i class="bi bi-clipboard2-pulse-fill"></i>
@@ -298,7 +299,7 @@
 
 @code {
     // A menu section shows to anyone who can open one of its pages (roadmap 1.3).
-    /// <summary>The Operations section: the dashboard and the record areas, each link guarded by its own read permission.</summary>
+    /// <summary>The Operations section: the home page and the record areas, each link guarded by its own read permission.</summary>
     private static readonly string OperationsPolicy = PermissionPolicyProvider.AnyOf(
         Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.ArrestRead,
         Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);

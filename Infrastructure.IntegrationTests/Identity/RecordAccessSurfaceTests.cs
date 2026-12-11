@@ -4,8 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Queries.GetDashboardCounts;
-using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -93,36 +91,6 @@ public sealed class RecordAccessSurfaceTests : IDisposable
         Assert.True(after.Access.CanReadIncidents);
         Assert.Equal(AgencyA, after.Access.AgencyId);
         Assert.Equal(_actor.UserId, after.Access.UserId);
-    }
-
-    [Fact]
-    public async Task Dashboard_counts_leave_out_a_switched_off_module()
-    {
-        ActAs(RoleNames.Officer);
-        var before = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
-        Assert.Equal(1, before.NewArrests);
-
-        await SwitchOffArrests();
-
-        ActAs(RoleNames.Officer);
-        var after = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
-        // Withheld, not zero (QA, roadmap 1.3): a count of a type the reader cannot read is never shown as none.
-        Assert.Null(after.NewArrests);
-        Assert.Equal(1, after.NewIncidents);
-    }
-
-    [Fact]
-    public async Task Recent_activity_leaves_out_a_switched_off_module()
-    {
-        ActAs(RoleNames.Officer);
-        Assert.Contains(await Send(new GetRecentActivityQuery(_actor.UserId, JurisdictionId, IncludeAllUsers: true)), a => a.RecordId == _arrestId);
-
-        await SwitchOffArrests();
-
-        ActAs(RoleNames.Officer);
-        var activity = await Send(new GetRecentActivityQuery(_actor.UserId, JurisdictionId, IncludeAllUsers: true));
-        Assert.DoesNotContain(activity, a => a.RecordId == _arrestId);
-        Assert.Contains(activity, a => a.RecordId == _incidentId);
     }
 
     [Fact]

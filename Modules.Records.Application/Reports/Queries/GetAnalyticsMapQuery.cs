@@ -30,9 +30,9 @@ public enum AnalyticsMapWindow
 /// The analytics page's activity map (roadmap 1.21, D21): a point for each reportable incident, arrest and citation (D2)
 /// in the window that the reader may open, read from the report facts by the lists' own rule (D10), never from the read
 /// models the maintenance rebuild empties. It is internal and record-level, so it is audited as a List naming every
-/// record mapped, as the classic map is. Needs <see cref="Permissions.ReportsRun"/>, then <c>location.read</c>, checked
-/// in the handler. It reads the coordinates only of the locations of the records it returns. The classic home map
-/// (<see cref="GetMapMarkersQuery"/>) is unchanged; the two share only the parsing of coordinates.
+/// record mapped, as the classic home map was. Needs <see cref="Permissions.ReportsRun"/>, then <c>location.read</c>,
+/// checked in the handler. It reads the coordinates only of the locations of the records it returns, parsed by
+/// <see cref="MarkerCoordinates"/>.
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
@@ -54,7 +54,8 @@ public sealed record AnalyticsMapDto(
 
 /// <summary>
 /// A point of the analytics map: a record the reader may open, at its location. Its own type rather than the classic home
-/// map's <see cref="MapMarkerDto"/>, whose time cannot be null (spec Review "PR 4", item 19, and the PR 6 decision on it).
+/// map's marker (removed in classic retirement A1), whose time could not be null (spec Review "PR 4", item 19, and the
+/// PR 6 decision on it).
 /// </summary>
 /// <param name="RecordType">"Incident", "Arrest" or "Citation".</param>
 /// <param name="Label">The record's number (or "#" and its record number).</param>

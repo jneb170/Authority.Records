@@ -21,8 +21,8 @@ public sealed class PagePermissionBaselineTests
     private static readonly IReadOnlyDictionary<string, string> Baseline = Read("PageRolesBaseline.tsv");
 
     /// <summary>
-    /// The removed pages' rows, moved unchanged from <c>PageRolesBaseline.tsv</c> (classic retirement A1): who may follow a
-    /// classic address's redirect is who could open the page (<see cref="ClassicRedirects"/>).
+    /// The removed pages' rows, moved unchanged from <c>PageRolesBaseline.tsv</c> (classic retirement A1, the home page's in
+    /// A1b): who may follow a classic address's redirect is who could open the page (<see cref="ClassicRedirects"/>).
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> RedirectBaseline = Read("ClassicRedirectRolesBaseline.tsv");
 
@@ -40,8 +40,9 @@ public sealed class PagePermissionBaselineTests
         var current = new SortedDictionary<string, string>(StringComparer.Ordinal);
         await using (var scope = PolicyScope.Start())
         {
+            // What the endpoint is mapped with: the page's policies, or a signed-in user for the home, which named none.
             foreach (var row in ClassicRedirects.Rows)
-                current[row.Route] = await scope.RolesAdmittedAsync(row.Policies.Select(p => new AuthorizeAttribute { Policy = p }).ToList());
+                current[row.Route] = await scope.RolesAdmittedAsync(ClassicRedirects.AuthorizeDataOf(row));
         }
 
         var problems = Compare(current, RedirectBaseline);

@@ -8,7 +8,8 @@ namespace Modules.Records.UI.Endpoints;
 /// <summary>
 /// The addresses of the classic Blazor pages the React app replaced (<c>Documents/classic-retirement-plan.md</c>, group
 /// A), each answered with a redirect to its React screen under <see cref="WebAppEndpoints.BasePath"/>, so a bookmark, a
-/// link in an e-mail or a sign-in's return address still arrives. The owner keeps the table indefinitely (ruling of 9
+/// link in an e-mail or a sign-in's return address still arrives. The site's root is one of them: the classic home is
+/// removed, and every sign-in without a return address lands there. The owner keeps the table indefinitely (ruling of 9
 /// December, about 17:30 UTC, <c>Documents/rulings/process.md</c>).
 /// </summary>
 /// <remarks>
@@ -21,17 +22,18 @@ namespace Modules.Records.UI.Endpoints;
 /// typed.
 /// </para>
 /// <para>
-/// The answer cannot leave the site (finding 6): the target is a fixed <c>/app/…</c> template; a route value is written
-/// only from a <c>long</c> route constraint, as a number; a query parameter is passed on only when the row lists it and
-/// its value is a short word (a value the React screen does not know falls back to its default there), never the raw
-/// query string and never a return address; the request's <c>PathBase</c> is kept. A temporary redirect, never cached
+/// The answer cannot leave the site (finding 6): the target is a fixed template (a React screen's, or for the root a Super
+/// page's); a route value is written only from a <c>long</c> route constraint, as a number; a query parameter is passed
+/// on only when the row lists it and its value is a short word (a value the React screen does not know falls back to its
+/// default there), never the raw query string and never a return address; the request's <c>PathBase</c> is kept. A temporary redirect, never cached
 /// (finding 8): a permanent one would outlive a rollback to an image where the classic page is the only one.
 /// </para>
 /// <para>
 /// No lookup and no MediatR request. A row with two targets chooses from the caller's permissions alone, never from a
 /// record (finding 7): the nested create forms take an incident's number, the React create forms its id, so they land
 /// on the incident, where the Add buttons are; a caller the page admitted without <c>incident.read</c> gets the plain
-/// create form, as the classic page treated them.
+/// create form, as the classic page treated them. The site's root, where every sign-in without a return address lands,
+/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React home (finding 9).
 /// </para>
 /// </remarks>
 public static class ClassicRedirects
@@ -42,8 +44,10 @@ public static class ClassicRedirects
     /// <paramref name="TargetNeeds"/>.
     /// </summary>
     /// <param name="Route">The classic page's route template, its parameter names kept.</param>
-    /// <param name="Target">Where it goes now, under <see cref="WebAppEndpoints.BasePath"/>.</param>
-    /// <param name="Policies">The page's <c>[Authorize]</c> policies, every one required, as on the page.</param>
+    /// <param name="Target">Where it goes now: a screen under <see cref="WebAppEndpoints.BasePath"/>, or for the root, a
+    /// Super user's page, which stays on the server.</param>
+    /// <param name="Policies">The page's <c>[Authorize]</c> policies, every one required, as on the page; none for a page
+    /// that asked only for a signed-in user.</param>
     /// <param name="Query">The query parameters passed on, by name.</param>
     /// <param name="TargetNeeds">The permission <paramref name="Target"/> needs, when it needs more than the policies.</param>
     /// <param name="Otherwise">The target for a caller without <paramref name="TargetNeeds"/>.</param>
@@ -58,9 +62,16 @@ public static class ClassicRedirects
     /// <summary>The longest query value passed on: the values a row passes on are short words.</summary>
     private const int MaxQueryValueLength = 40;
 
-    /// <summary>Every removed route (classic retirement A1a: the incident, arrest and citation lists and create forms).</summary>
+    /// <summary>
+    /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
+    /// forms).
+    /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
+        // The classic home asked only for a signed-in user. A Super user, who holds no agency's permissions, went from it
+        // (and from any classic page outside /super) to the jurisdictions page; super.jurisdictions is held exactly by the
+        // Super role (RolePermissions.IsGrantedInJurisdiction), and is what that page asks for.
+        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.BasePath + "/"),
         new("/incidents", "/app/incidents", [Permissions.IncidentRead]),
         new("/incidents/create", "/app/incidents/new", [Permissions.IncidentWrite]),
         new("/arrests", "/app/arrests", [Permissions.ArrestRead]),
@@ -81,11 +92,19 @@ public static class ClassicRedirects
         {
             endpoints.MapMethods(row.Route, [HttpMethods.Get, HttpMethods.Head],
                     (HttpContext context, IAuthorizationService authorization) => RedirectAsync(context, row, authorization))
-                .RequireAuthorization([.. row.Policies.Select(p => new AuthorizeAttribute { Policy = p })])
+                .RequireAuthorization([.. AuthorizeDataOf(row)])
                 .ExcludeFromDescription();
         }
         return endpoints;
     }
+
+    /// <summary>
+    /// What <paramref name="row"/>'s endpoint requires: each of its page's policies, or, for a page that named none, a
+    /// signed-in user (the default policy), as <c>Pages/_Imports.razor</c>'s <c>[Authorize]</c> asked of every page. Never
+    /// anonymous.
+    /// </summary>
+    public static IReadOnlyList<AuthorizeAttribute> AuthorizeDataOf(Row row) =>
+        row.Policies.Count == 0 ? [new AuthorizeAttribute()] : [.. row.Policies.Select(p => new AuthorizeAttribute { Policy = p })];
 
     private static async Task<IResult> RedirectAsync(HttpContext context, Row row, IAuthorizationService authorization)
     {
