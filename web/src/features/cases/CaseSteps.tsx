@@ -1155,26 +1155,22 @@ function StepWarnings({ step, detail }: { step: CaseStep; detail: CaseDetail }) 
 function ClearanceFields({ formId, control, today }: { formId: string; control: Control<StepValues>; today: string }) {
   const lists = useQuery(nibrsCodeListsQuery());
   const { field: confirmed, fieldState: confirmedState } = useController({ name: 'conditionsMet', control });
-  if (lists.error)
-    return <ProblemMessage error={lists.error} action="Could not load the exceptional clearance reasons" />;
-  if (!lists.data)
-    return (
-      <p className={styles.muted} aria-busy="true">
-        Loading the exceptional clearance reasons…
-      </p>
-    );
+  // The fields are drawn while the lists load, so the error summary always has a field to point at.
+  const conditions = lists.data?.rules.exceptionalClearanceConditions;
   return (
     <>
+      {lists.error && <ProblemMessage error={lists.error} action="Could not load the exceptional clearance reasons" />}
       <CodeField
         formId={formId}
         control={control}
         name="clearance"
         label="Reason (DE 4)"
         isRequired
-        options={lists.data.clearedExceptionally.codes.map((c) => ({
+        options={(lists.data?.clearedExceptionally.codes ?? []).map((c) => ({
           code: c.code,
           label: `${c.code} = ${c.meaning}`,
         }))}
+        description={lists.data || lists.error ? undefined : 'Loading the reasons…'}
       />
       <FormTextField
         formId={formId}
@@ -1187,11 +1183,19 @@ function ClearanceFields({ formId, control, today }: { formId: string; control: 
       />
       <fieldset className={styles.clearanceConditions}>
         <legend>The four conditions</legend>
-        <ul>
-          {lists.data.rules.exceptionalClearanceConditions.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
+        {conditions ? (
+          <ul>
+            {conditions.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        ) : (
+          !lists.error && (
+            <p className={styles.muted} aria-busy="true">
+              Loading the four conditions…
+            </p>
+          )
+        )}
         <CheckboxField
           id={fieldId(formId, 'conditionsMet')}
           label="All four conditions are met"

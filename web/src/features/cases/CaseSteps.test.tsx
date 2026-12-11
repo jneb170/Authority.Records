@@ -60,12 +60,17 @@ vi.mock('./api', async (original) => ({
   caseloadQuery: { queryKey: ['cases', 'caseload'], queryFn: () => Promise.resolve([]) },
   unitsQuery: { queryKey: ['units', 'active'], queryFn: () => Promise.resolve([]) },
 }));
-// The exceptional clearance's reasons and conditions, as GET /nibrs/code-lists answers (a small copy).
+// The exceptional clearance's reasons and conditions, as GET /nibrs/code-lists answers (a small copy); while
+// `codeListsHeld`, the answer never comes.
+let codeListsHeld = false;
 vi.mock('../incidents/nibrs/api', async (original) => ({
   ...(await original<typeof import('../incidents/nibrs/api')>()),
   nibrsCodeListsQuery: () => ({
     queryKey: ['nibrs-code-lists'],
-    queryFn: async () => (await import('../incidents/nibrs/testLists')).lists,
+    queryFn: async () => {
+      if (codeListsHeld) await new Promise(() => {});
+      return (await import('../incidents/nibrs/testLists')).lists;
+    },
   }),
 }));
 
@@ -122,6 +127,7 @@ beforeEach(() => {
   sent.length = 0;
   answer = undefined;
   hold = undefined;
+  codeListsHeld = false;
 });
 
 describe('the case steps', () => {
@@ -589,6 +595,27 @@ describe('closing as cleared by exceptional means', () => {
     expect(screen.getByLabelText(/Cleared on \(DE 5\)/)).toHaveValue('2026-11-25');
     expect(screen.getByRole('checkbox', { name: 'All four conditions are met' })).not.toBeChecked();
     expect(screen.getByRole('textbox', { name: /Explanation/ })).toHaveValue('Victim declined.');
+  });
+
+  it('draws the clearance fields while the reasons load, so the summary points at a field that is there', async () => {
+    codeListsHeld = true;
+    const { u } = mount(active('inv'), clearer, open);
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    await u.click(screen.getByRole('option', { name: 'Cleared by exceptional means' }));
+    expect(screen.getByText('Loading the four conditions…')).toBeInTheDocument();
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Declined.');
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    const summary = await screen.findByRole('alert', { name: /fields need attention/ });
+    expect(sent).toHaveLength(0);
+    for (const id of ['case-step-close-clearance', 'case-step-close-conditionsMet']) {
+      expect(
+        within(summary).getByRole('link', {
+          name: new RegExp(id === 'case-step-close-clearance' ? '^Reason' : '^The four'),
+        }),
+      ).toHaveAttribute('href', `#${id}`);
+      expect(document.getElementById(id)).not.toBeNull();
+    }
   });
 
   it("tells how a prosecutor's decline other than for probable cause is reported", async () => {

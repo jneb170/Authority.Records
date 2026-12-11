@@ -198,14 +198,19 @@ export function StillClearedWarning({
       </p>
       {incident && !clearanceMayChange(incident) ? (
         <p>The incident is {endState(incident)}, so its clearance can no longer be changed.</p>
-      ) : hasPermission(user, Permissions.incidentClear) && incident ? (
-        <p>
-          If it no longer holds, remove it in the{' '}
-          <Link to="/incidents/$incidentId" params={{ incidentId: incident.id }} hash="sec-nibrs">
-            incident's NIBRS section
-          </Link>
-          .
-        </p>
+      ) : hasPermission(user, Permissions.incidentClear) ? (
+        incident ? (
+          <p>
+            If it no longer holds, remove it in the{' '}
+            <Link to="/incidents/$incidentId" params={{ incidentId: incident.id }} hash="sec-nibrs">
+              incident's NIBRS section
+            </Link>
+            .
+          </p>
+        ) : (
+          // The incident not read (yet): a holder is still told to remove it, never that someone else must.
+          <p>If it no longer holds, remove it in the incident's NIBRS section.</p>
+        )
       ) : (
         <p>A holder of the clearance permission can remove it in the incident's NIBRS section.</p>
       )}
@@ -255,9 +260,19 @@ export function ApprovalBanner({
             {pending.exceptionalClearanceDate ? `, ${formatAgencyDate(pending.exceptionalClearanceDate)}` : ''}
           </p>
         )}
-        {pending.exceptionalClearanceLabel && isSupervisor && !canClear && (
-          <p>Approving it needs the clearance permission, which your role does not hold.</p>
-        )}
+        {pending.exceptionalClearanceLabel &&
+          isSupervisor &&
+          (!canClear ? (
+            <p>Approving it needs the clearance permission, which your role does not hold.</p>
+          ) : (
+            detail.incidentHidden && (
+              // The approval clears the incident, which the server refuses a reader it is hidden from (caseActions).
+              <p>
+                Approving it clears the incident, which is restricted from you, so a supervisor who may see it approves
+                it.
+              </p>
+            )
+          ))}
         <p className={styles.muted}>{when(settings, pending.requestedAtUtc)} · waiting for a supervisor</p>
         <p className={styles.reason}>{pending.reason}</p>
         {blockedBy && <p>{blockedBy}</p>}

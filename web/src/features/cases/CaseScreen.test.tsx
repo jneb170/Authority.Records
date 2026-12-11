@@ -419,9 +419,20 @@ describe('the exceptional clearance on the case page', () => {
     view.unmount();
 
     permissions = [...reader, 'case.work', 'case.supervise', 'incident.clear'];
-    mount();
+    const holder = mount();
     expect(await screen.findByRole('button', { name: 'Approve closure' })).toBeInTheDocument();
     expect(screen.queryByText(/Approving it needs the clearance permission/)).toBeNull();
+    holder.unmount();
+
+    // A holder who sees the case only through its unit: the approval clears an incident hidden from them.
+    detail = waiting({ incidentHidden: true });
+    mount();
+    expect(
+      await screen.findByText(
+        'Approving it clears the incident, which is restricted from you, so a supervisor who may see it approves it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve closure' })).toBeNull();
   });
 
   it('is offered on the Close step once the incident is read and its clearance may still change, with no classic view', async () => {

@@ -70,6 +70,8 @@ describe('approving and returning a request', () => {
   it('needs incident.clear to approve a request that carries an exceptional clearance', () => {
     const clears = waiting(request({ disposition: 'ClearedExceptionally', exceptionalClearanceCode: 'B' }));
     expect(caseSteps(supervisor, clears)).not.toContain('approve');
+    // Sending it back needs neither (Case.ReturnClosureRequest).
+    expect(caseSteps(supervisor, clears)).toContain('returnRequest');
     expect(caseSteps(user(...supervisor.permissions, 'incident.clear'), clears)).toContain('approve');
     // Approving clears the incident, which the server refuses a reader who sees the case only through its unit.
     expect(
