@@ -69,9 +69,10 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const when = (utc: string) =>
     settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
   const page = data?.page;
-  // The server leaves archived reports out unless the status filter asks for them, and counts what it left out. The
-  // deleted list is a different list: its count is not shown.
-  const hiddenArchived = !deleted && !params.status ? (current.data?.hiddenArchivedCount ?? 0) : 0;
+  // The server leaves archived reports out unless the status filter asks for them (a status with "arc" or more of
+  // "Archived" does), and counts what it left out, so the count is the whole rule. The deleted list is a different
+  // list, and a failed load must not leave the last list's count beside its error.
+  const hiddenArchived = !deleted && !error ? (current.data?.hiddenArchivedCount ?? 0) : 0;
 
   const columns: DataColumn<Incident>[] = [
     {
@@ -224,7 +225,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
                 ? 'No incidents match your filters.'
                 : deleted
                   ? 'No deleted incidents.'
-                  : 'No incidents yet.'
+                  : hiddenArchived > 0
+                    ? 'No current incidents.'
+                    : 'No incidents yet.'
             }
           />
           {page && (
