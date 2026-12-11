@@ -340,9 +340,11 @@ a full page load gets the same answer from `PageRefusalResultHandler` (a redirec
 `/account/access-denied?module=…`, which checks the key against the agency's modules, or a 404). The name and
 location pages do not narrow: any signed-in user can open them, and their queries refuse a user without the area's
 read permission. The site's root (the classic home's address) asks only for a signed-in user too, and redirects: a
-Super user to `/super/jurisdictions`, everyone else to the React home (`Endpoints/ClassicRedirects.cs`). So does the
-location list's (`/locations`, to `/app/locations`, which asks for `location.read`); the removed create forms' and the
-case list's addresses keep their pages' policies (`location.write`, `name.write`, `case.read` with `incident.read`).
+Super user to `/super/jurisdictions`, everyone else to the React home (`Endpoints/ClassicRedirects.cs`). The React
+home sends a `super.jurisdictions` holder with no React screen to the same page (`homeBeforeLoad`, `web/src/layout/areas.ts`),
+so a sign-in on the React screen lands there too. The location list's address (`/locations`, to `/app/locations`, which
+asks for `location.read`) asks only for a signed-in user as well; the removed create forms' and the case list's
+addresses keep their pages' policies (`location.write`, `name.write`, `case.read` with `incident.read`).
 `NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.

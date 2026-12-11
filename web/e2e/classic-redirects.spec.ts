@@ -3,10 +3,19 @@
 // list and the name create form (A2), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
-// React app, an Auditor too (finding 9). bUnit does not route, so only a browser shows these.
+// React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
+// nothing of an agency for them. bUnit does not route, so only a browser shows these.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsSuper, signInAsVisitor, signInWithPassword, watchForErrors } from './helpers';
+import {
+  signInAsAdmin,
+  signInAsSuper,
+  signInAsVisitor,
+  signInWithPassword,
+  superAccount,
+  twoStepCodeOf,
+  watchForErrors,
+} from './helpers';
 
 async function antiforgery(page: Page): Promise<Record<string, string>> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -130,7 +139,10 @@ test('a signed-out visit to the site root signs in and lands on the React home; 
   noErrors();
 });
 
-test('a Super user signs in on the jurisdictions page, and the React app points them at its menu', async ({ page }) => {
+test('a Super user lands on the jurisdictions page from either sign-in and from /app/, and the app asks nothing of an agency', async ({
+  page,
+  browser,
+}) => {
   const noErrors = watchForErrors(page);
   await signInAsSuper(page);
 
@@ -140,23 +152,46 @@ test('a Super user signs in on the jurisdictions page, and the React app points 
   // The site's root sends them back there.
   await page.goto('/');
   await expect(page).toHaveURL(/\/super\/jurisdictions$/);
-  noErrors();
 
-  // The React app, typed in, has no screen for a role with no agency's permissions. Its session works; the shell's two
-  // reads of the agency (its settings and maintenance notice) are refused, since a Super user works in no agency, and
-  // nothing else is (reported on the classic retirement A1b PR).
+  // From here, every refusal is recorded: a Super user works in no agency, so the shell asks for neither of the agency's
+  // reads the server refuses it (its settings and maintenance notice, 403 under classic B0 D10), and nothing else is
+  // refused.
   const refused: string[] = [];
   page.on('response', (r) => {
     if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
   });
+
+  // The React app's home, typed in, has no screen for them: it sends them on to the Super pages too, in place of /app/.
   await page.goto('/app/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeVisible();
-  await expect(page.getByText('Open them from the menu.')).toBeVisible();
+  await expect(page).toHaveURL(/\/super\/jurisdictions$/);
+  await expect(page.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();
+
+  // A screen of the app they cannot read: "Page not found" in the shell, pointing at the menu, whose Super entries open
+  // the classic pages. No agency banner (the classic layout never showed one to a Super user) and no link to the root.
+  await page.goto('/app/incidents');
+  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  await expect(page.getByText('Open the area you need from the menu.')).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: /^Jurisdictions/ })).toHaveAttribute('href', '/super/jurisdictions');
+  await expect(page.getByTestId('no-agency-banner')).toHaveCount(0);
   await expect(page.locator('a[href="/"]')).toHaveCount(0);
-  for (const r of refused)
-    expect(['403 /api/v1/agency/settings', '403 /api/v1/agency/maintenance-notice']).toContain(r);
+  expect(refused).toEqual([]);
+  noErrors();
+
+  // Signing in on the React app's own sign-in screen lands where the server's does, not on the app's menu pointer.
+  const context = await browser.newContext();
+  const fresh = await context.newPage();
+  const noFreshErrors = watchForErrors(fresh);
+  await fresh.goto('/app/sign-in');
+  await fresh.getByRole('textbox', { name: /Email/ }).fill(superAccount.email);
+  await fresh.getByLabel(/Password/).fill(superAccount.password);
+  await fresh.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await fresh.getByRole('textbox', { name: /Authentication code/ }).fill(twoStepCodeOf(superAccount.email));
+  await fresh.getByRole('button', { name: 'Continue' }).click();
+  await expect(fresh).toHaveURL(/\/super\/jurisdictions$/);
+  await expect(fresh.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();
+  noFreshErrors();
+  await context.close();
 });
 
 test('an Auditor signs in to the React app and reaches the logs from its menu', async ({ page, browser }) => {

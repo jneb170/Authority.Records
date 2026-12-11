@@ -16,7 +16,9 @@ drafts and recently changed records, never a colleague's (PR 3, below).
   Home entry opens it.
 - A role without `records.read` still lands on the first screen it can read, and one that can read none gets the
   page pointing to the menu, whose entries open the classic pages it works on (`layout/areas.ts`, `landingEntry`;
-  until classic retirement A1b it linked to the classic home).
+  until classic retirement A1b it linked to the classic home). A holder of `super.jurisdictions` that can read none
+  goes to `/super/jurisdictions` instead, as the site's root sends it (`homeBeforeLoad`; rulings of 11 December, about
+  07:06 UTC, in `Documents/rulings/classic-retirement.md`).
 - A record type the user cannot read (its read permission missing, or its module switched off, #370) is not shown at
   all: no tile, no count, no review queue, and none of its routes is asked. The session's permissions already leave out
   a switched-off module's.

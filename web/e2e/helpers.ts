@@ -121,10 +121,22 @@ export async function signInAsAdmin(page: Page) {
   );
 }
 
-/** Signs in as the local demo's Super user (super@demo.authorityrecords.dev, DEMO_SUPER_PASSWORD), as the admin. */
+/** The local demo's Super user (scripts/run-local-demo.sh bootstraps it, with DEMO_SUPER_PASSWORD). */
+export const superAccount = {
+  email: 'super@demo.authorityrecords.dev',
+  password: process.env.DEMO_SUPER_PASSWORD ?? 'Local-Super-1!',
+};
+
+/** Signs in as the local demo's Super user, as the admin. */
 export async function signInAsSuper(page: Page) {
-  const email = 'super@demo.authorityrecords.dev';
-  await signInWithPassword(page, email, process.env.DEMO_SUPER_PASSWORD ?? 'Local-Super-1!', keyFileOf(email));
+  await signInWithPassword(page, superAccount.email, superAccount.password, keyFileOf(superAccount.email));
+}
+
+/** The two-step code at `at` (now by default) of an account `signInWithPassword` has enrolled, such as the Super user. */
+export function twoStepCodeOf(email: string, at = Date.now()): string {
+  const keyFile = keyFileOf(email);
+  if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
+  return totp(readFileSync(keyFile, 'utf8').trim(), at);
 }
 
 /**

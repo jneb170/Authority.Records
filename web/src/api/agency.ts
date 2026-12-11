@@ -12,6 +12,12 @@ export const agencySettingsQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
-export function useAgencySettings() {
-  return useQuery(agencySettingsQuery);
+/**
+ * The settings, read when `enabled` (by default). The shell passes `enabled: false` for a session that works in no agency
+ * (`worksInAgency`, layout/noAgency.ts), which the server refuses the read (classic B0, D10) or answers with no agency's
+ * defaults: nothing is asked, and `data` is undefined unless the cache already holds it. A screen leaves it on, and shows
+ * the refusal if one comes.
+ */
+export function useAgencySettings({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...agencySettingsQuery, enabled });
 }

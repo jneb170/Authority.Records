@@ -157,7 +157,8 @@ lists them). Read the one the screen needs before you build it:
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
-    links there. Never hard-code a landing screen.
+    links there. Never hard-code a landing screen. A holder of `super.jurisdictions` who can read none goes to the
+    Super pages, as from the site's root (`homeBeforeLoad`, `layout/areas.ts`).
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes
@@ -189,7 +190,10 @@ lists them). Read the one the screen needs before you build it:
   clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A screen that depends on them waits
   for them and shows the error if they cannot be read, never a guessed zone or timeout (`IncidentScreen`). A module that needs another
   setting adds it to `GetClientSettingsQuery` (`Modules.Records.Application/Configurations/Queries/GetClientSettings/`)
-  with its code default, never to the screen.
+  with its code default, never to the screen. The shell, which a session in no agency also sees (a Super user, an agency
+  deactivated), reads them only when the session works in one (`useAgencySettings({ enabled })`, `worksInAgency` in
+  `web/src/layout/noAgency.ts`), since the server refuses the read otherwise or, to a jurisdiction administrator in no
+  agency, answers with no agency's defaults; it shows the classic no-agency banner's message instead (`NoAgencyBanner`).
 
 ## Dates and times
 
