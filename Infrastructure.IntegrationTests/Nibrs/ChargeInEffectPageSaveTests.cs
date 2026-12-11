@@ -161,4 +161,61 @@ public sealed class ChargeInEffectPageSaveTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.False(await db.CitationChargeLinks.AnyAsync(l => l.CitationId == citationId));
     }
+
+    // The rule is inclusive at both ends (ChargeEffectivePeriods.IsEffectiveOn): EffectiveFrom <= the date <= EffectiveTo.
+    // A DPS row's EffectiveTo is the day before the next list's start, so a next list starting the day after the
+    // record's date leaves the row in effect on it, and one starting on it does not. 2026-06-15 is RecordDate.
+    public static TheoryData<string, string?, string?, bool> BoundaryDays => new()
+    {
+        { "99990011", "2026-06-15", null, true },          // EffectiveFrom is the record's date
+        { "99990012", "2026-06-16", null, false },         // EffectiveFrom is the day after
+        { "99990013", "2026-01-01", "2026-06-16", true },  // next list starts the day after: EffectiveTo is the record's date
+        { "99990014", "2026-01-01", "2026-06-15", false }, // next list starts on the date: EffectiveTo is the day before
+    };
+
+    [Theory]
+    [MemberData(nameof(BoundaryDays))]
+    public async Task The_arrest_save_takes_the_boundary_days_of_the_effective_period(string code, string from, string? nextList, bool accepted)
+    {
+        await FirstListAsync();
+        var arrestId = await ArrestAsync();
+        var chargeId = await ChargeAsync(code, DateOnly.Parse(from), nextList is null ? null : DateOnly.Parse(nextList));
+
+        if (accepted)
+        {
+            await SaveArrestAsync(arrestId, chargeId);
+            await using var db = CreateDb();
+            Assert.True(await db.ArrestChargeLinks.AnyAsync(l => l.ArrestId == arrestId && l.ChargeId == chargeId));
+        }
+        else
+        {
+            var ex = await Assert.ThrowsAsync<DomainException>(() => SaveArrestAsync(arrestId, chargeId));
+            Assert.Equal("charge.not-in-effect", ex.Code);
+            await using var db = CreateDb();
+            Assert.False(await db.ArrestChargeLinks.AnyAsync(l => l.ArrestId == arrestId));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(BoundaryDays))]
+    public async Task The_citation_save_takes_the_boundary_days_of_the_effective_period(string code, string from, string? nextList, bool accepted)
+    {
+        await FirstListAsync();
+        var citationId = await CitationAsync();
+        var chargeId = await ChargeAsync(code, DateOnly.Parse(from), nextList is null ? null : DateOnly.Parse(nextList));
+
+        if (accepted)
+        {
+            await SaveCitationAsync(citationId, chargeId);
+            await using var db = CreateDb();
+            Assert.True(await db.CitationChargeLinks.AnyAsync(l => l.CitationId == citationId && l.ChargeId == chargeId));
+        }
+        else
+        {
+            var ex = await Assert.ThrowsAsync<DomainException>(() => SaveCitationAsync(citationId, chargeId));
+            Assert.Equal("charge.not-in-effect", ex.Code);
+            await using var db = CreateDb();
+            Assert.False(await db.CitationChargeLinks.AnyAsync(l => l.CitationId == citationId));
+        }
+    }
 }
