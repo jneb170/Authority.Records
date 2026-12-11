@@ -67,3 +67,25 @@ Source: #665
 - **Q3, a read during a save refused for agency-changed.** An imperative read made during a save that was refused as
   agency-changed waits behind the notice and, after Switch back, shows a generic save error; the user saves again
   (nothing is lost and nothing ran on the server). Accepted.
+
+## Owner decisions (11 December, about 02:40 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #671
+
+- **Q1, #671's last round.** `fe0c6fb` (test-only after round 3) is accepted without a fourth review round.
+- **Q2, requests the A1a pages alone sent.** `LinkChargeToIncidentCommand`, `LinkChargeToArrestCommand`,
+  `LinkChargeToCitationCommand` and `GenerateIncidentNumCommand` are kept for now, and deleted with their handlers,
+  tests and `RequestRolesBaseline.tsv` rows in one cleanup PR after A2 (Opus 5.5 `xhigh`).
+- **Q3, archived incidents on the React list.** The React incident list gets the "N archived hidden" note in a Sonnet
+  follow-up (built in #674); the Generate-number preview stays out.
+- **Q4, Ctrl/Cmd-click on the classic "+ Add Arrest" and "+ Add Citation".** It opens the React form in the same tab,
+  after the incident's lock is released. Accepted.
+
+## Owner decisions (11 December, about 03:34 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #674
+
+- **Q1, tests of the archived note's guards.** The tests for the React incident list's archived note guards (`!deleted`
+  and `!error`) go in the next Sonnet PR that touches the React incident list; no dedicated PR.
