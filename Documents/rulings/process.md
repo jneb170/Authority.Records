@@ -137,5 +137,5 @@ Source: the conductor, on the build/review split trial
 Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
 Source: #683
 
-- (a) the number generators take an injectable TimeProvider so the clock test pins a date (this PR).
-- (b) EffectiveFrom/To boundary-day tests are added for the arrest and citation saves (this PR).
+- (a) the number generators take an injectable TimeProvider so the clock test pins a date (this PR). Carried out in: `GenerateArrestNumHandler`, `GenerateCitationNumHandler`, `CreateIncidentHandler`; `RecordNumberFormatReaderTests`.
+- (b) EffectiveFrom/To boundary-day tests are added for the arrest and citation saves (this PR). Carried out in: `ChargeInEffectPageSaveTests`.
