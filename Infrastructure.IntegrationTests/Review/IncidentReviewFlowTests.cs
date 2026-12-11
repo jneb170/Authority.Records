@@ -631,7 +631,8 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         ActAsOfficer();
         await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the charge."));
 
-        await AddChargeOnPageAsync(incident.Id, chargeId);
+        // The link alone, so the freeze loads the report itself to send it back (the page save holds it already).
+        await SaveLinkAloneAsync(incident.Id, chargeId);
 
         await using var db = CreateDb();
         Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ReviewStatus);
@@ -702,7 +703,10 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         return charge.Id;
     }
 
-    /// <summary>The report's page saved with its details as they are and one charge added, as the screen sends it.</summary>
+    /// <summary>
+    /// The report's page saved with its stored details and one charge added. It sends no date or place, which would clear
+    /// them: the reports here have none.
+    /// </summary>
     private async Task AddChargeOnPageAsync(Guid incidentId, Guid chargeId)
     {
         IncidentDetails details;
