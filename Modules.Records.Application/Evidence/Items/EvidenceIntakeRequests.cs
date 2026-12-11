@@ -38,7 +38,7 @@ public sealed record EvidenceValuesInput(
 /// report that is not voided. The officer submits it into a temporary location (<paramref name="DropOffLocationId"/>, a drop
 /// locker) or to a named custodian (<paramref name="CustodianUserId"/>), with its values and, where the class needs one
 /// (<c>EvidenceIntakeWitness</c>), a witness present who confirms in their own session. The tag is the next generated number, or
-/// under <c>PrePrinted</c> the number on the bag (<paramref name="TagNumber"/>). The class is the one
+/// under <c>PrePrinted</c> the number on the bag (<paramref name="PrePrintedTag"/>). The class is the one
 /// <c>EvidenceCategoryClasses</c> gives the category, raised by the item's facts (D12). In a state that records them (Texas), a
 /// firearm or weapon records its seizure basis and an item the agency recorded as stolen whether it came from a pawnshop; elsewhere
 /// neither is taken. <paramref name="OccurredAtUtc"/> is when it happened (null for now); more than 15 minutes before now it is a
@@ -58,7 +58,7 @@ public sealed record TakeEvidenceInCommand(
     Guid? WitnessUserId = null,
     EvidenceSeizureBasis? SeizureBasis = null,
     bool? IsFromPawnshop = null,
-    string? TagNumber = null,
+    string? PrePrintedTag = null,
     DateTime? OccurredAtUtc = null,
     string? Reason = null,
     string? Notes = null) : IRequest<EvidenceTakenIn>, IRateLimitedCommand, IAuditSubjectSource
@@ -112,7 +112,7 @@ public sealed class TakeEvidenceInValidator : AbstractValidator<TakeEvidenceInCo
         RuleFor(c => c.CategoryCode).NotEmpty().MaximumLength(EvidenceCustodyEvent.CodeMaxLength);
         RuleFor(c => c.SeizureBasis).IsInEnum().When(c => c.SeizureBasis is not null);
         RuleFor(c => c.Values).NotNull().SetValidator(new EvidenceValuesInputValidator());
-        RuleFor(c => c.TagNumber).Must(t => EvidenceTags.NormalizePrePrinted(t) is not null).When(c => c.TagNumber is not null)
+        RuleFor(c => c.PrePrintedTag).Must(t => EvidenceTags.NormalizePrePrinted(t) is not null).When(c => c.PrePrintedTag is not null)
             .WithMessage($"A tag is {EvidenceTags.MinLength} to {EvidenceTags.MaxLength} letters, digits and dashes.");
         RuleFor(c => c).Must(c => (c.DropOffLocationId is not null) != (c.CustodianUserId is not null))
             .OverridePropertyName(nameof(TakeEvidenceInCommand.DropOffLocationId))
@@ -194,10 +194,10 @@ public sealed class TakeEvidenceInHandler(
         var source = EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource));
         string tag;
         if (source == EvidenceTagSources.PrePrinted)
-            tag = request.TagNumber is null
+            tag = request.PrePrintedTag is null
                 ? throw new DomainException("evidence.tag.required", "Scan or type the number on the bag: the agency uses pre-numbered bags.")
-                : await EvidenceTagNumbers.CheckPrePrintedAsync(db, agencyId, request.TagNumber, cancellationToken);
-        else if (request.TagNumber is not null)
+                : await EvidenceTagNumbers.CheckPrePrintedAsync(db, agencyId, request.PrePrintedTag, cancellationToken);
+        else if (request.PrePrintedTag is not null)
             throw new DomainException("evidence.tag.generated", "The agency numbers its evidence tags: leave the tag out and the next number is given.");
         else
             tag = await EvidenceTagNumbers.NextGeneratedAsync(db, tenant, timeZones, settings.Effective(ConfigurationKeys.EvidenceTagFormat),

@@ -1,0 +1,756 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Infrastructure.IntegrationTests.Evidence;
+
+/// <summary>
+/// Evidence intake and custody acts through the real pipeline on SQLite (roadmap 1.11 PR 3b): intake from an incident, arrest and
+/// citation, refused on a stolen or lost entry, a voided report and a restricted one; submit, witness, accept, reject and resubmit;
+/// a hand-off received only by its receiver and withdrawn only by its giver; an outside party out and back; a batch with one item
+/// refused records nothing; generated and pre-printed tags never collide; the Texas intake fields both ways; a named person who
+/// cannot act is refused; reclassification with its values, missing and found, corrections, notes; and reads that fail closed
+/// until PR 3c. Each test has a database of its own.
+/// </summary>
+public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
+{
+    private readonly TestCustodyKeys _keys = new();
+    private readonly Dictionary<Guid, AgencyUserDto> _users = new();
+
+    // The agency's people, each in one default role.
+    private static readonly Guid Officer = Guid.NewGuid();
+    private static readonly Guid Investigator = Guid.NewGuid();
+    private static readonly Guid Detective = Guid.NewGuid();
+    private static readonly Guid Tech = Guid.NewGuid();
+    private static readonly Guid Tech2 = Guid.NewGuid();
+    private static readonly Guid Sergeant = Guid.NewGuid();
+    private static readonly Guid Retired = Guid.NewGuid();
+
+    private static readonly DateOnly DueOn = new(2099, 1, 15);
+
+    private int _serials;
+
+    public EvidenceCustodyFlowTests()
+    {
+        Person(Officer, "Officer Ortiz", RoleNames.Officer);
+        Person(Investigator, "Det. Lane", RoleNames.Investigator);
+        Person(Detective, "Det. Moss", RoleNames.Investigator);
+        Person(Tech, "Tech Cole", RoleNames.EvidenceTechnician);
+        Person(Tech2, "Tech Diaz", RoleNames.EvidenceTechnician);
+        Person(Sergeant, "Sgt. Price", RoleNames.Supervisor);
+        Person(Retired, "Det. Gone", RoleNames.Investigator, active: false);
+    }
+
+    void IDisposable.Dispose()
+    {
+        Dispose();
+        _keys.Dispose();
+    }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton(_keys.Ring);
+        services.AddSingleton<IUserDirectory>(new Directory(_users));
+    }
+
+    private void Person(Guid id, string name, string role, bool active = true)
+    {
+        _users[id] = new AgencyUserDto(id, name, null, active, [role]);
+        UserNames[id] = name;
+        UserAgencies[id] = AgencyA;
+    }
+
+    /// <summary>Acts as <paramref name="user"/> in their role, each permission at the scope the default role holds it.</summary>
+    private void As(Guid user)
+    {
+        var role = _users[user].Roles[0];
+        ActAs(user, AgencyA);
+        var held = RolePermissions.For(role);
+        ActWith(held, held.Where(p => RolePermissions.ScopeFor(role, p) != PermissionScope.Agency)
+            .ToDictionary(p => p, p => RolePermissions.ScopeFor(role, p)));
+    }
+
+    private void AsAdmin(Guid? agency = null)
+    {
+        ActAs(UserA, agency ?? AgencyA);
+        ActWith(null);
+    }
+
+    private sealed class Directory(Dictionary<Guid, AgencyUserDto> users) : IUserDirectory
+    {
+        public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgencyUserDto>>(agencyId == AgencyA ? users.Values.ToList() : []);
+
+        public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(agencyId == AgencyA && users.ContainsKey(userId));
+    }
+
+    // ---- Building the agency and its reports ----
+
+    private async Task<Dictionary<string, Guid>> SeedAsync()
+    {
+        AsAdmin();
+        await Send(new SeedEvidenceDefaultsCommand());
+        await using var db = CreateDb();
+        return await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA).ToDictionaryAsync(l => l.Code, l => l.Id);
+    }
+
+    private async Task SetAsync(string key, string value, Guid? agency = null)
+    {
+        await using var db = CreateDb();
+        var existing = await db.AgencyConfigurations.FirstOrDefaultAsync(c => c.AgencyId == (agency ?? AgencyA) && c.Key == key);
+        if (existing is not null)
+            db.AgencyConfigurations.Remove(existing);
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agency ?? AgencyA, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> ItemAsync(string descriptionCode = "07")
+    {
+        AsAdmin();
+        return (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = descriptionCode,
+            IsIdentifiable = true,
+            SerialNumberState = PropertySerialStates.Known,
+            SerialNumber = $"SN{++_serials:D6}",
+        }))).Id;
+    }
+
+    /// <summary>An entry for <paramref name="item"/> on the report, in the role <paramref name="roleValue"/>; returns the entry.</summary>
+    private async Task<Guid> EntryAsync(string ownerType, Guid ownerId, Guid item, string roleValue = NibrsCodes.LossSeized)
+    {
+        AsAdmin();
+        var role = await RoleAsync(PicklistTypes.PropertyInvolvementRole, roleValue);
+        var on = roleValue == NibrsCodes.LossRecovered ? new DateTime(2026, 12, 1) : (DateTime?)null;
+        return await Send(new LinkPropertyInvolvementCommand(ownerType, ownerId, item, role, on));
+    }
+
+    private async Task<(Guid Incident, Guid Entry)> IncidentItemAsync(string descriptionCode = "07", string roleValue = NibrsCodes.LossSeized)
+    {
+        AsAdmin();
+        var incident = await CreateIncidentAsync();
+        return (incident, await EntryAsync(InvolvementOwnerTypes.Incident, incident, await ItemAsync(descriptionCode), roleValue));
+    }
+
+    private async Task<Guid> ArrestAsync()
+    {
+        AsAdmin();
+        var name = await CreateNameAsync("Arrestee", "Sam");
+        var arrest = new Arrest(JurisdictionId, AgencyA, name, new DateTime(2026, 12, 1, 9, 0, 0), NextIncidentNumber("AR-"), null);
+        await using var db = CreateDb();
+        db.Arrests.Add(arrest);
+        await db.SaveChangesAsync();
+        return arrest.Id;
+    }
+
+    private async Task<Guid> CitationAsync()
+    {
+        await using var db = CreateDb();
+        var citation = new Citation(JurisdictionId, AgencyA, "Evidence test citation", new DateTime(2026, 12, 1, 9, 0, 0), NextIncidentNumber("CT-"));
+        db.Citations.Add(citation);
+        await db.SaveChangesAsync();
+        return citation.Id;
+    }
+
+    private static TakeEvidenceInCommand Intake(Guid owner, Guid entry, Guid dropLocker, string category = EvidenceCategories.GeneralEvidence,
+        string ownerType = InvolvementOwnerTypes.Incident, EvidenceValuesInput? values = null) =>
+        new(ownerType, owner, entry, EvidenceCustodyReason.Evidence, category, values ?? new EvidenceValuesInput(1, "PaperBag", "S-100"),
+            DropOffLocationId: dropLocker);
+
+    private async Task<EvidenceTakenIn> TakeInAsync(TakeEvidenceInCommand command, Guid by)
+    {
+        As(by);
+        return await Send(command);
+    }
+
+    private async Task<EvidenceItem> ItemOfAsync(Guid id)
+    {
+        await using var db = CreateDb();
+        return await db.EvidenceItems.AsNoTracking().SingleAsync(i => i.Id == id);
+    }
+
+    private async Task<EvidenceBatchRecorded> ActAsync(Guid by, RecordCustodyEventsCommand command)
+    {
+        As(by);
+        return await Send(command);
+    }
+
+    private static RecordCustodyEventsCommand On(EvidenceCustodyKind kind, params Guid[] items) => new(kind, ItemIds: items);
+
+    /// <summary>An item submitted by the investigator into the drop locker and accepted by the technician onto general shelving.</summary>
+    private async Task<Guid> InStorageAsync(Dictionary<string, Guid> locations, string descriptionCode = "07")
+    {
+        var (incident, entry) = await IncidentItemAsync(descriptionCode);
+        var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        return taken.Id;
+    }
+
+    // ---- Intake ----
+
+    [Fact]
+    public async Task Intake_from_an_incident_an_arrest_and_a_citation_gives_each_the_next_tag_and_its_first_event()
+    {
+        var locations = await SeedAsync();
+        var (incident, incidentEntry) = await IncidentItemAsync();
+        var arrest = await ArrestAsync();
+        var arrestEntry = await EntryAsync(InvolvementOwnerTypes.Arrest, arrest, await ItemAsync());
+        var citation = await CitationAsync();
+        var citationEntry = await EntryAsync(InvolvementOwnerTypes.Citation, citation, await ItemAsync());
+
+        var fromIncident = await TakeInAsync(Intake(incident, incidentEntry, locations["MAIN-DROP"]), Officer);
+        var fromArrest = await TakeInAsync(Intake(arrest, arrestEntry, locations["MAIN-DROP"], ownerType: InvolvementOwnerTypes.Arrest), Officer);
+        var fromCitation = await TakeInAsync(Intake(citation, citationEntry, locations["MAIN-DROP"], ownerType: InvolvementOwnerTypes.Citation), Officer);
+
+        // Generated from the default format, in order, each once.
+        Assert.Equal(["000001", "000002", "000003"], new[] { fromIncident, fromArrest, fromCitation }.Select(t => t.TagNumber[^6..]));
+        Assert.All([fromIncident, fromArrest, fromCitation], t => Assert.Matches(@"^EV-\d{4}-\d{6}$", t.TagNumber));
+
+        As(Tech);
+        var item = (await Send(new GetEvidenceItemQuery(fromArrest.Id)))!;
+        Assert.Equal((InvolvementOwnerTypes.Arrest, (Guid?)arrest, EvidenceStatus.Submitted), (item.OwnerType, item.OwnerId, item.Status));
+        Assert.Equal((locations["MAIN-DROP"], Officer, "Officer Ortiz"), (item.LocationId!.Value, item.SubmittedByUserId, item.SubmittedByName));
+        Assert.Equal(EvidenceRetentionClasses.General, item.RetentionClass);
+        var chain = (await Send(new GetEvidenceChainQuery(fromCitation.Id)))!;
+        var submitted = Assert.Single(chain.Events);
+        Assert.Equal((EvidenceCustodyKind.Submitted, 1, fromCitation.EventId), (submitted.Kind, submitted.Sequence, submitted.Id));
+        Assert.Equal(("Officer Ortiz", locations["MAIN-DROP"]), (submitted.RecordedByName, submitted.To!.LocationId!.Value));
+
+        // The demo's create quota counts intake as a create.
+        await using var db = CreateDb();
+        Assert.Equal(3, await db.EvidenceItems.CountAsync(i => i.CreatedBy == Officer));
+    }
+
+    [Fact]
+    public async Task Intake_is_refused_on_a_stolen_or_lost_entry_a_voided_report_and_a_restricted_one()
+    {
+        var locations = await SeedAsync();
+        var (stolenIncident, stolenEntry) = await IncidentItemAsync(roleValue: NibrsCodes.LossStolen);
+        var (lostIncident, lostEntry) = await IncidentItemAsync(roleValue: PropertyInvolvementRoles.Lost);
+        Assert.Equal("evidence.entry.role", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(stolenIncident, stolenEntry, locations["MAIN-DROP"]), Officer))).Code);
+        Assert.Equal("evidence.entry.role", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(lostIncident, lostEntry, locations["MAIN-DROP"]), Officer))).Code);
+
+        var (voided, voidedEntry) = await IncidentItemAsync();
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == voided);
+            incident.Void("Opened for the wrong call", new UserModificationContext(UserA), TimeSpan.FromMinutes(15));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("evidence.report.voided", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(voided, voidedEntry, locations["MAIN-DROP"]), Officer))).Code);
+
+        // Until visibility by restriction arrives (PR 3c), an item on a restricted report would be seen by nobody.
+        var (restricted, restrictedEntry) = await IncidentItemAsync();
+        await RestrictAsync(restricted);
+        // The sergeant may read the sensitive report; the investigator may not, so for them it is not there at all.
+        Assert.Equal("evidence.report.restricted", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Sergeant))).Code);
+        Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Investigator))).Message);
+
+        // A report of another agency, or an entry not on the report, is not found.
+        var (mine, entry) = await IncidentItemAsync();
+        AsAdmin(AgencyB);
+        var theirs = await CreateIncidentAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TakeInAsync(Intake(theirs, entry, locations["MAIN-DROP"]), Officer));
+        Assert.Equal("evidence.entry.unknown", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(mine, Guid.NewGuid(), locations["MAIN-DROP"]), Officer))).Code);
+
+        // Taken in once: the same item is not taken in again while the agency holds it.
+        await TakeInAsync(Intake(mine, entry, locations["MAIN-DROP"]), Officer);
+        Assert.Equal("evidence.already-held", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(mine, entry, locations["MAIN-DROP"]), Officer))).Code);
+
+        await using var check = CreateDb();
+        Assert.Equal(1, await check.EvidenceItems.CountAsync());
+    }
+
+    private async Task RestrictAsync(Guid incident)
+    {
+        await using var db = CreateDb();
+        db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident,
+            RecordRestrictions.Sensitive, new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Submitted_witnessed_accepted_rejected_and_resubmitted_each_by_the_person_whose_act_it_is()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        // Currency is witnessed by default (EvidenceIntakeWitness).
+        var cash = Intake(incident, entry, locations["MAIN-DROP"], EvidenceCategories.Currency, values: new EvidenceValuesInput(1, "TamperEvidentBag", "S-7", 340.25m));
+        Assert.Equal("evidence.witness.required", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(cash, Investigator))).Code);
+        var taken = await TakeInAsync(cash with { WitnessUserId = Detective }, Investigator);
+        var item = await ItemOfAsync(taken.Id);
+        Assert.Equal((EvidenceRetentionClasses.Currency, (Guid?)Detective, (Guid?)taken.EventId),
+            (item.RetentionClass, item.PendingWitnessUserId, item.PendingWitnessEventId));
+
+        // Acceptance waits for the witness; the batch is refused with the rule's code.
+        var early = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with { LocationId = locations["MAIN-CASH"], SealIntact = true }));
+        Assert.Equal((item.TagNumber, "evidence.accept.witness"), (Assert.Single(early.Refusals).Item, early.Refusals[0].Code));
+
+        // Only the witness confirms, in their own session.
+        As(Sergeant);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmEvidenceActCommand(taken.Id, taken.EventId)));
+        As(Detective);
+        var witnessed = await Send(new ConfirmEvidenceActCommand(taken.Id, taken.EventId));
+        Assert.Equal(EvidenceCustodyKind.WitnessConfirmed, witnessed.Kind);
+
+        // The submitter cannot accept (no custody); a custodian rejects it back with the reason.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ActAsync(Investigator, On(EvidenceCustodyKind.Accepted, taken.Id) with { LocationId = locations["MAIN-CASH"], SealIntact = true }));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Rejected, taken.Id) with { Reason = "Seal number not on the bag" });
+        item = await ItemOfAsync(taken.Id);
+        Assert.Equal((EvidenceStatus.Submitted, (Guid?)Investigator, (DateTime?)null), (item.Status, item.HolderUserId, item.IntakeWitnessConfirmedAtUtc));
+
+        // Resubmitted with the witness again (a rejection clears the confirmation), witnessed, accepted with corrected values.
+        Assert.Equal("evidence.witness.required", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Investigator, On(EvidenceCustodyKind.Resubmitted, taken.Id) with { LocationId = locations["MAIN-DROP"] }))).Refusals).Code);
+        var resubmitted = await ActAsync(Investigator, On(EvidenceCustodyKind.Resubmitted, taken.Id) with
+        {
+            LocationId = locations["MAIN-DROP"], WitnessUserId = Detective, Values = new EvidenceValuesInput(1, "TamperEvidentBag", "S-8", 340.25m),
+        });
+        As(Detective);
+        await Send(new ConfirmEvidenceActCommand(taken.Id, resubmitted.Items[0].EventId));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with
+        {
+            LocationId = locations["MAIN-CASH"], SealIntact = true, Values = new EvidenceValuesInput(1, "TamperEvidentBag", "S-8", 340.20m),
+        });
+        item = await ItemOfAsync(taken.Id);
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)locations["MAIN-CASH"], (decimal?)340.20m), (item.Status, item.LocationId, item.CurrencyAmount));
+
+        As(Tech);
+        Assert.Equal(
+            [EvidenceCustodyKind.Submitted, EvidenceCustodyKind.WitnessConfirmed, EvidenceCustodyKind.Rejected, EvidenceCustodyKind.Resubmitted,
+             EvidenceCustodyKind.WitnessConfirmed, EvidenceCustodyKind.Accepted],
+            (await Send(new GetEvidenceChainQuery(taken.Id)))!.Events.Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task A_hand_off_is_received_only_by_its_receiver_and_withdrawn_only_by_its_giver()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        var checkout = await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, item) with
+        {
+            UserId = Investigator, PurposeCode = "InvestigationOrInterview", DueOn = DueOn,
+        });
+        Assert.Equal((EvidenceStatus.InTransit, (Guid?)Investigator), ((await ItemOfAsync(item)).Status, (await ItemOfAsync(item)).PendingReceiverUserId));
+
+        // Someone else cannot receive it; the receiver does, in their own session.
+        As(Detective);
+        Assert.Equal("evidence.receive.not-named", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmEvidenceActCommand(item, checkout.Items[0].EventId)))).Code);
+        As(Investigator);
+        await Send(new ConfirmEvidenceActCommand(item, checkout.Items[0].EventId));
+        Assert.Equal((EvidenceStatus.CheckedOut, (Guid?)Investigator), ((await ItemOfAsync(item)).Status, (await ItemOfAsync(item)).HolderUserId));
+
+        // The holder hands it on; only they, the giver, withdraw it before it is received.
+        await ActAsync(Investigator, On(EvidenceCustodyKind.HandedOver, item) with { UserId = Detective });
+        Assert.Equal("evidence.withdraw.giver", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Detective, On(EvidenceCustodyKind.Withdrawn, item)))).Refusals).Code);
+        await ActAsync(Investigator, On(EvidenceCustodyKind.Withdrawn, item));
+        Assert.Equal((EvidenceStatus.CheckedOut, (Guid?)Investigator, (Guid?)null),
+            ((await ItemOfAsync(item)).Status, (await ItemOfAsync(item)).HolderUserId, (await ItemOfAsync(item)).PendingReceiverUserId));
+
+        // My evidence: what the investigator holds.
+        As(Investigator);
+        Assert.Equal(item, Assert.Single((await Send(new GetMyEvidenceQuery())).Holding).Id);
+
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedIn, item) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        Assert.Equal(EvidenceStatus.InStorage, (await ItemOfAsync(item)).Status);
+    }
+
+    [Fact]
+    public async Task An_outside_party_takes_it_out_and_it_comes_back_through_the_person_receiving_it()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        var lab = new EvidenceOutsidePartyInput("CrimeLaboratory", "Analyst Kim", "L-55");
+        // A party not on the agency's list, or a purpose not on it, is refused.
+        Assert.Equal("evidence.party", (await Assert.ThrowsAsync<DomainException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, item) with
+        {
+            Party = lab with { PartyCode = "Acme" }, PurposeCode = "LaboratoryAnalysis", DueOn = DueOn,
+        }))).Code);
+        Assert.Equal("evidence.checkout.purpose", (await Assert.ThrowsAsync<DomainException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, item) with
+        {
+            Party = lab, PurposeCode = "Lunch", DueOn = DueOn,
+        }))).Code);
+        // A due date before the day it goes out is refused.
+        Assert.Equal("evidence.due", (await Assert.ThrowsAsync<DomainException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, item) with
+        {
+            Party = lab, PurposeCode = "LaboratoryAnalysis", DueOn = new DateOnly(2020, 1, 1),
+        }))).Code);
+
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, item) with
+        {
+            Party = lab, PurposeCode = "LaboratoryAnalysis", DueOn = DueOn, ExternalReference = "LAB-26-0042",
+        });
+        var outItem = await ItemOfAsync(item);
+        Assert.Equal((EvidenceStatus.CheckedOut, "CrimeLaboratory", "Analyst Kim", (DateOnly?)DueOn),
+            (outItem.Status, outItem.HolderPartyCode, outItem.HolderPartyPersonName, outItem.DueOn));
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckoutExtended, item) with { DueOn = DueOn.AddDays(30) });
+
+        await ActAsync(Detective, On(EvidenceCustodyKind.ReturnedFromParty, item));
+        Assert.Equal((EvidenceStatus.CheckedOut, (Guid?)Detective), ((await ItemOfAsync(item)).Status, (await ItemOfAsync(item)).HolderUserId));
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedIn, item) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+
+        As(Tech);
+        var chain = (await Send(new GetEvidenceChainQuery(item)))!.Events;
+        var toLab = chain.Single(e => e.Kind == EvidenceCustodyKind.CheckedOut);
+        Assert.Equal(("CrimeLaboratory", "Analyst Kim", "L-55", "LAB-26-0042"),
+            (toLab.To!.PartyCode, toLab.To.PartyPersonName, toLab.To.PartyPersonNumber, toLab.ExternalReference));
+    }
+
+    [Fact]
+    public async Task A_batch_with_one_item_refused_records_nothing_and_an_unseen_tag_reads_as_an_unknown_one()
+    {
+        var locations = await SeedAsync();
+        var first = await InStorageAsync(locations);
+        var second = await InStorageAsync(locations);
+        var (incident, entry) = await IncidentItemAsync();
+        var waiting = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Investigator);
+        var before = new[] { await ItemOfAsync(first), await ItemOfAsync(second), await ItemOfAsync(waiting.Id) };
+
+        // An item of the agency on a report restricted since it was taken in, and another agency's item: neither is seen.
+        var hidden = await InStorageAsync(locations);
+        await RestrictAsync((await ItemOfAsync(hidden)).OwnerId);
+        var otherAgencyTag = await OtherAgencyItemTagAsync();
+
+        As(Tech);
+        var hiddenTag = (await ItemOfAsync(hidden)).TagNumber;
+        var move = new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, ItemIds: [first, second],
+            Tags: [waiting.TagNumber.ToLowerInvariant(), hiddenTag, otherAgencyTag, "EV-1999-999999"], LocationId: locations["MAIN-BULK"]);
+        var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => Send(move));
+        Assert.Equal(EvidenceBatchRefusedException.RefusedCode, refused.Code);
+        // The restricted item, another agency's and an unknown tag are refused alike, each as the caller named it; the item seen
+        // is refused with its rule's code.
+        Assert.Equal(
+            [(hiddenTag, "evidence.not-found"), (otherAgencyTag, "evidence.not-found"), ("EV-1999-999999", "evidence.not-found"),
+             (waiting.TagNumber, "evidence.move.status")],
+            refused.Refusals.Select(r => (r.Item, r.Code)));
+        Assert.Single(refused.Refusals.Where(r => r.Code == "evidence.not-found").Select(r => r.Message).Distinct());
+
+        // Nothing moved, no event written, no version changed.
+        var after = new[] { await ItemOfAsync(first), await ItemOfAsync(second), await ItemOfAsync(waiting.Id) };
+        Assert.Equal(before.Select(i => (i.LocationId, i.LastSequence, i.Version)), after.Select(i => (i.LocationId, i.LastSequence, i.Version)));
+
+        // The two in storage move together, as one batch sharing its times.
+        var moved = await Send(move with { Tags = null });
+        Assert.Equal([first, second], moved.Items.Select(i => i.ItemId));
+        await using var db = CreateDb();
+        var events = await db.EvidenceCustodyEvents.Where(e => e.Kind == EvidenceCustodyKind.Moved).ToListAsync();
+        Assert.Equal(2, events.Count);
+        Assert.Single(events.Select(e => (e.OccurredAtUtc, e.RecordedAtUtc)).Distinct());
+        Assert.All(new[] { first, second }, id => Assert.Equal(locations["MAIN-BULK"], db.EvidenceItems.AsNoTracking().Single(i => i.Id == id).LocationId));
+    }
+
+    /// <summary>An item agency B took in from a pre-numbered bag, and its tag, which agency A has no item of.</summary>
+    private async Task<string> OtherAgencyItemTagAsync()
+    {
+        AsAdmin(AgencyB);
+        await Send(new SeedEvidenceDefaultsCommand());
+        await SetAsync(ConfigurationKeys.EvidenceTagSource, EvidenceTagSources.PrePrinted, AgencyB);
+        var incident = await CreateIncidentAsync();
+        var item = await ItemAsync();
+        AsAdmin(AgencyB);
+        var role = await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossSeized);
+        var entry = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, role, null));
+        Guid drop;
+        await using (var db = CreateDb())
+            drop = await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyB && l.Code == "MAIN-DROP").Select(l => l.Id).SingleAsync();
+        // Agency B's own investigator: a user agency A's directory does not list, acting in B.
+        ActAs(Guid.NewGuid(), AgencyB);
+        ActWith(RolePermissions.For(RoleNames.Investigator));
+        return (await Send(Intake(incident, entry, drop) with { PrePrintedTag = "AGENCYB-0001" })).TagNumber;
+    }
+
+    [Fact]
+    public async Task Generated_and_pre_printed_tags_never_collide()
+    {
+        var locations = await SeedAsync();
+        var (i1, e1) = await IncidentItemAsync();
+        var generated = await TakeInAsync(Intake(i1, e1, locations["MAIN-DROP"]), Investigator);
+        // The number the generator would give next, taken first from a pre-printed bag.
+        var next = generated.TagNumber[..^6] + "000002";
+
+        await SetAsync(ConfigurationKeys.EvidenceTagSource, EvidenceTagSources.PrePrinted);
+        var (i2, e2) = await IncidentItemAsync();
+        Assert.Equal("evidence.tag.required", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(i2, e2, locations["MAIN-DROP"]), Investigator))).Code);
+        var prePrinted = await TakeInAsync(Intake(i2, e2, locations["MAIN-DROP"]) with { PrePrintedTag = next.ToLowerInvariant() }, Investigator);
+        Assert.Equal(next, prePrinted.TagNumber);
+        var (i3, e3) = await IncidentItemAsync();
+        Assert.Equal("evidence.tag-used", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(i3, e3, locations["MAIN-DROP"]) with { PrePrintedTag = generated.TagNumber }, Investigator))).Code);
+
+        // Back on generated numbers: a typed tag is refused, and the generator skips the number the bag took.
+        await SetAsync(ConfigurationKeys.EvidenceTagSource, EvidenceTagSources.Generated);
+        Assert.Equal("evidence.tag.generated", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(i3, e3, locations["MAIN-DROP"]) with { PrePrintedTag = "BAG-0001" }, Investigator))).Code);
+        var third = await TakeInAsync(Intake(i3, e3, locations["MAIN-DROP"]), Investigator);
+        Assert.Equal(generated.TagNumber[..^6] + "000003", third.TagNumber);
+    }
+
+    [Fact]
+    public async Task Texas_records_a_firearms_seizure_basis_and_a_stolen_items_pawnshop_flag_and_another_state_takes_neither()
+    {
+        var locations = await SeedAsync();
+        // A firearm by its description code (13): at least class Firearm, whatever its category.
+        var (gunIncident, gunEntry) = await IncidentItemAsync(EvidenceRetentionClasses.FirearmDescriptionCode);
+        var gun = Intake(gunIncident, gunEntry, locations["MAIN-DROP"], EvidenceCategories.Firearm);
+        Assert.Equal("evidence.seizure-basis", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(gun, Investigator))).Code);
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(gun with { SeizureBasis = EvidenceSeizureBasis.WeaponOffense, IsFromPawnshop = false }, Investigator))).Code);
+        var taken = await TakeInAsync(gun with { SeizureBasis = EvidenceSeizureBasis.WeaponOffense }, Investigator);
+        var item = await ItemOfAsync(taken.Id);
+        Assert.Equal((EvidenceRetentionClasses.Firearm, (EvidenceSeizureBasis?)EvidenceSeizureBasis.WeaponOffense), (item.RetentionClass, item.SeizureBasis));
+
+        // An item the agency recorded as stolen on one report and recovered on another records whether it came from a pawnshop.
+        var laptop = await ItemAsync();
+        AsAdmin();
+        await EntryAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), laptop, NibrsCodes.LossStolen);
+        var recoveredOn = await CreateIncidentAsync();
+        var recovered = await EntryAsync(InvolvementOwnerTypes.Incident, recoveredOn, laptop, NibrsCodes.LossRecovered);
+        var stolen = Intake(recoveredOn, recovered, locations["MAIN-DROP"]);
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(stolen, Investigator))).Code);
+        Assert.True((await ItemOfAsync((await TakeInAsync(stolen with { IsFromPawnshop = true }, Investigator)).Id)).IsFromPawnshop);
+
+        // Another state records neither: both are refused, and a firearm goes in without a basis.
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        var (okGunIncident, okGunEntry) = await IncidentItemAsync(EvidenceRetentionClasses.FirearmDescriptionCode);
+        var okGun = Intake(okGunIncident, okGunEntry, locations["MAIN-DROP"], EvidenceCategories.Firearm);
+        Assert.Equal("evidence.seizure-basis", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(okGun with { SeizureBasis = EvidenceSeizureBasis.Other }, Investigator))).Code);
+        var (okIncident, okEntry) = await IncidentItemAsync();
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(Intake(okIncident, okEntry, locations["MAIN-DROP"]) with { IsFromPawnshop = false }, Investigator))).Code);
+        Assert.Null((await ItemOfAsync((await TakeInAsync(okGun, Investigator)).Id)).SeizureBasis);
+    }
+
+    [Fact]
+    public async Task A_named_witness_receiver_or_custodian_who_cannot_act_is_refused_not_left_waiting()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        var cash = Intake(incident, entry, locations["MAIN-DROP"], EvidenceCategories.Currency, values: new EvidenceValuesInput(1, CurrencyAmount: 20m));
+
+        // An officer sees no item until scope arrives (PR 3c), so cannot confirm; nor can you witness your own act, an inactive
+        // user, or someone the agency does not have.
+        foreach (var (witness, code) in new[]
+                 {
+                     (Officer, "evidence.person.cannot-act"), (Investigator, "evidence.person.self"), (Retired, "evidence.person.inactive"),
+                     (Guid.NewGuid(), "evidence.person.unknown"),
+                 })
+            Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(cash with { WitnessUserId = witness }, Investigator))).Code);
+
+        // A custodian named at submission holds evidence.custody.
+        var toPerson = Intake(incident, entry, Guid.Empty) with { DropOffLocationId = null, CustodianUserId = Detective };
+        Assert.Equal("evidence.person.cannot-act", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(toPerson, Investigator))).Code);
+        var handed = await TakeInAsync(toPerson with { CustodianUserId = Tech }, Investigator);
+        Assert.Equal((EvidenceStatus.Submitted, (Guid?)Tech, (Guid?)Investigator),
+            ((await ItemOfAsync(handed.Id)).Status, (await ItemOfAsync(handed.Id)).PendingReceiverUserId, (await ItemOfAsync(handed.Id)).HolderUserId));
+
+        // The custodian it was handed to accepts it; another does not.
+        Assert.Equal("evidence.accept.not-named", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Tech2, On(EvidenceCustodyKind.Accepted, handed.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true }))).Refusals).Code);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, handed.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+
+        // A receiver of a checkout must be able to receive it.
+        Assert.Equal("evidence.person.cannot-act", (await Assert.ThrowsAsync<DomainException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, handed.Id) with
+        {
+            UserId = Officer, PurposeCode = "Court", DueOn = DueOn,
+        }))).Code);
+        // A custodian checking it out to themselves has it at once.
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, handed.Id) with { UserId = Tech, PurposeCode = "Photography", DueOn = DueOn });
+        Assert.Equal((EvidenceStatus.CheckedOut, (Guid?)Tech), ((await ItemOfAsync(handed.Id)).Status, (await ItemOfAsync(handed.Id)).HolderUserId));
+    }
+
+    [Fact]
+    public async Task A_reclassification_carries_the_values_of_its_new_class_and_takes_effect_when_an_approver_confirms_it()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+
+        // Only a custodian asks; only an approver who did not ask answers.
+        As(Sergeant);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, "It is cash")));
+        As(Tech);
+        Assert.Equal("evidence.reclassify.values", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, "It is cash")))).Code);
+        var request = await Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, "It is cash",
+            Values: new EvidenceValuesInput(1, "PaperBag", "S-100", 75.50m)));
+        Assert.Equal(EvidenceRetentionClasses.General, (await ItemOfAsync(item)).RetentionClass);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ConfirmReclassificationCommand(item, request.EventId, Confirm: true)));
+
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(item, request.EventId, Confirm: true));
+        var after = await ItemOfAsync(item);
+        Assert.Equal((EvidenceRetentionClasses.Currency, EvidenceCategories.Currency, (decimal?)75.50m), (after.RetentionClass, after.CategoryCode, after.CurrencyAmount));
+
+        // A declined request changes nothing and needs the reason.
+        As(Tech);
+        var back = await Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Safekeeping, EvidenceCategories.Currency, "Owner's cash"));
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(item, back.EventId, Confirm: false, Reason: "Still evidence in the case"));
+        Assert.Equal((EvidenceCustodyReason.Evidence, (Guid?)null), ((await ItemOfAsync(item)).CustodyReason, (await ItemOfAsync(item)).PendingReclassificationEventId));
+    }
+
+    [Fact]
+    public async Task An_item_is_missing_once_an_approver_who_did_not_report_it_confirms_and_found_puts_it_back()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        await ActAsync(Tech, On(EvidenceCustodyKind.ReportedMissing, item) with { Reason = "Not on the shelf at the count" });
+        Assert.Equal(EvidenceStatus.InStorage, (await ItemOfAsync(item)).Status);
+
+        // The custodian holds no approval; the approver confirms.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ActAsync(Tech2, On(EvidenceCustodyKind.MissingConfirmed, item)));
+        await ActAsync(Sergeant, On(EvidenceCustodyKind.MissingConfirmed, item));
+        Assert.Equal(EvidenceStatus.Missing, (await ItemOfAsync(item)).Status);
+        Assert.Equal("evidence.missing.nothing", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Sergeant, On(EvidenceCustodyKind.MissingConfirmed, item)))).Refusals).Code);
+
+        await ActAsync(Tech, On(EvidenceCustodyKind.Found, item) with { LocationId = locations["MAIN-BULK"] });
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)locations["MAIN-BULK"]), ((await ItemOfAsync(item)).Status, (await ItemOfAsync(item)).LocationId));
+    }
+
+    [Fact]
+    public async Task A_correction_sets_an_event_aside_and_never_leaves_the_item_in_a_location_no_longer_in_use()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        var moved = await ActAsync(Tech, On(EvidenceCustodyKind.Moved, item) with { LocationId = locations["MAIN-DRUG"] });
+
+        // It really went to the bulk store.
+        As(Tech);
+        var corrected = await Send(new CorrectCustodyEventCommand(item, moved.Items[0].EventId, "Shelved in bulk, not the vault",
+            To: new EvidenceEndpointInput(LocationId: locations["MAIN-BULK"])));
+        Assert.Equal(locations["MAIN-BULK"], (await ItemOfAsync(item)).LocationId);
+        var chain = (await Send(new GetEvidenceChainQuery(item)))!.Events;
+        Assert.Equal(corrected.EventId, chain.Single(e => e.Id == moved.Items[0].EventId).CorrectedByEventId);
+
+        // A second item moved off the shelving, which is then taken out of use: setting that move aside would leave it there.
+        var other = await InStorageAsync(locations);
+        var otherMove = await ActAsync(Tech, On(EvidenceCustodyKind.Moved, other) with { LocationId = locations["MAIN-BULK"] });
+        AsAdmin();
+        await using (var db = CreateDb())
+        {
+            // Nothing else is on general shelving now: the first item moved, the second too.
+            Assert.False(await db.EvidenceItems.AnyAsync(i => i.LocationId == locations["MAIN-GEN"]));
+        }
+        await Send(new DeactivateEvidenceLocationCommand(locations["MAIN-GEN"]));
+        As(Tech);
+        Assert.Equal("evidence.location.inactive", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CorrectCustodyEventCommand(other, otherMove.Items[0].EventId, "Never moved")))).Code);
+        Assert.Equal(locations["MAIN-BULK"], (await ItemOfAsync(other)).LocationId);
+    }
+
+    [Fact]
+    public async Task Notes_change_from_the_version_read_by_a_custodian_or_the_submitter_until_accepted()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Investigator);
+        As(Investigator);
+        var version = await Send(new UpdateEvidenceNotesCommand(taken.Id, "Wet when found", taken.Version));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateEvidenceNotesCommand(taken.Id, "Dried", taken.Version)));
+
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        As(Investigator);
+        var accepted = (await ItemOfAsync(taken.Id)).Version;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateEvidenceNotesCommand(taken.Id, "Dried", accepted)));
+        As(Tech);
+        await Send(new UpdateEvidenceNotesCommand(taken.Id, "Dried; kept in bulk", accepted));
+        Assert.True(version > taken.Version);
+        Assert.Equal("Dried; kept in bulk", (await ItemOfAsync(taken.Id)).Notes);
+    }
+
+    [Fact]
+    public async Task Reads_and_commands_fail_closed_until_scope_and_restrictions_arrive()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Officer);
+
+        // The officer who took it in holds evidence.read at their own scope only: nothing is shown or acted on until PR 3c.
+        As(Officer);
+        Assert.Null(await Send(new GetEvidenceItemQuery(taken.Id)));
+        Assert.Null(await Send(new GetEvidenceChainQuery(taken.Id)));
+        Assert.Empty((await Send(new GetEvidenceItemsPageQuery())).Items);
+        Assert.Empty(await Send(new FindEvidenceByTagQuery(taken.TagNumber)));
+        Assert.Empty((await Send(new GetMyEvidenceQuery())).Submitted);
+        Assert.Equal("Evidence item record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new UpdateEvidenceNotesCommand(taken.Id, "Mine", taken.Version)))).Message);
+
+        // The investigator, at agency scope, sees it, finds it by tag in any case, and lists it by report.
+        As(Investigator);
+        Assert.NotNull(await Send(new GetEvidenceItemQuery(taken.Id)));
+        Assert.Equal(taken.Id, Assert.Single(await Send(new FindEvidenceByTagQuery(taken.TagNumber.ToLowerInvariant()))).Id);
+        Assert.Equal(taken.Id, Assert.Single((await Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incident))).Items).Id);
+
+        // Restricted after intake, it is seen by nobody until PR 3c applies the restriction rule.
+        await RestrictAsync(incident);
+        As(Investigator);
+        Assert.Null(await Send(new GetEvidenceItemQuery(taken.Id)));
+        As(Tech);
+        Assert.Empty((await Send(new GetEvidenceItemsPageQuery())).Items);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ConfirmEvidenceActCommand(taken.Id, taken.EventId)));
+
+        // Another agency sees nothing.
+        ActAs(UserB, AgencyB);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician));
+        Assert.Null(await Send(new GetEvidenceItemQuery(taken.Id)));
+    }
+
+    [Fact]
+    public async Task The_list_filters_and_sorts_and_my_evidence_names_what_waits_on_me()
+    {
+        var locations = await SeedAsync();
+        var stored = await InStorageAsync(locations);
+        var (incident, entry) = await IncidentItemAsync();
+        var witnessed = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"], EvidenceCategories.Currency,
+            values: new EvidenceValuesInput(1, CurrencyAmount: 15m)) with { WitnessUserId = Detective }, Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, stored) with { UserId = Detective, PurposeCode = "Court", DueOn = DueOn });
+
+        As(Detective);
+        var mine = await Send(new GetMyEvidenceQuery());
+        Assert.Equal(stored, Assert.Single(mine.ToReceive).Id);
+        Assert.Equal(witnessed.Id, Assert.Single(mine.ToWitness).Id);
+        Assert.Empty(mine.Holding);
+        As(Investigator);
+        Assert.Equal(witnessed.Id, Assert.Single((await Send(new GetMyEvidenceQuery())).Submitted).Id);
+
+        As(Tech);
+        Assert.Equal([witnessed.Id], (await Send(new GetEvidenceItemsPageQuery(Status: EvidenceStatus.Submitted))).Items.Select(i => i.Id));
+        Assert.Equal([witnessed.Id], (await Send(new GetEvidenceItemsPageQuery(RetentionClass: "currency"))).Items.Select(i => i.Id));
+        Assert.Equal([witnessed.Id], (await Send(new GetEvidenceItemsPageQuery(LocationId: locations["MAIN"]))).Items.Select(i => i.Id));
+        Assert.Empty((await Send(new GetEvidenceItemsPageQuery(Overdue: true))).Items);
+        var byTag = await Send(new GetEvidenceItemsPageQuery(SortField: EvidenceListSortFields.Tag, SortDescending: false));
+        Assert.Equal(byTag.Items.Select(i => i.TagNumber).Order(StringComparer.Ordinal), byTag.Items.Select(i => i.TagNumber));
+        Assert.Equal(2, byTag.TotalCount);
+    }
+}

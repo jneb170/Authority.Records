@@ -100,7 +100,7 @@ public static class EvidenceApiEndpoints
                 var taken = await sender.Send(new TakeEvidenceInCommand(
                     string.IsNullOrWhiteSpace(body.OwnerType) ? InvolvementOwnerTypes.Incident : body.OwnerType.Trim(), body.OwnerId, body.EntryId,
                     Required(body.CustodyReason, "custodyReason"), body.CategoryCode ?? "", body.Values!, body.DropOffLocationId,
-                    body.CustodianUserId, body.WitnessUserId, body.SeizureBasis, body.IsFromPawnshop, body.TagNumber, body.OccurredAt?.UtcDateTime,
+                    body.CustodianUserId, body.WitnessUserId, body.SeizureBasis, body.IsFromPawnshop, body.PrePrintedTag, body.OccurredAt?.UtcDateTime,
                     body.Reason, body.Notes), ct);
                 return TypedResults.Created($"/api/v1/evidence/{taken.Id}", taken);
             })
@@ -108,7 +108,7 @@ public static class EvidenceApiEndpoints
             .WithDescription("entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a "
                 + "temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values "
                 + "(a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness "
-                + "who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (tagNumber). "
+                + "who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). "
                 + "seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the "
                 + "agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. "
                 + "Answers 201 with the item's id and tag.");

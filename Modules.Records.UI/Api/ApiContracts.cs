@@ -589,7 +589,7 @@ public sealed record TakeEvidenceInRequest(
     Guid? WitnessUserId = null,
     Modules.Records.Domain.Entities.Evidence.EvidenceSeizureBasis? SeizureBasis = null,
     bool? IsFromPawnshop = null,
-    string? TagNumber = null,
+    string? PrePrintedTag = null,
     DateTimeOffset? OccurredAt = null,
     string? Reason = null,
     string? Notes = null);

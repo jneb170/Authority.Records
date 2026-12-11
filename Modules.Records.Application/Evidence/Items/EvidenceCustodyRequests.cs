@@ -503,8 +503,10 @@ public sealed class ConfirmEvidenceActHandler(
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var before = item.LocationId;
         var waiting = await EvidenceItemRules.EventAsync(db, item, request.EventId, cancellationToken);
-        var e = waiting.Id == item.PendingHandOffEventId ? item.Receive(waiting, act)
-            : waiting.Id == item.PendingWitnessEventId ? item.ConfirmWitness(waiting, act)
+        // A submission handed to a custodian is both the item's pending hand-off and, with a witness, its witnessed act: the
+        // witness confirms it here, and the custodian answers it by accepting or rejecting it, not by receiving it.
+        var e = waiting.Id == item.PendingWitnessEventId ? item.ConfirmWitness(waiting, act)
+            : waiting.Id == item.PendingHandOffEventId ? item.Receive(waiting, act)
             : throw new DomainException("evidence.answer.nothing", "That is not what this item is waiting for.");
         db.EvidenceCustodyEvents.Add(e);
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, [(item, before)], cancellationToken);
