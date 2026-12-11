@@ -651,6 +651,23 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         Assert.Equal(2, (await CustodyRowsAsync(itemId)).Count);
     }
 
+    public async Task A_custody_event_saved_with_no_change_row_is_refused()
+    {
+        var (itemId, _) = await TakenInAndAcceptedAsync();
+        var other = await LocationAsync("SHELF-NOROW");
+        await using (var db = CreateContext())
+        {
+            // As an act that recorded its event but raised no domain event would leave it: no change row, so no digest.
+            var item = await db.EvidenceItems.SingleAsync(i => i.Id == itemId);
+            db.EvidenceCustodyEvents.Add(item.Move(Place(other), new EvidenceAct(Custodian, Start.AddMinutes(40))));
+            item.ClearDomainEvents();
+            var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            Assert.Contains("change row and keyed digest", refusal.Message);
+        }
+        var (read, chain) = await ReadAsync(itemId);
+        Assert.Equal((2, 2), (chain.Count, read.LastSequence));
+    }
+
     /// <summary>PostgreSQL only (<see cref="HasTriggers"/>): the triggers of the migration <c>AddEvidenceAppendOnlyTriggers</c>.</summary>
     public async Task The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item()
     {
@@ -776,6 +793,7 @@ public sealed class SqliteEvidenceAppendOnlyTests : IDisposable
     [Fact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
     [Fact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios.A_context_without_the_custody_key_saves_no_custody_event();
     [Fact] public Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them() => _scenarios.A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them();
+    [Fact] public Task A_custody_event_saved_with_no_change_row_is_refused() => _scenarios.A_custody_event_saved_with_no_change_row_is_refused();
 
     public void Dispose()
     {
@@ -826,6 +844,7 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
     [PostgresFact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios!.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
     [PostgresFact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios!.A_context_without_the_custody_key_saves_no_custody_event();
     [PostgresFact] public Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them() => _scenarios!.A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them();
+    [PostgresFact] public Task A_custody_event_saved_with_no_change_row_is_refused() => _scenarios!.A_custody_event_saved_with_no_change_row_is_refused();
     [PostgresFact] public Task The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item() => _scenarios!.The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item();
 
     [PostgresFact]

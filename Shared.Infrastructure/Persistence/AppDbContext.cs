@@ -577,7 +577,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     {
         // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
         // exemption, before anything else so a refused save writes nothing.
-        EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+        var addedCustodyEvents = EvidenceAppendOnlyGuard.Apply(ChangeTracker);
 
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
@@ -599,6 +599,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
         Guid? tenantId = null;
+        // Roadmap 1.11 (D21): the custody events whose change rows this save stamped with their digests.
+        HashSet<Guid> stampedCustodyEvents = [];
         // The outbox rows of this save's events and notices, in the order they are dispatched below.
         var outboxMessages = new List<OutboxMessage>();
 
@@ -657,10 +659,19 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     _identifierTokenizer);
                 // Roadmap 1.11 (D21): a custody event's change row carries its keyed digest, in this save's transaction.
                 if (domainEvent is EvidenceCustodyEventRecordedDomainEvent custodyEvent)
+                {
                     await StampCustodyDigestAsync(changeRow, custodyEvent, custodyEntries ??= CustodyEntries.Of(ChangeTracker), cancellationToken);
+                    stampedCustodyEvents.Add(custodyEvent.CustodyEventId);
+                }
                 AuditLogReadModels.Add(changeRow);
             }
         }
+
+        // Roadmap 1.11 (D21): every custody event this save adds has its change row with its digest, or nothing is written. An
+        // event the item recorded without raising its domain event would otherwise be saved with neither.
+        if (addedCustodyEvents.Any(id => !stampedCustodyEvents.Contains(id)))
+            throw new InvalidOperationException(
+                "A custody event is saved only with its change row and keyed digest (roadmap 1.11, D21); one in this save has neither.");
 
         // Each record given a new content version says so to its read model, through the outbox like a domain event
         // but not as one: nobody did this, so it writes no audit row. The jurisdiction is the record's own, so a save

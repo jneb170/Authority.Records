@@ -63,9 +63,9 @@ public sealed class CustodyDigestTests
         using var db = Model();
         var events = db.Model.FindEntityType(typeof(EvidenceCustodyEvent))!;
         foreach (var name in new[] { nameof(EvidenceCustodyEvent.OldCurrencyAmount), nameof(EvidenceCustodyEvent.NewCurrencyAmount) })
-            Assert.Equal(EvidencePackage.CurrencyScale, events.FindProperty(name)!.GetScale());
+            Assert.Equal(CustodyDigest.CurrencyScale, events.FindProperty(name)!.GetScale());
         foreach (var name in new[] { nameof(EvidenceCustodyEvent.OldGrossWeight), nameof(EvidenceCustodyEvent.NewGrossWeight) })
-            Assert.Equal(EvidencePackage.WeightScale, events.FindProperty(name)!.GetScale());
+            Assert.Equal(CustodyDigest.WeightScale, events.FindProperty(name)!.GetScale());
         Assert.Equal(
             ["NewCurrencyAmount", "NewGrossWeight", "OldCurrencyAmount", "OldGrossWeight"],
             events.GetProperties().Where(p => p.ClrType == typeof(decimal?)).Select(p => p.Name).Order(StringComparer.Ordinal));
@@ -134,54 +134,82 @@ public sealed class CustodyDigestTests
     {
         var key = new AuditIntegrityKey(new Guid("0d1c2b3a-4958-4677-8695-a4b3c2d1e0f9"), Enumerable.Range(1, 32).Select(b => (byte)b).ToArray(),
             AuditKeyPurposes.Custody);
-        var (item, submitted, accepted) = Fixed();
+        var (item, submitted, accepted, checkedOut) = Fixed();
+        var (drugs, weighed) = FixedSubmission("EV-2026-000002", new Guid("abababab-cdcd-4efe-8a0a-bcbcbcbcbc02"),
+            new PropertyItemDetails { PropertyDescriptionCode = "10", SerialNumberState = PropertySerialStates.None },
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Drugs, EvidenceRetentionClasses.Drugs, null, null),
+            new EvidencePackage(1, "BAG", "S-2", null, 12.5m, "g"));
+        var (firearm, gun) = FixedSubmission("EV-2026-000003", new Guid("abababab-cdcd-4efe-8a0a-bcbcbcbcbc03"),
+            new PropertyItemDetails { PropertyDescriptionCode = "13", SerialNumberState = PropertySerialStates.None, GunTypeCode = "P", BarrelLength = 4.5m },
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, EvidenceRetentionClasses.Firearm, null, null),
+            new EvidencePackage(1, "BOX", "S-3", null, null, null));
 
         Assert.Equal(KnownSubmitted, CustodyDigest.Stamp(key, submitted, item).Digest);
         Assert.Equal(KnownAccepted, CustodyDigest.Stamp(key, accepted, item).Digest);
+        // A due date, an outside party with its person and reference.
+        Assert.Equal(KnownCheckedOut, CustodyDigest.Stamp(key, checkedOut, item).Digest);
+        // A weight at scale 3; a barrel length at scale 1 in the intake copy.
+        Assert.Equal(KnownWeighed, CustodyDigest.Stamp(key, weighed, drugs).Digest);
+        Assert.Equal(KnownFirearm, CustodyDigest.Stamp(key, gun, firearm).Digest);
     }
 
-    private const string KnownSubmitted = "39f3d913d90a82e93e2a7b5019de097fb8f8c1e67a6092a4fa628d9a7d55ee00";
+    private const string KnownSubmitted = "1c86e2576c0bbc419c09df0a43662a5223a427f9ed011bb203a1aedce51150cb";
     private const string KnownAccepted = "139f00d2a83b5de84f60081fce77a8b04da614c412814a5399b28762e7139151";
+    private const string KnownCheckedOut = "b638af382cf60c49d894fd2721489299525d4d1b5bcbb207acd5878b763326f7";
+    private const string KnownWeighed = "ed4714031d2f913ab8305c34631f2aa4a99e6253d6b726453e104d35e89f7aff";
+    private const string KnownFirearm = "386a33d73e23fe0e300a246c4c1426126b35817d295b34acfe37484532051ada";
 
-    /// <summary>A currency item and its first two events, every id, time and value fixed.</summary>
-    private static (EvidenceItem Item, EvidenceCustodyEvent Submitted, EvidenceCustodyEvent Accepted) Fixed()
+    private static readonly Guid FixedJurisdiction = new("11111111-2222-4333-8444-555555555555");
+    private static readonly Guid FixedAgency = new("66666666-7777-4888-8999-aaaaaaaaaaaa");
+    private static readonly EvidencePerson FixedOfficer = new(new Guid("01010101-0202-4303-8404-050505050505"), "Officer Quill", "QL-9");
+
+    /// <summary>A currency item and its first three events (the third to an outside party), every id, time and value fixed.</summary>
+    private static (EvidenceItem Item, EvidenceCustodyEvent Submitted, EvidenceCustodyEvent Accepted, EvidenceCustodyEvent CheckedOut) Fixed()
     {
-        var jurisdiction = new Guid("11111111-2222-4333-8444-555555555555");
-        var agency = new Guid("66666666-7777-4888-8999-aaaaaaaaaaaa");
-        var officer = new EvidencePerson(new Guid("01010101-0202-4303-8404-050505050505"), "Officer Quill", "QL-9");
         var custodian = new EvidencePerson(new Guid("0a0a0a0a-0b0b-4c0c-8d0d-0e0e0e0e0e0e"), "Tech Marsh", null);
-        var property = new PropertyItem(jurisdiction, agency, new PropertyItemDetails
-        {
-            PropertyDescriptionCode = "20",
-            SerialNumberState = PropertySerialStates.None,
-            Description = "Cash in an envelope",
-        });
-        var copy = ReportPropertySnapshot.Of(property, officer.UserId);
-        Set(copy, nameof(ReportPropertySnapshot.CopiedAtUtc), new DateTime(2026, 11, 30, 14, 59, 30, 123, DateTimeKind.Utc));
-
-        var intake = new EvidenceIntake(jurisdiction, agency, "EV-2026-000001", new Guid("21212121-3434-4545-8656-787878787878"),
-            InvolvementOwnerTypes.Incident, new Guid("9a9a9a9a-8b8b-4c7c-8d6d-5e5e5e5e5e5e"), 1, copy,
+        var itemId = new Guid("abababab-cdcd-4efe-8a0a-bcbcbcbcbcbc");
+        var (item, submitted) = FixedSubmission("EV-2026-000001", itemId, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "20",
+                SerialNumberState = PropertySerialStates.None,
+                Description = "Cash in an envelope",
+            },
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, EvidenceRetentionClasses.Currency, null, null),
-            new EvidenceStateRules([], false, false),
-            new EvidencePackage(1, "ENVELOPE", "S-1", 1250.5m, null, null),
-            "Counted twice");
-        var (item, submitted) = EvidenceItem.TakeIn(intake,
-            EvidenceDropOff.IntoLocation(new EvidencePlace(new Guid("31313131-4141-4515-8616-717171717171"), "DROP-1 Locker", true, true)), null,
-            new EvidenceAct(officer, Start));
+            new EvidencePackage(1, "ENVELOPE", "S-1", 1250.5m, null, null));
         var accepted = item.Accept(new EvidencePlace(new Guid("32323232-4242-4525-8626-727272727272"), "SHELF-1 Shelf", false, true),
             item.Package with { CurrencyAmount = 1250.25m }, sealIntact: true, new EvidenceAct(custodian, Start.AddMinutes(3)));
-
-        var itemId = new Guid("abababab-cdcd-4efe-8a0a-bcbcbcbcbcbc");
-        Set(item, "Id", itemId, typeof(Modules.Records.Domain.Common.Primitives.Entity));
-        Set(submitted, nameof(EvidenceCustodyEvent.Id), new Guid("e1e1e1e1-0000-4000-8000-000000000001"));
-        Set(submitted, nameof(EvidenceCustodyEvent.EvidenceItemId), itemId);
-        Set(accepted, nameof(EvidenceCustodyEvent.Id), new Guid("e1e1e1e1-0000-4000-8000-000000000002"));
-        Set(accepted, nameof(EvidenceCustodyEvent.EvidenceItemId), itemId);
-        return (item, submitted, accepted);
-
-        static void Set(object target, string property, object value, Type? declaredOn = null) =>
-            (declaredOn ?? target.GetType()).GetProperty(property)!.SetValue(target, value);
+        var checkedOut = item.CheckOut(new EvidenceOutsideParty("DPS-LAB", "Analyst Rowe", "AR-55"), "LAB", new DateOnly(2026, 12, 20),
+            "LABREF-77", new EvidenceAct(custodian, Start.AddMinutes(10)));
+        Fix(accepted, new Guid("e1e1e1e1-0000-4000-8000-000000000002"), itemId);
+        Fix(checkedOut, new Guid("e1e1e1e1-0000-4000-8000-000000000003"), itemId);
+        return (item, submitted, accepted, checkedOut);
     }
+
+    /// <summary>An item taken into a fixed drop locker, with its id, its event's id and its intake copy's time fixed.</summary>
+    private static (EvidenceItem Item, EvidenceCustodyEvent Submitted) FixedSubmission(
+        string tag, Guid itemId, PropertyItemDetails details, EvidenceClassification classification, EvidencePackage package)
+    {
+        var copy = ReportPropertySnapshot.Of(new PropertyItem(FixedJurisdiction, FixedAgency, details), FixedOfficer.UserId);
+        Set(copy, nameof(ReportPropertySnapshot.CopiedAtUtc), new DateTime(2026, 11, 30, 14, 59, 30, 123, DateTimeKind.Utc));
+        var intake = new EvidenceIntake(FixedJurisdiction, FixedAgency, tag, new Guid("21212121-3434-4545-8656-787878787878"),
+            InvolvementOwnerTypes.Incident, new Guid("9a9a9a9a-8b8b-4c7c-8d6d-5e5e5e5e5e5e"), 1, copy, classification,
+            new EvidenceStateRules([], false, false), package, "Counted twice");
+        var (item, submitted) = EvidenceItem.TakeIn(intake,
+            EvidenceDropOff.IntoLocation(new EvidencePlace(new Guid("31313131-4141-4515-8616-717171717171"), "DROP-1 Locker", true, true)), null,
+            new EvidenceAct(FixedOfficer, Start));
+        Set(item, "Id", itemId, typeof(Modules.Records.Domain.Common.Primitives.Entity));
+        Fix(submitted, new Guid("e1e1e1e1-0000-4000-8000-" + itemId.ToString()[^12..]), itemId);
+        return (item, submitted);
+    }
+
+    private static void Fix(EvidenceCustodyEvent e, Guid id, Guid itemId)
+    {
+        Set(e, nameof(EvidenceCustodyEvent.Id), id);
+        Set(e, nameof(EvidenceCustodyEvent.EvidenceItemId), itemId);
+    }
+
+    private static void Set(object target, string property, object value, Type? declaredOn = null) =>
+        (declaredOn ?? target.GetType()).GetProperty(property)!.SetValue(target, value);
 
     /// <summary>A currency item taken into a drop locker: its item and its <c>Submitted</c> event.</summary>
     private static (EvidenceItem Item, EvidenceCustodyEvent Submitted) TakenIn()

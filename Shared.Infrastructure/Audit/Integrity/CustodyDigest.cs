@@ -199,10 +199,10 @@ public static class CustodyDigest
             .Text("NewPackagingCode", e.NewPackagingCode)
             .Text("OldSealNumber", e.OldSealNumber)
             .Text("NewSealNumber", e.NewSealNumber)
-            .Amount("OldCurrencyAmount", e.OldCurrencyAmount, EvidencePackage.CurrencyScale)
-            .Amount("NewCurrencyAmount", e.NewCurrencyAmount, EvidencePackage.CurrencyScale)
-            .Amount("OldGrossWeight", e.OldGrossWeight, EvidencePackage.WeightScale)
-            .Amount("NewGrossWeight", e.NewGrossWeight, EvidencePackage.WeightScale)
+            .Amount("OldCurrencyAmount", e.OldCurrencyAmount, CurrencyScale)
+            .Amount("NewCurrencyAmount", e.NewCurrencyAmount, CurrencyScale)
+            .Amount("OldGrossWeight", e.OldGrossWeight, WeightScale)
+            .Amount("NewGrossWeight", e.NewGrossWeight, WeightScale)
             .Text("OldWeightUnit", e.OldWeightUnit)
             .Text("NewWeightUnit", e.NewWeightUnit)
             .Text("OldCustodyReason", e.OldCustodyReason?.ToString())
@@ -261,7 +261,10 @@ public static class CustodyDigest
         return w.ToArray();
     }
 
-    /// <summary>The scale of the intake copy's barrel length column (<c>EvidenceItemConfiguration</c>: precision 4, scale 1).</summary>
+    // The scales version 1 writes each decimal at: its column's when version 1 was made, written out so that a later change of a
+    // column's scale changes no byte of an event already digested (CustodyDigestTests checks them against the model).
+    internal const int CurrencyScale = 2;
+    internal const int WeightScale = 3;
     internal const int IntakeCopyBarrelLengthScale = 1;
 
     private static Guid? EventIdOf(string? payload)

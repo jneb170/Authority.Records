@@ -63,10 +63,13 @@ internal static class EvidenceAppendOnlyGuard
         nameof(AggregateRoot.ModifiedBy),
     };
 
-    /// <summary>Refuses the save when it would change the chain of custody other than by adding to it.</summary>
-    public static void Apply(ChangeTracker tracker)
+    /// <summary>
+    /// Refuses the save when it would change the chain of custody other than by adding to it, and returns the custody events it
+    /// adds: the context refuses the save unless each has its change row, with its digest (D21).
+    /// </summary>
+    public static IReadOnlyCollection<Guid> Apply(ChangeTracker tracker)
     {
-        CheckEventsMoveWithTheirItems(tracker);
+        var added = CheckEventsMoveWithTheirItems(tracker);
 
         foreach (var entry in tracker.Entries())
         {
@@ -90,6 +93,7 @@ internal static class EvidenceAppendOnlyGuard
             if (FixedItemProperties.FirstOrDefault(p => entry.Property(p).IsModified && !Equals(entry.Property(p).OriginalValue, entry.Property(p).CurrentValue)) is { } changed)
                 throw Refused($"An {type.Name}'s {changed} is fixed when it is taken in.");
         }
+        return added;
     }
 
     /// <summary>
@@ -98,11 +102,13 @@ internal static class EvidenceAppendOnlyGuard
     /// item whose last sequence moved adds every event in between; and an item whose state columns changed with no new event is
     /// refused.
     /// </summary>
-    private static void CheckEventsMoveWithTheirItems(ChangeTracker tracker)
+    private static IReadOnlyCollection<Guid> CheckEventsMoveWithTheirItems(ChangeTracker tracker)
     {
-        var added = tracker.Entries<EvidenceCustodyEvent>()
+        var addedEvents = tracker.Entries<EvidenceCustodyEvent>()
             .Where(e => e.State == EntityState.Added)
             .Select(e => e.Entity)
+            .ToList();
+        var added = addedEvents
             .GroupBy(e => e.EvidenceItemId)
             .ToDictionary(g => g.Key, g => g.Select(e => e.Sequence).Order().ToList());
 
@@ -125,6 +131,7 @@ internal static class EvidenceAppendOnlyGuard
 
         if (added.Count > 0)
             throw Refused("A custody event is saved only with its item, whose state it moves (D25).");
+        return addedEvents.Select(e => e.Id).ToList();
     }
 
     private static InvalidOperationException Refused(string message) => new(message);

@@ -79,6 +79,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             ["Shared.Infrastructure/Persistence/Reads.cs"] = "var count = await db.EvidenceItems.CountAsync(ct);",
             ["Shared.Infrastructure/Persistence/Outbox.cs"] = "await db.OutboxMessages.Where(m => m.Done).ExecuteDeleteAsync(ct);",
             ["Shared.Infrastructure/Persistence/Commented.cs"] = "// never db.EvidenceItems.ExecuteDelete()\n/* nor DELETE FROM \"EvidenceItems\" */\nvar n = 1;",
+            ["Modules.Records.Application/Evidence/Messages.cs"] = "throw new InvalidOperationException(\"Could not update EvidenceItems from the list.\");",
             ["Shared.Infrastructure/Persistence/Quoted.cs"] = "// it's \"EvidenceItems\": ExecuteDelete() is refused\nvar c = '\"';\nvar n = 1;",
             ["Modules.Records.Application/Catalog.cs"] = "[\"EvidenceItems\"] = StoreClass.OtherRecord,",
         };
@@ -213,13 +214,23 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
         return names.Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>The tables of the types the save guard protects, as the model maps them.</summary>
+    private static List<string> ProtectedTables()
+    {
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql("Host=unused;Database=unused").Options,
+            new NoTenant(), new NoDispatch());
+        return EvidenceAppendOnlyGuard.AppendOnlyTypes.Concat(EvidenceAppendOnlyGuard.NeverDeletedTypes)
+            .Select(type => db.Model.FindEntityType(type)!.GetTableName()!)
+            .ToList();
+    }
+
     /// <summary>The files under <paramref name="root"/>, relative to it, that would change a protected table past the context.</summary>
     private static List<(string Path, string Why)> Offenders(string root, IReadOnlyCollection<string> names)
     {
         // Built once per scan, each over every name: a pattern per name and statement would churn Regex's small cache as the
         // guard's tables grow (PRs 4, 5a and 6).
         var named = Named(names);
-        var sqlNaming = new Regex(SqlNaming(names), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var sqlNaming = new Regex(SqlNaming(ProtectedTables()), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var offenders = new List<(string, string)>();
         foreach (var path in ProductFiles(root))
         {
@@ -250,11 +261,12 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     }
 
     /// <summary>
-    /// A SQL verb or clause followed by one of the tables, quoted as C# writes a PostgreSQL identifier (or not quoted at all); the
-    /// table is the group <c>table</c>.
+    /// A SQL verb or clause followed by one of the tables, quoted as C# writes a PostgreSQL identifier (PostgreSQL folds an unquoted
+    /// name to lower case, so SQL that reaches these tables there quotes them; a message such as "could not update EvidenceItems"
+    /// is not SQL). The table is the group <c>table</c>.
     /// </summary>
     private static string SqlNaming(IEnumerable<string> tables) =>
-        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|MERGE\s+INTO|FROM|JOIN|USING|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?(?<table>{string.Join("|", tables.Select(Regex.Escape))})\b";
+        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|MERGE\s+INTO|FROM|JOIN|USING|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?((\\?""|"""")?public(\\?""|"""")?\.)?(\\?""|"""")(?<table>{string.Join("|", tables.Select(Regex.Escape))})(\\?""|"""")";
 
     /// <summary>Any of <paramref name="names"/>, as a whole word.</summary>
     private static Regex Named(IEnumerable<string> names) =>

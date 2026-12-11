@@ -496,7 +496,7 @@ not depend on the records database), or is refreshed (its count and when it was 
 open for the same log, for: an audit row that could not be written (`WriteFailed`, on the failed row's log: a read refused
 or a change that went on without its access row), rows waiting more than 15 minutes for the sealer (`SealerBehind`), each
 break (`Break`, one per break record), an audit key that cannot be read (`KeyUnavailable`: the integrity key at a start, or
-an identifier or user-name key), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
+an identifier, user-name or evidence custody key), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
 `auth.AuditVerifierRuns`, or from the epoch's start). Each opening logs `Audit alert opened: …` as critical and, but for a
 break (whose `BreakDetected` row stands for it), writes an `AlertOpened` `Integrity` row. A failed write's alert is written
 by the alert monitor within seconds, not on the request's path. `Audit__AlertWebhookUrl` in `app.env` (an absolute http or
