@@ -45,7 +45,8 @@ Under `Shared.Infrastructure/`:
 | `Audit/Integrity/AuditChainVerifier.cs` | 33-89 | `VerifyAsync` (54), `TryVerifyAsync` (72) | Verification. |
 | `Audit/Integrity/AuditRetention.cs` | 81-110 | `ApplyAsync` (100), `Decide` (110) | The only code that removes audit rows. |
 | `Audit/Integrity/AuditAlerts.cs` | 26-252 | `AuditAlertBook` (26), `AlertingAuditWriter` (209), `AuditAlertMonitor` (234) | Alerts. |
-| `Audit/Integrity/AuditIdentifierTokenizer.cs` | 99-219 | `Tokenize` (108), `AuditIdentifierTokenLookup` (217) | Keyed tokens; the lookup. |
+| `Audit/Integrity/AuditIdentifierTokenizer.cs` | 97-138 | `Tokenize` (106), `AuditIdentifierTokenLookup` (126) | Keyed tokens; the lookup. |
+| `Audit/Integrity/AuditKeyTrail.cs` | 17-141 | `RecordAsync` (60) | At each start, the trail names each non-integrity key in use (identifier, user name, custody) and says when a lost one was replaced. |
 | `Audit/Integrity/AuditKeyRing.cs`, `Audit/Integrity/AuditCanonical.cs`, `Audit/Integrity/AuditChains.cs` | Keys; canonical forms; chain ids and break reports. |
 | `Identity/AuditingSignInManager.cs`, `Identity/SignInAuditRecorder.cs`, `Identity/AccountAuditInterceptor.cs` | Sign-in and account rows, outside MediatR. |
 
@@ -73,8 +74,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 563-691 | `SaveChangesAsync` (563), `Collect` (668), `ApplyAsync` (681) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1261-1305 | `ApplyGlobalFilters` (1261) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 576-705 | `SaveChangesAsync` (576), `Collect` (685), `ApplyAsync` (698) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1303-1347 | `ApplyGlobalFilters` (1303) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 135-255 | `Collect` (135), `ApplyAsync` (255) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

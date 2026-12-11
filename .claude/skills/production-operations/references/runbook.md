@@ -290,6 +290,13 @@ What must be captured together: the two PostgreSQL databases (`authority_app`, t
 the accounts), the Data Protection keys, the mugshot files, `app.env` and `postgres.env`. A database without its
 mugshots or a restore without the keys is a partial restore.
 
+**The custody key (roadmap 1.11, D21).** Each evidence custody event's change row carries a keyed digest made with the
+custody key, which lives in `auth.AuditKeys` protected by the Data Protection keys, like the other audit keys, and has no
+host setting. Keys are kept for ever (a retired key is never deleted), so every digest stays checkable while the
+accounts database and the `app-keys` volume are kept together. Lose either and a new custody key is made at the next
+start (a `KeyReplaced` row, a critical line and a `KeyUnavailable` alert): the custody events digested before then can
+no longer be checked, and the chain-of-custody print says "could not be checked" for each, never "verified".
+
 **The SQLite files from before the 1.6D cutover** are on the `app-db` volume, which nothing has mounted since 1.6D
 PR 8. They are not part of a backup: `auth.db` holds every account, password hash and authenticator key as they were on
 the cutover day, and deploying a commit from before the cutover would start on them (see "Roll back"). The owner
@@ -408,7 +415,7 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
 | `Audit alert opened: …` (critical) | An audit alert opened (1.4 PR 5e): an audit row could not be written (`WriteFailed`), rows waited more than 15 minutes for the sealer (`SealerBehind`), a break (`Break`), an audit key that cannot be read (`KeyUnavailable`), or no completed verification in 48 hours (`VerifierOverdue`). It is in `auth.AuditAlerts` and stays open until acknowledged; see "Audit alerts" below |
 | `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IntegrityKey` was changed or removed (a deliberate change logs this too): a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume, or the earlier configured key, if that was not intended |
-| `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
+| `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
 **Identifier tokens (roadmap 1.4 PR 5b).** An identifier the audit trail records as such (an SSN, licence, plate, phone
 number, e-mail address, date of birth or other number in a search's criteria, an account's e-mail address and phone
