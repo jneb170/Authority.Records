@@ -199,6 +199,7 @@ const DEFAULT_PAGES = [
     { route: '/app/nibrs/queue' },
     { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
     { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },
+    { route: '/app/nibrs/queue?queue=rejectedAfter', as: 'nibrs queue rejected after acceptance' },
     // The NIBRS submissions (1.15 PR 8): the months, the seeded closed submission's page, and its "Load response" dialog.
     // The closed one by its status, since a visitor's prepared or withdrawn submission may be listed first.
     { route: '/app/nibrs/submissions' },

@@ -303,6 +303,22 @@ describe('reading', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('scrolls to the incident’s NIBRS heading when opened from a link to #sec-nibrs', async () => {
+    const heading = document.createElement('h2');
+    heading.id = 'sec-nibrs';
+    heading.scrollIntoView = vi.fn();
+    document.body.append(heading);
+    window.location.hash = '#sec-nibrs';
+    try {
+      show();
+      await screen.findByRole('region', { name: 'NIBRS check' });
+      expect(heading.scrollIntoView).toHaveBeenCalled();
+    } finally {
+      window.location.hash = '';
+      heading.remove();
+    }
+  });
+
   it('shows no last submission when the server gives none', async () => {
     view = emptyNibrs({ reportStatus: reportStatus(null) });
     show();

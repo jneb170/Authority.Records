@@ -39,7 +39,7 @@ Sizes S/M/L are for the port, not the removal.
 |---|---|---|---|---|---|
 | `IncidentList` (`/incidents`) | Search, list, delete list | Full (`IncidentListScreen`) | IncidentRead; also IncidentWrite, IncidentDelete, ArrestRead | A11Y, SMOKE, NAV, BASE, `check-deploy.js` drove it until A0 (#651), which moved the step to `/app/incidents` | REMOVE |
 | `IncidentCreate` (`/incidents/create`) | New report | Full (`IncidentCreateScreen`, duplicate check) | IncidentWrite | A11Y (with charge dialog), BASE | REMOVE |
-| `IncidentDetails` (`/incidents/{n}`) | Report editor under lock | Partial: NIBRS arrestees, Texas segments (family violence, drug seizure, sexual assault) and report status stay classic (`IncidentScreen.tsx:4`, `NibrsSection.tsx:525`) | IncidentRead; also IncidentArchive, IncidentDelete, ArrestRead/Write, CitationRead/Write, CaseRead | A11Y x4, SMOKE, BASE, RL x3, `Nibrs/*` bUnit (8 files), `check-deploy.js` | PORT-THEN-REMOVE, L: the three NIBRS panels. Overlaps packet 1.15-pr8 |
+| `IncidentDetails` (`/incidents/{n}`) | Report editor under lock | Partial: NIBRS arrestees, Texas segments (family violence, drug seizure, sexual assault) and stay classic; the report's last submission is on the React incident (1.15 PR 8b, `LastSubmissionBlock.tsx`) (`IncidentScreen.tsx:4`, `NibrsSection.tsx`) | IncidentRead; also IncidentArchive, IncidentDelete, ArrestRead/Write, CitationRead/Write, CaseRead | A11Y x4, SMOKE, BASE, RL x3, `Nibrs/*` bUnit (8 files), `check-deploy.js` | PORT-THEN-REMOVE, L: the three NIBRS panels. 1.15 PR 8 is built; the classic panel's read-only line was dropped |
 | `IncidentRelationships` (`/incidents/{n}/relationships`) | Record graph | None; React links here (`IncidentScreen.tsx:888`) | IncidentRead | A11Y, RL | PORT-THEN-REMOVE (shared, see below) |
 | `ArrestList` (`/arrests`) | List | Full | ArrestRead; also ArrestWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `ArrestCreate` (`/arrests/create`, `/incidents/{i}/arrests/create`) | New arrest, optionally on an incident | Full (`ArrestCreateScreen`); incident-scoped form needs a redirect with its query string | ArrestWrite; also IncidentRead | A11Y, BASE, RL (`ArrestCreateScreen.tsx:424`) | REMOVE |
@@ -167,7 +167,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.5-pr7b, 1.5-pr8 | Blazor dialog on Users; Users table columns | React `ReauthenticatePrompt` only; React Users table |
 | 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
-| 1.15-pr8 | `NibrsReportStatusPanel.razor` read-only line | React status line only (it is also the incident port's gap) |
+| 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
 | 1.25-pr13 | `navigationUrl` is the classic address | Emit React routes; this packet and the Relationships screen are one PR |
 | 1.25-pr14 | `Charges.razor` import reference | API only; the Charges port (B5) is its React half |
 | 1.25-cleanup | Waits for "React screens and the Blazor pages all send `expectedVersion`" | Trigger is met when the pages are gone; re-state it that way |
@@ -198,7 +198,7 @@ bUnit test covered.
 | B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users` | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |
-| B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15-pr8 (1) | L | Opus xhigh |
+| B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |
 | B5 | Picklists and Charges (with 1.25-pr14); removes 3 pages | 1.25-pr14 (1) | M | Opus high |
 | B6 | Citation Texas print and citation details gaps; removes `CitationTexasPrint`, `CitationDetails` | web-citations-pr8 (1) | M | Opus high |
 | B7 | Agencies admin; removes `Admin/Agencies` | 1.3R-pr9 (1) | M | Opus xhigh (access) |
