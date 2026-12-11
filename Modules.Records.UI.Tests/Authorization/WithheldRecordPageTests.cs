@@ -35,7 +35,8 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("Page not found", html);
-        Assert.DoesNotContain("case-queue-tabs", html);
+        // Nothing of the page: its own heading (PageHeader) is not rendered.
+        Assert.DoesNotContain("class=\"page-header-title\"", html);
     }
 
     [Fact]
