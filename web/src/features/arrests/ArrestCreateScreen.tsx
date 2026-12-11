@@ -420,10 +420,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               onChoose={chooseArrestee}
             />
           ) : (
-            <p className={styles.muted}>
-              Your role cannot search names, so the arrestee cannot be chosen here. Use{' '}
-              <a href="/arrests/create">the classic page</a>.
-            </p>
+            <p className={styles.muted}>Your role cannot search names, so the arrestee cannot be chosen here.</p>
           )}
           {/* A person not in the index: added here, search first, and chosen (NewNameDialog). */}
           {can.names && hasPermission(user, Permissions.nameWrite) && (

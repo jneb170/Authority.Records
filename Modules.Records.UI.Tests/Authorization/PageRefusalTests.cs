@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.UI.Authorization;
+using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Helpers;
 
 namespace Modules.Records.UI.Tests.Authorization;
@@ -24,14 +25,13 @@ public sealed class PageRefusalTests
         return PageRefusal.Decide(policies, Holds, Enabled, SwitchedOn);
     }
 
+    /// <summary>The policies a removed page's address keeps (<see cref="ClassicRedirects"/>).</summary>
+    private static IReadOnlyList<string> Redirect(string route) => ClassicRedirects.Rows.Single(r => r.Route == route).Policies;
+
     [Theory]
-    [InlineData(typeof(Pages.Citations.CitationList), ModuleCatalog.Citations)]
     [InlineData(typeof(Pages.Citations.CitationDetails), ModuleCatalog.Citations)]
     [InlineData(typeof(Pages.Citations.CitationRelationships), ModuleCatalog.Citations)]
-    [InlineData(typeof(Pages.Citations.CitationCreate), ModuleCatalog.Citations)]
-    [InlineData(typeof(Pages.Arrests.ArrestList), ModuleCatalog.Arrests)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
-    [InlineData(typeof(Pages.Incidents.IncidentList), ModuleCatalog.Incidents)]
     [InlineData(typeof(Pages.Incidents.IncidentDetails), ModuleCatalog.Incidents)]
     [InlineData(typeof(Pages.Cases.CaseList), ModuleCatalog.Cases)]
     [InlineData(typeof(Pages.Cases.CaseDetails), ModuleCatalog.Cases)]
@@ -42,6 +42,24 @@ public sealed class PageRefusalTests
         Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
         Assert.Equal(module, refusal.Module!.Key);
         Assert.Equal(module, refusal.SwitchedOff!.Key);
+    }
+
+    /// <summary>The removed pages' addresses keep their policies (classic retirement A1), so they are refused alike.</summary>
+    [Theory]
+    [InlineData("/citations", ModuleCatalog.Citations)]
+    [InlineData("/citations/create", ModuleCatalog.Citations)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}/citations/create", ModuleCatalog.Citations)]
+    [InlineData("/arrests", ModuleCatalog.Arrests)]
+    [InlineData("/arrests/create", ModuleCatalog.Arrests)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}/arrests/create", ModuleCatalog.Arrests)]
+    [InlineData("/incidents", ModuleCatalog.Incidents)]
+    [InlineData("/incidents/create", ModuleCatalog.Incidents)]
+    public void A_classic_address_of_a_switched_off_module_says_so(string route, string module)
+    {
+        var refusal = Decide(Redirect(route), Supervisor, module);
+
+        Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
+        Assert.Equal(module, refusal.Module!.Key);
     }
 
     [Theory]
@@ -70,11 +88,8 @@ public sealed class PageRefusalTests
     }
 
     [Theory]
-    [InlineData(typeof(Pages.Citations.CitationList), Permissions.CitationRead)]
     [InlineData(typeof(Pages.Citations.CitationDetails), Permissions.CitationRead)]
-    [InlineData(typeof(Pages.Arrests.ArrestList), Permissions.ArrestRead)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), Permissions.ArrestRead)]
-    [InlineData(typeof(Pages.Incidents.IncidentList), Permissions.IncidentRead)]
     [InlineData(typeof(Pages.Incidents.IncidentDetails), Permissions.IncidentRead)]
     [InlineData(typeof(Pages.Cases.CaseList), Permissions.CaseRead)]
     [InlineData(typeof(Pages.Cases.CaseDetails), Permissions.CaseRead)]
@@ -85,19 +100,27 @@ public sealed class PageRefusalTests
         Assert.Equal(PageRefusalKind.NotFound, refusal.Kind);
     }
 
+    [Theory]
+    [InlineData("/citations", Permissions.CitationRead)]
+    [InlineData("/arrests", Permissions.ArrestRead)]
+    [InlineData("/incidents", Permissions.IncidentRead)]
+    public void A_classic_list_of_a_record_type_the_role_cannot_read_is_not_found(string route, string read)
+    {
+        Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect(route), Supervisor.Where(p => p != read).ToHashSet()).Kind);
+    }
+
     [Fact]
     public void A_role_that_reads_the_record_type_but_may_not_write_it_keeps_the_role_message()
     {
         var reader = new HashSet<string>([Permissions.CitationRead]);
 
-        Assert.Equal(PageRefusalKind.Role, Decide(PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationCreate)), reader).Kind);
+        Assert.Equal(PageRefusalKind.Role, Decide(Redirect("/citations/create"), reader).Kind);
     }
 
     [Fact]
     public void A_role_with_no_permission_in_the_module_finds_its_create_page_not_found()
     {
-        Assert.Equal(PageRefusalKind.NotFound,
-            Decide(PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationCreate)), new HashSet<string>()).Kind);
+        Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect("/citations/create"), new HashSet<string>()).Kind);
     }
 
     [Theory]
@@ -166,10 +189,10 @@ public sealed class PageRefusalTests
     {
         // Pinned so the refusal above has something to decide from: without the policy the page rendered its heading
         // and filters, then "You don't have permission to do this." from the request guard (QA, roadmap 1.3).
-        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(typeof(Pages.Incidents.IncidentList)));
+        Assert.Contains(Permissions.IncidentRead, Redirect("/incidents"));
         Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(typeof(Pages.Incidents.IncidentRelationships)));
         Assert.Contains(Permissions.ArrestRead, PageRefusal.PoliciesOf(typeof(Pages.Arrests.ArrestRelationships)));
-        Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationList)));
+        Assert.Contains(Permissions.CitationRead, Redirect("/citations"));
         Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationDetails)));
         Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationRelationships)));
     }

@@ -19,7 +19,7 @@
 // Baseline entries: { "rule": "<axe rule id>", "route": "<page pattern, * wildcard>",
 //   "target": "<optional substring of the node's CSS selector>", "reason": "<why it is accepted>" }.
 // The page pattern is matched against the route plus "#modify" for Modify mode, or "#<as>" (spaces
-// as dashes) for a page opened by clicks, e.g. "/names/*#modify" or "/arrests/create#name-search-dialog".
+// as dashes) for a page opened by clicks, e.g. "/names/*#modify" or "/arrests/10000#name-search-dialog".
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -67,18 +67,23 @@ const VIEWPORTS = (() => {
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
+  // The incident, arrest and citation lists and create forms are React screens (classic retirement A1): their /app/ rows
+  // are below, and their classic addresses only redirect there.
   { route: '/' },
-  { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
+  { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
   { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
-  { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
+  // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
+  // draft 10007, whose Modify asks for no amendment and which no other row edits.
+  { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
   { route: '/incidents/10000/case' }, { route: '/cases' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
   { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
-  { route: '/arrests' }, { route: '/arrests/create' }, { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
-  { route: '/arrests/create', clicks: ['button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
-  { route: '/citations' }, { route: '/citations/create' }, { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
+  { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
+  // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
+  { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
+  { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
   { route: '/names' }, { route: '/names/create' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
@@ -429,6 +434,13 @@ async function enterModify(t) {
 }
 
 async function leaveModify(t) {
+  // A dialog the row opened over the record in Modify (the charge and name searches) is closed first: it covers the
+  // banner's Release, and a lock left held refuses the next viewport's Modify.
+  const close = t.page.locator('.modal .btn-close').first();
+  if (await close.isVisible().catch(() => false)) {
+    await close.click().catch(() => {});
+    await close.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  }
   // Release the record lock so the next visitor (or the next viewport) can take it.
   const release = t.page.locator('.record-mode-banner button:has-text("Release")').first();
   if (await release.isVisible().catch(() => false)) {

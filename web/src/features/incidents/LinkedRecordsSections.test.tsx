@@ -202,7 +202,7 @@ describe('the citations on the report', () => {
     expect(within(table).getByRole('row', { name: /C-26-0010/ })).toHaveTextContent('Not yet issued');
   });
 
-  it('offers Add citation in the classic view with citation.write, linked to this report', async () => {
+  it('offers Add citation with citation.write, starting the citation from this report', async () => {
     show(
       <IncidentCitationsSection
         incident={incident()}
@@ -211,9 +211,9 @@ describe('the citations on the report', () => {
         headingId="h"
       />,
     );
-    expect(await screen.findByRole('link', { name: 'Add citation (classic view)' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Add citation' })).toHaveAttribute(
       'href',
-      '/incidents/10007/citations/create',
+      '/app/citations/new?incident=inc-1',
     );
   });
 

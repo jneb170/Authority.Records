@@ -149,7 +149,9 @@ lists them). Read the one the screen needs before you build it:
     the key is the area's `ModuleCatalog` key: `incidents`, `arrests`, `citations`, `cases`…). The user then gets "Page
     not found" inside the layout (`NotFoundScreen`), never the screen with a refusal; where the agency has switched the
     module off (`/auth/me`'s `switchedOffModules`), the page says "{Module} is switched off for this agency", with the
-    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A 403
+    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A create route asks for
+    the write permission instead (`Permissions.xWrite`, the same module key), as the classic create page did:
+    `/incidents/new`, `/arrests/new` and `/citations/new` do. A 403
     `module-switched-off` from any request shows in `ProblemMessage` as "Switched off for this agency" with the server's
     detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API

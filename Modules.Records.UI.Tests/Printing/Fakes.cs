@@ -32,12 +32,8 @@ internal sealed class FakeCitationService : ICitationService
 
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Common.Paging.PagedResult<CitationDto>> GetPageAsync(
-        Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery query, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) => throw new NotImplementedException();
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) => throw new NotImplementedException();
-    public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "", string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false) => throw new NotImplementedException();
-    public Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate) => throw new NotImplementedException();
     public Task LinkToIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
     public Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
     public Task IssueAsync(Guid id) => throw new NotImplementedException();
@@ -91,7 +87,6 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotImplementedException();
-    public Task<string> GenerateIncidentNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateCitationNumAsync() => throw new NotImplementedException();
 }

@@ -41,11 +41,12 @@ For custom flows, write a small script using the helper:
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
   const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
-  await t.go('/incidents/create');
-  await t.page.click('button:has-text("Generate")');
-  await t.page.click('button[type=submit]');
+  await t.go('/incidents/10007');                // a classic record page (the seeded draft: Modify asks no reason)
+  await t.page.click('button:has-text("Modify")');
   await t.page.waitForTimeout(3000);
-  await t.shot('incident-created');
+  await t.shot('incident-modify');
+  await t.page.click('.record-mode-banner button:has-text("Release")');   // never leave a seeded record locked
+  await t.page.waitForTimeout(1000);
   console.log(t.page.url(), t.events);           // events = console errors, page errors, HTTP >= 400
   await t.browser.close();
 })();
@@ -160,7 +161,9 @@ Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
-`/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
+`/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`. The incident,
+arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
+arrests and citations); `/incidents`, `/incidents/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
 
 **Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
 their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the

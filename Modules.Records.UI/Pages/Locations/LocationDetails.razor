@@ -439,6 +439,7 @@ else if (_location is not null)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await _leave.AfterRenderAsync(Nav);
         // Show static map once after initial render (read-only mode, coordinates present)
         if (_mapsAvailable && !_modifyMode && !_staticMapRendered
             && !string.IsNullOrWhiteSpace(_location?.Coordinates))
@@ -664,9 +665,16 @@ else if (_location is not null)
         if (await TrySaveAsync())
         {
             await ExitModifyModeAsync();
-            if (target is not null) Nav.NavigateTo(target);
+            if (target is not null) Leave(target);
         }
     }
+
+    // A target the Blazor router has no page for (the React app's /app/ addresses, which the menu links to since classic
+    // retirement A1) is loaded from the server, after the render that turns the browser's leave prompt off
+    // (LeaveAfterRender); any other goes in place, as before.
+    private readonly LeaveAfterRender _leave = new();
+
+    private void Leave(string target) => _leave.Go(Nav, target, StateHasChanged);
 
     private async Task DiscardAndReleaseAsync()
     {
@@ -675,7 +683,7 @@ else if (_location is not null)
         _pendingNewRecord = false;
         _pendingNavUri = null;
         await ExitModifyModeAsync();
-        if (target is not null) Nav.NavigateTo(target);
+        if (target is not null) Leave(target);
     }
 
     // Intercepts in-app navigation (sidebar links, back) while edits are

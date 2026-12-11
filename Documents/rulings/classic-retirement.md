@@ -53,3 +53,17 @@ Source: #663
 - **Q3, no Denied row in a circuit.** In a circuit, navigating to a refused page in no agency writes no Denied row,
   because the hidden page body holds the recorder; full page loads are still recorded and nothing is served. Accepted
   as a residual risk until C2.
+
+## Owner decisions (10 December, about 13:21 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #665
+
+- **Q1, #665's last round.** `89ec1c3` (two tests added after round 3, no code change) is accepted without a fourth
+  review round.
+- **Q2, editors that hold only ticked boxes.** An editor that holds only ticked boxes (the case solvability editor,
+  public output's held rows) is not "editing" under D17 (`Documents/specs/classic-B0-active-agency.md`), so a switch of
+  agency in another tab restarts an idle tab over it. Accepted; revisited only if users report it.
+- **Q3, a read during a save refused for agency-changed.** An imperative read made during a save that was refused as
+  agency-changed waits behind the notice and, after Switch back, shows a generic save error; the user saves again
+  (nothing is lost and nothing ran on the server). Accepted.
