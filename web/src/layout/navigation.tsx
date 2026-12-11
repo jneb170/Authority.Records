@@ -20,6 +20,7 @@ import {
   FileWarning,
   FlaskConical,
   FileText,
+  FileUp,
   Gavel,
   Home,
   KeyRound,
@@ -100,6 +101,14 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.nibrsReport],
         andAnyOf: [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead],
         to: '/nibrs/queue',
+      },
+      {
+        // The agency's monthly NIBRS submissions (roadmap 1.15): the batch, its counts and status, under nibrs.report;
+        // preparing and sending them is nibrs.submit's, offered on the screens. React only.
+        label: 'NIBRS submissions',
+        icon: icon(FileUp),
+        anyOf: [Permissions.nibrsReport],
+        to: '/nibrs/submissions',
       },
       // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
       { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },

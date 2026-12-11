@@ -76,3 +76,208 @@
   background: var(--status-voided-bg);
   color: var(--status-voided-fg);
 }
+
+.open {
+  background: var(--status-open-bg);
+  color: var(--status-open-fg);
+}
+
+.closed {
+  background: var(--status-closed-bg);
+  color: var(--status-closed-fg);
+}
+
+.archived {
+  background: var(--status-archived-bg);
+  color: var(--status-archived-fg);
+}
+
+.draft {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+.voided {
+  background: var(--status-voided-bg);
+  color: var(--status-voided-fg);
+}
+
+/* The submissions screens (roadmap 1.15 PR 8). */
+.monthList,
+.submissionList,
+.itemList,
+.responseList,
+.plainList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.monthList,
+.itemList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.monthCard,
+.itemCard,
+.panel {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+
+.panel {
+  margin-bottom: var(--space-4);
+}
+
+.panelTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-400);
+}
+
+.monthHead,
+.itemHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.monthTitle,
+.itemTitle {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.monthAction {
+  margin-left: auto;
+}
+
+.submissionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.submissionLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.fact dt {
+  font-size: var(--font-size-100);
+  color: var(--color-text-muted);
+  letter-spacing: var(--label-tracking);
+}
+
+.fact dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.actions,
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions {
+  margin-bottom: var(--space-4);
+}
+
+.formActions {
+  margin-top: var(--space-4);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fileField {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.fileLabel {
+  font-weight: 600;
+}
+
+.fieldError {
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+}
+
+.itemBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-2) 0 0;
+}
+
+.results {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.results li + li {
+  margin-top: var(--space-1);
+}
+
+.itemActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.responseList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.responseLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.subTitle {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-300);
+}
+
+/* A long file name or number wraps rather than scroll the page sideways at phone width. */
+.responseLine .mono,
+.itemBody .mono,
+.results .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

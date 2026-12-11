@@ -197,6 +197,11 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
+    // The NIBRS submissions (1.15 PR 8): the months, the seeded closed submission's page, and its "Load response" dialog.
+    // The closed one by its status, since a visitor's prepared or withdrawn submission may be listed first.
+    { route: '/app/nibrs/submissions' },
+    { route: '/app/nibrs/submissions', clicks: ['xpath=//span[normalize-space()="Closed"]/preceding-sibling::a[1]'], waitFor: 'h2:has-text("Responses")', as: 'nibrs submission' },
+    { route: '/app/nibrs/submissions', clicks: ['xpath=//span[normalize-space()="Closed"]/preceding-sibling::a[1]', 'button:has-text("Load response")'], waitFor: '[role="dialog"]', as: 'nibrs submission load response' },
     // Records release (1.19 PR 5): the queue, logging, a request with its step dialog, and the workbench of the copy the
     // seeded clerk prepared (DemoRelease.cs: the queue's second row is the news outlet's request, which holds it), with a
     // free text under review and the preview open.
