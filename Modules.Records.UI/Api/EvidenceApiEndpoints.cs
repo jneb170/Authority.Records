@@ -1,7 +1,13 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.UI.Api;
 
@@ -9,9 +15,16 @@ namespace Modules.Records.UI.Api;
 /// Property and evidence custody (roadmap 1.11, <c>Documents/specs/1.11-evidence-custody.md</c>, "HTTP API"). Thin over the
 /// MediatR requests, which carry the permissions: reading the storage locations needs <c>evidence.read</c>, changing them and
 /// seeding the evidence defaults <c>evidence.manage</c>. Another agency's location is not found (404). With the evidence module
-/// switched off every route is refused (403, <c>module-switched-off</c>) and the data is kept. Later parts of 1.11 add the items,
-/// their chains, holds, dispositions and audits here.
+/// switched off every route is refused (403, <c>module-switched-off</c>) and the data is kept.
 /// </summary>
+/// <remarks>
+/// <para>The items (PR 3b): intake, the batch of custody acts (422 <c>evidence.batch.refused</c> naming each item refused, nothing
+/// recorded), confirmations in the confirmer's own session, corrections, reclassification, notes, and the item, chain, list, tag
+/// and "my evidence" reads. An item the caller may not see is not found (404), and in a batch refused as one that does not exist;
+/// until PR 3c only a holder of <c>evidence.read</c> at agency scope sees items, and none on a restricted report. Two acts on one
+/// item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
+/// they reach the API first here. Later parts of 1.11 add holds, dispositions and audits.</para>
+/// </remarks>
 public static class EvidenceApiEndpoints
 {
     public static RouteGroupBuilder MapEvidenceApi(this RouteGroupBuilder api)
@@ -60,7 +73,109 @@ public static class EvidenceApiEndpoints
             .WithTags("Evidence")
             .WithSummary("Give the agency the starter storage locations and the evidence picklists' default items it has none of");
 
+        MapItems(api.MapGroup("/evidence").WithTags("Evidence"));
         return locations;
+    }
+
+    /// <summary>The evidence item's enumerations as strings over HTTP only, so the audit trail and the outbox keep numbers.</summary>
+    public static void AddJsonConverters(JsonSerializerOptions options)
+    {
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceStatus>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceCustodyKind>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceCustodyReason>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceSeizureBasis>());
+    }
+
+    private static void MapItems(RouteGroupBuilder items)
+    {
+        items.MapGet("/", ([AsParameters] EvidenceListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
+            .WithSummary("One page of the agency's evidence items, filtered and sorted")
+            .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
+                + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, "
+                + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Until visibility by scope arrives, "
+                + "only a holder of evidence.read at agency scope sees items, and none taken in from a restricted report.");
+        items.MapPost("/", async (TakeEvidenceInRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var taken = await sender.Send(new TakeEvidenceInCommand(
+                    string.IsNullOrWhiteSpace(body.OwnerType) ? InvolvementOwnerTypes.Incident : body.OwnerType.Trim(), body.OwnerId, body.EntryId,
+                    Required(body.CustodyReason, "custodyReason"), body.CategoryCode ?? "", body.Values!, body.DropOffLocationId,
+                    body.CustodianUserId, body.WitnessUserId, body.SeizureBasis, body.IsFromPawnshop, body.TagNumber, body.OccurredAt?.UtcDateTime,
+                    body.Reason, body.Notes), ct);
+                return TypedResults.Created($"/api/v1/evidence/{taken.Id}", taken);
+            })
+            .WithSummary("Take an item on one of the agency's reports into evidence")
+            .WithDescription("entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a "
+                + "temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values "
+                + "(a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness "
+                + "who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (tagNumber). "
+                + "seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the "
+                + "agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. "
+                + "Answers 201 with the item's id and tag.");
+        items.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetEvidenceItemQuery(id), ct) is { } item ? Results.Ok(item) : ApiProblems.NotFound("evidence item"))
+            .Produces<EvidenceItemDto>()
+            .WithSummary("One evidence item: what it is, its values, where it is and what waits on it")
+            .WithDescription("ownerType, ownerId and reportItemNumber name the report it was taken in from only when your roles may read that kind "
+                + "of report, and the intake copy's description is shown only then, screened as the report's is. A copy taken from a vehicle "
+                + "record withholds the vehicle's identifiers without vehicle.read (vehicleDetailsWithheld). version is what PUT /notes sends back.");
+        items.MapGet("/{id:guid}/chain", async (Guid id, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetEvidenceChainQuery(id), ct) is { } chain ? Results.Ok(chain) : ApiProblems.NotFound("evidence item"))
+            .Produces<EvidenceChainDto>()
+            .WithSummary("An evidence item's chain of custody, every event in sequence")
+            .WithDescription("Each event as it was recorded: the locations' paths and the people's names as they were, late entries marked "
+                + "(isLateEntry), and an event set aside by a later correction naming it (correctedByEventId).");
+        items.MapGet("/by-tag/{tag}", async (string tag, ISender sender, CancellationToken ct) =>
+                await sender.Send(new FindEvidenceByTagQuery(tag), ct) is [var item] ? Results.Ok(item) : ApiProblems.NotFound("evidence item"))
+            .Produces<EvidenceItemListItemDto>()
+            .WithSummary("The evidence item with this tag, typed or scanned")
+            .WithDescription("A tag is 4 to 30 letters, digits and dashes, matched without regard to case.");
+        items.MapGet("/mine", (ISender sender, CancellationToken ct) => sender.Send(new GetMyEvidenceQuery(), ct))
+            .WithSummary("What waits on you: items you hold, hand-offs to receive, acts to witness, your submissions not yet accepted");
+        items.MapPut("/{id:guid}/notes", async (Guid id, UpdateEvidenceNotesRequest body, ISender sender, CancellationToken ct) =>
+                new VersionResponse(await sender.Send(new UpdateEvidenceNotesCommand(id, body.Notes, body.ExpectedVersion), ct)))
+            .WithSummary("Change an evidence item's notes")
+            .WithDescription("A custodian, or the submitter while the item waits to be accepted. Notes are never in a custody event or an audit "
+                + "row. Send the version the item was read at; an older one is a 409.");
+        items.MapPost("/custody-events", (RecordCustodyEventsRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new RecordCustodyEventsCommand(
+                    Required(body.Kind, "kind"), body.ItemIds, body.Tags, body.LocationId, body.UserId, body.Party, body.PurposeCode, body.DueOn,
+                    body.ExternalReference, body.SealIntact, body.Values, body.WitnessUserId, body.OccurredAt?.UtcDateTime, body.Reason), ct))
+            .WithSummary("Record one custody act on up to 200 items, all or nothing")
+            .WithDescription("Items by itemIds or tags. kind and what it takes: Accepted (locationId, sealIntact; values for one item to correct "
+                + "them), Rejected (reason), Resubmitted (locationId of a drop locker or userId of a custodian; values; witnessUserId where the "
+                + "class needs one), Moved (locationId), CheckedOut (userId, or party with partyCode, personName and personNumber; purposeCode, "
+                + "dueOn, externalReference for a party), HandedOver (userId, or a party with dueOn), Withdrawn, ReturnedFromParty, CheckedIn "
+                + "(locationId, sealIntact), CheckoutExtended (dueOn), Recounted and Resealed (one item, values, witnessUserId), ReportedMissing "
+                + "(reason), MissingConfirmed, Found (locationId). A field the act does not take is a 400. Accepting, rejecting, moving, "
+                + "checking out and in, extending, recounting, resealing, reporting missing and found need evidence.custody; resubmitting, "
+                + "handing over, withdrawing and returning from a party evidence.intake; confirming an item missing "
+                + "evidence.approve-disposition. Any item refused refuses the batch: 422 evidence.batch.refused with refusals, each the item's "
+                + "tag (or the id sent, for an item not found), the rule's code and message. Two acts on one item at once: 409.");
+        items.MapPost("/confirmations", (ConfirmEvidenceActRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new ConfirmEvidenceActCommand(body.ItemId, body.EventId, body.OccurredAt?.UtcDateTime, body.Reason), ct))
+            .WithSummary("Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount or reseal")
+            .WithDescription("eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId.");
+        items.MapPost("/{id:guid}/custody-events/{eventId:guid}/correction", (Guid id, Guid eventId, CorrectCustodyEventRequest body,
+                ISender sender, CancellationToken ct) =>
+                sender.Send(new CorrectCustodyEventCommand(id, eventId, body.Reason ?? "", body.From, body.To, body.OccurredAt?.UtcDateTime), ct))
+            .WithSummary("Set an earlier event of the item aside, with the reason, and where the item really came from and went to")
+            .WithDescription("from and to each name one of locationId, userId or party. Refused for a disposal, an acceptance's values, what a "
+                + "second person confirmed, a receipt or withdrawal, another person's hand-off, an event already corrected, and unless the "
+                + "chain still holds with the correction in place.");
+        items.MapPost("/{id:guid}/reclassification", (Guid id, RequestReclassificationRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new RequestReclassificationCommand(id, Required(body.CustodyReason, "custodyReason"), body.CategoryCode ?? "",
+                    body.Reason ?? "", body.RetentionClass, body.SeizureBasis, body.IsFromPawnshop, body.Values, body.OccurredAt?.UtcDateTime), ct))
+            .WithSummary("Ask to change why the item is held, its category, class, seizure basis or pawnshop flag")
+            .WithDescription("Nothing changes until a holder of evidence.approve-disposition who did not ask confirms it. Without retentionClass "
+                + "the class is the one the agency maps the new category to, raised by the item's facts. A change of class carries the item's "
+                + "values as the new class records them (values: a counted amount on becoming Currency, no weight on leaving Drugs); only the "
+                + "amount, weight and unit may differ from the item's.");
+        items.MapPost("/{id:guid}/reclassification/confirm", (Guid id, ConfirmReclassificationRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new ConfirmReclassificationCommand(id, body.RequestEventId, Required(body.Confirm, "confirm"), body.Reason,
+                    body.OccurredAt?.UtcDateTime), ct))
+            .WithSummary("Answer the item's pending reclassification: confirm it, or decline it with the reason")
+            .WithDescription("requestEventId is the item's pendingReclassificationEventId. Someone other than the person who asked answers.");
     }
 
     // A value the body must carry: left out, it would bind as its default (the first kind) and be taken as given.

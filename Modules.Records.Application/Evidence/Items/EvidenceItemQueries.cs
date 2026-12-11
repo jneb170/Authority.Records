@@ -1,0 +1,287 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+
+namespace Modules.Records.Application.Evidence.Items;
+
+/// <summary>
+/// One evidence item (roadmap 1.11), or null when the caller may not see it (until PR 3c: <c>evidence.read</c> at agency scope,
+/// and no restriction on its report). The view names the item, and its report when it shows it.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
+public sealed record GetEvidenceItemQuery(Guid ItemId) : IRequest<EvidenceItemDto?>;
+
+/// <summary>An item's chain of custody, every event in sequence (D6), or null when the caller may not see the item.</summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
+public sealed record GetEvidenceChainQuery(Guid ItemId) : IRequest<EvidenceChainDto?>;
+
+/// <summary>
+/// One page of the agency's evidence items the caller sees, filtered and sorted in the database (the spec's request table):
+/// <paramref name="Status"/>, <paramref name="LocationId"/> (that location and every one beneath it),
+/// <paramref name="CustodyReason"/>, <paramref name="RetentionClass"/>, <paramref name="HeldByMe"/> (items the caller holds),
+/// <paramref name="Overdue"/> (out past their due date on the agency's calendar), and the report (<paramref name="OwnerType"/>
+/// and <paramref name="OwnerId"/>). Sorted by tag, intake time or due date (<see cref="EvidenceListSortFields"/>), the tag
+/// breaking ties. "Eligible" and "on hold" come with holds and retention (PR 4).
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.List)]
+public sealed record GetEvidenceItemsPageQuery(
+    EvidenceStatus? Status = null,
+    Guid? LocationId = null,
+    EvidenceCustodyReason? CustodyReason = null,
+    [property: AuditKeep] string? RetentionClass = null,
+    bool HeldByMe = false,
+    bool Overdue = false,
+    [property: AuditKeep] string? OwnerType = null,
+    Guid? OwnerId = null,
+    [property: AuditKeep] string SortField = EvidenceListSortFields.Intake,
+    bool SortDescending = true,
+    int PageNumber = 1,
+    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<EvidenceItemListItemDto>>;
+
+/// <summary>The columns the evidence list sorts by.</summary>
+public static class EvidenceListSortFields
+{
+    public const string Tag = "tag";
+    public const string Intake = "intake";
+    public const string Due = "due";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Tag, Intake, Due };
+}
+
+/// <summary>
+/// The item whose tag is <paramref name="Tag"/>, typed or scanned (D3, D20): a list of none or one. A tag is a code printed on a
+/// bag, not an identifier of a person, so it is kept in the audit row as typed.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.Search)]
+public sealed record FindEvidenceByTagQuery([property: AuditKeep] string Tag) : IRequest<IReadOnlyList<EvidenceItemListItemDto>>;
+
+/// <summary>
+/// What waits on the signed-in user (D5, D7): the items they hold, hand-offs on their way to them, acts they are named to witness,
+/// and their submissions not yet accepted, each by tag, at most <see cref="ListPaging.MaxPageSize"/> of each.
+/// </summary>
+[RequiresPermission(Permissions.EvidenceRead)]
+[Audited(AuditKind.List)]
+public sealed record GetMyEvidenceQuery : IRequest<MyEvidenceDto>;
+
+public sealed class GetEvidenceItemsPageValidator : AbstractValidator<GetEvidenceItemsPageQuery>
+{
+    public GetEvidenceItemsPageValidator()
+    {
+        this.AddPagingRules(q => q.PageNumber, q => q.PageSize);
+        RuleFor(q => q.SortField).Must(EvidenceListSortFields.All.Contains).WithMessage("Unknown sort column.");
+        RuleFor(q => q.Status).IsInEnum().When(q => q.Status is not null);
+        RuleFor(q => q.CustodyReason).IsInEnum().When(q => q.CustodyReason is not null);
+        RuleFor(q => q.RetentionClass).Must(c => EvidenceRetentionClasses.Find(c) is not null).When(q => q.RetentionClass is not null)
+            .WithMessage($"The class is one of {string.Join(", ", EvidenceRetentionClasses.All)}.");
+        RuleFor(q => q.OwnerType).Must(InvolvementOwnerTypes.IsSupported).When(q => q.OwnerType is not null)
+            .WithMessage("The report is an incident, arrest or citation.");
+        RuleFor(q => q.OwnerType).NotNull().When(q => q.OwnerId is not null).WithMessage("Name the report's type with its id.");
+    }
+}
+
+public sealed class FindEvidenceByTagValidator : AbstractValidator<FindEvidenceByTagQuery>
+{
+    public FindEvidenceByTagValidator()
+    {
+        RuleFor(q => q.Tag).Must(t => EvidenceTags.NormalizePrePrinted(t) is not null)
+            .WithMessage($"A tag is {EvidenceTags.MinLength} to {EvidenceTags.MaxLength} letters, digits and dashes.");
+    }
+}
+
+/// <summary>Maps items to what the lists show, the report named only to a reader whose roles may read that kind of report.</summary>
+internal static class EvidenceItemViews
+{
+    public static IQueryable<EvidenceItem> Ordered(IQueryable<EvidenceItem> query, string sortField, bool descending) => sortField switch
+    {
+        EvidenceListSortFields.Tag => descending ? query.OrderByDescending(i => i.TagNumber) : query.OrderBy(i => i.TagNumber),
+        EvidenceListSortFields.Due => descending
+            ? query.OrderByDescending(i => i.DueOn).ThenByDescending(i => i.TagNumber)
+            : query.OrderBy(i => i.DueOn).ThenBy(i => i.TagNumber),
+        _ => descending
+            ? query.OrderByDescending(i => i.SubmittedAtUtc).ThenByDescending(i => i.TagNumber)
+            : query.OrderBy(i => i.SubmittedAtUtc).ThenBy(i => i.TagNumber),
+    };
+
+    public static EvidenceItemListItemDto ToListItem(EvidenceItem i, RecordAccess access)
+    {
+        var showsReport = access.CanReadOwner(i.OwnerType);
+        return new EvidenceItemListItemDto(i.Id, i.TagNumber, i.Status, i.CustodyReason, i.CategoryCode, i.RetentionClass,
+            i.IntakeCopy.PropertyDescriptionCode, i.LocationId, i.LocationPath, i.HolderUserId, i.HolderUserName, i.HolderPartyCode,
+            i.PendingReceiverUserId, i.PendingWitnessUserId, i.DueOn,
+            showsReport ? i.OwnerType : null, showsReport ? i.OwnerId : null, showsReport ? i.ReportItemNumber : null,
+            i.SubmittedByUserId, i.SubmittedAtUtc, i.Version);
+    }
+}
+
+public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<GetEvidenceItemQuery, EvidenceItemDto?>
+{
+    public async Task<EvidenceItemDto?> Handle(GetEvidenceItemQuery request, CancellationToken cancellationToken)
+    {
+        var item = await EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == request.ItemId, cancellationToken);
+        if (item is null)
+            return null;
+
+        var showsReport = db.Access.CanReadOwner(item.OwnerType);
+        var copy = item.IntakeCopy;
+        // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
+        var withheld = copy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead);
+        // Roadmap 1.27: a victim with a pseudonym in force on the report is not named in the description to a reader who may not see it.
+        var description = copy.Description;
+        if (showsReport && description is not null)
+        {
+            var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, item.OwnerType, item.OwnerId, cancellationToken);
+            description = (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents).Text(description);
+        }
+        else if (description is not null)
+            description = null; // a description is the report's: shown only with it
+
+        return new EvidenceItemDto(
+            item.Id, item.TagNumber, item.PropertyItemId,
+            showsReport ? item.OwnerType : null, showsReport ? item.OwnerId : null, showsReport ? item.ReportItemNumber : null,
+            item.CustodyReason, item.CategoryCode, item.RetentionClass, item.SeizureBasis, item.IsFromPawnshop,
+            new EvidenceIntakeCopyDto(copy.PropertyDescriptionCode, copy.IsIdentifiable, copy.ArticleTypeCode,
+                withheld ? null : copy.Make, withheld ? null : copy.Model,
+                withheld ? PropertySerialStates.Unknown : copy.SerialNumberState,
+                withheld ? null : copy.SerialNumberAsMarked, withheld ? null : copy.OwnerAppliedNumberAsMarked,
+                withheld ? null : copy.Color, copy.Size, description, copy.GunTypeCode, copy.GunMakeCode, copy.Caliber, copy.BarrelLength,
+                copy.SourceRecordNumber, copy.CopiedAtUtc, withheld),
+            item.Quantity, item.PackagingCode, item.SealNumber, item.CurrencyAmount, item.GrossWeight, item.WeightUnit, item.Notes,
+            item.SubmittedByUserId, item.SubmittedByName, item.SubmittedByNumber, item.SubmittedAtUtc,
+            item.IntakeWitnessUserId, item.IntakeWitnessConfirmedAtUtc,
+            item.Status, item.LocationId, item.LocationPath, item.HolderUserId, item.HolderUserName, item.HolderUserNumber,
+            item.HolderPartyCode, item.HolderPartyPersonName, item.HolderPartyPersonNumber,
+            item.PendingReceiverUserId, item.PendingHandOffEventId, item.DueOn,
+            item.PendingWitnessUserId, item.PendingWitnessEventId, item.PendingMissingEventId, item.PendingReclassificationEventId,
+            item.LastSequence, item.Version);
+    }
+}
+
+public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<GetEvidenceChainQuery, EvidenceChainDto?>
+{
+    public async Task<EvidenceChainDto?> Handle(GetEvidenceChainQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = tenant.GetAgencyId();
+        var item = await EvidenceItemRules.Visible(db, currentUser, agencyId).AsNoTracking()
+            .Where(i => i.Id == request.ItemId)
+            .Select(i => new { i.Id, i.TagNumber })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (item is null)
+            return null;
+
+        var events = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
+        // An event is corrected at most once (the replay refuses a second correction of it).
+        var correctedBy = events.Where(e => e.CorrectsEventId is not null).ToDictionary(e => e.CorrectsEventId!.Value, e => e.Id);
+        return new EvidenceChainDto(item.Id, item.TagNumber, events.Select(e => new EvidenceCustodyEventDto(
+            e.Id, e.Sequence, e.Kind, e.OccurredAtUtc, e.RecordedAtUtc, e.IsLateEntry,
+            e.RecordedByUserId, e.RecordedByName, e.RecordedByNumber,
+            EvidenceEndpointDto.Of(e.From), EvidenceEndpointDto.Of(e.To),
+            e.PurposeCode, e.DueOn, e.ExternalReference, e.SealIntact,
+            EvidenceValuesDto.Of(e.OldPackage), EvidenceValuesDto.Of(e.NewPackage),
+            EvidenceClassificationDto.Of(e.OldClassification), EvidenceClassificationDto.Of(e.NewClassification),
+            e.WitnessUserId, e.WitnessName, e.WitnessNumber, e.RefersToEventId, e.CorrectsEventId,
+            correctedBy.TryGetValue(e.Id, out var by) ? by : null, e.Reason)).ToList());
+    }
+}
+
+public sealed class GetEvidenceItemsPageHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyTimeZoneProvider timeZones) : IRequestHandler<GetEvidenceItemsPageQuery, PagedResult<EvidenceItemListItemDto>>
+{
+    public async Task<PagedResult<EvidenceItemListItemDto>> Handle(GetEvidenceItemsPageQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = tenant.GetAgencyId();
+        var query = EvidenceItemRules.Visible(db, currentUser, agencyId).AsNoTracking();
+        if (request.Status is { } status)
+            query = query.Where(i => i.Status == status);
+        if (request.LocationId is { } locationId)
+        {
+            var path = await db.EvidenceStorageLocations.AsNoTracking()
+                .Where(l => l.AgencyId == agencyId && l.Id == locationId)
+                .Select(l => l.Path)
+                .FirstOrDefaultAsync(cancellationToken);
+            var subtree = db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && path != null && l.Path.StartsWith(path)).Select(l => l.Id);
+            query = query.Where(i => i.LocationId != null && subtree.Contains(i.LocationId.Value));
+        }
+        if (request.CustodyReason is { } reason)
+            query = query.Where(i => i.CustodyReason == reason);
+        if (EvidenceRetentionClasses.Find(request.RetentionClass) is { } retentionClass)
+            query = query.Where(i => i.RetentionClass == retentionClass);
+        if (request.HeldByMe)
+        {
+            var me = tenant.GetUserId();
+            query = query.Where(i => i.HolderUserId == me);
+        }
+        if (request.Overdue)
+        {
+            var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow);
+            query = query.Where(i => (i.Status == EvidenceStatus.CheckedOut || i.Status == EvidenceStatus.InTransit) && i.DueOn != null && i.DueOn < today);
+        }
+        if (request.OwnerType is { } ownerType)
+        {
+            // A report of a kind the caller may not read lists nothing: the list would tell them it holds evidence.
+            if (!db.Access.CanReadOwner(ownerType))
+                query = query.Where(_ => false);
+            query = query.Where(i => i.OwnerType == ownerType);
+            if (request.OwnerId is { } ownerId)
+                query = query.Where(i => i.OwnerId == ownerId);
+        }
+
+        var (rows, totalCount, page) = await EvidenceItemViews.Ordered(query, request.SortField, request.SortDescending)
+            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
+        var access = db.Access;
+        return new PagedResult<EvidenceItemListItemDto>(rows.Select(i => EvidenceItemViews.ToListItem(i, access)).ToList(), totalCount, page,
+            request.PageSize);
+    }
+}
+
+public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<FindEvidenceByTagQuery, IReadOnlyList<EvidenceItemListItemDto>>
+{
+    public async Task<IReadOnlyList<EvidenceItemListItemDto>> Handle(FindEvidenceByTagQuery request, CancellationToken cancellationToken)
+    {
+        var tag = EvidenceTags.NormalizePrePrinted(request.Tag);
+        if (tag is null)
+            return [];
+        var item = await EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking()
+            .FirstOrDefaultAsync(i => i.TagNumber == tag, cancellationToken);
+        return item is null ? [] : [EvidenceItemViews.ToListItem(item, db.Access)];
+    }
+}
+
+public sealed class GetMyEvidenceHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<GetMyEvidenceQuery, MyEvidenceDto>
+{
+    public async Task<MyEvidenceDto> Handle(GetMyEvidenceQuery request, CancellationToken cancellationToken)
+    {
+        var me = tenant.GetUserId();
+        var visible = EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking();
+        var access = db.Access;
+        async Task<IReadOnlyList<EvidenceItemListItemDto>> Read(IQueryable<EvidenceItem> query) =>
+            (await query.OrderBy(i => i.TagNumber).Take(ListPaging.MaxPageSize).ToListAsync(cancellationToken))
+            .Select(i => EvidenceItemViews.ToListItem(i, access)).ToList();
+
+        return new MyEvidenceDto(
+            await Read(visible.Where(i => i.HolderUserId == me)),
+            await Read(visible.Where(i => i.PendingReceiverUserId == me)),
+            await Read(visible.Where(i => i.PendingWitnessUserId == me)),
+            await Read(visible.Where(i => i.SubmittedByUserId == me && i.Status == EvidenceStatus.Submitted && i.HolderUserId != me)));
+    }
+}

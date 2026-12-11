@@ -621,8 +621,7 @@ public static class SettingsCatalog
             Title = "Evidence tag numbers",
             Description = "Where an evidence item's tag number comes from. Generated numbers each item from the tag format below; " +
                           "PrePrinted takes the number printed on the agency's pre-numbered tamper-evident bag, typed or scanned (4 to 30 " +
-                          "letters, digits and dashes). Either way a tag is never reused or changed. Not acted on yet: evidence intake " +
-                          "comes with a later part of roadmap 1.11.",
+                          "letters, digits and dashes). Either way a tag is never reused or changed.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((EvidenceTagSources.Generated, "Generated from the tag format"),
                                     (EvidenceTagSources.PrePrinted, "The number on a pre-numbered bag")),
@@ -637,8 +636,7 @@ public static class SettingsCatalog
             Title = "Evidence tag format",
             Description = "How a generated tag number is written: yyyy or yy is the year, mm the month, dd the day, and one run of x the " +
                           "sequence, zero-padded to its length; the sequence restarts every year. Otherwise only capital letters, digits " +
-                          "and dashes, 4 to 30 characters, so a tag prints on a label and travels in a link. Existing tags never change. " +
-                          "Not acted on yet: evidence intake comes with a later part of roadmap 1.11.",
+                          "and dashes, 4 to 30 characters, so a tag prints on a label and travels in a link. Existing tags never change.",
             Kind = SettingKind.NumberFormat,
             DefaultFor = _ => ConfigurationKeys.DefaultEvidenceTagFormat,
             ToCanonical = Trim,
@@ -653,8 +651,7 @@ public static class SettingsCatalog
             Title = "Witnessed intake",
             Description = "The retention classes whose submission into evidence names a second person present, who confirms it in " +
                           "their own session before a custodian accepts the item. Two-person counts of currency and drugs are common " +
-                          "policy. Needs evidence.manage as well. Not acted on yet: evidence intake comes with a later part of " +
-                          "roadmap 1.11.",
+                          "policy. Needs evidence.manage as well.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceIntakeWitness.DefaultValue,
@@ -671,7 +668,7 @@ public static class SettingsCatalog
             Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
                           "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. Needs evidence.manage " +
-                          "as well. Not acted on yet: evidence intake comes with a later part of roadmap 1.11.",
+                          "as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,

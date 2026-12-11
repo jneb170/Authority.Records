@@ -96,12 +96,15 @@ public static class AuditSubjects
     /// <summary>A month's NIBRS submission (roadmap 1.15), by its id: the record type its change rows carry.</summary>
     public const string NibrsSubmission = "NibrsSubmission";
 
+    /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
+    public const string EvidenceItem = "EvidenceItem";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission,
+        NibrsSubmission, EvidenceItem,
     };
 
     /// <summary>

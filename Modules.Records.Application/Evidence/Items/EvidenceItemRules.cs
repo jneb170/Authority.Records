@@ -1,0 +1,195 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Application.Evidence.Items;
+
+/// <summary>
+/// Rules the evidence item requests share (roadmap 1.11 PR 3b): which items the caller sees, finding them by id or tag, the
+/// people and places an act names, the agency's picklist codes, and saving.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Visibility fails closed until PR 3c</b> (the packet's ruling): <c>evidence.read</c>'s scope and the restricted-report
+/// rule (D24) come with PR 3c, so until then an item is seen only by a caller who holds <c>evidence.read</c> at agency scope, and
+/// only when the report it was taken in from carries no restriction (juvenile, sealed, sensitive, internal). Every read and
+/// every command that names an item goes through <see cref="Visible"/>, so an item the caller may not see is refused in the
+/// words of one that does not exist (<see cref="NotFoundMessage"/>), in a batch too.
+/// </para>
+/// </remarks>
+internal static class EvidenceItemRules
+{
+    /// <summary>The answer for an item that does not exist, is another agency's, or the caller may not see: a 404.</summary>
+    internal const string NotFoundMessage = "Evidence item record not found.";
+
+    /// <summary>The code a batch gives an item it did not find (or the caller may not see).</summary>
+    internal const string NotFoundCode = "evidence.not-found";
+
+    public static Guid RequireAgency(ITenantProvider tenant)
+    {
+        var agencyId = tenant.GetAgencyId();
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException("Choose an agency before working with its evidence.");
+        return agencyId;
+    }
+
+    /// <summary>Whether the caller sees evidence items at all until PR 3c: <c>evidence.read</c> held at agency scope.</summary>
+    public static bool SeesItems(ICurrentUserContext currentUser) => currentUser.ScopeOf(Permissions.EvidenceRead) == PermissionScope.Agency;
+
+    /// <summary>
+    /// The agency's items the caller sees (fail closed until PR 3c): none without <c>evidence.read</c> at agency scope, and none
+    /// taken in from a report that carries a restriction. Tracked: callers that only read add <c>AsNoTracking</c>.
+    /// </summary>
+    public static IQueryable<EvidenceItem> Visible(IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId)
+    {
+        if (agencyId == Guid.Empty || !SeesItems(currentUser))
+            return db.EvidenceItems.Where(_ => false);
+        var restricted = db.RestrictedRecords;
+        return db.EvidenceItems.Where(i => i.AgencyId == agencyId
+            && !restricted.Any(r => r.RecordId == i.OwnerId && r.Restrictions != 0));
+    }
+
+    /// <summary>The caller's visible item, tracked, or "Evidence item record not found."</summary>
+    public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId, Guid itemId,
+        CancellationToken cancellationToken)
+        => await Visible(db, currentUser, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
+           ?? throw new InvalidOperationException(NotFoundMessage);
+
+    /// <summary>The item's whole chain, in sequence (for a correction's replay, or the chain read).</summary>
+    public static Task<List<EvidenceCustodyEvent>> ChainAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
+        => db.EvidenceCustodyEvents.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId && e.EvidenceItemId == itemId)
+            .OrderBy(e => e.Sequence)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>One event of the item's chain, or a refusal naming none.</summary>
+    public static async Task<EvidenceCustodyEvent> EventAsync(IApplicationDbContext db, EvidenceItem item, Guid eventId, CancellationToken cancellationToken)
+        => await db.EvidenceCustodyEvents.AsNoTracking()
+               .FirstOrDefaultAsync(e => e.AgencyId == item.AgencyId && e.EvidenceItemId == item.Id && e.Id == eventId, cancellationToken)
+           ?? throw new DomainException("evidence.event.unknown", "That event is not in this item's chain.");
+
+    /// <summary>
+    /// The person recording an act: the signed-in user with the name their account has now (kept in the event, owner, 9 December
+    /// 2026). Accounts carry no badge or staff number yet, so none is recorded.
+    /// </summary>
+    public static async Task<EvidencePerson> ActorAsync(ITenantProvider tenant, IUserLookupService users, CancellationToken cancellationToken)
+    {
+        var userId = tenant.GetUserId();
+        if (userId == Guid.Empty)
+            throw new UnauthorizedAccessException("Sign in to record a custody act.");
+        var name = (await users.GetDisplayNameAsync(userId, cancellationToken))?.Trim();
+        return new EvidencePerson(userId, Shorten(string.IsNullOrEmpty(name) ? userId.ToString() : name), null);
+    }
+
+    /// <summary>A name kept in an event: at most the column's length.</summary>
+    internal static string Shorten(string name) =>
+        name.Length <= EvidenceCustodyEvent.NameMaxLength ? name : name[..EvidenceCustodyEvent.NameMaxLength];
+
+    /// <summary>
+    /// The agency's storage location, with its path and its facts as they are now, tracked so the act can write its concurrency
+    /// token; or a refusal when the agency has no such location.
+    /// </summary>
+    public static async Task<(EvidenceStorageLocation Location, EvidencePlace Place)> PlaceAsync(
+        IApplicationDbContext db, Guid agencyId, Guid locationId, CancellationToken cancellationToken)
+    {
+        var location = await db.EvidenceStorageLocations.FirstOrDefaultAsync(l => l.Id == locationId && l.AgencyId == agencyId, cancellationToken)
+            ?? throw new DomainException("evidence.location.unknown", "Choose the location from the agency's storage locations.");
+        var above = location.AncestorsAndSelf().Where(id => id != location.Id).ToList();
+        var ancestors = above.Count == 0
+            ? []
+            : await db.EvidenceStorageLocations.AsNoTracking()
+                .Where(l => l.AgencyId == agencyId && above.Contains(l.Id))
+                .ToListAsync(cancellationToken);
+        return (location, EvidencePlace.Of(location, ancestors));
+    }
+
+    /// <summary>
+    /// <paramref name="code"/> as an active value of the agency's picklist <paramref name="picklistType"/>, or a refusal: a client
+    /// is not behind a picker, so the server checks what the screen's list limits.
+    /// </summary>
+    public static async Task<string> PicklistCodeAsync(IApplicationDbContext db, Guid agencyId, string picklistType, string? code,
+        string errorCode, string message, CancellationToken cancellationToken)
+    {
+        var trimmed = code?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            throw new DomainException(errorCode, message);
+        var found = await db.PicklistItems.AsNoTracking()
+            .AnyAsync(p => p.AgencyId == agencyId && p.PicklistType == picklistType && p.Value == trimmed && p.IsActive, cancellationToken);
+        return found ? trimmed : throw new DomainException(errorCode, message);
+    }
+
+    /// <summary>
+    /// An outside party as a value of the agency's <c>EvidenceExternalParty</c> picklist and its person as typed, or a refusal. An
+    /// act taking an item to a party needs an active value; a correction naming where it really went may name one switched off since.
+    /// </summary>
+    public static async Task<EvidenceOutsideParty> PartyAsync(IApplicationDbContext db, Guid agencyId, EvidenceOutsidePartyInput input, bool active,
+        CancellationToken cancellationToken)
+    {
+        var code = input.PartyCode?.Trim();
+        var known = !string.IsNullOrEmpty(code) && await db.PicklistItems.AsNoTracking().AnyAsync(p => p.AgencyId == agencyId
+            && p.PicklistType == PicklistTypes.EvidenceExternalParty && p.Value == code && (p.IsActive || !active), cancellationToken);
+        return known
+            ? EvidenceOutsideParty.Checked(new EvidenceOutsideParty(code!, input.PersonName, input.PersonNumber))
+            : throw new DomainException("evidence.party", "Choose the outside party from the agency's list.");
+    }
+
+    /// <summary>
+    /// The agency's date of an instant, in its own time zone: a due date is compared with the day the item went out there.
+    /// </summary>
+    public static DateOnly AgencyDate(IAgencyTimeZoneProvider timeZones, Guid agencyId, DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeZones.GetTimeZone(agencyId)));
+
+    /// <summary>A due date is not before the day the act happened, on the agency's calendar.</summary>
+    public static DateOnly CheckedDue(IAgencyTimeZoneProvider timeZones, Guid agencyId, DateOnly? dueOn, DateTime occurredUtc)
+    {
+        if (dueOn is not { } due)
+            throw new DomainException("evidence.due", "Give the date it is due back.");
+        return due < AgencyDate(timeZones, agencyId, occurredUtc)
+            ? throw new DomainException("evidence.due", "The due date cannot be before the day it went out.")
+            : due;
+    }
+
+    /// <summary>An entered occurred time as a UTC instant, to the millisecond the event keeps; null for now.</summary>
+    public static DateTime? OccurredUtc(DateTime? occurred) => occurred is { } value
+        ? value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        }
+        : null;
+
+    /// <summary>
+    /// The locations items were put into by the acts just recorded (an item now in a location it was not in before), whose
+    /// concurrency tokens the save writes: a move or deactivation of a location read before it then conflicts instead of leaving an
+    /// item in a moved or inactive place (1.11 PR 3a-1).
+    /// </summary>
+    public static async Task TouchLocationsAsync(IApplicationDbContext db, Guid agencyId, IEnumerable<(EvidenceItem Item, Guid? LocationBefore)> acted,
+        CancellationToken cancellationToken)
+    {
+        var into = acted.Where(a => a.Item.LocationId is { } now && now != a.LocationBefore)
+            .Select(a => a.Item.LocationId!.Value)
+            .Distinct()
+            .ToList();
+        if (into.Count == 0)
+            return;
+        var locations = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && into.Contains(l.Id)).ToListAsync(cancellationToken);
+        foreach (var location in locations)
+        {
+            // A correction's replay can put an item back where an earlier act left it: never into a location no longer in use.
+            if (!location.IsActive)
+                throw new DomainException("evidence.location.inactive", "That would leave the item in a location no longer in use.");
+            db.TouchConcurrencyToken(location);
+        }
+    }
+
+    /// <summary>The version the caller started from is the item's, or the 409 a stale save gets.</summary>
+    public static void EnsureVersion(EvidenceItem item, long? expectedVersion)
+    {
+        if (expectedVersion is { } expected && expected != item.Version)
+            throw new RecordVersionConflictException("evidence item");
+    }
+}
