@@ -29,14 +29,14 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     };
 
     /// <summary>
-    /// The file that may call, once and on <c>base</c> only, the overload that takes <c>acceptAllChangesOnSuccess</c>, and why.
-    /// Anywhere else, and any other call in it, is an offender.
+    /// The file that may call, once, on <c>base</c> and in the member named, the overload that takes
+    /// <c>acceptAllChangesOnSuccess</c>, and why. Anywhere else, and any other call in it, is an offender.
     /// </summary>
-    private static readonly Dictionary<string, string> BaseSaveAcceptingAll = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, (string Reason, string Member)> BaseSaveAcceptingAll = new(StringComparer.Ordinal)
     {
         ["Shared.Infrastructure/Persistence/AppDbContext.cs"] =
-            "The context's own write (WriteAsync), which ends its save pipeline: DbContext.SaveChangesAsync(CancellationToken) "
-            + "reaches that overload through the context's override, which refuses it.",
+            ("The context's own write, which ends its save pipeline: DbContext.SaveChangesAsync(CancellationToken) reaches that "
+                + "overload through the context's override, which refuses it.", "WriteAsync"),
     };
 
     /// <summary>Where SQL naming the tables belongs: the migrations, and the trigger helper they call.</summary>
@@ -168,6 +168,14 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             // A second write past the pipeline.
             File.WriteAllText(context, Write + "internal int Quick() => base.SaveChanges(false);");
             Assert.Single(Offenders(root, ProtectedNames()));
+
+            // The one write, moved out of the member allowed it.
+            File.WriteAllText(context, "private Task<int> Other(CancellationToken ct) => base.SaveChangesAsync(true, ct);");
+            Assert.Single(Offenders(root, ProtectedNames()));
+
+            // Two in the member allowed one.
+            File.WriteAllText(context, "private Task<int> WriteAsync(CancellationToken ct) =>\n    base.SaveChangesAsync(true, ct).ContinueWith(_ => base.SaveChanges(true))");
+            Assert.Single(Offenders(root, ProtectedNames()));
         }
         finally
         {
@@ -180,12 +188,13 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     {
         // A stale entry would let a new file of the same name through unnoticed.
         var root = FindSolutionRoot();
-        foreach (var path in BaseSaveAcceptingAll.Keys)
+        foreach (var (path, (_, member)) in BaseSaveAcceptingAll)
         {
             var full = Path.Combine(root, path);
             Assert.True(File.Exists(full), $"{path} is on the allow-list but does not exist.");
-            Assert.True(BaseSave().Count(WithoutComments(File.ReadAllText(full))) == 1,
-                $"{path} is allowed one save on the base class's overload that takes acceptAllChangesOnSuccess but does not make exactly one.");
+            var source = WithoutComments(File.ReadAllText(full));
+            Assert.True(BaseSave().Count(source) == 1 && Statements(source).Sum(s => AllowedBaseSaves(path, s)) == 1,
+                $"{path} is allowed one save on the base class's overload that takes acceptAllChangesOnSuccess, in {member}, but does not make exactly that one.");
         }
         var names = ProtectedNames();
         foreach (var (path, (_, sets)) in BulkBesideCustody)
@@ -299,7 +308,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
                 // AppDbContext runs the guard (and writes the change rows and the custody digests) in SaveChanges() and
                 // SaveChangesAsync(CancellationToken) only: EF's overloads that take acceptAllChangesOnSuccess go past them. The
                 // context refuses them at run time too; the scan finds a call before any test has to reach it.
-                var allowedBase = BaseSaveAcceptingAll.ContainsKey(path) ? BaseSave().Matches(statement).Count : 0;
+                var allowedBase = AllowedBaseSaves(path, statement);
                 baseSaves += allowedBase;
                 if (SaveAcceptingAll().Matches(statement).Count > allowedBase)
                     offenders.Add((path, "a save through the overload that skips the context's guard: " + Shorten(statement)));
@@ -311,6 +320,16 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
         }
         return offenders;
     }
+
+    /// <summary>
+    /// The calls on <c>base</c> to the overload that takes <c>acceptAllChangesOnSuccess</c> that <paramref name="statement"/> may
+    /// make: those of the member its file is allowed them in (<see cref="BaseSaveAcceptingAll"/>), declared in the statement.
+    /// </summary>
+    private static int AllowedBaseSaves(string path, string statement) =>
+        BaseSaveAcceptingAll.TryGetValue(path, out var allowed)
+        && Regex.IsMatch(statement, $@"\b{Regex.Escape(allowed.Member)}\s*\(\s*CancellationToken\s+\w+\s*\)")
+            ? BaseSave().Matches(statement).Count
+            : 0;
 
     /// <summary>
     /// A SQL verb or clause followed by one of the tables, quoted as C# writes a PostgreSQL identifier (PostgreSQL folds an unquoted

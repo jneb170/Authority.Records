@@ -652,7 +652,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             tenantId = CurrentTenantId;
 
             // The audit row names the user executing this save, never the aggregate's
-            // CreatedBy/ModifiedBy: AuditInterceptor stamps those inside base.SaveChangesAsync,
+            // CreatedBy/ModifiedBy: AuditInterceptor stamps those inside EF Core's save (WriteAsync),
             // i.e. after these rows are built, so they still hold the previous modifier (#119).
             var actorUserId = TryGetCurrentUserId();
             var actorDisplayNames = await ResolveActorDisplayNamesAsync(
