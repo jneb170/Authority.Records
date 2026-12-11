@@ -67,7 +67,7 @@ public static class ModuleCatalog
         // switching it off refuses every evidence request and keeps the data.
         new(Evidence, "Property and evidence", ["evidence"], Switchable: true, [],
             "Evidence custody: storage locations, intake, the chain of custody, holds, disposition and audits."),
-        new(Records, "On every record", ["records", "nibrs"], Switchable: false, [], "Narratives, people on reports, mugshots, related records, NIBRS report status, the dashboard and map."),
+        new(Records, "On every record", ["records", "nibrs"], Switchable: false, [], "Narratives, people on reports, mugshots, related records, NIBRS report status and the home page."),
         new(Restricted, "Restricted records", ["restricted", "record"], Switchable: false, [],
             "Who sees juvenile, sensitive and internal records without taking part in them, and who marks a record Sensitive or Internal."),
         new(Reference, "Reference data", ["charge", "picklist", "config"], Switchable: false, [], "Charges, picklists and the agency's settings."),

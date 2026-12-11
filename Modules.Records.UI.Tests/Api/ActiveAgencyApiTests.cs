@@ -588,7 +588,8 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         // A page no permission guards (a name's or a location's) is not shown either: the layout shows the banner in its
         // place, so the page sends nothing the server would refuse. The site's root, which asked only for a signed-in user
-        // as the classic home did, still sends the session to the React app, which answers for a session in no agency.
+        // as the classic home did, still sends the session to the React app, whose page for a role with no screen there
+        // gives it the banner's message instead (NoScreensScreen, tested in web/src/layout/NoScreensScreen.test.tsx).
         foreach (var page in new[] { "/names/1", "/locations/1" })
         {
             var html = await HtmlAsync(client, page);

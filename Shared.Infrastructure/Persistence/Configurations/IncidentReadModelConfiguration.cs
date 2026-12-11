@@ -30,7 +30,7 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
         builder.HasIndex(x => x.JurisdictionId);
         builder.HasIndex(x => x.Status);
 
-        // Roadmap 1.1: the list's review filter and the dashboard counts read this.
+        // Roadmap 1.1: the list's review filter reads this.
         builder.Property(x => x.ReviewStatus)
                .HasMaxLength(Modules.Records.Domain.Common.ReviewStatuses.MaxLength)
                .IsRequired()

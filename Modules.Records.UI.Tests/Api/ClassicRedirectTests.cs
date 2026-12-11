@@ -186,17 +186,21 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
-    [InlineData(RoleNames.Super, "/super/jurisdictions")]
-    [InlineData(RoleNames.Auditor, "/app/")]
-    [InlineData(RoleNames.Officer, "/app/")]
-    [InlineData(RoleNames.Dispatcher, "/app/")]
-    [InlineData(RoleNames.Admin, "/app/")]
-    public async Task The_root_sends_a_Super_user_to_the_jurisdictions_page_and_every_other_role_to_the_React_home(string role, string landing)
+    [InlineData(RoleNames.Super, false, "/super/jurisdictions")]
+    [InlineData(RoleNames.Auditor, true, "/app/")]
+    [InlineData(RoleNames.Officer, true, "/app/")]
+    [InlineData(RoleNames.Dispatcher, true, "/app/")]
+    [InlineData(RoleNames.Admin, true, "/app/")]
+    // A jurisdiction administrator: an Admin with no home agency, whose jurisdiction-level permissions come from the other
+    // branch of RolePermissions.IsGrantedInJurisdiction. Never the Super pages.
+    [InlineData(RoleNames.Admin, false, "/app/")]
+    public async Task The_root_sends_a_Super_user_to_the_jurisdictions_page_and_every_other_role_to_the_React_home(
+        string role, bool homeAgency, string landing)
     {
         // Finding 9: the classic layout sent a Super user from the home (and any page outside /super) to the jurisdictions
         // page; a Super user has no agency, and the React app has no screen for them. Every other role, whatever it reads,
         // lands on the React home, which shows the first screen it can read.
-        var account = await host.CreateUserAsync(role, role == RoleNames.Super ? Guid.Empty : await NewAgencyAsync());
+        var account = await host.CreateUserAsync(role, homeAgency ? await NewAgencyAsync() : Guid.Empty);
         using var client = await host.SignedInAsync(account);
 
         foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })

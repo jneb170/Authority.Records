@@ -202,7 +202,8 @@ public sealed partial class NavMenuAuthorizationTests
     {
         // Classic retirement A1b: the classic home went with its page, so its link is a plain link to the React home, which
         // shows the home page to records.read (and sends any other role to the first screen it can read). The link stays
-        // where the classic home's was, inside the records.read view, and no menu link points at the site's root.
+        // where the classic home's was, inside the records.read view, and no NavLink points at the site's root (the brand
+        // is a plain link to it on purpose: the root decides, a Super user's to the Super pages).
         var razor = File.ReadAllText(FindNavMenuPath());
 
         Assert.Matches(HomeLinkRegex(), razor);

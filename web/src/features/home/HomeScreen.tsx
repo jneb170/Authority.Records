@@ -240,7 +240,7 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
  * (incident.approve), supplements awaiting this reviewer (incident.approve, 1.1 PR 6: each opens its case, where it is
- * decided, or its report for a reviewer who cannot read cases), reports returned to this author (incident.write), arrest reports awaiting this reviewer
+ * decided, or for a reviewer who cannot read cases the classic incident page, which decides it too), reports returned to this author (incident.write), arrest reports awaiting this reviewer
  * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
  * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
  */
@@ -386,9 +386,10 @@ function ReviewQueues({
             columns={supplementColumns}
             rows={supplementItems}
             rowKey={(i) => i.reviewId}
-            rowHref={(i) =>
-              caseReader ? `/app/cases/by-incident/${i.recordNumber}` : `/app/incidents/${i.incidentId}`
-            }
+            // Decided on the case screen; a reviewer who cannot read cases decides it on the classic incident page, the
+            // only other screen that offers it (the React incident screen shows no supplement's review yet), as the
+            // classic home linked it. A path outside /app is a full page load (routerBridge.ts).
+            rowHref={(i) => (caseReader ? `/app/cases/by-incident/${i.recordNumber}` : `/incidents/${i.recordNumber}`)}
           />
         </div>
       )}

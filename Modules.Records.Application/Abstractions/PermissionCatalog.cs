@@ -66,7 +66,7 @@ public static class PermissionCatalog
         new(Permissions.WarrantConfidential, "Warrants", "See and seal sealed warrants"),
         new(Permissions.WarrantDelete, "Warrants", "Delete and restore a warrant entered in error"),
 
-        new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
+        new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records and the home page"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
         new(Permissions.RecordsDelete, "On every record", "Delete and restore narratives"),
         new(Permissions.RecordsRoute, "On every record", "Move an incident, arrest or citation to another unit, which changes who sees and supervises it"),

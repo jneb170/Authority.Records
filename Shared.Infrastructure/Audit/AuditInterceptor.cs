@@ -91,7 +91,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// <summary>
     /// True when the save only takes, renews, releases or takes over the record's lock. Opening a
     /// record for editing is not an edit: ModifiedBy and ModifiedAt keep naming the last change to
-    /// what the record says, so "Modified by" on the record page and the dashboard feed, and the
+    /// what the record says, so "Modified by" on the record page, and the
     /// read-model rebuild that copies them, don't name whoever last pressed Modify. The audit log
     /// still records every lock event.
     /// </summary>
