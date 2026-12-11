@@ -42,11 +42,12 @@ const byNumber = createRoute({
 });
 
 // A new arrest; ?incident=<id> starts it from that incident (the primary), and goes back there. A static segment,
-// ranked before $arrestId.
+// ranked before $arrestId. It needs arrest.write, as the classic create page did (classic retirement A1, finding 12): a
+// role that may create but not read reaches it, and one that may only read does not.
 const newSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
 const create = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.arrestWrite, 'arrests'),
   path: '/arrests/new',
   validateSearch: newSearch,
   component: function ArrestCreateRoute() {

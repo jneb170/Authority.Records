@@ -8,6 +8,8 @@
 **Depends on:** classic A0 on `master`. **Classic B0a and B0b on `master`** (a user of several agencies; the owner's ruling of 9 December, about 18:29 UTC, `Documents/rulings/process.md`)
 **Collides with:** `scripts/demo-browser/a11y.js` (1.23 PR 2 edits around `DEFAULT_PAGES`; every React PR adds `/app/` rows below the ones this deletes); `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b: one at a time); `web/src/layout/AppShell.tsx` again (1.3R PR 5a, 1.5 PR 7a); `web/src/features/incidents/` and `web/src/features/arrests/` (1.23 PR 7, 1.10N's panels; web-citations PR 8 changes the same lines of `LinkedRecordsSections.tsx`); `Modules.Records.UI/Shared/NavMenu.razor` (1.14 PR 5, 1.17 PR 8, 1.3R PR 6: each must drop its NavMenu edit, as the plan's "Packets to rewrite" says); `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`
 
+**A1a is built (#PRNUM); what follows is for A1b.** On `master`: `Modules.Records.UI/Endpoints/ClassicRedirects.cs` (the table and `LocationOf`; add the `/` row there), `Helpers/ClassicNavigation.cs` (`LeaveAfterRender`: a navigation in code to `/app/` from a page with a `NavigationLock`), `ClassicRedirectTests` and `ClassicRedirectRolesBaseline.tsv` (add `/`'s row, moved from `PageRolesBaseline.tsv`), `web/e2e/classic-redirects.spec.ts` (add the `/`, Super and Auditor cases). `Index.razor`'s anchors already point at `/app/`. Left for A1b: the `/` row (a Super user to `/super/jurisdictions`), the three React links to `/`, `Index`, `HomeService` and the home requests.
+
 Read the area maps first: [audit and access](../area-maps/audit-access.md) ("Outside MediatR" and the Review pack's "Refusals are recorded") and [web layout](../area-maps/web-layout.md) ("Entry points").
 
 ## Scope
@@ -63,7 +65,7 @@ Read the area maps first: [audit and access](../area-maps/audit-access.md) ("Out
 None.
 
 ## Split
-- **A1a: `ClassicRedirects`, its tests and baseline, and the six list and create pages.** Opus 5.5 `xhigh`. M.
+- ~~**A1a: `ClassicRedirects`, its tests and baseline, and the six list and create pages.** Opus 5.5 `xhigh`. M.~~ Built (#PRNUM): the table with the eight rows below `/`, the six pages and what only they used, every link and navigation to them in the pages that stay (the classic home's too, which A1b deletes), the two create guards, the React citation link and the arrest form's sentence. A1b adds the `/` row to the same table.
 - **A1b: `Index`**: the `/` row, the three React links, the Super and Auditor landing, `HomeService` and the three home requests. Opus 5.5 `xhigh`. S to M. It changes where every sign-in lands, so it is worth its own review.
 
 ## Open for the owner

@@ -1,0 +1,8 @@
+/arrests	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/arrests/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/citations	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/citations/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents/create	Admin,InternalAffairs,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents/{IncidentRecordNumber:long}/arrests/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents/{IncidentRecordNumber:long}/citations/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor

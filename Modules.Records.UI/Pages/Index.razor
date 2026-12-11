@@ -53,7 +53,7 @@
                 <span class="dashboard-metric-detail">@CountsWindowLabel</span>
                 @if (_counts?.CitationsNeedingCorrection > 0)
                 {
-                    <a class="dashboard-metric-detail" href="/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
+                    <a class="dashboard-metric-detail" href="/app/citations?issued=correction" data-testid="citations-needing-correction">@_counts!.CitationsNeedingCorrection issued need correction</a>
                 }
             </div>
         </AuthorizeView>
@@ -81,9 +81,9 @@
                 </div>
             </div>
             <div class="dashboard-grid-card-footer">
-                <a href="/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <a href="/app/incidents" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
                 <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createIncidentsAuth">
-                    <a href="/incidents/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                    <a href="/app/incidents/new" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
                 </AuthorizeView>
             </div>
         </div>
@@ -100,9 +100,9 @@
                 </div>
             </div>
             <div class="dashboard-grid-card-footer">
-                <a href="/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <a href="/app/arrests" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
                 <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createArrestsAuth">
-                    <a href="/arrests/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                    <a href="/app/arrests/new" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
                 </AuthorizeView>
             </div>
         </div>
@@ -119,9 +119,9 @@
                 </div>
             </div>
             <div class="dashboard-grid-card-footer">
-                <a href="/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
+                <a href="/app/citations" class="btn btn-sm btn-outline-secondary flex-fill">View All</a>
                 <AuthorizeView Policy="@Permissions.CitationWrite" Context="createCitationsAuth">
-                    <a href="/citations/create" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
+                    <a href="/app/citations/new" class="btn btn-sm btn-primary flex-fill"><i class="bi bi-plus-lg me-1"></i>New</a>
                 </AuthorizeView>
             </div>
         </div>

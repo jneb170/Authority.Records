@@ -4,7 +4,7 @@
 // one but not read them sees the section with its Add link alone, as the Record card offered it before. Neither needs the report's lock: a link is saved with the arrest or citation.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AgencySettings } from '../../api/agency';
 import { unlessDeleted } from '../../api/deletedRecords';
@@ -217,13 +217,12 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // The classic create links the new citation to this report, as the classic incident page's "Add Citation"
-        // does. The React create (/app/citations/new?incident=) exists; this link moves to it with the citation
-        // links (web-citations spec, PR 8).
-        <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/citations/create`}>
-          <ExternalLink aria-hidden="true" />
-          Add citation (classic view)
-        </a>
+        // A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is
+        // (classic retirement A1: the classic create form is gone).
+        <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incident.id }}>
+          <Plus aria-hidden="true" />
+          Add citation
+        </Link>
       )
     ) : null;
   return (

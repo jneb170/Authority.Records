@@ -77,7 +77,7 @@ describe('IncidentListScreen filters', () => {
     expect(screen.getByRole('searchbox', { name: /Incident # contains/ })).toHaveValue('25-99');
   });
 
-  it('shows the first address\'s filters again after a search and Back to it', async () => {
+  it("shows the first address's filters again after a search and Back to it", async () => {
     const view = show(base);
     await userEvent.type(screen.getByRole('searchbox', { name: /Incident # contains/ }), '26-00{Enter}');
     view.show({ ...base, q: '26-00' });
@@ -87,16 +87,23 @@ describe('IncidentListScreen filters', () => {
 });
 
 describe('IncidentListScreen columns', () => {
-  it('withholds the Arrests column from a user who cannot read arrests, never showing zero', async () => {
+  // The sort by arrests goes with the column (the classic list's "Sort by Arrests", RefusedRecordPageTests until
+  // classic retirement A1): the phone width's sort choices are the sortable columns'.
+  const arrestSort = () => document.querySelector('option[value="arrests:asc"]');
+
+  it('withholds the Arrests column and its sort from a user who cannot read arrests, never showing zero', async () => {
     show(base);
     expect(await screen.findByRole('columnheader', { name: /Incident #/ })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Arrests/ })).not.toBeInTheDocument();
+    expect(document.querySelector('option[value="created:asc"]')).not.toBeNull();
+    expect(arrestSort()).toBeNull();
   });
 
-  it('shows the Arrests column to a user who can read arrests', async () => {
+  it('shows the Arrests column and its sort to a user who can read arrests', async () => {
     mockUser.permissions = ['incident.read', 'arrest.read'];
     show(base);
     expect(await screen.findByRole('columnheader', { name: /Arrests/ })).toBeInTheDocument();
+    expect(arrestSort()).not.toBeNull();
   });
 });
 

@@ -25,10 +25,12 @@ const list = createRoute({
   },
 });
 
+// A new incident needs incident.write, as the classic create page did (classic retirement A1, finding 12): a role that
+// may create but not read reaches it, and one that may only read does not.
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/new',
-  beforeLoad: readable,
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.incidentWrite, 'incidents'),
   component: IncidentCreateScreen,
 });
 

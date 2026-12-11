@@ -38,6 +38,7 @@
 
   <ItemGroup>
     <None Update="Authorization/PageRolesBaseline.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Authorization/ClassicRedirectRolesBaseline.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
