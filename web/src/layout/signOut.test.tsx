@@ -1,6 +1,7 @@
 // Signing out with a form's input unsaved (the pre-existing bug of #669: the page ended on the router's error page,
 // because a screen rendered once more with no session). The header's "Sign out" lets the screen ask first, in its own
 // words, while the session is still open; once the session has ended, sign-in shows without asking (auth/session.ts).
+// Another user signing in loads the app afresh, hidden first and asking nothing (#672's follow-up).
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -18,7 +19,14 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { ApiProblem } from '../api/problems';
-import { sessionQuery, showSignIn, signInOptionsQuery, useCurrentUser, type CurrentUser } from '../auth/session';
+import {
+  sessionQuery,
+  showSignIn,
+  signInOptionsQuery,
+  startAfreshForAnotherUser,
+  useCurrentUser,
+  type CurrentUser,
+} from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
 import { lockedNavigationBlocker } from '../auth/sessionLock';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -104,7 +112,7 @@ function mount(history: RouterHistory = createMemoryHistory({ initialEntries: ['
   router.history.block(lockedNavigationBlocker);
   sessionEvents.connect({
     onSignedOut: () => showSignIn(client, router),
-    onUserChanged: () => {},
+    onUserChanged: () => startAfreshForAnotherUser(client),
     onAgencyChanged: () => {},
   });
   sessionEvents.setUser(undefined);
@@ -139,6 +147,13 @@ async function typeIntoForm() {
 }
 
 const headerSignOut = () => screen.getByRole('button', { name: 'Sign out' });
+
+/** Closing the tab, or any full page load: true when something asks first (the browser's own "Leave site?"). */
+function closing() {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
 
 beforeEach(() => {
   lockHarness = harness([status(30 * minute)]);
@@ -207,11 +222,6 @@ describe("the header's Sign out and closing the tab", () => {
     try {
       mount(history);
       const user = await typeIntoForm();
-      const closing = () => {
-        const event = new Event('beforeunload', { cancelable: true });
-        window.dispatchEvent(event);
-        return event.defaultPrevented;
-      };
       // The form asks before the tab closes while its input is unsaved (the browser's own "Leave site?").
       expect(closing()).toBe(true);
 
@@ -291,5 +301,69 @@ describe('signing out with nothing to ask, or once the session has ended', () =>
     expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
     expect(screen.queryByText('Something went wrong!')).toBeNull();
     expect(signOutCalls()).toHaveLength(1);
+  });
+});
+
+describe("another user signed in, with a form's input unsaved", () => {
+  // What the page was like at the moment it began to load afresh.
+  async function startedAfresh(news: () => void) {
+    window.history.replaceState(null, '', '/app/incidents/new');
+    const history = createBrowserHistory();
+    try {
+      const { client } = mount(history);
+      await typeIntoForm();
+      expect(closing()).toBe(true);
+      // A screen's title may name a person or a record (NameScreen, the incident screen).
+      document.title = 'Pat Example · Names · Authority Records';
+      const loads: { href: string; hidden: boolean; title: string; asks: boolean }[] = [];
+      const assign = vi.fn((href: string) =>
+        loads.push({
+          href,
+          hidden: document.documentElement.style.visibility === 'hidden',
+          title: document.title,
+          asks: closing(),
+        }),
+      );
+      vi.stubGlobal('location', { ...window.location, assign, origin: window.location.origin });
+
+      act(news);
+
+      return { loads, client };
+    } finally {
+      history.destroy();
+      document.documentElement.style.visibility = '';
+      document.title = '';
+      window.history.replaceState(null, '', '/');
+    }
+  }
+
+  it('loads /app/ afresh when another tab signs in as someone else, hidden first and with no "Leave site?"', async () => {
+    const other = new TestChannel('authority-records-session');
+    try {
+      const { loads, client } = await startedAfresh(() => {
+        // Another tab's sign-in (session.ts, startSession).
+        other.postMessage({ type: 'signed-in', userId: 'user-b' });
+        TestChannel.deliverAll();
+      });
+
+      // One load, of /app/, with the page already hidden, its title the app's, and nothing left to ask before it goes:
+      // with nobody there to answer a "Leave site?", it would keep the first user's page on show for the second.
+      expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
+      expect(signOutCalls()).toHaveLength(0);
+    } finally {
+      other.close();
+    }
+  });
+
+  it('does the same when /auth/me names someone else than the user the page loaded for', async () => {
+    const { loads, client } = await startedAfresh(() => {
+      sessionEvents.setUser('user-b', 'agency-a');
+    });
+
+    expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
   });
 });

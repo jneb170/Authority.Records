@@ -228,7 +228,11 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   sign-in screen. The header's "Sign out" first lets a screen holding unsaved input ask in its own words, while the
   session is still open (`signOutAskingFirst`, `web/src/auth/session.ts`); Cancel keeps the page and the session. Once
   the session has ended (the lock screen's "Sign out", another tab, expiry, the absolute end) sign-in shows without a
-  screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show.
+  screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show. Another user signed
+  in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads `/app/`
+  afresh the same way, with no "Leave site?", the page hidden first and its title the app's
+  (`startAfreshForAnotherUser`), as the lock leaves for `/account/unlock`. The lock's and the replay guard's same-user
+  check (`sameUserStillSignedIn`) shows sign-in instead (`showSignIn`).
 - **Multi-agency users** (classic B0, `classic-B0-active-agency.md`): the API acts in the
   agency the signed-in session works in, which `/auth/me` names (`agencyId`, `agencyName`,
   with `homeAgencyId` and the `agencies` it may switch to). The client states the agency its
