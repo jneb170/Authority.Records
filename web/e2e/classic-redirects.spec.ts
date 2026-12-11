@@ -185,7 +185,8 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   await page.getByRole('button', { name: /Save/ }).click();
   await expect(page.getByText('User created successfully.')).toBeVisible();
 
-  const auditor = await (await browser.newContext()).newPage();
+  const auditorContext = await browser.newContext();
+  const auditor = await auditorContext.newPage();
   const noErrors = watchForErrors(auditor);
   await signInWithPassword(auditor, email, password);
 
@@ -197,6 +198,7 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   await expect(auditor).toHaveURL(/\/admin\/logs$/);
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   noErrors();
+  await auditorContext.close();
 });
 
 test('a signed-out visit to a classic list signs in on the server page and lands on the React screen', async ({

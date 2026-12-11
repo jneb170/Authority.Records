@@ -76,7 +76,8 @@ public static class ClassicRedirects
         new("/incidents/create", "/app/incidents/new", [Permissions.IncidentWrite]),
         new("/arrests", "/app/arrests", [Permissions.ArrestRead]),
         new("/arrests/create", "/app/arrests/new", [Permissions.ArrestWrite]),
-        // The dashboard linked here with ?issued=correction; the React list reads the same parameter.
+        // The classic home (removed in A1b) linked here with ?issued=correction, so a saved link may carry it; the React
+        // list reads the same parameter.
         new("/citations", "/app/citations", [Permissions.CitationRead], Query: ["issued"]),
         new("/citations/create", "/app/citations/new", [Permissions.CitationWrite]),
         new("/incidents/{IncidentRecordNumber:long}/arrests/create", "/app/incidents/by-number/{IncidentRecordNumber}",

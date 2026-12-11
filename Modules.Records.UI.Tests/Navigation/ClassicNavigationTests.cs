@@ -17,6 +17,8 @@ public sealed class ClassicNavigationTests
     [InlineData("/app/", true)]
     [InlineData("app/arrests?incident=1", true)]
     [InlineData("https://localhost/APP/citations", true)]
+    [InlineData("/", true)]
+    [InlineData("/?utm_source=x", true)]
     [InlineData("/incidents", true)]
     [InlineData("/incidents/create", true)]
     [InlineData("/citations?issued=correction", true)]

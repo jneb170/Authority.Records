@@ -27,7 +27,7 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
 | The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
 | A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
-| Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
+| Report review queues: awaiting my review, supplements awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report. Supplements were added in classic retirement A1b, when the classic home went: each opens its case, where it is decided (its report for a reviewer without `case.read`) | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/supplements/awaiting`, `GET /incidents/reviews/returned` |
 | (none) | **Arrest reports awaiting my review** (roadmap 1.1 PR 7), for `arrest.approve` only, in the same section (10 rows, with the total), each linked to its arrest. Empty unless the agency reviews arrest reports. **Arrest reports returned to me** (#499), for `arrest.write`, in the same section: what to fix, who returned it and when, each linked to its arrest (the server gives each row's comments only to the author it was returned to) | `GET /arrests/reviews/awaiting`, `GET /arrests/reviews/returned` |
 | (none) | **Requests to reopen** (roadmap 1.1 PR 8), for `incident.reopen` with `incident.read`, in the same section (10 rows, with the total): closed reports someone who wrote them asked to have reopened, oldest first, with the reason, each linked to its report, where the decider approves or declines | `GET /incidents/reopen-requests/awaiting` |
 | Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or changed, never the agency's (below) | `GET /me/recent-work` |
@@ -83,7 +83,7 @@ user, agency and jurisdiction come from the session.
   that deploys it resets the demo data straight after, rebuilding every record, but a deploy run by hand between nights
   is not followed by one.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
-  records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
+  records as the classic feed showed (`GetRecentActivityQuery`, removed with the classic home in classic retirement A1b).
 - **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted
   (juvenile, sensitive, sealed) record only for a user who qualifies or took part in it: the read models'
   `WhereVisibleTo`, as on the lists. A deleted incident and a name merged into another are left out.
