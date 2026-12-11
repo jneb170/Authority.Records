@@ -140,3 +140,20 @@ Source: #681
 - **Q3, approving a "Cleared by arrest" closure without arrest.read.** The React case page does not offer Approve on a
   closure asked as "Cleared by arrest" to a supervisor who cannot read arrests (the server refuses it), and the classic
   page's sentence about it is restored; accepted as parity with the removed page.
+
+## Owner decisions (11 December, about 19:54 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #682
+
+- **Q1, the leftovers of #681.** The ~30 unused `.case-*` and `is-absent` rules in `app.css` and the unused
+  `IOrganizationService` DI registration left by #681 are deleted in a small follow-up (this PR, #684). Carried out in
+  `Modules.Records.UI/wwwroot/css/app.css` (`.case-field-label` and `.case-panel-grid` stay: `CasePanel.razor` still
+  uses them), `Modules.Records.UI/Program.cs` (registration removed) and `Modules.Records.UI/Services/OrganizationService.cs`
+  (deleted, nothing else referenced it).
+- **Q2, `autoModify`.** The `autoModify` query parameter stays on the five classic detail pages and goes with each page
+  as it is removed. Carried out: no code change; each page's removal PR (`Documents/classic-retirement-plan.md`) drops it.
+- **Q3, Group C's final deletion.** `ShortcutBar`/`ShortcutHint` and the unused UI-service members (arrest/citation
+  `LinkToIncidentAsync`/`UnlinkFromIncidentAsync`, charge `UnlinkFrom*Async`, `GetDeletedAsync`, `SetCenterAsync`) go
+  with Group C's final deletion; `GetInvolvementsByOwnerQuery` and `LinkLocationInvolvementCommand` are kept. Carried
+  out: no code change; Group C's final deletion PR removes them.
