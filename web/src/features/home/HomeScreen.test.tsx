@@ -657,6 +657,16 @@ describe('the home page', () => {
       expect(asked).not.toContain('case-counts');
       expect(asked).not.toContain('my-tasks');
     });
+
+    it('is not shown, and nothing is asked, with case.read but not incident.read, which the server refuses', async () => {
+      permissions = [...everything.filter((p) => p !== 'incident.read'), 'case.read', 'case.supervise'];
+      caseCounts = { mine: 3 };
+      mount();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(asked).not.toContain('case-counts');
+      expect(asked).not.toContain('my-tasks');
+    });
   });
 
   describe('my recent work', () => {
@@ -772,7 +782,6 @@ describe('the home page', () => {
       permissions = ['records.read', 'case.read'];
       recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, recent: [] };
       mount();
-      await waitFor(() => expect(asked).toContain('case-counts'));
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();
       expect(asked).not.toContain('recent-work');

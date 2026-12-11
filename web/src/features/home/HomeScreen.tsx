@@ -111,7 +111,11 @@ export function HomeScreen() {
       )}
       {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
       {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
-      {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
+      {/* A case shows its incident: the server counts cases only for a reader of both (RecordAccess.CanReadCases), as the
+          case screens and the menu ask (cases/routes.tsx). */}
+      {can(Permissions.caseRead) && can(Permissions.incidentRead) && (
+        <WorkWaiting supervisor={can(Permissions.caseSupervise)} />
+      )}
     </>
   );
 }
