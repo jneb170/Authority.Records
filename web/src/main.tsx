@@ -15,7 +15,7 @@ import {
   retryQuery,
   retryQueryDelay,
 } from './auth/activeAgency';
-import { sessionQuery } from './auth/session';
+import { showSignIn } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
 import { lockedNavigationBlocker, sessionLockHolds } from './auth/sessionLock';
 import { createAppRouter } from './router';
@@ -57,12 +57,8 @@ const router = createAppRouter(queryClient);
 router.history.block(lockedNavigationBlocker);
 
 sessionEvents.connect({
-  onSignedOut: () => {
-    // Nothing one user loaded may stay on screen or in memory for the next.
-    queryClient.clear();
-    queryClient.setQueryData(sessionQuery.queryKey, null);
-    void router.navigate({ to: '/sign-in', search: { returnTo: window.location.pathname + window.location.search } });
-  },
+  // Nothing one user loaded may stay on screen or in memory for the next, and no screen's prompt holds the page.
+  onSignedOut: () => showSignIn(queryClient, router),
   onUserChanged: () => {
     // A full load drops every query, form value and component state the previous user's session left in memory.
     queryClient.clear();
