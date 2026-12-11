@@ -920,7 +920,7 @@ User clicks "Create arrest" on /app/arrests/new (from an incident's "Add arrest"
                   ├─ Create `IncidentArrestLink` records
                   └─ _dbContext.SaveChangesAsync()
                       ├─ Writes OutboxMessage(ArrestCreatedDomainEvent / link events) to DB
-                      ├─ base.SaveChangesAsync() — commits changes atomically per save call
+                      ├─ WriteAsync() (EF Core's own save) — commits changes atomically per save call
                       ├─ _domainEventDispatcher.DispatchAsync(...)
                       │   └─ Projection handlers update arrest and incident read models
                       └─ MarkDeliveredAsync(...) — marks the outbox rows of the delivered events processed
