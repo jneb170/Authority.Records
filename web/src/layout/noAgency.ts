@@ -2,9 +2,10 @@
 // or taken away; a jurisdiction administrator while no agency of the jurisdiction is active. The first two hold no
 // agency's permissions, so the server refuses them the agency's reads (GET /agency/settings and
 // /agency/maintenance-notice answer 403). The third keeps its role's default permissions (ActiveAgencyPermissions) and is
-// answered with the defaults of no agency, a time zone no agency chose. The shell asks none of them for either read, and
-// shows what the classic layout's banner said (MainLayout.razor, AgencyBannerMessage), on every screen, as the classic
-// layout did, except to a Super user, whom it never showed it to.
+// answered with the defaults of no agency (200, and 204 for the notice). The shell itself asks none of them for either
+// read, so it sends nothing the server refuses; it uses the settings when a screen has read them (the jurisdiction
+// administrator's home page does). It shows what the classic layout's banner said (MainLayout.razor,
+// AgencyBannerMessage), on every screen, as the classic layout did, except to a Super user, whom it never showed it to.
 import type { CurrentUser } from '../auth/session';
 
 /** The Super role's name, as the session lists it (RoleNames.Super). */

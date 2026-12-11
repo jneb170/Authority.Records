@@ -45,9 +45,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
-  // agency's settings and maintenance notice are not asked for, since the server refuses both to the first two (classic
-  // B0, D10) and has only no agency's defaults for the third, and the classic agency banner's message shows instead
-  // (layout/noAgency.ts).
+  // shell does not ask for the agency's settings or maintenance notice, which the server refuses the first two (classic
+  // B0, D10) and answers the third with no agency's defaults, and shows the classic agency banner's message instead
+  // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them).
   const inAgency = worksInAgency(user);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
   const screens = sections.flatMap((section) => section.entries.flatMap((entry) => (entry.to ? [entry.to] : [])));
