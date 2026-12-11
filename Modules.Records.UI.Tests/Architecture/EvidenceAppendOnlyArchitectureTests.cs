@@ -182,6 +182,20 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             // Two in the member allowed one.
             File.WriteAllText(context, "private Task<int> WriteAsync(CancellationToken ct) =>\n    base.SaveChangesAsync(true, ct).ContinueWith(_ => base.SaveChanges(true))");
             Assert.Single(Offenders(root, ProtectedNames()));
+            File.Delete(context);
+
+            // In another part of the context, or a class derived from it, whatever its arguments.
+            var part = Path.Combine(root, "Shared.Infrastructure/Persistence/AppDbContext.Visibility.cs");
+            File.WriteAllText(part, "public partial class AppDbContext\n{\n    internal int Quick(bool accept) => base.SaveChanges(accept);\n}");
+            Assert.Single(Offenders(root, ProtectedNames()));
+            File.WriteAllText(part, "public sealed class Derived(DbContextOptions o) : AppDbContext(o)\n{\n    Task<int> Named(CancellationToken ct) => "
+                + "base.SaveChangesAsync(cancellationToken: ct, acceptAllChangesOnSuccess: false);\n}");
+            Assert.Single(Offenders(root, ProtectedNames()));
+
+            // Another context's own save on base is not the records context's.
+            File.WriteAllText(part, "public sealed class OtherDb(DbContextOptions o) : DbContext(o)\n{\n    public override Task<int> SaveChangesAsync(CancellationToken ct = default) => "
+                + "base.SaveChangesAsync(ct);\n}");
+            Assert.Empty(Offenders(root, ProtectedNames()));
         }
         finally
         {
@@ -297,6 +311,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
         {
             var source = WithoutComments(File.ReadAllText(Path.Combine(root, path)));
             var namesAny = named.IsMatch(source);
+            var contextFile = BaseSaveAcceptingAll.ContainsKey(path) || DeclaresTheContext().IsMatch(source);
             var baseSaves = 0;
             foreach (var statement in Statements(source))
             {
@@ -316,10 +331,10 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
                 // context refuses them at run time too; the scan finds a call before any test has to reach it.
                 var allowedBase = AllowedBaseSaves(path, statement);
                 baseSaves += allowedBase;
-                // In the file allowed its one, every other save on base counts too, however its arguments are written (a
-                // variable, named arguments in another order): only the context itself can call base, and such a save either
-                // skips its pipeline or reaches the refusal.
-                var saves = SaveAcceptingAll().Matches(statement).Count + (BaseSaveAcceptingAll.ContainsKey(path)
+                // In the context's own files (a part of it, or a class derived from it), every other save on base counts too,
+                // however its arguments are written (a variable, named arguments in another order): such a save either skips the
+                // context's pipeline or reaches the refusal.
+                var saves = SaveAcceptingAll().Matches(statement).Count + (contextFile
                     ? AnyBaseSave().Matches(statement).Count - BaseSave().Matches(statement).Count
                     : 0);
                 if (saves > allowedBase)
@@ -385,6 +400,10 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     /// <summary>The same call on <c>base</c>: only a subclass of the context can make it.</summary>
     [GeneratedRegex(@"\bbase\s*\.\s*SaveChanges(Async)?\s*\(\s*(true\b|false\b|acceptAllChangesOnSuccess\b)")]
     private static partial Regex BaseSave();
+
+    /// <summary>A part of <c>AppDbContext</c>, or a class derived from it.</summary>
+    [GeneratedRegex(@"\bpartial\s+class\s+AppDbContext\b|\bclass\s+\w+[^{;]*?:\s*AppDbContext\b")]
+    private static partial Regex DeclaresTheContext();
 
     /// <summary>Any save on <c>base</c>, whatever its arguments.</summary>
     [GeneratedRegex(@"\bbase\s*\.\s*SaveChanges(Async)?\s*\(")]
