@@ -77,14 +77,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <div className={styles.navPreferences}>
               <Preferences />
             </div>
-            <NavSectionList title="Classic view">
-              <li>
-                <a href="/" className={frameStyles.navLink}>
-                  <Monitor aria-hidden="true" />
-                  <span>Open the classic view</span>
-                </a>
-              </li>
-            </NavSectionList>
+            {/* No "classic view" entry: the classic home is gone, and the site's root redirects here (classic retirement
+                A1b). Each area still on a classic page is its own entry above, marked "(classic view)". */}
           </>
         }
         header={

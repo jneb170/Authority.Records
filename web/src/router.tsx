@@ -32,7 +32,7 @@ const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/',
   // The home page for a role the menu offers it to (records.read, as the classic NavMenu); for any other, the first
-  // screen it can read, and none, a page pointing to the classic app (homeRedirect, layout/areas.ts).
+  // screen it can read, and none, a page pointing to the menu's classic entries (homeRedirect, layout/areas.ts).
   beforeLoad: ({ context }) => {
     const to = homeRedirect(context.user);
     if (to) throw redirect({ to, search: {} });

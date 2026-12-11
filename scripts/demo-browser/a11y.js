@@ -67,9 +67,8 @@ const VIEWPORTS = (() => {
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
-  // The incident, arrest and citation lists and create forms are React screens (classic retirement A1): their /app/ rows
-  // are below, and their classic addresses only redirect there.
-  { route: '/' },
+  // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
+  // A1): their /app/ rows are below, and their classic addresses (the site's root too) only redirect there.
   { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
