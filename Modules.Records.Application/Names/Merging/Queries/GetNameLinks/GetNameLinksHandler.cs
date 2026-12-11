@@ -74,7 +74,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .Select(f => new NameLinkDto(
                     NameLinkRecordTypes.CaseFiling, f.Id,
                     $"Filing {f.Number} on incident {incidents[f.IncidentId].IncidentNum}",
-                    $"/incidents/{incidents[f.IncidentId].RecordNumber}/case",
+                    $"/app/cases/by-incident/{incidents[f.IncidentId].RecordNumber}",
                     f.DraftedAtUtc)));
         }
 

@@ -68,8 +68,8 @@ const VIEWPORTS = (() => {
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
-  // A1), and so are the location list and create form, the case list and the name create form (A2): their /app/ rows are
-  // below, and their classic addresses (the site's root too) only redirect there.
+  // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
+  // (B17): their /app/ rows are below, and their classic addresses (the site's root too) only redirect there.
   { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
@@ -77,8 +77,6 @@ const DEFAULT_PAGES = [
   // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
   // draft 10007, whose Modify asks for no amendment and which no other row edits.
   { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
-  { route: '/incidents/10000/case' },
-  { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
   { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
   // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
@@ -183,6 +181,10 @@ const DEFAULT_PAGES = [
     { route: '/app/cases?queue=tasks', as: 'my case tasks' },
     { route: '/app/cases?queue=open', clicks: ['[role="row"][data-href]'], as: 'case' },
     { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval' },
+    // The case of incident 10000 by its number, as the classic page's address lands (B17): its Log activity form, and its
+    // Close form with "Cleared by exceptional means" chosen (the reason, the date and the four conditions).
+    { route: '/app/cases/by-incident/10000', clicks: ['button:has-text("Log activity")'], waitFor: '#case-step-logActivity-form', as: 'case log activity' },
+    { route: '/app/cases/by-incident/10000', clicks: ['button:has-text("Close case")', '#case-step-close-code', '[role="option"]:has-text("Cleared by exceptional means")'], waitFor: '#case-step-close-conditionsMet', as: 'case close cleared exceptionally' },
     { route: '/app/protection-orders' },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order' },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing' },

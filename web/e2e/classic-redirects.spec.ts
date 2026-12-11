@@ -1,6 +1,7 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
-// retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), and of the location list and create form, the case
-// list and the name create form (A2), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
+// retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), of the location list and create form, the case
+// list and the name create form (A2), and of the case page (B17), land on their React screens, signed in or after
+// signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
 // React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
@@ -381,6 +382,27 @@ test('the classic location, case and name addresses land on their React screens,
   await page.goto('/names/create');
   await expect(page).toHaveURL(/\/app\/names\/new$/);
   await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  noErrors();
+});
+
+test('the classic case page address lands on the React case of the incident it numbers, as does its incident panel', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+
+  // The seeded burglary 10000 has a case (pending prosecution): the address finds it by the incident's number, and the
+  // React route replaces itself with the case's own address. Anything else the address carried is left behind.
+  await page.goto('/incidents/10000/case?returnUrl=https://example.org');
+  await expect(page).toHaveURL(/\/app\/cases\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: /^Case / })).toBeVisible();
+  const caseAddress = new URL(page.url()).pathname;
+
+  // The classic incident's case panel opens the same React case, loaded from the server.
+  await page.goto('/incidents/10000');
+  await page.getByRole('link', { name: 'Open case file' }).click();
+  await expect(page).toHaveURL(new RegExp(`${caseAddress}$`));
+  await expect(page.getByRole('heading', { level: 1, name: /^Case / })).toBeVisible();
   noErrors();
 });
 

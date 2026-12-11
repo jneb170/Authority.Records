@@ -19,8 +19,8 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
     // The menu's link to the React case list (classic retirement A2), a plain anchor.
     private const string CasesLink = "href=\"/app/cases\"";
 
-    // The removed list's address (classic retirement A2) keeps the page's two policies on its redirect, so it is refused
-    // alike (ClassicRedirectTests).
+    // The removed list's and case page's addresses (classic retirement A2 and B17) keep the pages' two policies on their
+    // redirects, so they are refused alike (ClassicRedirectTests).
     [Theory]
     [InlineData("/cases")]
     [InlineData("/incidents/10005/case")]

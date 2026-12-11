@@ -113,12 +113,12 @@ activity-log entries and the reporting officer's solvability answers. Three new 
 out: the shoplift `26-004571` (`10006`, four factors and a citation already issued), the car break-in
 `26-004583` (`10010`, a traceable laptop only) and the parcel theft `26-004579` (`10011`, nothing).
 The collision `10001` and the welfare check `10003` were screened out at intake. The
-harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
+harassment case `26-004466` (`/app/cases/by-incident/10008`) is the one in "No recent activity" (the demo
 agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
-(`CaseSupplementIntervalDays` is 7). Case pages: `/app/cases`, `/incidents/{n}/case`, `/app/cases?queue=tasks`
+(`CaseSupplementIntervalDays` is 7). Case pages: `/app/cases`, `/app/cases/by-incident/{n}` (the classic `/incidents/{n}/case` redirects there), `/app/cases?queue=tasks`
 (burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
 pending lab with one; trespass `10002` was suspended at Whitfield's request with a sergeant's approval,
-so its history shows the ask and the approval). The assault `26-004530` (`/incidents/10005/case`) waits in
+so its history shows the ask and the approval). The assault `26-004530` (`/app/cases/by-incident/10005`) waits in
 "Awaiting approval" (`/app/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
 asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
 `CaseClosureApproval` is `Supervisor`. Visitors hold Supervisor and InvestigationsSupervisor (the case screening and supervision since 1.3 PR 6), so they can record solvability factors, screen cases in or out, log and

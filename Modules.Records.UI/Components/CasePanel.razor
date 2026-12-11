@@ -9,7 +9,8 @@
         <h4 class="record-related-title"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Case</h4>
         @if (_case is not null)
         {
-            <a class="btn btn-sm btn-outline-primary" href="/incidents/@IncidentRecordNumber/case">Open case file</a>
+            @* The case page is the React screen (classic retirement B17): a plain link, loaded from the server. *@
+            <a class="btn btn-sm btn-outline-primary" href="@CasePage">Open case file</a>
         }
     </div>
     <div class="record-related-body">
@@ -145,7 +146,7 @@
                             Solvability factors not recorded.
                             @if (IsReportingOfficer)
                             {
-                                <a href="/incidents/@IncidentRecordNumber/case">Record what your report shows</a>
+                                <a href="@CasePage">Record what your report shows</a>
                             }
                         </span>
                     }
@@ -211,7 +212,8 @@
         try
         {
             await CaseService.OpenAsync(IncidentId);
-            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}/case");
+            // The React case page, which the Blazor router does not serve: loaded from the server (ClassicNavigation).
+            Nav.NavigateTo(CasePage, forceLoad: true);
         }
         catch (Exception ex)
         {
@@ -219,7 +221,10 @@
         }
     }
 
-    internal static string AgeText(int days) => days switch
+    /// <summary>The React case page of this incident's case (<c>/app/cases/by-incident/{n}</c>).</summary>
+    private string CasePage => $"/app/cases/by-incident/{IncidentRecordNumber}";
+
+    private static string AgeText(int days) => days switch
     {
         0 => "under a day",
         1 => "1 day",

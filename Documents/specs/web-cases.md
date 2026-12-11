@@ -55,6 +55,10 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   "Record" aside. A card with the case's status, investigator and next due work, linking to the case
   page, **Open case** where the classic `CasePanel` offers it, and its screening line. Done 1 December on
   the owner's word (`IncidentCaseCard.tsx`, one line in `IncidentScreen`; the by-incident read, no new endpoint).
+- [x] **Classic retirement B17: the exceptional clearance** (#681). The Close step offers "Cleared by exceptional
+  means" (reason, date, the four conditions) and the reopened case says the incident is still cleared, as the classic
+  page did; decision 5 is reversed for it. The classic case page (`/incidents/{n}/case`) is removed: its address
+  redirects to `/app/cases/by-incident/{n}`, and the header's "Open in the classic view" link is gone.
 - [ ] **Item finished.** `ARCHITECTURE.md`'s screen list, the conventions skill if a shared piece
   changed, the final report to the conductor.
 
@@ -89,8 +93,9 @@ The inventory below was taken on 2026-11-27 from the files named at the top.
 | Incident page | `CasePanel`: the case's status, investigator, last activity, due work, filing and approval lines, "Open case file", or Open case for a supervisor |
 
 The classic page offers exceptional clearance since roadmap 1.2 PR 7a ("Cleared by exceptional means" with
-the reason, date and four conditions in its close and request-closure dialogs). This item does not (see
-[Not in this item](#not-in-this-item)).
+the reason, date and four conditions in its close and request-closure dialogs). This item did not (see
+[Not in this item](#not-in-this-item)); classic retirement B17 (#681) ported it to the React Close step and removed
+the classic page (decision 5).
 
 ## The API (what the screens may call)
 
@@ -213,8 +218,9 @@ found".
 Page order, as the classic page:
 
 1. **Header:** "Case {incident number}", the status badge (text), "Awaiting approval", the incident's
-   summary, links "Incident {n}" (the React incident screen) and "Open in the classic view"
-   (`/incidents/{n}/case`), and **Print** (`DownloadButtons`, the case report).
+   summary, the link "Incident {n}" (the React incident screen), and **Print** (`DownloadButtons`, the case report).
+   The "Open in the classic view" link went with the classic page (classic retirement B17), whose address now
+   redirects to `/app/cases/by-incident/{n}`.
 2. **Summary card:** status and days in it; primary investigator and since; unit; screening (waiting,
    screened in or out with when and by whom, assigned without screening); opened; last activity (and
    "No recent activity in N days" when stalled); open tasks (next due or overdue since); progress
@@ -225,7 +231,12 @@ Page order, as the classic page:
    exceptional clearance's code label and date when it carries one) or the returned one (who returned it,
    the note). Where the user is a supervisor who may not approve this one,
    the classic sentence why ("You work this case, so another supervisor approves it." / "You asked for
-   this, so another supervisor approves it.").
+   this, so another supervisor approves it."), and for a request that clears the incident, to a supervisor
+   without `incident.clear`: "Approving it needs the clearance permission, which your role does not hold." (B17).
+   Between the summary and the banner, on a case that is open again while its incident is still cleared
+   exceptionally (`incidentClearance`), the classic warning: reopening does not remove the clearance; it is removed
+   in the incident's NIBRS section (a link for a holder of `incident.clear`), or no longer can be on a voided,
+   deleted or archived incident (B17).
 4. **Steps** (PR 4; read-only before): a toolbar of the steps the user may take now, each opening one
    form at a time in place, with Cancel. See [Steps](#steps-pr-4).
 5. **Solvability:** score of the maximum ("points" when weighted), the threshold line when the agency has
@@ -280,7 +291,7 @@ whether or not the user is also a supervisor. Every step on a `case.work` route 
 | Change status | working, supervisor or primary | new status (the working statuses but the current), note | `status` |
 | Return to queue | supervisor, working | reason (required) | `unassign` |
 | Suspend / Ask to suspend | no request waiting, working, supervisor or primary; "Ask" when *ask* | suspension reason, explanation (both required); open-tasks and open-filings warnings; prefilled from a returned request | `suspend` or `request-suspension` |
-| Close case / Ask to close | no request waiting, not Closed, supervisor or primary; "Ask" when *ask* | disposition (the closing ones but "closed at intake" and "cleared by exceptional means"; "Cleared by arrest" only when `incidentHasLinkedArrest` is true), explanation; open-tasks and open-filings warnings | `close` or `request-closure` |
+| Close case / Ask to close | no request waiting, not Closed, supervisor or primary; "Ask" when *ask* | disposition (the closing ones but "closed at intake"; "Cleared by arrest" only when `incidentHasLinkedArrest` is true; "Cleared by exceptional means" as decision 5 says), explanation; open-tasks and open-filings warnings | `close` or `request-closure`; `request-closure` also for "Cleared by exceptional means" chosen without `incident.clear` |
 | Reopen | supervisor, Suspended or Closed | reason (required) | `reopen` |
 | Open case | supervisor, no case, report not a Draft | — | `POST /incidents/{id}/case` |
 
@@ -372,6 +383,13 @@ server's words.
    NIBRS clearance with conditions and `incident.clear`, so the React close dialog gets it with the NIBRS
    track's React screen work, not with parity. A request that already carries one (sent through the API) is shown
    with its code and date, and approved only by a holder of `incident.clear`, as the server requires.
+   **Reversed by classic retirement B17** (#681; the owner's answer to the plan's question 3, port first): the Close
+   step offers "Cleared by exceptional means" on the classic page's rule (`CaseClosureChoices.For`, now
+   `offersExceptionalClearance` in `caseActions.ts`): on an incident the page read whose clearance may still change
+   (not voided, deleted or archived), to a holder of `incident.clear` and to the primary investigator, never to a
+   reader for whom the incident is hidden. It asks the reason (DE 4), the date (DE 5, not after the agency's today)
+   and the four conditions, from `GET /nibrs/code-lists`, and is sent as a request whenever the user may not clear
+   the incident (`closureAsks`).
 6. **The arrests card is added** to the case page (with `arrest.read`) although the classic page has
    none; the investigator's first link out is to the arrest, and the filing form already lists them.
 7. **Default tab not written to the URL**, so a reload picks again from fresh counts, as the classic page.
@@ -429,9 +447,10 @@ and each step's open form, at desktop and phone width, light and dark.
 
 ## Not in this item
 
-- Exceptional clearance (decision 5): the NIBRS track's, Opus 5.5 `xhigh`.
+- Exceptional clearance (decision 5): built by classic retirement B17 (#681), not by this item.
 - Bulk reassignment, assisting investigators, restricted cases, notifications: not built on the server.
-- Removing the classic case pages, and any change to them.
+- Removing the classic case pages, and any change to them: the case list went in classic retirement A2, the case page
+  in B17.
 - Any `/api/v1` change: gaps go to the API session.
 
 ## Review of this specification
