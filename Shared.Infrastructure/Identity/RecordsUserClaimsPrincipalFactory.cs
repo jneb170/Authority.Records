@@ -21,7 +21,7 @@ public sealed class RecordsUserClaimsPrincipalFactory
     {
         var identity = await base.GenerateClaimsAsync(user);
 
-        // Display name for the header, dashboard greeting and demo banner. Without it the UI fell back
+        // Display name for the header, home page greeting and demo banner. Without it the UI fell back
         // to ClaimTypes.Name, which is the email address (issue #100).
         if (!string.IsNullOrWhiteSpace(user.FullName))
             identity.AddClaim(new Claim(FullNameClaimType, user.FullName));

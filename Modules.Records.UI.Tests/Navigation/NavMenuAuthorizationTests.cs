@@ -197,6 +197,19 @@ public sealed partial class NavMenuAuthorizationTests
         Assert.DoesNotContain(hrefs, h => h.TrimStart('/') is "incidents" or "arrests" or "citations");
     }
 
+    [Fact]
+    public void The_home_link_opens_the_React_home_and_only_for_readers_of_records()
+    {
+        // Classic retirement A1b: the classic home went with its page, so its link is a plain link to the React home, which
+        // shows the home page to records.read (and sends any other role to the first screen it can read). The link stays
+        // where the classic home's was, inside the records.read view, and no NavLink points at the site's root (the brand
+        // is a plain link to it on purpose: the root decides, a Super user's to the Super pages).
+        var razor = File.ReadAllText(FindNavMenuPath());
+
+        Assert.Matches(HomeLinkRegex(), razor);
+        Assert.DoesNotContain(ParseNavLinks(razor), l => l.Href is "" or "/");
+    }
+
     private static string FindNavMenuPath()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -209,4 +222,7 @@ public sealed partial class NavMenuAuthorizationTests
 
     [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bPolicy="(?<policy>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)"|<a\b[^>]*?\bhref="(?<app>/app/[^"]*)""", RegexOptions.Singleline)]
     private static partial Regex TokenRegex();
+
+    [GeneratedRegex("""<AuthorizeView Policy="@Permissions\.RecordsRead"[^>]*>\s*<a href="/app/"[^>]*\btitle="Home"[^>]*>""", RegexOptions.Singleline)]
+    private static partial Regex HomeLinkRegex();
 }

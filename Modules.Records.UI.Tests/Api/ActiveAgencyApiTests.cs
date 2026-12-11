@@ -561,7 +561,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await ServedAsync(client, citation, mugshot);
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/admin/users")).StatusCode);
-        Assert.Contains(Dashboard, await HtmlAsync(client, "/"));
+        await SentHomeAsync(client);
 
         await host.SetAgencyActiveAsync(harbor, false);
         foreach (var account in new[] { supervisor, administrator })
@@ -586,25 +586,31 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
 
-        // A page no permission guards (the dashboard, a name's or a location's) is not shown either: the layout shows the
-        // banner in its place, so the page sends nothing the server would refuse.
-        foreach (var page in new[] { "/", "/names/1", "/locations/1" })
+        // A page no permission guards (a name's or a location's) is not shown either: the layout shows the banner in its
+        // place, so the page sends nothing the server would refuse. The site's root, which asked only for a signed-in user
+        // as the classic home did, still sends the session to the React app, whose page for a role with no screen there
+        // gives it the banner's message instead (NoScreensScreen, tested in web/src/layout/NoScreensScreen.test.tsx).
+        foreach (var page in new[] { "/names/1", "/locations/1" })
         {
             var html = await HtmlAsync(client, page);
             Assert.Contains(NoAgencyBanner, html);
-            Assert.DoesNotContain(Dashboard, html);
             Assert.DoesNotContain("class=\"page-header-title\"", html);
         }
+        await SentHomeAsync(client);
 
         // A session in an agency that is still open is unchanged.
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
-        var openHome = await HtmlAsync(stillOpen, "/");
-        Assert.Contains(Dashboard, openHome);
-        Assert.DoesNotContain(NoAgencyBanner, openHome);
+        Assert.DoesNotContain(NoAgencyBanner, await HtmlAsync(stillOpen, corePages[0]));
+        await SentHomeAsync(stillOpen);
     }
 
-    /// <summary>The dashboard's own section, which only the page itself renders.</summary>
-    private const string Dashboard = "class=\"dashboard-hero";
+    /// <summary>The site's root, a redirect since the classic home went (classic retirement A1b), to the React home.</summary>
+    private static async Task SentHomeAsync(ApiClient client)
+    {
+        var root = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
+        Assert.Equal("/app/", root.Headers.Location?.OriginalString);
+    }
 
     /// <summary>The classic layout's banner for a session in no agency whose account has a home agency.</summary>
     private const string NoAgencyBanner = "its pages are unavailable until an administrator restores your agency access";

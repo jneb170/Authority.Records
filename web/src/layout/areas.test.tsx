@@ -93,6 +93,13 @@ describe('requireRead', () => {
     expect(screen.getByTestId('layout')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Things' })).not.toBeInTheDocument();
   });
+
+  it('points a user with no screen here at the menu, never at the site root, which only redirects back (A1b)', async () => {
+    show([]);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.getByText('Open the area you need from the menu.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toEqual([]);
+  });
 });
 
 describe('requireAnyOf', () => {

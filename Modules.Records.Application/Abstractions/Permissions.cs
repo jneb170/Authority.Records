@@ -141,8 +141,8 @@ public static class Permissions
     /// <summary>Delete and restore a warrant entered in error before anything was recorded on it (D25). Supervisory.</summary>
     public const string WarrantDelete = "warrant.delete";
 
-    // What hangs off any record: narratives, people on reports, mugshots, related records, and the
-    // dashboard, map and activity feed built from them. A later stage checks the owning record too.
+    // What hangs off any record: narratives, people on reports, mugshots, related records, and the home
+    // page built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
     public const string RecordsWrite = "records.write";
     /// <summary>Delete and restore narratives.</summary>

@@ -94,7 +94,8 @@ packeting. Within an item the rows are in build order.
 
 Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
-retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`.
+retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651) and A1 (A1a #671,
+A1b #676) are built, which deleted their packets.
 Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
 (`Documents/specs/classic-B0-active-agency.md`); both are built (B0a: #652 and #660; B0b: #665), which deleted them.
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
@@ -123,9 +124,8 @@ No unbuilt dependency at `b3c335b`:
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
-- **Classic retirement:** classic A1, then A2. Classic B0 (B0a #652, #660; B0b #665, the agency in the React shell) and
-  classic A0, the deploy check, are built, so the owner's ruling that B0 comes before any record page is removed
-  (`Documents/rulings/process.md`, 9 December, about 18:29 UTC) no longer holds A1 back.
+- **Classic retirement:** classic A2. Classic B0 (B0a #652, #660; B0b #665, the agency in the React shell), classic A0,
+  the deploy check, and classic A1 (A1a #671, A1b #676) are built.
 
 ### Order between items
 
@@ -264,8 +264,8 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **Classic A1 and A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first,
-  B0 is now built (B0a #652, #660; B0b #665), so A1 can start.
+- **Classic A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first, and B0
+  is built (B0a #652, #660; B0b #665), as is A1 (#671, #676).
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
   the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
   questions 1 to 3. Recommended: each as the notes say.
@@ -597,8 +597,7 @@ packeted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [classic-A1](classic-A1.md) | the redirect table; home, lists and create pages of incidents, arrests and citations removed | M to L | Opus `xhigh` | A1a built (#671); A1b left | nothing unmerged (classic A0 and B0 are built) |
-| [classic-A2](classic-A2.md) | location list and create, case list, name create removed | M | Opus `xhigh` |  | classic A1 (A1a) |
+| [classic-A2](classic-A2.md) | location list and create, case list, name create removed | M | Opus `xhigh` |  | classic A1 (built: A1a #671, A1b #676; packet deleted) |
 
 ### Tier 0, #134: time handling, step 5
 

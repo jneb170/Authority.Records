@@ -96,6 +96,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 | Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6), Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
+| `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Local-Super-1!`), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
 
 **Two-step sign-in is enforced for every account except the demo ones** (`Authentication:RequireMfa`,
 default true). After the admin's password, a fresh database sends you to `/account/mfa`: read the key
@@ -164,6 +165,8 @@ Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/loca
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`. The incident,
 arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
 arrests and citations); `/incidents`, `/incidents/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
+So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
+`/super/jurisdictions`).
 
 **Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
 their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the

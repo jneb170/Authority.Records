@@ -1783,7 +1783,7 @@ public static class SettingsCatalog
             Area = SettingAreas.Audit,
             Title = "Record every reference read",
             Description = "Whether the audit log also records successful reference reads: picklists, the charge catalog, settings " +
-                          "reads, lock state and dashboard counts. They hold no criminal justice information or person data, so by " +
+                          "reads and lock state. They hold no criminal justice information or person data, so by " +
                           "default they are recorded only when refused or failed. Some CSAs ask for every read to be recorded. It " +
                           "only adds entries: no kind of record access can be left out of the audit log. A change applies from the " +
                           "next reference read (within a minute on another server). Lock renewals are not reads and are not recorded.",

@@ -7,6 +7,7 @@ import type { components } from '../../api/schema.gen';
 export type ReviewQueueItem = components['schemas']['ReviewQueueItemDto'];
 export type ArrestReviewQueueItem = components['schemas']['ArrestReviewQueueItemDto'];
 export type ReopenRequestQueueItem = components['schemas']['ReopenRequestQueueItemDto'];
+export type SupplementQueueItem = components['schemas']['SupplementQueueItemDto'];
 
 /** Rows a review queue shows on the home page, as the classic ReviewQueuesSection (its total is shown beside it). */
 export const queueRows = 10;
@@ -14,6 +15,7 @@ export const queueRows = 10;
 export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
+  supplementsAwaiting: ['incidents', 'reviews', 'supplements', 'awaiting', 'home'] as const,
   arrestsAwaiting: ['arrests', 'reviews', 'awaiting', 'home'] as const,
   arrestsReturned: ['arrests', 'reviews', 'returned', 'home'] as const,
   reopenRequests: ['incidents', 'reopen-requests', 'awaiting', 'home'] as const,
@@ -29,6 +31,23 @@ export const awaitingReviewQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});
+
+/**
+ * Supplements waiting for review that this user may decide, oldest first (incident.approve; roadmap 1.1 PR 6): never one
+ * they wrote, changed or submitted unless the agency allows self-approval. Decided on the case screen, where they are
+ * read. The classic home listed them; this list replaced it when the classic home went (classic retirement A1b).
+ */
+export const awaitingSupplementReviewQuery = queryOptions({
+  queryKey: homeKeys.supplementsAwaiting,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/reviews/supplements/awaiting', {
+        signal,
+        params: { query: { Page: 1, PageSize: queueRows } },
+      }),
     ),
 });
 

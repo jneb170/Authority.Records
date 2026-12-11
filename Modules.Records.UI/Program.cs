@@ -160,7 +160,6 @@ builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublic
 builder.Services.AddScoped<INameProfileService, NameProfileService>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
-builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IMugshotService, MugshotService>();
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();

@@ -1,6 +1,7 @@
 // "Page not found": an address that is not a screen, and a screen of a record type the user cannot read (areas.ts);
 // where the agency has switched the area's module off, it says so instead. It links to where the user would land, not to
-// a screen they may not be able to read. For a user of several agencies it adds, always, that the record may belong to
+// a screen they may not be able to read, and for a user with no screen here, points at the menu: the site's root only
+// redirects back to this app (classic retirement A1b). For a user of several agencies it adds, always, that the record may belong to
 // another of them (`OtherAgencyHint`, classic B0 D20): the record screens' own not-found pages add it too.
 import { agenciesOf } from '../auth/activeAgency';
 import type { CurrentUser } from '../auth/session';
@@ -32,7 +33,7 @@ export function NotFoundScreen({ data }: { data?: unknown }) {
           Go to {landing.label.toLowerCase()}
         </Link>
       ) : (
-        <a href="/">Go to the home page</a>
+        <p>Open the area you need from the menu.</p>
       )}
     </>
   );

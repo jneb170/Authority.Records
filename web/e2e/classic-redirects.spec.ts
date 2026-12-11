@@ -1,11 +1,12 @@
-// The classic addresses of the removed incident, arrest and citation lists and create forms (classic retirement A1,
-// Modules.Records.UI/Endpoints/ClassicRedirects.cs) land on their React screens, signed in or after signing in. The
-// classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the New hotkey, the
-// unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding 3). bUnit does
-// not route, so only a browser shows these.
+// The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
+// retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs) land on their React screens, signed in or after
+// signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
+// New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
+// 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
+// React app, an Auditor too (finding 9). bUnit does not route, so only a browser shows these.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { signInAsAdmin, signInAsSuper, signInAsVisitor, signInWithPassword, watchForErrors } from './helpers';
 
 async function antiforgery(page: Page): Promise<Record<string, string>> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -96,7 +97,108 @@ test('a signed-in visitor opening a classic list lands on its React screen, with
 
   await page.goto('/arrests/create');
   await expect(page).toHaveURL(/\/app\/arrests\/new$/);
+
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   noErrors();
+});
+
+test('a signed-out visit to the site root signs in and lands on the React home; the classic menu goes there too', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/account\/login\?ReturnUrl=%2F$/i);
+  await page
+    .getByRole('button', { name: /Explore the live demo/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+
+  // From a classic page that stays: the menu's Home, and the brand, a link to the root, which Blazor's router has no page
+  // for and so loads from the server (the redirect). Clicked once the circuit is live (Modify answered), as a user would;
+  // nothing is edited, so the page lets the user go.
+  const name = await newName(page);
+  for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand']) {
+    await openClassicInModify(page, `/names/${name.recordNumber}`);
+    await page.locator(link).first().click();
+    await expect(page).toHaveURL(/\/app\/$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  }
+  noErrors();
+});
+
+test('a Super user signs in on the jurisdictions page, and the React app points them at its menu', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsSuper(page);
+
+  await expect(page).toHaveURL(/\/super\/jurisdictions$/);
+  await expect(page.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();
+
+  // The site's root sends them back there.
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/super\/jurisdictions$/);
+  noErrors();
+
+  // The React app, typed in, has no screen for a role with no agency's permissions. Its session works; the shell's two
+  // reads of the agency (its settings and maintenance notice) are refused, since a Super user works in no agency, and
+  // nothing else is (reported on the classic retirement A1b PR).
+  const refused: string[] = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  await page.goto('/app/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeVisible();
+  await expect(page.getByText('Open them from the menu.')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await expect(nav.getByRole('link', { name: /^Jurisdictions/ })).toHaveAttribute('href', '/super/jurisdictions');
+  await expect(page.locator('a[href="/"]')).toHaveCount(0);
+  for (const r of refused)
+    expect(['403 /api/v1/agency/settings', '403 /api/v1/agency/maintenance-notice']).toContain(r);
+});
+
+test('an Auditor signs in to the React app and reaches the logs from its menu', async ({ page, browser }) => {
+  // An Auditor of the demo agency, made by its administrator on the classic Users page (no API makes users).
+  await signInAsAdmin(page);
+  const email = `auditor-${Date.now()}@e2e.authorityrecords.dev`;
+  const password = 'Local-Auditor-1!';
+  await page.goto('/admin/users');
+  const form = page.locator('#users-email');
+  await expect(async () => {
+    if (!(await form.isVisible())) await page.getByRole('button', { name: /New User/ }).click();
+    await expect(form).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+  // Blazor binds a field on change: each is left with Tab.
+  for (const [field, value] of [
+    ['#users-first-name', 'Avery'],
+    ['#users-last-name', 'Auditor'],
+    ['#users-email', email],
+    ['#users-f-password', password],
+  ] as const) {
+    await page.locator(field).fill(value);
+    await page.locator(field).press('Tab');
+  }
+  await page.locator('#users-primary-agency').selectOption({ label: 'Demo Police Department' });
+  await page.locator('#role_Auditor').check();
+  await page.getByRole('button', { name: /Save/ }).click();
+  await expect(page.getByText('User created successfully.')).toBeVisible();
+
+  const auditorContext = await browser.newContext();
+  const auditor = await auditorContext.newPage();
+  const noErrors = watchForErrors(auditor);
+  await signInWithPassword(auditor, email, password);
+
+  // The root sent them into the React app, to the first screen they can read there: My shortcuts (config.read; the
+  // plan's finding 9), the menu's first entry an Auditor holds.
+  await expect(auditor).toHaveURL(/\/app\/settings\/shortcuts$/);
+  await expect(auditor.getByRole('heading', { level: 1, name: 'My shortcuts' })).toBeVisible();
+  await auditor.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /^Logs/ }).click();
+  await expect(auditor).toHaveURL(/\/admin\/logs$/);
+  await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
+  noErrors();
+  await auditorContext.close();
 });
 
 test('a signed-out visit to a classic list signs in on the server page and lands on the React screen', async ({

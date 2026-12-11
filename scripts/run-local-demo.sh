@@ -22,6 +22,9 @@
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
 #   DEMO_PORT           HTTP port (default 8080)
 #   DEMO_ADMIN_PASSWORD password for admin@demo.authorityrecords.dev (default Local-Admin-1!)
+#   DEMO_SUPER_PASSWORD password for super@demo.authorityrecords.dev, the local Super user (default Local-Super-1!),
+#                       made on a fresh database by the production bootstrap (Bootstrap__SuperUser*), as a host's
+#                       first start makes one; the end-to-end tests sign it in (classic retirement A1b).
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
 #   Demo__Visitors__MaxNewAccountsPerHour  the cap on new visitor accounts an hour (default: production
@@ -248,6 +251,9 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export DataProtection__KeysPath="$WORK/data/keys"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"
+  # A Super user, through the production bootstrap (Setup/SuperUserBootstrapper.cs): once one exists it does nothing.
+  export Bootstrap__SuperUserEmail="super@demo.authorityrecords.dev"
+  export Bootstrap__SuperUserPassword="${DEMO_SUPER_PASSWORD:-Local-Super-1!}"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
   # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
   # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.

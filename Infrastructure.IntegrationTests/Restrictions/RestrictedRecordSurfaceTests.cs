@@ -12,8 +12,6 @@ using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCases;
-using Modules.Records.Application.Common.Queries.GetDashboardCounts;
-using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
@@ -44,8 +42,7 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// <summary>
 /// Roadmap 1.3, "Where it is enforced" (PR 4b, second part): each surface a juvenile report could show on, as each of the
 /// four kinds of reader the specification names. An officer who took no part sees it nowhere: not by id or number, not
-/// in a list or its count, a search, a person's or the incident's related records, the dashboard, recent activity, the
-/// cases queue, nor after a rebuild. Its author, a contributor (who saved it before it became Juvenile) and a holder of
+/// in a list or its count, a search, a person's or the incident's related records, the cases queue, nor after a rebuild. Its author, a contributor (who saved it before it became Juvenile) and a holder of
 /// <c>restricted.juvenile</c> see it everywhere. The arrest of the juvenile is a record of its own: the contributor to
 /// the incident took no part in it, so for them it is hidden as for the outsider, while its incident stays visible.
 /// </summary>
@@ -157,10 +154,8 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
     {
         var page = (await Send(new GetIncidentsPageQuery())).Page;
         var search = (await Send(new SearchIncidentsQuery(report.IncidentNum))).Page;
-        var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-1)));
         var cases = await Send(new GetCasesQuery(CaseQueue.Open));
         var relationships = await Send(new GetRecordRelationshipsQuery("Incident", report.IncidentNumber));
-        var recent = await Send(new GetRecentActivityQuery(Acting.UserId, JurisdictionId, IncludeAllUsers: true));
 
         return new Dictionary<string, bool>
         {
@@ -171,8 +166,6 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
             ["incident list count"] = page.TotalCount == 1,
             ["incident search"] = search.Items.Any(i => i.Id == report.IncidentId),
             ["incident search count"] = search.TotalCount == 1,
-            ["dashboard count"] = counts.NewIncidents == 1,
-            ["recent activity"] = recent.Any(r => r.RecordId == report.IncidentId),
             ["relationships"] = relationships is not null,
             ["report persons"] = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).People.Count > 0,
             ["involvements of the report"] = (await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).Count > 0,
@@ -214,14 +207,12 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
     private async Task<IReadOnlyDictionary<string, bool>> ArrestSurfacesAsync(Report report)
     {
         var page = await Send(new GetArrestsPageQuery());
-        var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-1)));
         return new Dictionary<string, bool>
         {
             ["arrest by id"] = await Send(new GetArrestByIdQuery(report.ArrestId)) is not null,
             ["arrest by number"] = await Send(new GetArrestByRecordNumberQuery(report.ArrestNumber)) is not null,
             ["arrest list"] = page.Items.Any(a => a.Id == report.ArrestId),
             ["arrest list count"] = page.TotalCount == 1,
-            ["dashboard arrest count"] = counts.NewArrests == 1,
             ["arrest's incidents"] = (await Send(new GetIncidentsByArrestQuery(report.ArrestId))).Count > 0,
             ["the incident's arrests"] = (await Send(new GetArrestsByIncidentQuery(report.IncidentId))).Any(a => a.Id == report.ArrestId),
             ["the juvenile's name links"] = await NameLinksShowAsync(report),

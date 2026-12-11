@@ -7,8 +7,8 @@ namespace Modules.Records.Application.Common.Queries.GetMyRecentWork;
 /// <summary>
 /// The signed-in user's own work for the home page (roadmap 2.2): their unfinished reports (the incidents, arrests and
 /// citations they started that are still drafts, and the incident reports returned to them) and the last records they
-/// created or changed, whoever changed them since. Only the user's own: unlike <c>GetRecentActivityQuery</c> it never
-/// falls back to the agency's latest records, and no row says what a colleague did.
+/// created or changed, whoever changed them since. Only the user's own: unlike the classic home's activity feed (removed
+/// in classic retirement A1) it never falls back to the agency's latest records, and no row says what a colleague did.
 /// </summary>
 /// <remarks>
 /// It takes nothing: the user, the agency and the jurisdiction are the session's, and each section holds at most

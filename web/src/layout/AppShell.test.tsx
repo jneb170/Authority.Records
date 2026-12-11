@@ -114,6 +114,15 @@ describe('AppShell classic-view markers', () => {
     expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
   });
+
+  it('has no "classic view" entry and no link to the site root, which only redirects back here (A1b)', async () => {
+    mountAt('/app/', ['records.read', 'name.read', 'name.merge']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByRole('link', { name: /Open the classic view/ })).toBeNull();
+    expect(screen.queryByText('Classic view')).toBeNull();
+    const hrefs = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(hrefs).not.toContain('/');
+  });
 });
 
 describe('command palette', () => {

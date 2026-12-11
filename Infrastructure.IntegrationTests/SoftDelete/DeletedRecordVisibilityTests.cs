@@ -10,7 +10,6 @@ using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
-using Modules.Records.Application.Common.Queries.GetDashboardCounts;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -57,7 +56,6 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
         Assert.Empty(await Send(new GetArrestsByIncidentQuery(incidentId)));
         Assert.Null(await Send(new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, recordNumber)));
         Assert.DoesNotContain((await Send(new GetIncidentsPageQuery())).Page.Items, i => i.Id == incidentId);
-        Assert.Equal(0, (await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)))).NewIncidents);
         // The deleted list is for those who can restore.
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetDeletedIncidentsQuery(JurisdictionId)));
 

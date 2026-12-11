@@ -7,7 +7,6 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.ReadModels;
-using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
@@ -163,7 +162,6 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     private async Task<IReadOnlyDictionary<string, bool>> NameSurfacesAsync(People people)
     {
         var page = await Send(new GetNamesPageQuery(PageSize: 100));
-        var recent = await Send(new GetRecentActivityQuery(Acting.UserId, JurisdictionId, IncludeAllUsers: true));
         return new Dictionary<string, bool>
         {
             ["by id"] = await Send(new GetNameByIdQuery(people.Juvenile)) is not null,
@@ -178,7 +176,6 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             ["matches"] = (await Send(new FindNameMatchesQuery("Person", "YOUNG", people.JuvenileFirst, YearsAgo(14))))
                 .Any(m => m.NameId == people.Juvenile),
             ["relationships"] = await Send(new GetRecordRelationshipsQuery("Name", people.JuvenileNumber)) is not null,
-            ["recent activity"] = recent.Any(r => r.RecordId == people.Juvenile),
             ["print"] = await PrintsAsync(people.JuvenileNumber),
             // The name export withholds every juvenile's row by age (1.7) and counts it: the juvenile, their duplicate and the
             // child victim for a reader who sees all three; a name hidden from the reader is not reached, so not counted (D33).

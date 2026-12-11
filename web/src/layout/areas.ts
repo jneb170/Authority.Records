@@ -25,8 +25,8 @@ export function landingEntry(user: CurrentUser | null | undefined): (NavEntry & 
 
 /**
  * Where /app sends a user, if anywhere: nowhere for a role the menu offers Home to (records.read), whose home page it
- * is; else the first screen the role can read, and none (undefined, the page pointing to the classic app) when it can
- * read none. Never `/` itself, so the home route never redirects to itself: `landingEntry` gives `/` only to a role
+ * is; else the first screen the role can read, and none (undefined, the page pointing to the menu) when it can read
+ * none. Never `/` itself, so the home route never redirects to itself: `landingEntry` gives `/` only to a role
  * with records.read.
  */
 export function homeRedirect(user: CurrentUser | null | undefined): string | undefined {
