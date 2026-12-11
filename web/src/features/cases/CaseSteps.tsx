@@ -379,15 +379,16 @@ const serverFields: Record<string, keyof StepValues> = {
   narrativeid: 'narrative',
   assigneeuserid: 'investigator',
   dueon: 'due',
-  // The exceptional clearance's, by their whole names: their last segments (Code, Date) say too little on their own.
+  // The exceptional clearance's (CaseClearanceValidation): ExceptionalClearance when none is sent, else the
+  // clearance's own properties, by their own names (CaseApiTests pins them). No other step's validator uses these.
   exceptionalclearance: 'clearance',
-  'exceptionalclearance.code': 'clearance',
-  'exceptionalclearance.date': 'clearedOn',
-  'exceptionalclearance.conditionsconfirmed': 'conditionsMet',
+  code: 'clearance',
+  date: 'clearedOn',
+  conditionsconfirmed: 'conditionsMet',
 };
 
-/** The form field a validator's property name lands on: by its whole name first, then by its last segment. */
-const serverField = (name: string) => serverFields[name.toLowerCase()] ?? serverFields[serverFieldKey(name)];
+/** The form field a validator's property name lands on. */
+const serverField = (name: string) => serverFields[serverFieldKey(name)];
 
 /** Every field empty. */
 export const blankValues = (): StepValues => ({
@@ -583,12 +584,18 @@ export function CaseSteps({
   user,
   ctx,
   incident,
+  incidentPending = false,
 }: {
   detail: CaseDetail;
   user: CurrentUser;
   ctx: StepContext;
   /** The case's incident as the page read it, for whether its exceptional clearance may still change; unread, none. */
   incident?: IncidentState | undefined;
+  /**
+   * The page is still reading the incident: the Close step waits for it, since whether it offers "Cleared by
+   * exceptional means" (and so keeps a returned request's) turns on the incident, and its form opens with its values once.
+   */
+  incidentPending?: boolean;
 }) {
   const roles = caseRoles(user, detail);
   const steps = caseSteps(user, detail);
@@ -730,6 +737,7 @@ export function CaseSteps({
                 variant={isOpen ? 'primary' : 'secondary'}
                 aria-expanded={s === 'withdraw' ? undefined : isOpen}
                 aria-controls={isOpen ? `case-step-${s}` : undefined}
+                isDisabled={s === 'close' && incidentPending}
                 onPress={() => press(s)}
               >
                 {spec.label}

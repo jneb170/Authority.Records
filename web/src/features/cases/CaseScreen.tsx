@@ -185,7 +185,13 @@ function CaseView({
           canClear={hasPermission(user, Permissions.incidentClear)}
           readsArrests={hasPermission(user, Permissions.arrestRead)}
         />
-        <CaseSteps detail={detail} user={user} ctx={ctx} incident={incident.data} />
+        <CaseSteps
+          detail={detail}
+          user={user}
+          ctx={ctx}
+          incident={incident.data}
+          incidentPending={readsIncidents && incident.isPending}
+        />
         <SolvabilitySection detail={detail} settings={settings} userId={user.userId} work={work} />
         <TasksSection detail={detail} settings={settings} userId={user.userId} work={work} />
         <ActivitySection detail={detail} settings={settings} userId={user.userId} work={work} />

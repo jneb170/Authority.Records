@@ -557,13 +557,15 @@ describe('closing as cleared by exceptional means', () => {
     ).toHaveAttribute('href', '#case-step-close-conditionsMet');
   });
 
-  it("puts the server's refusal of the clearance on its fields, by their whole names", async () => {
+  it("puts the server's refusal of the clearance on its fields, by the names the validators give them", async () => {
+    // As the API answers them (CaseApiTests, the exceptional clearance the validators refuse).
     answer = new ApiProblem(400, {
       code: 'validation',
       title: 'Validation failed',
       errors: {
-        'ExceptionalClearance.Code': ['Choose how the incident was cleared exceptionally: A to E.'],
-        'ExceptionalClearance.ConditionsConfirmed': ['Confirm all four conditions for an exceptional clearance.'],
+        Code: ['Choose how the incident was cleared exceptionally: A to E.'],
+        Date: ['Enter the date the incident was cleared.'],
+        ConditionsConfirmed: ['Confirm all four conditions for an exceptional clearance.'],
       },
     });
     const { u } = mount(active('inv'), clearer, open);
@@ -572,10 +574,16 @@ describe('closing as cleared by exceptional means', () => {
     await u.click(screen.getByText('All four conditions are met'));
     await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Declined.');
     await u.click(within(form()).getByRole('button', { name: 'Close case' }));
-    const summary = await screen.findByRole('alert', { name: /2 fields need attention/ });
+    // Every one on its field: none is left unplaced in the summary.
+    const summary = await screen.findByRole('alert', { name: /3 fields need attention/ });
+    expect(within(summary).getAllByRole('listitem')).toHaveLength(3);
     expect(within(summary).getByRole('link', { name: /^Reason \(DE 4\)/ })).toHaveAttribute(
       'href',
       '#case-step-close-clearance',
+    );
+    expect(within(summary).getByRole('link', { name: /^Cleared on \(DE 5\)/ })).toHaveAttribute(
+      'href',
+      '#case-step-close-clearedOn',
     );
     expect(within(summary).getByRole('link', { name: /^The four conditions/ })).toHaveAttribute(
       'href',
@@ -599,6 +607,28 @@ describe('closing as cleared by exceptional means', () => {
       expect(screen.queryByText(/also clears the incident in NIBRS/)).toBeNull();
       unmount();
     }
+  });
+
+  it('waits for the incident before the Close step opens, so a returned clearance is not lost to a late read', async () => {
+    const client = new QueryClient();
+    const ctx = {
+      zone: 'America/Chicago',
+      modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' },
+    } as const;
+    const detail = active('me');
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CaseSteps detail={detail} user={investigator} ctx={ctx} incidentPending />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Ask to close' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log activity' })).toBeEnabled();
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <CaseSteps detail={detail} user={investigator} ctx={ctx} incident={open} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Ask to close' })).toBeEnabled();
   });
 
   it('asks again with the clearance a returned request carried, its conditions to confirm again', async () => {

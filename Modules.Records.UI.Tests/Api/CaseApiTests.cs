@@ -584,6 +584,37 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
+    public async Task AnExceptionalClearanceTheValidatorsRefuse_IsNamedByTheFieldsTheReactCloseFormPlacesItOn()
+    {
+        // The React Close step puts each refusal on its field by the name it arrives under (classic retirement B17,
+        // serverFields in web/src/features/cases/CaseSteps.tsx): the clearance's own property names, and
+        // ExceptionalClearance when none is sent. Close and request-closure share the rules (CaseClearanceValidation).
+        var agency = await NewAgencyAsync();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var opened = await OpenCaseAsync(supervisor);
+
+        foreach (var route in new[] { "close", "request-closure" })
+        {
+            var refused = await JsonAsync(await supervisor.PostAsync($"/api/v1/cases/{opened.CaseId}/{route}", new
+            {
+                disposition = CaseDispositions.ClearedExceptionally,
+                reason = "The victim declined to prosecute.",
+                exceptionalClearance = new { code = "Z", date = "0001-01-01", conditionsConfirmed = false },
+            }), HttpStatusCode.BadRequest);
+            Assert.Equal(["Code", "ConditionsConfirmed", "Date"],
+                refused.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order(StringComparer.Ordinal));
+
+            var missing = await JsonAsync(await supervisor.PostAsync($"/api/v1/cases/{opened.CaseId}/{route}", new
+            {
+                disposition = CaseDispositions.ClearedExceptionally,
+                reason = "The victim declined to prosecute.",
+            }), HttpStatusCode.BadRequest);
+            Assert.Equal(["ExceptionalClearance"], missing.GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        }
+        Assert.Equal(nameof(CaseStatus.Unassigned), Status(await JsonAsync(await supervisor.GetAsync($"/api/v1/cases/{opened.CaseId}"))));
+    }
+
+    [Fact]
     public async Task OpeningACase_NeedsTheIncidentToBeVisible()
     {
         // An agency that opens cases by hand, and a supervisor role edited to not read incidents.
