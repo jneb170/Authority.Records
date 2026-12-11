@@ -54,10 +54,16 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         }
 
         var format = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas)!;
-        var now = DateTime.UtcNow;
+        // The generators read the UTC clock themselves, so the expected number is built for the date before and the
+        // date after the call: a run across UTC midnight matches one of them, not neither.
+        var before = DateTime.UtcNow;
         var number = await GenerateAsync(key);
+        var after = DateTime.UtcNow;
 
-        Assert.Equal(IncidentNumFormatter.Format(format, now.Year, now.Month, now.Day, 1), number);
+        var expected = new[] { before, after }
+            .Select(d => IncidentNumFormatter.Format(format, d.Year, d.Month, d.Day, 1))
+            .Distinct();
+        Assert.Contains(number, expected);
     }
 
     private async Task<string> GenerateAsync(string key)
