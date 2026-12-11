@@ -118,6 +118,23 @@ describe('what each role may record', () => {
     expect(offered).toContain('Located');
   });
 
+  it('offers the case field in the links dialog only with case.read and incident.read', async () => {
+    const writer = ['warrant.read', 'warrant.write', 'citation.read'];
+    const open = async (permissions: string[]) => {
+      const view = show(permissions);
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Link an incident, citation or case' }));
+      await screen.findByRole('dialog', { name: 'Link an incident, citation or case' });
+      return view;
+    };
+    const withoutIncident = await open([...writer, 'case.read']);
+    expect(screen.getByRole('textbox', { name: /Citation #/ })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Link the case of incident/ })).toBeNull();
+    withoutIncident.unmount();
+    await open([...writer, 'case.read', 'incident.read']);
+    expect(screen.getByRole('textbox', { name: /Link the case of incident/ })).toBeInTheDocument();
+  });
+
   it('offers no second locate while one stands (D33)', () => {
     const located = aWarrant();
     located.history = {
