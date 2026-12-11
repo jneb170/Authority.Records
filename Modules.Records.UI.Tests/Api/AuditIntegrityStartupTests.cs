@@ -21,9 +21,11 @@ public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture
 
         using var scope = host.Services.CreateScope();
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        // The integrity key, and (1.4 PR 5b) the identifier key and the user-name key, each generated once.
+        // The integrity key, (1.4 PR 5b) the identifier key and the user-name key, and (1.11, D21) the custody key, each
+        // generated once.
         var keys = await auth.AuditKeys.AsNoTracking().ToListAsync();
-        Assert.Equal([AuditKeyPurposes.Identifier, AuditKeyPurposes.Integrity, AuditKeyPurposes.UserName], keys.Select(k => k.Purpose).Order());
+        Assert.Equal([AuditKeyPurposes.Custody, AuditKeyPurposes.Identifier, AuditKeyPurposes.Integrity, AuditKeyPurposes.UserName],
+            keys.Select(k => k.Purpose).Order(StringComparer.Ordinal));
         Assert.All(keys, k => Assert.Equal((AuditKeySources.Generated, (DateTime?)null), (k.Source, k.RetiredUtc)));
         var key = keys.Single(k => k.Purpose == AuditKeyPurposes.Integrity);
         var epoch = Assert.Single(await auth.AuditEpochs.AsNoTracking().ToListAsync());
@@ -41,12 +43,13 @@ public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture
             Assert.Matches("^[0-9a-f]{64}$", r.RowMac!);
             Assert.Equal(key.Id, r.RowMacKeyId);
         });
-        // No EpochStarted row for a new installation; only (1.4 PR 5b) the two rows naming the identifier and user-name
-        // keys its tokens are made with.
+        // No EpochStarted row for a new installation; only the rows naming the identifier and user-name keys its tokens are
+        // made with (1.4 PR 5b) and the custody key its evidence custody digests are made with (1.11, D21).
         var integrity = rows.Where(r => r.Category == AuditCategories.Integrity).ToList();
-        Assert.Equal(2, integrity.Count);
+        Assert.Equal(3, integrity.Count);
         Assert.All(integrity, r => Assert.Equal(IntegrityActions.KeyRecorded, r.ActionType));
         Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.Identifier).Id.ToString()));
         Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.UserName).Id.ToString()));
+        Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.Custody).Id.ToString()));
     }
 }

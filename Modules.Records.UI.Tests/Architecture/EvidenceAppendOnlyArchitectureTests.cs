@@ -275,8 +275,11 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
         {
             ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                 !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
+            // Nor enters build output, packages or git's own store, whose files are never scanned: a folder there that cannot be
+            // read would otherwise fail the scan, and walking them is most of its time.
             ShouldRecursePredicate = (ref FileSystemEntry entry) =>
-                !IsAgentWorktree(Relative(root, entry.ToFullPath()) + "/"),
+                Relative(root, entry.ToFullPath()) + "/" is var folder
+                && !IsAgentWorktree(folder) && !IsBuildOutput(folder) && entry.FileName is not ".git",
         };
         return files
             .Select(path => Relative(root, path))

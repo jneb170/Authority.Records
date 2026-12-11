@@ -70,7 +70,7 @@ public static class CustodyDigest
     {
         ArgumentNullException.ThrowIfNull(key);
         if (key.Purpose != AuditKeyPurposes.Custody)
-            throw new InvalidOperationException($"A custody digest is made with a {AuditKeyPurposes.Custody} key, not a {key.Purpose} key.");
+            throw new InvalidOperationException($"A custody digest is made with a {AuditKeyPurposes.Custody} key, not with a key of purpose {key.Purpose}.");
         return new CustodyDigestStamp(key.Mac(Canonical(custodyEvent, item, CurrentVersion)), key.Id, CurrentVersion);
     }
 
@@ -124,6 +124,10 @@ public static class CustodyDigest
             return CustodyDigestCheck.CouldNotBeChecked;
 
         var (state, key) = await keys.FindAsync(stamp.KeyId, cancellationToken);
+        // A key id this process has not seen may be one another process made within the last minute: looked for again at
+        // once, so a print never says "could not be checked" of an event whose key is there to be read.
+        if (state == AuditKeyState.Unknown)
+            (state, key) = await keys.FindAsync(stamp.KeyId, refreshNow: true, cancellationToken);
         if (state != AuditKeyState.Available)
             return CustodyDigestCheck.CouldNotBeChecked;
         return key!.Verifies(Canonical(custodyEvent, item, stamp.Version), stamp.Digest)

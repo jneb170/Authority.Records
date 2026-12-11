@@ -41,7 +41,7 @@ internal static class EvidenceAppendOnlyTriggers
         return $$"""
             CREATE FUNCTION "{{name}}_append_only"() RETURNS trigger LANGUAGE plpgsql AS $body$
             BEGIN
-                RAISE EXCEPTION '% on "{{name}}" is refused: its rows are inserted once and never changed or removed (roadmap 1.11, D6).', TG_OP
+                RAISE EXCEPTION '% on "{{name}}" is refused: its rows are written once and never changed or removed (roadmap 1.11, D6).', TG_OP
                     USING ERRCODE = '{{RefusedSqlState}}';
             END
             $body$;

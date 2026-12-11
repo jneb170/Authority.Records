@@ -636,6 +636,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 .GroupBy(x => x.Id)
                 .ToDictionary(x => x.Key, x => x.Last());
             var actorAgencyId = TryGetActorAgencyId();
+            CustodyEntries? custodyEntries = null;
 
             foreach (var domainEvent in domainEvents)
             {
@@ -656,7 +657,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     _identifierTokenizer);
                 // Roadmap 1.11 (D21): a custody event's change row carries its keyed digest, in this save's transaction.
                 if (domainEvent is EvidenceCustodyEventRecordedDomainEvent custodyEvent)
-                    await StampCustodyDigestAsync(changeRow, custodyEvent, cancellationToken);
+                    await StampCustodyDigestAsync(changeRow, custodyEvent, custodyEntries ??= CustodyEntries.Of(ChangeTracker), cancellationToken);
                 AuditLogReadModels.Add(changeRow);
             }
         }
@@ -930,22 +931,37 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// key that cannot be loaded or made, refuses the save: no custody event is written without its digest.
     /// </summary>
     private async Task StampCustodyDigestAsync(
-        AuditLogReadModel changeRow, EvidenceCustodyEventRecordedDomainEvent recorded, CancellationToken cancellationToken)
+        AuditLogReadModel changeRow, EvidenceCustodyEventRecordedDomainEvent recorded, CustodyEntries entries,
+        CancellationToken cancellationToken)
     {
         if (_custodyKeys is null)
             throw new InvalidOperationException(
                 "A custody event is saved only with its keyed digest in its change row (roadmap 1.11, D21), and this context has no custody key.");
 
         // The guard (first in the save) has checked that each event added is saved with its item, whose state it moves.
-        var custodyEvent = ChangeTracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
-            .SingleOrDefault(e => e.State == EntityState.Added && e.Entity.Id == recorded.CustodyEventId)?.Entity
-            ?? throw new InvalidOperationException("A custody event's change row is written only in the save that inserts the event (D21).");
-        var item = ChangeTracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceItem>()
-            .Single(e => e.Entity.Id == custodyEvent.EvidenceItemId).Entity;
+        if (!entries.AddedEvents.TryGetValue(recorded.CustodyEventId, out var custodyEvent))
+            throw new InvalidOperationException("A custody event's change row is written only in the save that inserts the event (D21).");
+        var item = entries.Items[custodyEvent.EvidenceItemId];
 
         var key = await _custodyKeys.CurrentAsync(cancellationToken);
         var stamp = Audit.Integrity.CustodyDigest.Stamp(key, custodyEvent, item);
         changeRow.ScrubPayload(payload => Audit.Integrity.CustodyDigest.WithStamp(payload, stamp));
+    }
+
+    /// <summary>
+    /// The custody events this save inserts and the evidence items it tracks, by id: read from the change tracker once per save
+    /// (each read runs change detection over every tracked entity), not once per custody event.
+    /// </summary>
+    private sealed record CustodyEntries(
+        IReadOnlyDictionary<Guid, Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> AddedEvents,
+        IReadOnlyDictionary<Guid, Modules.Records.Domain.Entities.Evidence.EvidenceItem> Items)
+    {
+        public static CustodyEntries Of(ChangeTracker tracker) => new(
+            tracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
+                .Where(e => e.State == EntityState.Added)
+                .ToDictionary(e => e.Entity.Id, e => e.Entity),
+            tracker.Entries<Modules.Records.Domain.Entities.Evidence.EvidenceItem>()
+                .ToDictionary(e => e.Entity.Id, e => e.Entity));
     }
 
     /// <summary>
