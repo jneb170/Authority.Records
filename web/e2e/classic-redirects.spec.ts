@@ -44,7 +44,8 @@ async function newArrest(page: Page): Promise<{ id: string; recordNumber: number
  */
 async function openClassicInModify(page: Page, address: string) {
   await page.goto(address);
-  const modify = page.getByRole('button', { name: 'Modify', exact: true });
+  // By its text: the button's icon is not hidden from the accessibility tree, so its glyph is part of the name.
+  const modify = page.locator('button', { hasText: /^\s*Modify\s*$/ });
   const banner = page.getByText('Modify mode', { exact: true });
   await expect(async () => {
     if (await modify.isVisible()) await modify.click();
@@ -106,6 +107,8 @@ test('from a classic incident, Add Arrest, Add Citation and the New hotkey open 
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const incident = await newIncident(page);
+  // Leaving a React create form that holds the incident asks first (its own guard); the test leaves on purpose.
+  page.on('dialog', (dialog) => void dialog.accept());
 
   // A clicked link, from the incident in Modify: the new arrest starts from this incident.
   await openClassicInModify(page, `/incidents/${incident.recordNumber}`);
@@ -116,6 +119,7 @@ test('from a classic incident, Add Arrest, Add Citation and the New hotkey open 
   await page.goto(`/incidents/${incident.recordNumber}`);
   await page.getByRole('link', { name: '+ Add Citation' }).click();
   await expect(page).toHaveURL(new RegExp(`/app/citations/new\\?incident=${incident.id}$`));
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   // The New hotkey (Alt+N) with no edit pending: a navigation in code, loaded from the server.
   await page.goto(`/incidents/${incident.recordNumber}`);
@@ -136,7 +140,9 @@ test('Save & New and Discard & New from the unsaved-changes prompt open the Reac
 
   const incident = await newIncident(page);
   await openClassicInModify(page, `/incidents/${incident.recordNumber}`);
+  // Blazor binds the field on change: Tab commits the edit, so the hotkey meets the unsaved-changes prompt.
   await page.locator('#inc-local').fill(`L${Date.now() % 100000}`);
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Alt+n');
   await page.getByRole('button', { name: 'Save & New' }).click();
   await expect(page).toHaveURL(/\/app\/incidents\/new$/);
@@ -145,6 +151,7 @@ test('Save & New and Discard & New from the unsaved-changes prompt open the Reac
   const arrest = await newArrest(page);
   await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
   await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Alt+n');
   await page.getByRole('button', { name: 'Discard & New' }).click();
   await expect(page).toHaveURL(/\/app\/arrests\/new$/);
