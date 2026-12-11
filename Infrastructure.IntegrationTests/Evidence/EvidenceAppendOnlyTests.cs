@@ -542,6 +542,12 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.TagNumber)).CurrentValue = "EV-2026-999999");
         await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) =>
             db.Entry(item).Reference(i => i.IntakeCopy).TargetEntry!.Property(nameof(ReportPropertySnapshot.Description)).CurrentValue = "Edited later");
+        // Its tenant and owning unit, which decide who may see it: the submission covers them, and an event whose tenant is not
+        // its item's fails whatever it covers.
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.OwningUnitId)).CurrentValue = Guid.NewGuid());
+        await AssertAsync(CustodyDigestCheck.Differs, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.AgencyId)).CurrentValue = Guid.NewGuid());
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.AgencyId)).CurrentValue = Guid.NewGuid());
+        await AssertAsync(CustodyDigestCheck.Differs, 2, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.JurisdictionId)).CurrentValue = Guid.NewGuid());
         // The acceptance does not cover the item, and the item's state is checked by its replay, not by a digest.
         await AssertAsync(CustodyDigestCheck.Matches, 2, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.OwnerId)).CurrentValue = Guid.NewGuid());
         await AssertAsync(CustodyDigestCheck.Matches, 1, (db, item, _) => db.Entry(item).Property(nameof(EvidenceItem.LocationId)).CurrentValue = null);

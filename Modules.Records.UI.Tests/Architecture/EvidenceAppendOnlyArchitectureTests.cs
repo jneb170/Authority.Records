@@ -70,6 +70,9 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             // A "/*" or "//" inside a string opens no comment that would hide what follows.
             ["Modules.Records.Application/Evidence/Globbed.cs"] = "var g = \"**/*.cs\";\ndb.EvidenceItems.ExecuteDelete();\n/* c */",
             ["Modules.Records.Application/Evidence/Linked.cs"] = "var u = @\"https://example.test/a\";\ndb.EvidenceItems.ExecuteDelete();",
+            ["Shared.Infrastructure/Persistence/Merge.cs"] = "const string Sql = \"MERGE INTO \\\"EvidenceCustodyEvents\\\" AS e USING x ON true WHEN MATCHED THEN DELETE\";",
+            // A save that skips the context's guard, whatever it saves.
+            ["Modules.Records.UI/Services/Saver.cs"] = "await db.SaveChangesAsync(acceptAllChangesOnSuccess: true, ct);",
         };
         var clean = new Dictionary<string, string>
         {
@@ -235,6 +238,10 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
                 }
                 if (RawSqlApi().IsMatch(statement) && namesAny)
                     offenders.Add((path, "raw SQL in a file that names a custody table: " + Shorten(statement)));
+                // AppDbContext runs the guard (and writes the change rows and the custody digests) in SaveChanges() and
+                // SaveChangesAsync(CancellationToken) only: EF's overloads that take acceptAllChangesOnSuccess go past them.
+                if (SaveAcceptingAll().IsMatch(statement))
+                    offenders.Add((path, "a save through the overload that skips the context's guard: " + Shorten(statement)));
             }
             foreach (Match match in sqlNaming.Matches(source))
                 offenders.Add((path, $"SQL text names {match.Groups["table"].Value}."));
@@ -247,7 +254,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     /// table is the group <c>table</c>.
     /// </summary>
     private static string SqlNaming(IEnumerable<string> tables) =>
-        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|FROM|JOIN|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?(?<table>{string.Join("|", tables.Select(Regex.Escape))})\b";
+        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|MERGE\s+INTO|FROM|JOIN|USING|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?(?<table>{string.Join("|", tables.Select(Regex.Escape))})\b";
 
     /// <summary>Any of <paramref name="names"/>, as a whole word.</summary>
     private static Regex Named(IEnumerable<string> names) =>
@@ -276,6 +283,9 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
 
     [GeneratedRegex(@"\b(ExecuteSql\w*|FromSql\w*|SqlQuery\w*|CommandText|NpgsqlCommand|SqliteCommand|NpgsqlBatch|CreateCommand)\b|\.Sql\s*\(")]
     private static partial Regex RawSqlApi();
+
+    [GeneratedRegex(@"\bSaveChanges(Async)?\s*\(\s*(true\b|false\b|acceptAllChangesOnSuccess\b)")]
+    private static partial Regex SaveAcceptingAll();
 
     // A raw, verbatim or regular string or a character literal (kept), or a line or block comment (blanked), the first that
     // starts at each place, left to right.
