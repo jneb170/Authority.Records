@@ -136,17 +136,24 @@ export const victimNotificationMethods: readonly CodeLabel[] = [
   { code: 'InPerson', label: 'In person' },
 ];
 
+/** CaseDispositions.ClearedExceptionally: the one disposition that also clears the incident in NIBRS (DE 4 and DE 5). */
+export const clearedExceptionally = 'ClearedExceptionally';
+
+/** CaseDispositions.ProsecutionDeclined, which closes the case without clearing the incident. */
+export const prosecutionDeclined = 'ProsecutionDeclined';
+
 /**
- * The dispositions the Close step offers (CaseDetails.razor, the close form): not "closed at intake", which only
- * screening sets, nor "cleared by exceptional means", a NIBRS clearance left to its own screen (decision 5); "cleared
- * by arrest" only once an arrest is linked to the incident, as far as the reader can tell (null when they cannot
- * read arrests: then it is not offered, and the server would refuse it anyway without one).
+ * The dispositions the Close step offers (the classic close form, CaseClosureChoices.For): not "closed at intake",
+ * which only screening sets; "cleared by exceptional means" only where `offersClearance` says so
+ * (caseActions.offersExceptionalClearance: who may clear the incident or ask for it, on an incident whose clearance may
+ * still change); "cleared by arrest" only once an arrest is linked to the incident, as far as the reader can tell (null
+ * when they cannot read arrests: then it is not offered, and the server would refuse it anyway without one).
  */
-export function closeChoices(incidentHasLinkedArrest: boolean | null | undefined): CodeLabel[] {
+export function closeChoices(incidentHasLinkedArrest: boolean | null | undefined, offersClearance = false): CodeLabel[] {
   return closingDispositions.filter(
     (d) =>
       d.code !== 'ClosedAtIntake' &&
-      d.code !== 'ClearedExceptionally' &&
+      (d.code !== clearedExceptionally || offersClearance) &&
       (d.code !== 'ClearedByArrest' || incidentHasLinkedArrest === true),
   );
 }

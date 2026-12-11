@@ -5,7 +5,7 @@
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { CaseDetail } from './api';
-import { workingStatuses } from './caseCodes';
+import { clearedExceptionally, workingStatuses } from './caseCodes';
 
 /** The steps, in the classic toolbar's order. */
 export const caseStepOrder = [
@@ -68,8 +68,7 @@ export function caseSteps(user: CurrentUser, detail: CaseDetail): CaseStep[] {
     const mayDecide = selfApproval || (!isPrimary && pending.requestedByUserId !== user.userId);
     const clears = Boolean(pending.exceptionalClearanceCode);
     // The clearance changes the incident, refused to a reader who sees only the case (incidentHidden).
-    if (mayDecide && (!clears || (hasPermission(user, Permissions.incidentClear) && !detail.incidentHidden)))
-      steps.add('approve');
+    if (mayDecide && (!clears || mayClearIncident(user, detail))) steps.add('approve');
     // Returning is refused only to whoever asked (Case.ReturnClosure).
     if (pending.requestedByUserId !== user.userId) steps.add('returnRequest');
   }
@@ -89,6 +88,47 @@ export function caseSteps(user: CurrentUser, detail: CaseDetail): CaseStep[] {
   if (isSupervisor && !open) steps.add('reopen');
   return caseStepOrder.filter((x) => steps.has(x));
 }
+
+/** What the case page knows of its incident that decides whether its exceptional clearance may still change. */
+export interface IncidentState {
+  status: string;
+  isVoided?: boolean | undefined;
+  isDeleted?: boolean | undefined;
+}
+
+/**
+ * The incident's exceptional clearance may still change: not voided, deleted or archived, as the server requires of a
+ * closure that clears it and of a request that asks to (Incident.EnsureClearanceMayChange).
+ */
+export const clearanceMayChange = (incident: IncidentState) =>
+  !incident.isVoided && !incident.isDeleted && incident.status !== 'Voided' && incident.status !== 'Archived';
+
+/** incident.clear, on an incident the reader sees: closing as cleared exceptionally in one step, or approving it. */
+export const mayClearIncident = (user: CurrentUser, detail: CaseDetail) =>
+  hasPermission(user, Permissions.incidentClear) && !detail.incidentHidden;
+
+/**
+ * "Cleared by exceptional means" on the Close step (CaseClosureChoices.For, the classic close form): on an incident the
+ * page has read and whose clearance may still change, for a user who may clear it (incident.clear) or who is the
+ * case's primary investigator, who asks and a holder approves. Never for a reader who sees the case only through its
+ * unit: the clearance changes the incident, which the server refuses them (CaseVisibility.EnsureIncidentSeenAsync).
+ * The server checks each again (CloseCaseHandler, RequestCaseClosureHandler), with the arrests and the agency's date.
+ */
+export function offersExceptionalClearance(
+  user: CurrentUser,
+  detail: CaseDetail,
+  incident: IncidentState | undefined,
+): boolean {
+  if (!incident || detail.incidentHidden || !clearanceMayChange(incident)) return false;
+  return mayClearIncident(user, detail) || caseRoles(user, detail).isPrimary;
+}
+
+/**
+ * The closure goes to a supervisor as a request (CaseClosureChoices.AsksForApproval): when the agency has the
+ * investigator ask (`mustAsk`), and for "cleared by exceptional means" by a user who may not clear the incident.
+ */
+export const closureAsks = (mustAsk: boolean, disposition: string, canClear: boolean) =>
+  mustAsk || (disposition === clearedExceptionally && !canClear);
 
 type Task = CaseDetail['tasks'][number];
 type Activity = CaseDetail['activities'][number];

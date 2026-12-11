@@ -1,7 +1,9 @@
-// The case page (GET /cases/{id}), read only, in the classic page's order (CaseDetails.razor): summary, approval
-// banner, solvability, tasks, activity log, the report and its supplements, the incident's arrests, filings and the
-// history; and the case on an incident by the incident's record number, which replaces itself with the id route, or
-// says no case is open (Documents/specs/web-cases.md, "Case page"). Cases have no edit lock: there is no Modify here.
+// The case page (GET /cases/{id}), in the removed classic page's order: summary, the incident's exceptional clearance
+// still standing on a reopened case, the approval banner, the steps, solvability, tasks, activity log, the report and
+// its supplements, the incident's arrests, filings and the history; and the case on an incident by the incident's record
+// number, which replaces itself with the id route, or says no case is open (Documents/specs/web-cases.md, "Case page").
+// The classic address /incidents/{n}/case redirects to the latter (classic retirement B17). Cases have no edit lock:
+// there is no Modify here.
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -33,6 +35,7 @@ import {
   HistorySection,
   Section,
   SolvabilitySection,
+  StillClearedWarning,
   SummaryCard,
   TasksSection,
 } from './CaseSections';
@@ -150,7 +153,6 @@ function CaseView({
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
             {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
-            {readsIncidents && <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>}
           </span>
         }
         actions={
@@ -174,8 +176,15 @@ function CaseView({
               : undefined
           }
         />
-        <ApprovalBanner detail={detail} settings={settings} userId={user.userId} isSupervisor={isSupervisor} />
-        <CaseSteps detail={detail} user={user} ctx={ctx} />
+        <StillClearedWarning detail={detail} user={user} incident={incident.data} />
+        <ApprovalBanner
+          detail={detail}
+          settings={settings}
+          userId={user.userId}
+          isSupervisor={isSupervisor}
+          canClear={hasPermission(user, Permissions.incidentClear)}
+        />
+        <CaseSteps detail={detail} user={user} ctx={ctx} incident={incident.data} />
         <SolvabilitySection detail={detail} settings={settings} userId={user.userId} work={work} />
         <TasksSection detail={detail} settings={settings} userId={user.userId} work={work} />
         <ActivitySection detail={detail} settings={settings} userId={user.userId} work={work} />
