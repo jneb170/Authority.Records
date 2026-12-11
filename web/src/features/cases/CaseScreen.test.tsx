@@ -1,9 +1,11 @@
 // The case page, read only, with the router and the API replaced: the summary and sections from the case, the
-// approval banner's separation-of-duties sentence, the arrests card withheld for a reader who cannot read arrests,
-// packet buttons only where the server would build the packet, and an unknown case as "Page not found".
+// approval banner's separation-of-duties sentence, the incident still cleared exceptionally on a reopened case, the
+// Close step's exceptional clearance once the incident is read, the arrests card withheld for a reader who cannot read
+// arrests, packet buttons only where the server would build the packet, and an unknown case as "Page not found".
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
@@ -41,6 +43,8 @@ let packetCalls: [string, number | undefined][] = [];
 let incidentFound = true;
 // How many times the page asked for the incident (each ask of a hidden one is a refused attempt in the access trail).
 let incidentAsked = 0;
+// The incident's state as the API answers it: whether its exceptional clearance may still change.
+let incidentState: { status: string; isVoided?: boolean; isDeleted?: boolean } = { status: 'Open' };
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   printFilingPacket: (filingId: string, disclosureNumber?: number) => {
@@ -60,7 +64,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       incidentAsked += 1;
       return incidentFound
-        ? Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } })
+        ? Promise.resolve({ id: 'i1', recordNumber: n, ...incidentState, details: { incidentNum: '26-004101' } })
         : Promise.reject(new Error('Not found'));
     },
   }),
@@ -89,6 +93,7 @@ beforeEach(() => {
   theFilings = filings();
   incidentFound = true;
   incidentAsked = 0;
+  incidentState = { status: 'Open' };
 });
 
 describe('the case page', () => {
@@ -164,6 +169,48 @@ describe('the case page', () => {
     mount();
     expect(await screen.findByText('Me Myself asked to close this case: Unfounded')).toBeInTheDocument();
     expect(screen.getByText('You work this case, so another supervisor approves it.')).toBeInTheDocument();
+  });
+
+  it('tells a supervisor who cannot read arrests why a closure as "Cleared by arrest" is not theirs to approve', async () => {
+    permissions = [...reader, 'case.work', 'case.supervise'];
+    detail = caseDetail(
+      {
+        approval: {
+          pending: {
+            id: 'r1',
+            kind: 'Close',
+            disposition: 'ClearedByArrest',
+            dispositionLabel: 'Cleared by arrest',
+            reason: 'Arrested on the warrant.',
+            requestedByUserId: 'inv',
+            requestedByName: 'Dana Whitfield',
+            requestedAtUtc: '2026-11-26T10:00:00',
+            outcome: 'Pending',
+            decidedByUserId: null,
+            decidedByName: null,
+            decidedAtUtc: null,
+            decisionNote: null,
+          },
+          returned: null,
+          selfApprovalAllowed: false,
+        },
+      },
+      { status: 'Active', primaryInvestigatorUserId: 'inv' },
+    );
+    const view = mount();
+    expect(
+      await screen.findByText(
+        '"Cleared by arrest" depends on the incident\'s arrests, which you cannot see, so a supervisor who can see them approves it. You can return the request.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve closure' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Return request' })).toBeInTheDocument();
+    view.unmount();
+
+    permissions = [...reader, 'case.work', 'case.supervise', 'arrest.read'];
+    mount();
+    expect(await screen.findByRole('button', { name: 'Approve closure' })).toBeInTheDocument();
+    expect(screen.queryByText(/which you cannot see/)).toBeNull();
   });
 
   it('says nothing of separation of duties where the agency lets investigators approve their own', async () => {
@@ -322,5 +369,134 @@ describe('the case page', () => {
     detail = new ApiProblem(404, { code: 'not-found', title: 'Not found' });
     mount();
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+});
+
+describe('the exceptional clearance on the case page', () => {
+  const clearance = {
+    code: 'B',
+    date: '2026-11-20',
+    label: 'B = Prosecution Declined (by the prosecutor for a reason other than lack of probable cause)',
+  };
+  const stillCleared = () => screen.findByRole('region', { name: 'Incident still cleared' });
+
+  it('says the incident is still cleared on a reopened case, and links a holder to where it is removed', async () => {
+    permissions = [...reader, 'incident.clear'];
+    detail = caseDetail({ incidentClearance: clearance }, { status: 'Active', primaryInvestigatorUserId: 'u1' });
+    const { container } = mount();
+    const banner = await stillCleared();
+    expect(banner).toHaveTextContent(
+      `The incident is cleared exceptionally (${clearance.label}, on Nov 20, 2026) while this case is open; reopening a case does not remove it.`,
+    );
+    expect(await within(banner).findByRole('link', { name: "incident's NIBRS section" })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('tells a reader without incident.clear who removes it, and says when it no longer can be', async () => {
+    detail = caseDetail({ incidentClearance: clearance }, { status: 'Unassigned' });
+    const view = mount();
+    expect(await stillCleared()).toHaveTextContent(
+      "A holder of the clearance permission can remove it in the incident's NIBRS section.",
+    );
+    view.unmount();
+
+    permissions = [...reader, 'incident.clear'];
+    incidentState = { status: 'Archived' };
+    mount();
+    const banner = await stillCleared();
+    expect(
+      await within(banner).findByText('The incident is archived, so its clearance can no longer be changed.'),
+    ).toBeInTheDocument();
+    expect(within(banner).queryByRole('link')).toBeNull();
+  });
+
+  it('says nothing of it on a closed or suspended case, where it belongs', async () => {
+    for (const status of ['Closed', 'Suspended']) {
+      detail = caseDetail({ incidentClearance: clearance }, { status, disposition: 'ClearedExceptionally' });
+      const view = mount();
+      await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' });
+      expect(screen.queryByRole('region', { name: 'Incident still cleared' })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('tells a supervisor without incident.clear why a request that clears the incident is not theirs to approve', async () => {
+    const waiting = (over: Partial<CaseDetail> = {}) =>
+      caseDetail(
+        {
+          approval: {
+            pending: {
+              id: 'r1',
+              kind: 'Close',
+              disposition: 'ClearedExceptionally',
+              dispositionLabel: 'Cleared by exceptional means',
+              exceptionalClearanceCode: 'B',
+              exceptionalClearanceLabel: clearance.label,
+              exceptionalClearanceDate: '2026-11-20',
+              reason: 'The DA declined.',
+              requestedByUserId: 'inv',
+              requestedByName: 'Dana Whitfield',
+              requestedAtUtc: '2026-11-26T10:00:00',
+              outcome: 'Pending',
+              decidedByUserId: null,
+              decidedByName: null,
+              decidedAtUtc: null,
+              decisionNote: null,
+            },
+            returned: null,
+            selfApprovalAllowed: false,
+          },
+          ...over,
+        },
+        { status: 'Active', primaryInvestigatorUserId: 'inv' },
+      );
+    permissions = [...reader, 'case.work', 'case.supervise'];
+    detail = waiting();
+    const view = mount();
+    expect(await screen.findByText(`Exceptional clearance: ${clearance.label}, Nov 20, 2026`)).toBeInTheDocument();
+    expect(
+      screen.getByText('Approving it needs the clearance permission, which your role does not hold.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve closure' })).toBeNull();
+    view.unmount();
+
+    permissions = [...reader, 'case.work', 'case.supervise', 'incident.clear'];
+    const holder = mount();
+    expect(await screen.findByRole('button', { name: 'Approve closure' })).toBeInTheDocument();
+    expect(screen.queryByText(/Approving it needs the clearance permission/)).toBeNull();
+    holder.unmount();
+
+    // A holder who sees the case only through its unit: the approval clears an incident hidden from them.
+    detail = waiting({ incidentHidden: true });
+    mount();
+    expect(
+      await screen.findByText(
+        'Approving it clears the incident, which is restricted from you, so a supervisor who may see it approves it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve closure' })).toBeNull();
+  });
+
+  it('is offered on the Close step once the incident is read and its clearance may still change, with no classic view', async () => {
+    permissions = [...reader, 'case.work', 'case.supervise', 'incident.clear'];
+    detail = caseDetail({}, { status: 'Active', primaryInvestigatorUserId: 'u1' });
+    const u = userEvent.setup();
+    const view = mount();
+    await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' });
+    // The classic page is removed (classic retirement B17): the header no longer links to it.
+    expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    expect(await screen.findByRole('option', { name: 'Cleared by exceptional means' })).toBeInTheDocument();
+    view.unmount();
+
+    incidentState = { status: 'Open', isVoided: true };
+    mount();
+    // The incident is read before the step opens, so the choice is left out for its state, not for want of it.
+    await screen.findByText('Report status: Open');
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    expect(await screen.findByRole('option', { name: 'Unfounded' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Cleared by exceptional means' })).toBeNull();
   });
 });

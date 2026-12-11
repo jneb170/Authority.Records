@@ -1,5 +1,5 @@
-// The read-only sections of the case page, in the classic page's order (CaseDetails.razor): the summary, the approval
-// banner, solvability, tasks, the activity log and the history. Each shows what the API returns and nothing it
+// The read-only sections of the case page, in the removed classic page's order: the summary, the incident's exceptional
+// clearance still standing on a reopened case, the approval banner, solvability, tasks, the activity log and the history. Each shows what the API returns and nothing it
 // withholds (a null is left out, never shown as "none"; Documents/specs/web-cases.md, "Withheld, never none").
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -9,7 +9,10 @@ import type { CaseActivity, CaseClosureRequest, CaseDetail, CaseHistoryEntry, Ca
 import { ageText, dispositionLabel, factorLabel, solvabilityFactors } from './caseCodes';
 import { formatAgencyDate, formatInstantDate } from './caseTime';
 import { CaseStatusBadge } from './CaseStatusBadge';
-import type { CurrentUser } from '../../auth/session';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, type CurrentUser } from '../../auth/session';
+import { clearanceMayChange, type IncidentState } from './caseActions';
+import { isOpenStatus } from './caseCodes';
 import type { StepContext } from './CaseSteps';
 import { SolvabilityEditor, StrikeAction, TaskActions, useDoneMessage } from './CaseWorkItems';
 import styles from './caseScreen.module.css';
@@ -165,6 +168,56 @@ export function SummaryCard({
   );
 }
 
+/** Why an incident's clearance no longer changes, in a word. */
+const endState = (incident: IncidentState) =>
+  incident.isVoided || incident.status === 'Voided' ? 'voided' : incident.isDeleted ? 'deleted' : 'archived';
+
+/**
+ * The incident's exceptional clearance while its case is open again: reopening a case does not remove it, so the page
+ * says so and where it is removed (the incident's NIBRS section, incident.clear), or that it no longer can be, on a
+ * voided, deleted or archived incident (the classic page's still-cleared banner). The case carries the clearance only
+ * for a reader who reads incidents (CaseIncidentClearanceDto); `incident` is the incident as the page read it.
+ */
+export function StillClearedWarning({
+  detail,
+  user,
+  incident,
+}: {
+  detail: CaseDetail;
+  user: CurrentUser;
+  incident: (IncidentState & { id: string }) | undefined;
+}) {
+  const cleared = detail.incidentClearance;
+  if (!cleared || !isOpenStatus(detail.summary.status)) return null;
+  const date = cleared.date ? formatAgencyDate(cleared.date) : undefined;
+  return (
+    <section className={`${styles.banner} ${styles.bannerWarning}`} aria-label="Incident still cleared">
+      <p>
+        The incident is cleared exceptionally ({cleared.label ?? cleared.code}
+        {date ? `, on ${date}` : ''}) while this case is open; reopening a case does not remove it.
+      </p>
+      {incident && !clearanceMayChange(incident) ? (
+        <p>The incident is {endState(incident)}, so its clearance can no longer be changed.</p>
+      ) : hasPermission(user, Permissions.incidentClear) ? (
+        incident ? (
+          <p>
+            If it no longer holds, remove it in the{' '}
+            <Link to="/incidents/$incidentId" params={{ incidentId: incident.id }} hash="sec-nibrs">
+              incident's NIBRS section
+            </Link>
+            .
+          </p>
+        ) : (
+          // The incident not read (yet): a holder is still told to remove it, never that someone else must.
+          <p>If it no longer holds, remove it in the incident's NIBRS section.</p>
+        )
+      ) : (
+        <p>A holder of the clearance permission can remove it in the incident's NIBRS section.</p>
+      )}
+    </section>
+  );
+}
+
 /** What a request asked for, in words: "suspend this case: Leads exhausted". */
 function asked(r: CaseClosureRequest) {
   return `${r.kind === 'Suspend' ? 'suspend' : 'close'} this case: ${r.dispositionLabel}`;
@@ -174,7 +227,20 @@ function asked(r: CaseClosureRequest) {
  * The waiting request, or the latest one returned. A supervisor who may not decide this one is told why (separation
  * of duties, CaseDetails.razor): the screen's rule only explains; the server decides.
  */
-export function ApprovalBanner({ detail, settings, isSupervisor, userId }: SectionProps & { isSupervisor: boolean }) {
+export function ApprovalBanner({
+  detail,
+  settings,
+  isSupervisor,
+  userId,
+  canClear = false,
+  readsArrests = true,
+}: SectionProps & {
+  isSupervisor: boolean;
+  /** incident.clear, which approving a request that clears the incident exceptionally needs. */
+  canClear?: boolean;
+  /** arrest.read, which approving a closure as "Cleared by arrest" needs. */
+  readsArrests?: boolean;
+}) {
   const approval = detail.approval;
   const pending = approval?.pending;
   if (pending) {
@@ -185,7 +251,10 @@ export function ApprovalBanner({ detail, settings, isSupervisor, userId }: Secti
         ? isPrimary
           ? 'You work this case, so another supervisor approves it.'
           : 'You asked for this, so another supervisor approves it.'
-        : undefined;
+        : isSupervisor && !readsArrests && pending.kind === 'Close' && pending.disposition === 'ClearedByArrest'
+          ? // As the removed classic page said it (ApprovalNeedsArrests): the server refuses the approval.
+            '"Cleared by arrest" depends on the incident\'s arrests, which you cannot see, so a supervisor who can see them approves it. You can return the request.'
+          : undefined;
     return (
       <section className={`${styles.banner} ${styles.bannerInfo}`} aria-label="Waiting for approval">
         <p className={styles.strong}>
@@ -197,6 +266,19 @@ export function ApprovalBanner({ detail, settings, isSupervisor, userId }: Secti
             {pending.exceptionalClearanceDate ? `, ${formatAgencyDate(pending.exceptionalClearanceDate)}` : ''}
           </p>
         )}
+        {pending.exceptionalClearanceLabel &&
+          isSupervisor &&
+          (!canClear ? (
+            <p>Approving it needs the clearance permission, which your role does not hold.</p>
+          ) : (
+            detail.incidentHidden && (
+              // The approval clears the incident, which the server refuses a reader it is hidden from (caseActions).
+              <p>
+                Approving it clears the incident, which is restricted from you, so a supervisor who may see it approves
+                it.
+              </p>
+            )
+          ))}
         <p className={styles.muted}>{when(settings, pending.requestedAtUtc)} · waiting for a supervisor</p>
         <p className={styles.reason}>{pending.reason}</p>
         {blockedBy && <p>{blockedBy}</p>}

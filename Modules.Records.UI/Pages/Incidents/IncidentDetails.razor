@@ -105,7 +105,7 @@ else if (_incident is not null)
     {
         <div class="alert alert-secondary py-2 mb-3 record-closed-banner" role="status">
             <i class="bi bi-lock me-1"></i><strong>Closed report</strong> — read only. Follow-up goes in supplements on the
-            <a href="@($"/incidents/{RecordNumber}/case")">case page</a>@(_canReopen ? "; reopen the report to change the report itself." : ". A supervisor can reopen the report.")
+            <a href="@($"/app/cases/by-incident/{RecordNumber}")">case page</a>@(_canReopen ? "; reopen the report to change the report itself." : ". A supervisor can reopen the report.")
         </div>
     }
     else if (_incident.Status == nameof(RecordStatus.Archived))

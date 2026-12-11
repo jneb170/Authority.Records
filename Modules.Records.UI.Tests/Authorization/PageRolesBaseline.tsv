@@ -24,7 +24,6 @@
 /incidents/{IncidentRecordNumber:long}/citations/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/citations/{RecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
-/incidents/{RecordNumber:long}/case	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{RecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /locations/{RecordNumber:long}	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
 /locations/{RecordNumber:long}/relationships	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor

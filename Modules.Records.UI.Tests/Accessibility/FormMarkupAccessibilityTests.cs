@@ -136,7 +136,7 @@ public sealed partial class FormMarkupAccessibilityTests
     private static partial Regex ForAttributeRegex();
 
     // Plain-HTML controls and the components that render one.
-    [GeneratedRegex(@"<(input|select|textarea|Input\w+|PicklistSelect|StateSelect|AssigneeSelect|SsnField)\b")]
+    [GeneratedRegex(@"<(input|select|textarea|Input\w+|PicklistSelect|StateSelect|SsnField)\b")]
     private static partial Regex ControlRegex();
 
     // <label for="x"> and <FormField For="x"> with a literal (non-Razor) id.

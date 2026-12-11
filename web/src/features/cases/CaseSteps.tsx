@@ -1,5 +1,5 @@
 // The case's steps (Documents/specs/web-cases.md, "Steps"): a toolbar of what the user may do now (caseActions.ts),
-// opening one form at a time in place, as the classic page does. Cases have no edit lock: each step is a command the
+// opening one form at a time in place, as the removed classic page did. Cases have no edit lock: each step is a command the
 // server checks again (the investigator-or-supervisor rules, the agency's approval and screening settings), and its
 // refusal is shown in its words, the form and its values kept. A step answers the case read back, which replaces the
 // one on screen.
@@ -16,10 +16,12 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { SelectField } from '../../components/fields';
+import { CheckboxField, SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
 import { picklistQuery } from '../../api/lookups';
+import { incidentKeys } from '../incidents/api';
+import { nibrsCodeListsQuery } from '../incidents/nibrs/api';
 import {
   assigneesQuery,
   caseKeys,
@@ -30,10 +32,20 @@ import {
   unitsQuery,
   type CaseDetail,
 } from './api';
-import { caseRoles, caseSteps, type CaseStep } from './caseActions';
 import {
+  caseRoles,
+  caseSteps,
+  closureAsks,
+  mayClearIncident,
+  offersExceptionalClearance,
+  type CaseStep,
+  type IncidentState,
+} from './caseActions';
+import {
+  clearedExceptionally,
   closeChoices,
   factorLabel,
+  prosecutionDeclined,
   screeningDeclineReasons,
   statusLabel,
   suspensionReasons,
@@ -50,6 +62,7 @@ import {
   type Occurrence,
   type TimeModes,
 } from './performedAt';
+import { formatAgencyDate } from './caseTime';
 import styles from './caseScreen.module.css';
 
 /** Case.MaxReasonLength: every note, reason and explanation a step takes (the commands' validators). */
@@ -74,6 +87,12 @@ export interface StepValues {
   narrative: string;
   /** A task's due date, an agency date ("2026-12-04"). */
   due: string;
+  /** "Cleared by exceptional means": how the incident was cleared (NIBRS DE 4, A to E). */
+  clearance: string;
+  /** The date it was cleared (DE 5), an agency date. */
+  clearedOn: string;
+  /** The user confirms the four conditions of an exceptional clearance. */
+  conditionsMet: boolean;
 }
 
 /** The agency's zone and clock-change settings, for "done on". */
@@ -100,10 +119,25 @@ export interface StepSpec {
   /** The investigator field's label, when it is someone else ("For", a task's assignee). */
   investigatorLabel?: string;
   codeLabel?: string;
+  /** The help and the submit button for the code chosen, when they depend on it (a Close that asks or does). */
+  byCode?: (code: string) => Pick<StepSpec, 'help' | 'submit'>;
 }
 
-/** The labels and rules of each step (CaseDetails.razor: ActionLabel, ActionHelp and the forms), for the user's role. */
-export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): StepSpec | undefined {
+/** The exceptional clearance the Close step offers: whether the user may clear the incident themselves. */
+export interface ClearanceOffer {
+  canClear: boolean;
+}
+
+/**
+ * The labels and rules of each step (the classic case page's ActionLabel, ActionHelp and forms), for the user's role.
+ * `clearance` is set when the Close step offers "Cleared by exceptional means" (caseActions.offersExceptionalClearance).
+ */
+export function stepSpec(
+  step: CaseStep,
+  detail: CaseDetail,
+  mustAsk: boolean,
+  clearance?: ClearanceOffer,
+): StepSpec | undefined {
   const kind = detail.approval?.pending?.kind === 'Suspend' ? 'suspension' : 'closure';
   switch (step) {
     case 'approve':
@@ -228,18 +262,34 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
         codeLabel: 'Suspension reason',
         textLabel: 'Explanation',
       };
-    case 'close':
+    case 'close': {
+      // "Cleared by exceptional means" chosen by a user who may not clear the incident is asked for, whatever the
+      // agency's approval setting: a holder of incident.clear approves it (CaseClosureChoices.AsksForApproval).
+      const clears = clearance
+        ? ' Only "Cleared by exceptional means" also clears the incident in NIBRS (DE 4 and DE 5).'
+        : '';
+      const words = (code: string) =>
+        closureAsks(mustAsk, code, clearance?.canClear === true)
+          ? {
+              help: mustAsk
+                ? `A supervisor approves the closure. The case stays on your list until they decide.${clears}`
+                : '"Cleared by exceptional means" clears the incident, so a supervisor who holds the clearance permission approves it. The case stays on your list until they decide.',
+              submit: 'Send for approval',
+            }
+          : {
+              help: `The work on the case has ended. A closed case can be reopened by a supervisor.${clears}`,
+              submit: 'Close case',
+            };
       return {
         label: mustAsk ? 'Ask to close' : 'Close case',
-        help: mustAsk
-          ? 'A supervisor approves the closure. The case stays on your list until they decide.'
-          : 'The work on the case has ended. A closed case can be reopened by a supervisor.',
-        submit: mustAsk ? 'Send for approval' : 'Close case',
-        fields: ['code', 'text'],
+        ...words(''),
+        byCode: words,
+        fields: clearance ? ['code', 'clearance', 'text'] : ['code', 'text'],
         required: { code: 'Choose the disposition.', text: 'Describe the outcome before closing the case.' },
         codeLabel: 'Disposition',
         textLabel: 'Explanation',
       };
+    }
     case 'reopen':
       return {
         label: 'Reopen',
@@ -287,8 +337,22 @@ export function stepSchema(spec: StepSpec, ctx: StepContext, today: string, keep
       due: field('due')
         .refine((v) => !v || v === keepDue || v >= today, 'The due date cannot be in the past.')
         .refine((v) => !v || v === keepDue || v <= addDays(today, taskMaxDaysAhead), 'At most a year ahead.'),
+      clearance: z.string(),
+      clearedOn: z.string(),
+      conditionsMet: z.boolean(),
     })
     .superRefine((v, issues) => {
+      // The exceptional clearance, as the close and request-closure validators check it (CaseClearanceValidation), and
+      // its date not after the agency's today, as the server refuses it (DE 5, error 105).
+      if (spec.fields.includes('clearance') && v.code === clearedExceptionally) {
+        const add = (path: keyof StepValues, message: string) =>
+          issues.addIssue({ code: 'custom', path: [path], message });
+        if (!v.clearance) add('clearance', 'Choose how the incident was cleared exceptionally: A to E.');
+        if (!v.clearedOn) add('clearedOn', 'Enter the date the incident was cleared.');
+        else if (v.clearedOn > today)
+          add('clearedOn', "The date the incident was cleared can't be after today (DE 5).");
+        if (!v.conditionsMet) add('conditionsMet', 'Confirm all four conditions for an exceptional clearance.');
+      }
       if (!spec.fields.includes('when')) return;
       const wrong = checkPerformed(v.when, v.whenChoice, ctx.zone, ctx.modes);
       if (wrong) issues.addIssue({ code: 'custom', path: [wrong.field], message: wrong.message });
@@ -315,7 +379,16 @@ const serverFields: Record<string, keyof StepValues> = {
   narrativeid: 'narrative',
   assigneeuserid: 'investigator',
   dueon: 'due',
+  // The exceptional clearance's (CaseClearanceValidation): ExceptionalClearance when none is sent, else the
+  // clearance's own properties, by their own names (CaseApiTests pins them). No other step's validator uses these.
+  exceptionalclearance: 'clearance',
+  code: 'clearance',
+  date: 'clearedOn',
+  conditionsconfirmed: 'conditionsMet',
 };
+
+/** The form field a validator's property name lands on. */
+const serverField = (name: string) => serverFields[serverFieldKey(name)];
 
 /** Every field empty. */
 export const blankValues = (): StepValues => ({
@@ -330,12 +403,25 @@ export const blankValues = (): StepValues => ({
   whenChoice: '',
   narrative: '',
   due: '',
+  clearance: '',
+  clearedOn: '',
+  conditionsMet: false,
 });
 
-/** The values a step's form opens with (CaseDetails.razor, StartAction). */
-export function initialValues(step: CaseStep, detail: CaseDetail, userId: string, ctx: StepContext): StepValues {
+/**
+ * The values a step's form opens with (the classic page's StartAction). `offersClearance`: the Close step offers
+ * "Cleared by exceptional means", whose date starts at the agency's today.
+ */
+export function initialValues(
+  step: CaseStep,
+  detail: CaseDetail,
+  userId: string,
+  ctx: StepContext,
+  offersClearance = false,
+): StepValues {
   const s = detail.summary;
   const values: StepValues = { ...blankValues(), unit: s.assignedUnitId ?? '' };
+  if (step === 'close') values.clearedOn = detail.today;
   // Work is logged as done now; a task is for the investigator (or the user), due in a week.
   if (step === 'logActivity') values.when = nowLocal(ctx.zone);
   if (step === 'assignTask') {
@@ -351,9 +437,18 @@ export function initialValues(step: CaseStep, detail: CaseDetail, userId: string
   )
     return {
       ...values,
-      // A code the form no longer offers (an arrest unlinked since, a clearance asked for elsewhere) is not kept.
-      code: codeOptions(step, detail).some((c) => c.code === returned.disposition) ? returned.disposition : '',
+      // A code the form no longer offers (an arrest unlinked since, a clearance the user may no longer ask for) is not
+      // kept. The clearance asked for comes back with its reason and date; its conditions are confirmed again.
+      code: codeOptions(step, detail, offersClearance).some((c) => c.code === returned.disposition)
+        ? returned.disposition
+        : '',
       text: returned.reason,
+      ...(returned.exceptionalClearanceCode
+        ? {
+            clearance: returned.exceptionalClearanceCode,
+            clearedOn: returned.exceptionalClearanceDate ?? detail.today,
+          }
+        : {}),
     };
   if (step === 'changeStatus') values.status = workingStatuses.find((w) => w !== s.status) ?? '';
   return values;
@@ -409,9 +504,13 @@ export async function sendStep(
         reason: v.text.trim(),
       });
     case 'close':
+      // "Cleared by exceptional means" carries the clearance (NIBRS DE 4 and DE 5); no other disposition carries one.
       return (mustAsk ? caseStepRoutes.requestClosure : caseStepRoutes.close)(caseId, {
         disposition: v.code,
         reason: v.text.trim(),
+        ...(v.code === clearedExceptionally
+          ? { exceptionalClearance: { code: v.clearance, date: v.clearedOn, conditionsConfirmed: v.conditionsMet } }
+          : {}),
       });
     case 'reopen':
       return caseStepRoutes.reopen(caseId, { reason: v.text.trim() });
@@ -480,9 +579,32 @@ export function doneMessage(step: CaseStep, detail: CaseDetail, v: StepValues, m
   }
 }
 
-export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: CurrentUser; ctx: StepContext }) {
+export function CaseSteps({
+  detail,
+  user,
+  ctx,
+  incident,
+  incidentPending = false,
+}: {
+  detail: CaseDetail;
+  user: CurrentUser;
+  ctx: StepContext;
+  /** The case's incident as the page read it, for whether its exceptional clearance may still change; unread, none. */
+  incident?: IncidentState | undefined;
+  /**
+   * The page is still reading the incident: the Close step waits for it, since whether it offers "Cleared by
+   * exceptional means" (and so keeps a returned request's) turns on the incident, and its form opens with its values once.
+   */
+  incidentPending?: boolean;
+}) {
   const roles = caseRoles(user, detail);
   const steps = caseSteps(user, detail);
+  // "Cleared by exceptional means" on the Close step, and whether this user clears in one step or asks.
+  const canClear = mayClearIncident(user, detail);
+  const clearance = offersExceptionalClearance(user, detail, incident) ? { canClear } : undefined;
+  // The step goes to a supervisor as a request: a Close asks by the disposition chosen too.
+  const asks = (step: CaseStep, values: StepValues) =>
+    step === 'close' ? closureAsks(roles.mustAsk, values.code, canClear) : roles.mustAsk;
   const queryClient = useQueryClient();
   // The step open, and for approve and return the request it was opened on: the form decides that one, not whatever
   // a later read shows (a request withdrawn and asked again while the form was open).
@@ -577,7 +699,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     }
   };
 
-  const openSpec = open ? stepSpec(open.step, detail, roles.mustAsk) : undefined;
+  const openSpec = open ? stepSpec(open.step, detail, roles.mustAsk, clearance) : undefined;
   if (steps.length === 0 && !done && !notice && withdrawProblem === undefined) return null;
   return (
     <section className={styles.steps} aria-label="Case steps">
@@ -603,7 +725,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
       {steps.length > 0 && (
         <div role="toolbar" aria-label="Case actions" className={styles.toolbar}>
           {steps.map((s) => {
-            const spec = stepSpec(s, detail, roles.mustAsk);
+            const spec = stepSpec(s, detail, roles.mustAsk, clearance);
             if (!spec) return null;
             const isOpen = open?.step === s;
             return (
@@ -615,6 +737,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
                 variant={isOpen ? 'primary' : 'secondary'}
                 aria-expanded={s === 'withdraw' ? undefined : isOpen}
                 aria-controls={isOpen ? `case-step-${s}` : undefined}
+                isDisabled={s === 'close' && incidentPending}
                 onPress={() => press(s)}
               >
                 {spec.label}
@@ -631,11 +754,26 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           detail={detail}
           user={user}
           ctx={ctx}
-          initial={initialValues(open.step, detail, user.userId, ctx)}
-          codes={codeOptions(open.step, detail)}
+          initial={initialValues(open.step, detail, user.userId, ctx, clearance !== undefined)}
+          codes={codeOptions(open.step, detail, clearance !== undefined)}
           warnings={<StepWarnings step={open.step} detail={detail} />}
-          send={(values) => sendStep(open.step, detail, values, roles.mustAsk, ctx, open.requestId)}
-          done={(values) => doneMessage(open.step, detail, values, roles.mustAsk, user.userId)}
+          send={async (values) => {
+            const answer = await sendStep(open.step, detail, values, asks(open.step, values), ctx, open.requestId);
+            // A closure that clears the incident exceptionally changes the incident: its NIBRS view and its read by
+            // number are read anew wherever they are next shown.
+            if (
+              (open.step === 'close' && values.code === clearedExceptionally) ||
+              (open.step === 'approve' && detail.approval?.pending?.exceptionalClearanceCode)
+            )
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: incidentKeys.detail(detail.summary.incidentId) }),
+                queryClient.invalidateQueries({
+                  queryKey: ['incidents', 'by-number', detail.summary.incidentRecordNumber],
+                }),
+              ]);
+            return answer;
+          }}
+          done={(values) => doneMessage(open.step, detail, values, asks(open.step, values), user.userId)}
           onDirtyChange={(d) => {
             dirty.current = d;
           }}
@@ -779,7 +917,7 @@ export function StepForm({
       onDone(done(values));
     } catch (e) {
       setSending(false);
-      const placed = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
+      const placed = applyServerErrors(e, form, serverField);
       if (placed.handled) setUnplaced(placed.unplaced);
       else setProblem(e);
       // Someone changed the case meanwhile (for an approval or a return, the request waiting is no longer the one on
@@ -803,8 +941,15 @@ export function StepForm({
     whenChoice: 'Which occurrence',
     narrative: 'Supplement',
     due: 'Due by',
+    clearance: 'Reason (DE 4)',
+    clearedOn: 'Cleared on (DE 5)',
+    conditionsMet: 'The four conditions',
   };
   const when = useWatch({ control, name: 'when' });
+  const code = useWatch({ control, name: 'code' });
+  // The help and the submit button follow the code chosen where they depend on it: a Close as cleared by exceptional
+  // means goes to a supervisor when the user may not clear the incident.
+  const { help, submit: submitLabel } = spec.byCode?.(code) ?? spec;
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
 
   return (
@@ -812,7 +957,7 @@ export function StepForm({
       <Heading id={`${formId}-title`} className={styles.cardTitle}>
         {spec.label}
       </Heading>
-      <p className={styles.cardLead}>{spec.help}</p>
+      <p className={styles.cardLead}>{help}</p>
       {warnings}
       <ErrorSummary
         formId={formId}
@@ -905,6 +1050,15 @@ export function StepForm({
             options={codes}
           />
         )}
+        {spec.fields.includes('clearance') && (code === clearedExceptionally || code === prosecutionDeclined) && (
+          <p className={styles.stepNote}>
+            A prosecutor's decline for a reason other than lack of probable cause is reported by closing as “Cleared by
+            exceptional means” with reason B. “Prosecution declined” closes the case without clearing the incident.
+          </p>
+        )}
+        {spec.fields.includes('clearance') && code === clearedExceptionally && (
+          <ClearanceFields formId={formId} control={control} today={detail.today} />
+        )}
         {spec.fields.includes('victim') && (
           <CodeField
             formId={formId}
@@ -927,10 +1081,10 @@ export function StepForm({
             maxLength={spec.textMax ?? reasonMaxLength}
           />
         )}
-        {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${spec.submit.toLowerCase()}`} />}
+        {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
           <Button id={`${formId}-submit`} type="submit" variant="primary" isPending={sending}>
-            {spec.submit}
+            {submitLabel}
           </Button>
           <Button onPress={onCancel} isDisabled={sending}>
             Cancel
@@ -974,9 +1128,9 @@ export async function afterCaseChange(
 }
 
 /** The reasons a Suspend, Close or Don't assign form offers. */
-function codeOptions(step: CaseStep, detail: CaseDetail): CodeLabel[] {
+function codeOptions(step: CaseStep, detail: CaseDetail, offersClearance: boolean): CodeLabel[] {
   if (step === 'suspend') return [...suspensionReasons];
-  if (step === 'close') return closeChoices(detail.incidentHasLinkedArrest);
+  if (step === 'close') return closeChoices(detail.incidentHasLinkedArrest, offersClearance);
   if (step === 'screenOut') return [...screeningDeclineReasons];
   return [];
 }
@@ -1017,6 +1171,72 @@ function StepWarnings({ step, detail }: { step: CaseStep; detail: CaseDetail }) 
   );
 }
 
+/**
+ * The exceptional clearance a Close carries (NIBRS DE 4 and DE 5, as the incident's NIBRS section asks it): the reason,
+ * the date, and the four conditions the FBI requires, confirmed. The reasons and the conditions are the server's
+ * (GET /nibrs/code-lists, read once a session), so the screen holds no NIBRS code of its own. The commands check it.
+ */
+function ClearanceFields({ formId, control, today }: { formId: string; control: Control<StepValues>; today: string }) {
+  const lists = useQuery(nibrsCodeListsQuery());
+  const { field: confirmed, fieldState: confirmedState } = useController({ name: 'conditionsMet', control });
+  // The fields are drawn while the lists load, so the error summary always has a field to point at.
+  const conditions = lists.data?.rules.exceptionalClearanceConditions;
+  return (
+    <>
+      {lists.error && <ProblemMessage error={lists.error} action="Could not load the exceptional clearance reasons" />}
+      <CodeField
+        formId={formId}
+        control={control}
+        name="clearance"
+        label="Reason (DE 4)"
+        isRequired
+        options={(lists.data?.clearedExceptionally.codes ?? []).map((c) => ({
+          code: c.code,
+          label: `${c.code} = ${c.meaning}`,
+        }))}
+        description={lists.data || lists.error ? undefined : 'Loading the reasons…'}
+      />
+      <FormTextField
+        formId={formId}
+        control={control}
+        name="clearedOn"
+        type="date"
+        label="Cleared on (DE 5)"
+        isRequired
+        description={`The agency's date, not after ${formatAgencyDate(today)}.`}
+      />
+      <fieldset className={styles.clearanceConditions}>
+        <legend>The four conditions</legend>
+        {conditions ? (
+          <ul>
+            {conditions.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        ) : (
+          !lists.error && (
+            <p className={styles.muted} aria-busy="true">
+              Loading the four conditions…
+            </p>
+          )
+        )}
+        <CheckboxField
+          id={fieldId(formId, 'conditionsMet')}
+          label="All four conditions are met"
+          isRequired
+          isSelected={confirmed.value}
+          onChange={confirmed.onChange}
+          onBlur={confirmed.onBlur}
+          error={confirmedState.error?.message}
+        />
+      </fieldset>
+    </>
+  );
+}
+
+/** The form's text fields: every one but the confirmation box. */
+type TextKey = Exclude<keyof StepValues, 'conditionsMet'>;
+
 interface BoundSelectProps {
   formId: string;
   control: Control<StepValues>;
@@ -1032,7 +1252,7 @@ function BoundSelect({
   options,
   description,
 }: BoundSelectProps & {
-  name: keyof StepValues;
+  name: TextKey;
   label: string;
   options: { id: string; label: string }[];
   description?: string;
@@ -1057,7 +1277,7 @@ function CodeField({
   empty,
   ...props
 }: BoundSelectProps & {
-  name: keyof StepValues;
+  name: TextKey;
   label: string;
   options: CodeLabel[];
   empty?: string;

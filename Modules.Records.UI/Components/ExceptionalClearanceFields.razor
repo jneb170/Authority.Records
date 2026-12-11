@@ -2,8 +2,8 @@
 
 @*
     The NIBRS exceptional clearance (DE 4 and DE 5, roadmap 1.2): the reason, the date and the four conditions the FBI
-    requires, confirmed. Shared by the incident's NIBRS section and the case's close and request-closure dialogs, so
-    both ask the same thing. The commands check it; this only asks.
+    requires, confirmed, on the classic incident's NIBRS section. The React case page's Close step asks the same
+    (web/src/features/cases/CaseSteps.tsx, ClearanceFields). The commands check it; this only asks.
 *@
 <FormField Label="Reason (DE 4)" For="@($"{IdPrefix}-code")" Required="true">
     <select @ref="_code" id="@($"{IdPrefix}-code")" class="form-select form-select-sm" @bind="Form.Code">

@@ -404,3 +404,39 @@ test('a filing: started from the arrest, filed with the certification, and accep
   await expect(filing).toContainText('Accepted');
   noErrors();
 });
+
+test('a supervisor closes a case as cleared by exceptional means, and reopened, the case says the incident is still cleared', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { caseId } = await newCase(page, 'exceptional clearance');
+  await page.goto(`/app/cases/${caseId}`);
+
+  // A supervisor who does not work the case and holds incident.clear closes it in one step (classic retirement B17).
+  await toolbar(page).getByRole('button', { name: 'Close case' }).click();
+  await choose(page, /Disposition/, 'Cleared by exceptional means');
+  await choose(page, /Reason \(DE 4\)/, /^D = /);
+  await expect(form(page, 'Close case').getByText('The offender is identified.')).toBeVisible();
+  await form(page, 'Close case').getByText('All four conditions are met').click();
+  await form(page, 'Close case')
+    .getByRole('textbox', { name: /Explanation/ })
+    .fill('The victim declined to cooperate in the prosecution.');
+  await form(page, 'Close case').getByRole('button', { name: 'Close case' }).click();
+  await expect(page.locator(':focus')).toContainText('Case closed.');
+  await expect(page.getByRole('region', { name: 'Case summary' })).toContainText('Cleared by exceptional means');
+
+  // Reopening leaves the incident's clearance in place: the case says so and where it is removed.
+  await toolbar(page).getByRole('button', { name: 'Reopen' }).click();
+  await form(page, 'Reopen')
+    .getByRole('textbox', { name: /Reason/ })
+    .fill('The victim now wants to prosecute.');
+  await form(page, 'Reopen').getByRole('button', { name: 'Reopen case' }).click();
+  await expect(page.locator(':focus')).toContainText('Case reopened.');
+  const stillCleared = page.getByRole('region', { name: 'Incident still cleared' });
+  await expect(stillCleared).toContainText('The incident is cleared exceptionally (D = ');
+  await stillCleared.getByRole('link', { name: "incident's NIBRS section" }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}#sec-nibrs$/);
+  await expect(page.getByText(/Exceptionally \(DE 4\): D = /)).toBeVisible();
+  noErrors();
+});
