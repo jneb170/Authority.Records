@@ -415,22 +415,36 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
 
     /// <summary>
     /// A custodian asks to change the custody reason, category, class, seizure basis or pawnshop flag (D2); the act's reason says
-    /// why. Nothing changes until a holder of <c>evidence.approve-disposition</c> who did not ask confirms it.
+    /// why. Nothing changes until a holder of <c>evidence.approve-disposition</c> who did not ask confirms it. A change of class
+    /// carries the item's values as the new class records them (owner, 9 December 2026, on #648): <paramref name="values"/>, the
+    /// item's own but for a counted amount on becoming <c>Currency</c> or a weight dropped on leaving <c>Drugs</c>; null keeps the
+    /// item's values, which must then fit the new class. The values before stay on the events.
     /// </summary>
-    public EvidenceCustodyEvent RequestReclassification(EvidenceClassification next, EvidenceStateRules rules, EvidenceAct act) =>
-        Record(EvidenceCustodyKind.ReclassifyRequested, act, new EvidenceEventDetails
+    public EvidenceCustodyEvent RequestReclassification(EvidenceClassification next, EvidenceStateRules rules, EvidenceAct act,
+        EvidencePackage? values = null)
+    {
+        var classification = EvidenceClassification.Checked(next, rules);
+        var newValues = values is null ? null : ReclassifiedValues(values, classification.RetentionClass);
+        return Record(EvidenceCustodyKind.ReclassifyRequested, act, new EvidenceEventDetails
         {
             OldClassification = Classification,
-            NewClassification = EvidenceClassification.Checked(next, rules),
+            NewClassification = classification,
+            OldPackage = newValues is null ? null : Package,
+            NewPackage = newValues,
         }, reasonRequired: true);
+    }
 
-    /// <summary>Someone other than the requester confirms the change asked for: it takes effect.</summary>
+    /// <summary>
+    /// Someone other than the requester confirms the change asked for, with the values it carries: it takes effect.
+    /// </summary>
     public EvidenceCustodyEvent ConfirmReclassification(EvidenceCustodyEvent request, EvidenceAct act) =>
         Record(EvidenceCustodyKind.ReclassifyConfirmed, act, new EvidenceEventDetails
         {
             RefersToEventId = Answering(request, PendingReclassificationEventId),
             OldClassification = request.OldClassification,
             NewClassification = request.NewClassification,
+            OldPackage = request.OldPackage,
+            NewPackage = request.NewPackage,
         }, find: Only(request));
 
     /// <summary>Someone other than the requester declines the change; the act's reason says why. Nothing changes.</summary>
@@ -545,6 +559,24 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     // ------------------------------------------------------------------
     // Recording
     // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The values a reclassification records: checked against the new class, or a refusal; null when they are the item's own, so a
+    /// request that changes no value records none.
+    /// </summary>
+    private EvidencePackage? ReclassifiedValues(EvidencePackage values, string retentionClass)
+    {
+        EvidencePackage checkedValues;
+        try
+        {
+            checkedValues = EvidencePackage.Checked(values, retentionClass);
+        }
+        catch (DomainException refusal)
+        {
+            throw new DomainException("evidence.reclassify.values", $"The item's values do not fit that class: {refusal.Message}");
+        }
+        return checkedValues == Package ? null : checkedValues;
+    }
 
     private EvidenceCustodyEvent RecordRecount(EvidenceCustodyKind kind, EvidencePackage values, EvidencePerson witness, EvidenceAct act) =>
         Record(kind, act, new EvidenceEventDetails
