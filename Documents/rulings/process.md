@@ -131,3 +131,11 @@ Source: the conductor, on the build/review split trial
 
 - The build/review split trial is ended (three PRs: about $32, $27 and $45, against about $25 for a single-session PR):
   builders run their own review rounds again, by the `ship` skill's "Rounds and reviewers by risk".
+
+## Owner decisions (11 December, about 20:02 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #683
+
+- (a) the number generators take an injectable TimeProvider so the clock test pins a date (this PR).
+- (b) EffectiveFrom/To boundary-day tests are added for the arrest and citation saves (this PR).

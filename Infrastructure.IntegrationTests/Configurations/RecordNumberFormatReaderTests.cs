@@ -26,6 +26,8 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
 {
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyId = Guid.NewGuid();
+    private static readonly DateTime Clock = new(2026, 3, 7, 4, 5, 6, DateTimeKind.Utc);
+    private readonly TimeProvider _time = new FixedTime(Clock);
 
     private readonly SqliteConnection _connection;
     private readonly DbContextOptions<SqliteTestAppDbContext> _options;
@@ -57,16 +59,10 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         }
 
         var format = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas)!;
-        // The generators read the UTC clock themselves, so the expected number is built for the date before and the
-        // date after the call: a run across UTC midnight matches one of them, not neither.
-        var before = DateTime.UtcNow;
+        // The generators read the UTC clock through TimeProvider: a fixed instant gives an exact number.
         var number = await GenerateAsync(key);
-        var after = DateTime.UtcNow;
 
-        var expected = new[] { before, after }
-            .Select(d => IncidentNumFormatter.Format(format, d.Year, d.Month, d.Day, 1))
-            .Distinct();
-        Assert.Contains(number, expected);
+        Assert.Equal(IncidentNumFormatter.Format(format, Clock.Year, Clock.Month, Clock.Day, 1), number);
     }
 
     private async Task<string> GenerateAsync(string key)
@@ -75,8 +71,8 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         return key switch
         {
             ConfigurationKeys.IncidentFormat => await CreateIncidentWithNoNumberAsync(db),
-            ConfigurationKeys.ArrestFormat => await new GenerateArrestNumHandler(db, _tenant).Handle(new GenerateArrestNumCommand(), CancellationToken.None),
-            _ => await new GenerateCitationNumHandler(db, _tenant).Handle(new GenerateCitationNumCommand(), CancellationToken.None),
+            ConfigurationKeys.ArrestFormat => await new GenerateArrestNumHandler(db, _tenant, _time).Handle(new GenerateArrestNumCommand(), CancellationToken.None),
+            _ => await new GenerateCitationNumHandler(db, _tenant, _time).Handle(new GenerateCitationNumCommand(), CancellationToken.None),
         };
     }
 
@@ -84,7 +80,7 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
     private async Task<string> CreateIncidentWithNoNumberAsync(SqliteTestAppDbContext db)
     {
         var details = new IncidentDetails { IncidentNum = string.Empty, Description = "Format reader", LocalNum = string.Empty };
-        var recordNumber = await new CreateIncidentHandler(db, _tenant, new IncidentFactory())
+        var recordNumber = await new CreateIncidentHandler(db, _tenant, new IncidentFactory(), time: _time)
             .Handle(new CreateIncidentCommand(details), CancellationToken.None);
         return (await db.Incidents.AsNoTracking().SingleAsync(i => i.RecordNumber == recordNumber)).IncidentNum;
     }
@@ -92,6 +88,11 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
     private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());
 
     public void Dispose() => _connection.Dispose();
+
+    private sealed class FixedTime(DateTime utc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
+    }
 
     private sealed class Tenant : ITenantProvider
     {

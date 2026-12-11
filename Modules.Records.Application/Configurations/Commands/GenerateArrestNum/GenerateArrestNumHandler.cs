@@ -11,9 +11,11 @@ public sealed class GenerateArrestNumHandler : IRequestHandler<GenerateArrestNum
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly TimeProvider _time;
 
-    public GenerateArrestNumHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GenerateArrestNumHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -24,7 +26,7 @@ public sealed class GenerateArrestNumHandler : IRequestHandler<GenerateArrestNum
         var agencyId = _tenantProvider.GetAgencyId();
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before generating an arrest number.");
-        var now = DateTime.UtcNow;
+        var now = _time.GetUtcNow().UtcDateTime;
         var year = now.Year;
 
         var config = await _dbContext.AgencyConfigurations
