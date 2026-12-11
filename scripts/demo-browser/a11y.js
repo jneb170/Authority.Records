@@ -74,8 +74,9 @@ const DEFAULT_PAGES = [
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
   { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
-  // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection).
-  { route: '/incidents/10000', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
+  // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
+  // draft 10007, whose Modify asks for no amendment and which no other row edits.
+  { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
   { route: '/incidents/10000/case' }, { route: '/cases' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
   { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },

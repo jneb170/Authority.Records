@@ -22,10 +22,7 @@ public interface IChargeService
     Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<RecordChargeDto>> GetByArrestAsync(Guid arrestId);
     Task<IReadOnlyList<RecordChargeDto>> GetByCitationAsync(Guid citationId);
-    Task LinkToIncidentAsync(Guid incidentId, Guid chargeId);
     Task UnlinkFromIncidentAsync(Guid incidentId, Guid chargeId);
-    Task LinkToArrestAsync(Guid arrestId, Guid chargeId);
     Task UnlinkFromArrestAsync(Guid arrestId, Guid chargeId);
-    Task LinkToCitationAsync(Guid citationId, Guid chargeId);
     Task UnlinkFromCitationAsync(Guid citationId, Guid chargeId);
 }

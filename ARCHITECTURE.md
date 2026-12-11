@@ -689,9 +689,9 @@ Thin wrappers around MediatR `ISender`. Blazor components never reference Mediat
 
 | Service | Key operations |
 |---|---|
-| `IncidentService` | GetById, GetByRecordNumber, GetPage, Create, Open, Close, Archive, Reopen, Void, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
-| `ArrestService` | GetById, GetByIncident, GetPage, Create, LinkToIncident, UnlinkFromIncident, Open, Close, Finalize, Archive, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
-| `CitationService` | GetById, GetByIncident, GetPage, Create, LinkToIncident, UnlinkFromIncident, Issue, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `IncidentService` | GetById, GetByRecordNumber, Create, Open, Close, Archive, Reopen, Void, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `ArrestService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Open, Close, Finalize, Archive, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `CitationService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Issue, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
 
 There is a service for each other area too (cases, names, locations, narratives, charges, mugshots, picklists, agency configuration, administration), under `Services/`.
 

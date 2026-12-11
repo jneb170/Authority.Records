@@ -449,7 +449,7 @@ else if (_incident is not null)
             @if (_modifyMode)
             {
                 <AuthorizeView Policy="@Permissions.ArrestWrite" Context="addArrestAuth">
-                    <a class="btn btn-sm btn-outline-primary" href="/app/arrests/new?incident=@_incidentId">+ Add Arrest</a>
+                    <a class="btn btn-sm btn-outline-primary" href="@NewArrestAddress" @onclick="() => LeaveForNewAsync(NewArrestAddress)" @onclick:preventDefault>+ Add Arrest</a>
                 </AuthorizeView>
             }
         </div>
@@ -511,7 +511,7 @@ else if (_incident is not null)
             @if (_modifyMode)
             {
                 <AuthorizeView Policy="@Permissions.CitationWrite" Context="addCitationAuth">
-                    <a class="btn btn-sm btn-outline-primary" href="/app/citations/new?incident=@_incidentId">+ Add Citation</a>
+                    <a class="btn btn-sm btn-outline-primary" href="@NewCitationAddress" @onclick="() => LeaveForNewAsync(NewCitationAddress)" @onclick:preventDefault>+ Add Citation</a>
                 </AuthorizeView>
             }
         </div>
@@ -1075,6 +1075,25 @@ else if (_incident is not null)
 
     protected override Task OnAfterRenderAsync(bool firstRender) => _leave.AfterRenderAsync(Nav);
 
+    // The React create forms, started from this incident. They go back to the React incident, never here, so the links
+    // leave Modify first: the incident's lock is released rather than held until it times out. Edits still pending ask
+    // first, as any way out of the page does.
+    private string NewArrestAddress => $"/app/arrests/new?incident={_incidentId}";
+    private string NewCitationAddress => $"/app/citations/new?incident={_incidentId}";
+
+    private async Task LeaveForNewAsync(string target)
+    {
+        if (HasPendingChanges)
+        {
+            _pendingNewRecord = false;
+            _pendingNavUri = target;
+            _showReleaseConfirm = true;
+            return;
+        }
+        await ExitModifyModeAsync();
+        Leave(target);
+    }
+
     private async Task SaveAndReleaseAsync()
     {
         _showReleaseConfirm = false;
@@ -1546,10 +1565,9 @@ else if (_incident is not null)
         ShortcutService.OnSave    -= HandleShortcutSave;
         if (_editContext is not null)
             _editContext.OnFieldChanged -= HandleFieldChanged;
-        // Only clean up the timer. The lock is intentionally NOT released here because
-        // the user may be going on to work that still expects it (the React arrest or
-        // citation form "+ Add Arrest" opens, which comes back here). The lock is released
-        // explicitly via "Release Record" or automatically when the timeout elapses.
+        // Only clean up the timer. The lock is intentionally NOT released here: leaving the
+        // page keeps it until "Release Record" or the timeout (the Add Arrest and Add Citation
+        // links leave Modify first, LeaveForNewAsync).
         StopLockTimer();
         ReleaseAgencySelectionLock();
         return ValueTask.CompletedTask;

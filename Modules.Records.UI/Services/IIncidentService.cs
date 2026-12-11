@@ -9,10 +9,6 @@ namespace Modules.Records.UI.Services;
 public interface IIncidentService
 {
     Task<IReadOnlyList<IncidentDto>> GetByJurisdictionAsync();
-    /// <summary>One page of the Incidents list, filtered and sorted in the database (issue #130).</summary>
-    Task<IncidentsPage> GetPageAsync(GetIncidentsPageQuery query, CancellationToken cancellationToken = default);
-    /// <summary>One page of the deleted incidents a supervisor can restore (issues #122, #130).</summary>
-    Task<IncidentsPage> GetDeletedPageAsync(GetDeletedIncidentsPageQuery query, CancellationToken cancellationToken = default);
     /// <summary>
     /// One page of the incidents matching <paramref name="term"/>, newest first. An empty term lists the newest
     /// incidents. The page size is capped by the query's validator, as for the API.

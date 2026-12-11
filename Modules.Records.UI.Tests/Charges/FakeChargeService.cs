@@ -34,10 +34,7 @@ internal sealed class FakeChargeService : IChargeService
     public Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId) => throw new NotSupportedException();
     public Task<IReadOnlyList<RecordChargeDto>> GetByArrestAsync(Guid arrestId) => throw new NotSupportedException();
     public Task<IReadOnlyList<RecordChargeDto>> GetByCitationAsync(Guid citationId) => throw new NotSupportedException();
-    public Task LinkToIncidentAsync(Guid incidentId, Guid chargeId) => throw new NotSupportedException();
     public Task UnlinkFromIncidentAsync(Guid incidentId, Guid chargeId) => throw new NotSupportedException();
-    public Task LinkToArrestAsync(Guid arrestId, Guid chargeId) => throw new NotSupportedException();
     public Task UnlinkFromArrestAsync(Guid arrestId, Guid chargeId) => throw new NotSupportedException();
-    public Task LinkToCitationAsync(Guid citationId, Guid chargeId) => throw new NotSupportedException();
     public Task UnlinkFromCitationAsync(Guid citationId, Guid chargeId) => throw new NotSupportedException();
 }
