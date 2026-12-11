@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { NibrsQueueItem, NibrsQueueParams } from './api';
+import type { NibrsQueueItem, NibrsQueueParams, NibrsSubmittedQueueItem, NibrsSubmittedQueueParams } from './api';
 import type { NibrsQueueView } from './listSearch';
 
 type Nav = { search: (prev: object) => Record<string, unknown> };
@@ -36,10 +36,24 @@ let rows: NibrsQueueItem[] = [];
 let total: number | undefined;
 let failure: unknown;
 const asked: NibrsQueueParams[] = [];
+let submittedRows: NibrsSubmittedQueueItem[] = [];
+const askedSubmitted: NibrsSubmittedQueueParams[] = [];
 const recheck = vi.fn<() => Promise<unknown>>();
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   recheckNibrsReports: () => recheck(),
+  nibrsSubmittedQueueQuery: (params: NibrsSubmittedQueueParams) => ({
+    queryKey: ['nibrs', 'queue-submitted', params],
+    queryFn: () => {
+      askedSubmitted.push(params);
+      return Promise.resolve({
+        items: submittedRows,
+        pageNumber: params.page,
+        pageSize: params.size,
+        totalCount: submittedRows.length,
+      });
+    },
+  }),
   nibrsQueueQuery: (params: NibrsQueueParams) => ({
     queryKey: ['nibrs', 'queue', params],
     queryFn: () => {
@@ -86,6 +100,8 @@ const tabName = (expected: string) => (name: string) => name.replace(/\s+/g, '')
 beforeEach(() => {
   navigate.mockClear();
   asked.length = 0;
+  askedSubmitted.length = 0;
+  submittedRows = [];
   rows = [];
   total = undefined;
   permissions = ['nibrs.report', 'incident.read', 'arrest.read', 'citation.read'];
@@ -207,6 +223,84 @@ describe('the NIBRS work queue', () => {
     });
   });
 
+  it.each([
+    ['awaiting', 'AwaitingResponse'],
+    ['rejected', 'Rejected'],
+    ['rejectedAfter', 'RejectedAfterAcceptance'],
+  ] as const)(
+    'asks for the %s kind of submitted report on its tab, and not for the accepted reports',
+    async (tab, kind) => {
+      mount({ tab });
+      await screen.findByText(/^No reports /);
+      expect(askedSubmitted.at(-1)).toEqual({ kind, page: 1, size: 50 });
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('lists a submitted report with its record, outcome, submission and the state’s numbers, and passes axe', async () => {
+    submittedRows = [
+      {
+        kind: 'Rejected',
+        reportingYear: 2026,
+        reportingMonth: 10,
+        sequence: 2,
+        sentOn: '2026-11-03',
+        item: {
+          submissionId: 'sub-1',
+          itemId: 'item-1',
+          sourceKind: 'Incident',
+          sourceId: '11111111-1111-4111-8111-111111111111',
+          sourceRecordNumber: 10007,
+          reportType: 'GroupAIncident',
+          action: 'Report',
+          held: false,
+          holdReasons: [],
+          heldRules: [],
+          heldRulesNotShown: 0,
+          reportNumber: '26-004512',
+          deleteNumber: null,
+          deleteLine: null,
+          firstLine: 2,
+          lastLine: 5,
+          outcome: 'Rejected',
+          outcomeAtUtc: '2026-11-05T15:00:00',
+          outcomeSource: 'Response',
+          rejectedAfterAcceptance: false,
+          rejectedUnchanged: false,
+          deletedAtState: false,
+          results: [
+            {
+              kind: 'Error',
+              number: '404',
+              segmentLevel: '4',
+              dataElement: '13',
+              message: 'the value is not valid',
+              valueInError: 'XX',
+              recordedByHand: false,
+              responseLine: 3,
+              submissionRecordNumber: null,
+            },
+          ],
+          resultsWithheld: ['Results about an arrestee are withheld from you.'],
+        },
+      },
+    ];
+    const { container } = mount({ tab: 'rejected' });
+    expect(await screen.findByText('Incident #10007')).toBeInTheDocument();
+    expect(screen.getByText('Group A incident')).toBeInTheDocument();
+    expect(within(screen.getByRole('grid')).getByText('Rejected')).toBeInTheDocument();
+    expect(screen.getByText(/^#2, sent /)).toBeInTheDocument();
+    expect(screen.getByText('Error 404, Level 4, DE 13')).toBeInTheDocument();
+    expect(screen.getByText(/the value is not valid/)).toBeInTheDocument();
+    expect(screen.getByText('Results about an arrestee are withheld from you.')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Incident #10007/ })).toHaveAttribute(
+      'data-href',
+      '/app/nibrs/submissions/sub-1',
+    );
+    expect(screen.getByText('1 report rejected by the state')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
   it('asks for reports to resubmit on its tab', async () => {
     mount({ tab: 'resubmit' });
     expect(await screen.findByRole('tab', { name: tabName('To resubmit'), selected: true })).toBeInTheDocument();
@@ -221,6 +315,13 @@ describe('the NIBRS work queue', () => {
     ],
     ['resubmit', 'No accepted report has changed since the state accepted it.', 'No reports to resubmit'],
     ['delete', 'No accepted report needs deleting at the state.', 'No reports to delete'],
+    ['awaiting', 'No report sent to the state is waiting for its answer.', 'No reports awaiting the state'],
+    ['rejected', 'No report the state rejected is waiting to be corrected.', 'No reports rejected by the state'],
+    [
+      'rejectedAfter',
+      'The state has passed on no error about a report it accepted.',
+      'No reports rejected after acceptance',
+    ],
   ] as const)('says the %s tab is empty', async (tab, text, meta) => {
     mount({ tab });
     expect(await screen.findByText(text)).toBeInTheDocument();
