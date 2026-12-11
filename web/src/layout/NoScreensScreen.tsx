@@ -1,29 +1,19 @@
-// /app for a user who can read none of its screens. Two cases (classic retirement A1b, when the site's root began to send
-// every sign-in here):
-// - a session that works in no agency, not a Super user (its agency was deactivated, or the account has none): it holds
-//   no agency's permissions, so the menu is empty and the classic pages refuse it too. It says what the classic layout's
-//   banner said (MainLayout.razor, AgencyBannerMessage) and points nowhere;
-// - any other (a Super user, whose pages are classic): every area it uses is still a classic page, each an entry of the
-//   menu. No link to the site's root, which redirects back here, or for a Super user to the Super pages.
+// /app for a user who can read none of its screens and is not sent to the Super pages (homeBeforeLoad, layout/areas.ts).
+// Two cases (classic retirement A1b, when the site's root began to send every sign-in here):
+// - a session that works in no agency, not a Super user: in practice one whose agency was deactivated or taken away,
+//   which holds no agency's permissions, so the menu is empty and the classic pages refuse it too (a jurisdiction
+//   administrator in no agency keeps its role's permissions and has the home page). The shell's banner above says why,
+//   in the classic layout's words (NoAgencyBanner, layout/noAgency.ts); the page names the state and points nowhere;
+// - any other: every area it uses is still a classic page, each an entry of the menu. No link to the site's root, which
+//   redirects back here.
 import { PageHeader } from '../components/PageHeader';
 import { useCurrentUser } from '../auth/session';
-
-/** The Super role's name, as the session lists it (RoleNames.Super): a Super user works in no agency by design. */
-const superRole = 'Super';
+import { noAgencyMessage } from './noAgency';
 
 export function NoScreensScreen() {
   const user = useCurrentUser();
-  if (!user.agencyId && !user.roles.includes(superRole))
-    return (
-      <PageHeader
-        title="No active agency"
-        meta={
-          user.homeAgencyId
-            ? 'No active agency is available for this session, so its pages are unavailable until an administrator restores your agency access.'
-            : 'No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.'
-        }
-      />
-    );
+  // The banner carries the message, so the page does not repeat it.
+  if (noAgencyMessage(user)) return <PageHeader title="No active agency" />;
   return (
     <>
       <PageHeader

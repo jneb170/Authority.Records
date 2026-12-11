@@ -31,7 +31,7 @@ async function mount(answers: SessionStatus[], { withSettings = true } = {}) {
     } as never);
   const view = render(
     <QueryClientProvider client={client}>
-      <SessionWarning />
+      <SessionWarning inAgency />
     </QueryClientProvider>,
   );
   stops.push(startSessionLock(h.deps));

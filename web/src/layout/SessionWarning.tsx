@@ -11,9 +11,10 @@ import styles from './SessionWarning.module.css';
 
 const minutes = (n: number) => `${n} minute${n === 1 ? '' : 's'}`;
 
-export function SessionWarning() {
+/** `inAgency`: whether the session works in an agency, whose zone and clock the end warning gives; in none it reads none. */
+export function SessionWarning({ inAgency }: { inAgency: boolean }) {
   const { locked, lockWarningMinutes, endWarning: due } = useSessionLock();
-  const { data: settings } = useAgencySettings();
+  const { data: settings } = useAgencySettings({ enabled: inAgency });
   // Not while locked: the region is hidden then, so the warning is put in it after the unlock, and announced.
   const endWarning = locked ? undefined : due;
   // The agency's zone and clock, never a guessed one: without them the warning gives the minutes only.
