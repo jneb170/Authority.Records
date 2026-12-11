@@ -37,7 +37,12 @@ describe('the case routes', () => {
 
   it('says Cases is switched off, and why, where the agency switched Incidents off', () => {
     // A switched-off module takes its permissions from everyone, so neither read is held; the session lists both modules.
-    const cases = { key: 'cases', name: 'Cases', dependsOn: 'incidents', dependsOnName: 'Incidents' } as SwitchedOffModule;
+    const cases = {
+      key: 'cases',
+      name: 'Cases',
+      dependsOn: 'incidents',
+      dependsOnName: 'Incidents',
+    } as SwitchedOffModule;
     const incidents = { key: 'incidents', name: 'Incidents' } as SwitchedOffModule;
     const list = caseRoutes.find((r) => pathOf(r) === '/cases');
     if (!list) throw new Error('No /cases route');

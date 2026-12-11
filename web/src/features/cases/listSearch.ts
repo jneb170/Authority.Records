@@ -12,7 +12,10 @@ export const caseListSearch = z.object({
   // Left out, the page chooses a tab from the counts (queues.ts, defaultTab), and keeps choosing on reload. Read ignoring
   // case, as the classic list read it: a saved /cases?queue=… link arrives through its redirect (classic retirement A2).
   queue: z
-    .preprocess((v) => (typeof v === 'string' ? v.toLowerCase() : v), z.enum(tabKeys as unknown as [TabKey, ...TabKey[]]))
+    .preprocess(
+      (v) => (typeof v === 'string' ? v.toLowerCase() : v),
+      z.enum(tabKeys as unknown as [TabKey, ...TabKey[]]),
+    )
     .optional()
     .catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),

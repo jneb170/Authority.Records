@@ -2,7 +2,7 @@
 //
 //   (cd scripts/demo-browser && npm ci)                  # once, for axe-core
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/create
+//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/10000
 //
 // Signs in as a demo visitor (Supervisor) and checks the main pages at 1280x800 (desktop) and
 // 390x844 (phone), including the create forms and each record's edit form in Modify mode. Set
@@ -68,7 +68,8 @@ const VIEWPORTS = (() => {
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
-  // A1): their /app/ rows are below, and their classic addresses (the site's root too) only redirect there.
+  // A1), and so are the location list and create form, the case list and the name create form (A2): their /app/ rows are
+  // below, and their classic addresses (the site's root too) only redirect there.
   { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
@@ -76,17 +77,17 @@ const DEFAULT_PAGES = [
   // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
   // draft 10007, whose Modify asks for no amendment and which no other row edits.
   { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
-  { route: '/incidents/10000/case' }, { route: '/cases' },
+  { route: '/incidents/10000/case' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
   { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
   // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
   { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
   { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
-  { route: '/names' }, { route: '/names/create' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
+  { route: '/names' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
-  { route: '/locations' }, { route: '/locations/create' }, { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
+  { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
   { route: '/admin/picklists' }, { route: '/admin/charges' }, { route: '/admin/test-data' },
   { route: '/account/change-password', admin: true },
   { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },

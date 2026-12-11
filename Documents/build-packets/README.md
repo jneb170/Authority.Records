@@ -94,8 +94,8 @@ packeting. Within an item the rows are in build order.
 
 Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
-retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651) and A1 (A1a #671,
-A1b #676) are built, which deleted their packets.
+retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651), A1 (A1a #671,
+A1b #676) and A2 (#679) are built, which deleted their packets.
 Two more, `classic-B0a` and `classic-B0b`, were written at `25a55c5` (9 December 2026) with the B0 specification
 (`Documents/specs/classic-B0-active-agency.md`); both are built (B0a: #652 and #660; B0b: #665), which deleted them.
 Eight more, for 1.6I, were written with its specification at `a2a588c` (9 December 2026); three of them propose a split.
@@ -124,8 +124,9 @@ No unbuilt dependency at `b3c335b`:
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
-- **Classic retirement:** classic A2. Classic B0 (B0a #652, #660; B0b #665, the agency in the React shell), classic A0,
-  the deploy check, and classic A1 (A1a #671, A1b #676) are built.
+- **Classic retirement:** no packet left. Classic B0 (B0a #652, #660; B0b #665, the agency in the React shell), classic
+  A0, the deploy check, classic A1 (A1a #671, A1b #676) and classic A2 (#679) are built; the plan's later rows are not
+  packeted.
 
 ### Order between items
 
@@ -173,7 +174,7 @@ No unbuilt dependency at `b3c335b`:
 - **Classic A1 and A2 against 1.23**: they delete the classic rows of `a11y.js` (1.23 PR 2 edits around that list) and
   change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
   `web/src/features/arrests/` (1.23 PR 7; web-citations PR 8 changes the same lines of `LinkedRecordsSections.tsx`) and
-  `web/src/features/locations/` (1.23 PR 8): one at a time on each, either order. **Classic A2 before 1.12 PR 10**, which edits `LocationCreate.razor` (A2 deletes it).
+  `web/src/features/locations/` (1.23 PR 8): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,
   9 December, about 17:30 UTC).
@@ -264,8 +265,6 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **Classic A2:** no question left. The owner's answer (9 December, about 18:29 UTC) is that B0 comes first, and B0
-  is built (B0a #652, #660; B0b #665), as is A1 (#671, #676).
 - **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
   the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
   questions 1 to 3. Recommended: each as the notes say.
@@ -595,9 +594,7 @@ the plan is the authority, and each packet strikes its row in it. B0 has a short
 (`Documents/specs/classic-B0-active-agency.md`) and two packets, of which classic B0a is built (#652, #660). The later rows (A3, A4, B1 to B17, C1 to C3) are not
 packeted.
 
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [classic-A2](classic-A2.md) | location list and create, case list, name create removed | M | Opus `xhigh` |  | classic A1 (built: A1a #671, A1b #676; packet deleted) |
+No packet is left: classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which deleted their packets.
 
 ### Tier 0, #134: time handling, step 5
 
