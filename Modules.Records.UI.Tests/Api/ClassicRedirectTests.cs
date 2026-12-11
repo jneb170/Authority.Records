@@ -207,11 +207,18 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
-    [InlineData("/incidents")]
-    [InlineData("/incidents/create")]
-    public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address)
+    [InlineData("/incidents", "/incidents")]
+    [InlineData("/incidents/create", "/incidents/create")]
+    [InlineData("/arrests", "/arrests")]
+    [InlineData("/arrests/create", "/arrests/create")]
+    [InlineData("/citations", "/citations")]
+    [InlineData("/citations/create", "/citations/create")]
+    [InlineData("/incidents/10005/arrests/create", "/incidents/{IncidentRecordNumber:long}/arrests/create")]
+    [InlineData("/incidents/10005/citations/create", "/incidents/{IncidentRecordNumber:long}/citations/create")]
+    public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
-        // A dispatcher reads the indexes, not incidents (today's default roles, in an agency of its own).
+        // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its
+        // own): every row is refused through the real host as its page was, and recorded once by its template.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
         using var client = await host.SignedInAsync(dispatcher);
 
@@ -220,7 +227,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
         Assert.Contains("Page not found", await refused.Content.ReadAsStringAsync());
         var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
-        Assert.Equal($"GET {address}", row.RequestName);
+        Assert.Equal($"GET {template}", row.RequestName);
         Assert.Equal("NotFound", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Refusal").GetString());
     }
 
