@@ -10,7 +10,12 @@ import type { IncidentListParams } from './api';
 const navigate = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/incidents">{children}</a>,
+  // The search the link would navigate with, built from an empty current search, is kept for the tests to read.
+  Link: ({ children, search }: { children: ReactNode; search?: (prev: object) => object }) => (
+    <a href="/app/incidents" data-search={search ? JSON.stringify(search({})) : undefined}>
+      {children}
+    </a>
+  ),
   useNavigate: () => navigate,
   useRouterState: () => undefined,
 }));
@@ -20,7 +25,7 @@ vi.mock('../../api/agency', () => ({
     error: null,
   }),
 }));
-const rows = vi.hoisted(() => ({ items: [] as unknown[] }));
+const rows = vi.hoisted(() => ({ items: [] as unknown[], hidden: 0 }));
 const mockUser = vi.hoisted(() => ({ userId: 'me', permissions: ['incident.read'] }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => mockUser,
@@ -28,11 +33,20 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
+  deletedIncidentListQuery: (params: IncidentListParams) => ({
+    queryKey: ['incidents', 'deleted', params],
+    queryFn: () =>
+      Promise.resolve({
+        hiddenArchivedCount: 0,
+        page: { items: [], pageNumber: 1, pageSize: 50, totalCount: 0 },
+      }),
+  }),
   incidentListQuery: (params: IncidentListParams) => ({
     queryKey: ['incidents', 'list', params],
     queryFn: () =>
       Promise.resolve({
-        hiddenArchivedCount: 0,
+        // As the server does: nothing is left out once the status filter asks for archived reports.
+        hiddenArchivedCount: params.status ? 0 : rows.hidden,
         page: { items: rows.items, pageNumber: 1, pageSize: 50, totalCount: rows.items.length },
       }),
   }),
@@ -57,6 +71,7 @@ beforeEach(() => {
   navigate.mockReset();
   mockUser.permissions = ['incident.read'];
   rows.items = [];
+  rows.hidden = 0;
 });
 
 describe('IncidentListScreen filters', () => {
@@ -123,5 +138,46 @@ describe('IncidentListScreen description column', () => {
     show(base);
     expect(await screen.findAllByText('No description yet')).toHaveLength(2);
     expect(screen.getByText('Stolen laptop')).toBeInTheDocument();
+  });
+});
+
+describe('IncidentListScreen archived note', () => {
+  it('says how many archived reports are hidden when no status is chosen', async () => {
+    rows.hidden = 3;
+    show(base);
+    expect(await screen.findByText(/3 archived reports are hidden\./)).toBeInTheDocument();
+    // Only the archived reports are all there is: the empty text does not say there are no incidents at all.
+    expect(screen.getByText('No current incidents.')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Show archived reports' });
+    expect(JSON.parse(link.getAttribute('data-search') ?? '{}')).toEqual({ status: 'Archived', page: 1 });
+  });
+
+  it('shows nothing on the deleted list', async () => {
+    mockUser.permissions = ['incident.read', 'incident.delete'];
+    rows.hidden = 3;
+    const view = show(base);
+    await screen.findByText(/3 archived reports are hidden\./);
+    view.show({ ...base, deleted: true });
+    await screen.findByText('No deleted incidents.');
+    expect(screen.queryByText(/archived reports? (is|are) hidden/)).not.toBeInTheDocument();
+  });
+
+  it('uses the singular for one', async () => {
+    rows.hidden = 1;
+    show(base);
+    expect(await screen.findByText(/1 archived report is hidden\./)).toBeInTheDocument();
+  });
+
+  it('shows nothing when none are hidden', async () => {
+    show(base);
+    await screen.findByText('No incidents yet.');
+    expect(screen.queryByText(/archived reports? (is|are) hidden/)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing once a status is chosen', async () => {
+    rows.hidden = 3;
+    show({ ...base, status: 'Open' });
+    await screen.findByText('No incidents match your filters.');
+    expect(screen.queryByText(/archived reports? (is|are) hidden/)).not.toBeInTheDocument();
   });
 });
