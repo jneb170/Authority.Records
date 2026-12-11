@@ -149,7 +149,10 @@ export const prosecutionDeclined = 'ProsecutionDeclined';
  * still change); "cleared by arrest" only once an arrest is linked to the incident, as far as the reader can tell (null
  * when they cannot read arrests: then it is not offered, and the server would refuse it anyway without one).
  */
-export function closeChoices(incidentHasLinkedArrest: boolean | null | undefined, offersClearance = false): CodeLabel[] {
+export function closeChoices(
+  incidentHasLinkedArrest: boolean | null | undefined,
+  offersClearance = false,
+): CodeLabel[] {
   return closingDispositions.filter(
     (d) =>
       d.code !== 'ClosedAtIntake' &&

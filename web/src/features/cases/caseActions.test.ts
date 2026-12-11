@@ -1,7 +1,17 @@
 // Every rule of caseActions.ts, each checked against what it guards (CaseDetails.razor and the commands' own rules).
 import type { CurrentUser } from '../../auth/session';
 import type { CaseClosureRequest, CaseDetail } from './api';
-import { canAssessSolvability, canDoTask, canManageTask, canStrike, caseRoles, caseSteps } from './caseActions';
+import {
+  canAssessSolvability,
+  canDoTask,
+  canManageTask,
+  canStrike,
+  caseRoles,
+  caseSteps,
+  clearanceMayChange,
+  closureAsks,
+  offersExceptionalClearance,
+} from './caseActions';
 import { caseDetail } from './fixtures';
 
 const user = (...permissions: string[]) => ({ userId: 'me', permissions }) as unknown as CurrentUser;
@@ -61,6 +71,10 @@ describe('approving and returning a request', () => {
     const clears = waiting(request({ disposition: 'ClearedExceptionally', exceptionalClearanceCode: 'B' }));
     expect(caseSteps(supervisor, clears)).not.toContain('approve');
     expect(caseSteps(user(...supervisor.permissions, 'incident.clear'), clears)).toContain('approve');
+    // Approving clears the incident, which the server refuses a reader who sees the case only through its unit.
+    expect(
+      caseSteps(user(...supervisor.permissions, 'incident.clear'), { ...clears, incidentHidden: true }),
+    ).not.toContain('approve');
   });
 
   it('lets whoever asked, or the investigator, withdraw it, with case.work', () => {
@@ -204,5 +218,43 @@ describe('the work items', () => {
     expect(canAssessSolvability(investigator, reported('Active'))).toBe(true);
     expect(canAssessSolvability(investigator, reported('Closed'))).toBe(false);
     expect(canAssessSolvability(investigator, active('inv'))).toBe(false);
+  });
+});
+
+describe('"Cleared by exceptional means" on the Close step', () => {
+  // The classic close form's rule (CaseClosureChoices.For and AsksForApproval), on the incident as the page read it.
+  const open = { status: 'Open', isVoided: false, isDeleted: false };
+  const clearer = user(...supervisor.permissions, 'incident.clear');
+
+  it('is offered to a holder of incident.clear and to the primary investigator, who asks', () => {
+    expect(offersExceptionalClearance(clearer, active('inv'), open)).toBe(true);
+    expect(offersExceptionalClearance(investigator, active('me'), open)).toBe(true);
+    expect(offersExceptionalClearance(supervisor, active('me'), open)).toBe(true);
+    // A supervisor who neither clears nor works the case would be refused by the server: it is not offered.
+    expect(offersExceptionalClearance(supervisor, active('inv'), open)).toBe(false);
+  });
+
+  it('is not offered on an incident that is voided, deleted or archived, nor before the incident is read', () => {
+    expect(offersExceptionalClearance(clearer, active('inv'), { ...open, isVoided: true })).toBe(false);
+    expect(offersExceptionalClearance(clearer, active('inv'), { ...open, status: 'Voided' })).toBe(false);
+    expect(offersExceptionalClearance(clearer, active('inv'), { ...open, isDeleted: true })).toBe(false);
+    expect(offersExceptionalClearance(investigator, active('me'), { ...open, status: 'Archived' })).toBe(false);
+    expect(offersExceptionalClearance(clearer, active('inv'), undefined)).toBe(false);
+    expect(clearanceMayChange({ status: 'Closed' })).toBe(true);
+    expect(clearanceMayChange({ status: 'Draft', isVoided: false, isDeleted: false })).toBe(true);
+  });
+
+  it('is not offered to a reader who sees the case only through its unit, primary investigator or holder', () => {
+    expect(offersExceptionalClearance(clearer, active('inv', { incidentHidden: true }), open)).toBe(false);
+    expect(offersExceptionalClearance(investigator, active('me', { incidentHidden: true }), open)).toBe(false);
+  });
+
+  it('is asked for by a user who may not clear the incident, whatever the agency lets them do', () => {
+    expect(closureAsks(false, 'ClearedExceptionally', false)).toBe(true);
+    expect(closureAsks(false, 'ClearedExceptionally', true)).toBe(false);
+    expect(closureAsks(true, 'ClearedExceptionally', true)).toBe(true);
+    // Every other disposition follows the agency's approval setting alone.
+    expect(closureAsks(false, 'Unfounded', false)).toBe(false);
+    expect(closureAsks(true, 'Unfounded', true)).toBe(true);
   });
 });

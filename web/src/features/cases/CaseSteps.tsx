@@ -264,7 +264,9 @@ export function stepSpec(
     case 'close': {
       // "Cleared by exceptional means" chosen by a user who may not clear the incident is asked for, whatever the
       // agency's approval setting: a holder of incident.clear approves it (CaseClosureChoices.AsksForApproval).
-      const clears = clearance ? ' Only "Cleared by exceptional means" also clears the incident in NIBRS (DE 4 and DE 5).' : '';
+      const clears = clearance
+        ? ' Only "Cleared by exceptional means" also clears the incident in NIBRS (DE 4 and DE 5).'
+        : '';
       const words = (code: string) =>
         closureAsks(mustAsk, code, clearance?.canClear === true)
           ? {
@@ -342,10 +344,12 @@ export function stepSchema(spec: StepSpec, ctx: StepContext, today: string, keep
       // The exceptional clearance, as the close and request-closure validators check it (CaseClearanceValidation), and
       // its date not after the agency's today, as the server refuses it (DE 5, error 105).
       if (spec.fields.includes('clearance') && v.code === clearedExceptionally) {
-        const add = (path: keyof StepValues, message: string) => issues.addIssue({ code: 'custom', path: [path], message });
+        const add = (path: keyof StepValues, message: string) =>
+          issues.addIssue({ code: 'custom', path: [path], message });
         if (!v.clearance) add('clearance', 'Choose how the incident was cleared exceptionally: A to E.');
         if (!v.clearedOn) add('clearedOn', 'Enter the date the incident was cleared.');
-        else if (v.clearedOn > today) add('clearedOn', "The date the incident was cleared can't be after today (DE 5).");
+        else if (v.clearedOn > today)
+          add('clearedOn', "The date the incident was cleared can't be after today (DE 5).");
         if (!v.conditionsMet) add('conditionsMet', 'Confirm all four conditions for an exceptional clearance.');
       }
       if (!spec.fields.includes('when')) return;
@@ -1151,7 +1155,8 @@ function StepWarnings({ step, detail }: { step: CaseStep; detail: CaseDetail }) 
 function ClearanceFields({ formId, control, today }: { formId: string; control: Control<StepValues>; today: string }) {
   const lists = useQuery(nibrsCodeListsQuery());
   const { field: confirmed, fieldState: confirmedState } = useController({ name: 'conditionsMet', control });
-  if (lists.error) return <ProblemMessage error={lists.error} action="Could not load the exceptional clearance reasons" />;
+  if (lists.error)
+    return <ProblemMessage error={lists.error} action="Could not load the exceptional clearance reasons" />;
   if (!lists.data)
     return (
       <p className={styles.muted} aria-busy="true">
@@ -1166,7 +1171,10 @@ function ClearanceFields({ formId, control, today }: { formId: string; control: 
         name="clearance"
         label="Reason (DE 4)"
         isRequired
-        options={lists.data.clearedExceptionally.codes.map((c) => ({ code: c.code, label: `${c.code} = ${c.meaning}` }))}
+        options={lists.data.clearedExceptionally.codes.map((c) => ({
+          code: c.code,
+          label: `${c.code} = ${c.meaning}`,
+        }))}
       />
       <FormTextField
         formId={formId}

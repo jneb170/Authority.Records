@@ -1,16 +1,19 @@
 // The case's steps with the API replaced: which form opens and with what, the request each sends (asking or doing,
 // by the user's role and the agency's setting), errors on their fields, the request an approval names, and the
-// choices a Close offers.
+// choices a Close offers, with the exceptional clearance it carries (moved from the classic page's
+// CaseClosureChoicesTests, classic retirement B17).
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
 import type { CaseClosureRequest, CaseDetail } from './api';
+import type { IncidentState } from './caseActions';
 import { closeChoices } from './caseCodes';
+import { lists } from '../incidents/nibrs/testLists';
 import { caseDetail } from './fixtures';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -57,6 +60,14 @@ vi.mock('./api', async (original) => ({
   caseloadQuery: { queryKey: ['cases', 'caseload'], queryFn: () => Promise.resolve([]) },
   unitsQuery: { queryKey: ['units', 'active'], queryFn: () => Promise.resolve([]) },
 }));
+// The exceptional clearance's reasons and conditions, as GET /nibrs/code-lists answers (a small copy).
+vi.mock('../incidents/nibrs/api', async (original) => ({
+  ...(await original<typeof import('../incidents/nibrs/api')>()),
+  nibrsCodeListsQuery: () => ({
+    queryKey: ['nibrs-code-lists'],
+    queryFn: async () => (await import('../incidents/nibrs/testLists')).lists,
+  }),
+}));
 
 const { CaseSteps, initialValues, stepSpec } = await import('./CaseSteps');
 
@@ -64,7 +75,7 @@ const who = (...permissions: string[]) => ({ userId: 'me', permissions }) as unk
 const supervisor = who('case.read', 'case.work', 'case.supervise');
 const investigator = who('case.read', 'case.work');
 
-function mount(detail: CaseDetail, user: CurrentUser) {
+function mount(detail: CaseDetail, user: CurrentUser, incident?: IncidentState) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
@@ -72,6 +83,7 @@ function mount(detail: CaseDetail, user: CurrentUser) {
         detail={detail}
         user={user}
         ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
+        incident={incident}
       />
     </QueryClientProvider>,
   );
@@ -82,6 +94,7 @@ function mount(detail: CaseDetail, user: CurrentUser) {
           detail={next}
           user={user}
           ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
+          incident={incident}
         />
       </QueryClientProvider>,
     );
@@ -404,15 +417,188 @@ describe('withdrawing a request', () => {
 });
 
 describe('the dispositions a Close offers', () => {
-  it('never offers closing at intake or clearing exceptionally', () => {
+  it('never offers closing at intake, and clearing exceptionally only where it is offered', () => {
     const codes = closeChoices(true).map((c) => c.code);
     expect(codes).not.toContain('ClosedAtIntake');
     expect(codes).not.toContain('ClearedExceptionally');
     expect(codes).toContain('ClearedByArrest');
+    const clearing = closeChoices(false, true).map((c) => c.code);
+    expect(clearing).toContain('ClearedExceptionally');
+    expect(clearing).not.toContain('ClosedAtIntake');
   });
 
   it('offers "Cleared by arrest" only when the reader knows an arrest is linked, not when that is withheld', () => {
     expect(closeChoices(false).map((c) => c.code)).not.toContain('ClearedByArrest');
     expect(closeChoices(null).map((c) => c.code)).not.toContain('ClearedByArrest');
+  });
+});
+
+describe('closing as cleared by exceptional means', () => {
+  const clearer = who('case.read', 'case.work', 'case.supervise', 'incident.clear');
+  const open: IncidentState = { status: 'Open', isVoided: false, isDeleted: false };
+  const form = () => screen.getByRole('form', { name: /close/i });
+
+  async function chooseClearance(u: ReturnType<typeof userEvent.setup>) {
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    await u.click(screen.getByRole('option', { name: 'Cleared by exceptional means' }));
+    await u.click(await screen.findByRole('button', { name: /Reason \(DE 4\)/ }));
+    await u.click(await screen.findByRole('option', { name: /Victim Refused/ }));
+  }
+
+  it('closes in one step for a holder of incident.clear, with the reason, the date and the four conditions', async () => {
+    const { u, container } = mount(active('inv'), clearer, open);
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    expect(
+      screen.getByText(/Only "Cleared by exceptional means" also clears the incident in NIBRS/),
+    ).toBeInTheDocument();
+    await chooseClearance(u);
+    for (const condition of lists.rules.exceptionalClearanceConditions)
+      expect(screen.getByText(condition)).toBeInTheDocument();
+    // The agency's today, as the classic form started it.
+    expect(screen.getByLabelText(/Cleared on \(DE 5\)/)).toHaveValue('2026-11-27');
+    await u.click(screen.getByText('All four conditions are met'));
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'The victim declined to prosecute.');
+    expect((await axe(container)).violations).toEqual([]);
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      route: 'close',
+      caseId: 'c1',
+      body: {
+        disposition: 'ClearedExceptionally',
+        reason: 'The victim declined to prosecute.',
+        exceptionalClearance: { code: 'D', date: '2026-11-27', conditionsConfirmed: true },
+      },
+    });
+    expect(await screen.findByText('Case closed.')).toBeInTheDocument();
+  });
+
+  it('sends it for approval from a primary investigator who may not clear the incident, though the agency lets them close', async () => {
+    const { u } = mount(
+      active('me', { approval: { pending: null, returned: null, selfApprovalAllowed: true } }),
+      investigator,
+      open,
+    );
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    expect(within(form()).getByRole('button', { name: 'Close case' })).toBeInTheDocument();
+    await chooseClearance(u);
+    // The choice turns the one-step close into a request: a holder of the clearance permission approves it.
+    expect(within(form()).getByRole('button', { name: 'Send for approval' })).toBeInTheDocument();
+    expect(screen.getByText(/a supervisor who holds the clearance permission approves it/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Cleared on \(DE 5\)/), { target: { value: '2026-11-26' } });
+    await u.click(screen.getByText('All four conditions are met'));
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Victim declined.');
+    await u.click(within(form()).getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      route: 'requestClosure',
+      caseId: 'c1',
+      body: {
+        disposition: 'ClearedExceptionally',
+        reason: 'Victim declined.',
+        exceptionalClearance: { code: 'D', date: '2026-11-26', conditionsConfirmed: true },
+      },
+    });
+    expect(await screen.findByText(/Closure sent for approval/)).toBeInTheDocument();
+  });
+
+  it('checks the reason, a date not after today and the conditions before sending', async () => {
+    const { u } = mount(active('inv'), clearer, open);
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    await u.click(screen.getByRole('option', { name: 'Cleared by exceptional means' }));
+    fireEvent.change(await screen.findByLabelText(/Cleared on \(DE 5\)/), { target: { value: '2026-11-28' } });
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Declined.');
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    const summary = await screen.findByRole('alert', { name: /3 fields need attention/ });
+    expect(sent).toHaveLength(0);
+    expect(
+      within(summary).getByRole('link', { name: /Reason \(DE 4\): Choose how the incident was cleared/ }),
+    ).toHaveAttribute('href', '#case-step-close-clearance');
+    expect(within(summary).getByRole('link', { name: /Cleared on \(DE 5\): .*can't be after today/ })).toHaveAttribute(
+      'href',
+      '#case-step-close-clearedOn',
+    );
+    expect(
+      within(summary).getByRole('link', { name: /The four conditions: Confirm all four conditions/ }),
+    ).toHaveAttribute('href', '#case-step-close-conditionsMet');
+  });
+
+  it("puts the server's refusal of the clearance on its fields, by their whole names", async () => {
+    answer = new ApiProblem(400, {
+      code: 'validation',
+      title: 'Validation failed',
+      errors: {
+        'ExceptionalClearance.Code': ['Choose how the incident was cleared exceptionally: A to E.'],
+        'ExceptionalClearance.ConditionsConfirmed': ['Confirm all four conditions for an exceptional clearance.'],
+      },
+    });
+    const { u } = mount(active('inv'), clearer, open);
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await chooseClearance(u);
+    await u.click(screen.getByText('All four conditions are met'));
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Declined.');
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    const summary = await screen.findByRole('alert', { name: /2 fields need attention/ });
+    expect(within(summary).getByRole('link', { name: /^Reason \(DE 4\)/ })).toHaveAttribute(
+      'href',
+      '#case-step-close-clearance',
+    );
+    expect(within(summary).getByRole('link', { name: /^The four conditions/ })).toHaveAttribute(
+      'href',
+      '#case-step-close-conditionsMet',
+    );
+    // Kept as typed.
+    expect(screen.getByRole('textbox', { name: /Explanation/ })).toHaveValue('Declined.');
+  });
+
+  it('is not offered on an archived or unread incident, nor to a supervisor who may not clear it and does not work the case', async () => {
+    for (const [user, incident] of [
+      [clearer, { ...open, status: 'Archived' }],
+      [clearer, undefined],
+      [supervisor, open],
+    ] as const) {
+      const { u, unmount } = mount(active('inv'), user, incident);
+      await u.click(screen.getByRole('button', { name: 'Close case' }));
+      await u.click(screen.getByRole('button', { name: /Disposition/ }));
+      expect(screen.getByRole('option', { name: 'Unfounded' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Cleared by exceptional means' })).toBeNull();
+      expect(screen.queryByText(/also clears the incident in NIBRS/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it('asks again with the clearance a returned request carried, its conditions to confirm again', async () => {
+    const returned = pending({
+      disposition: 'ClearedExceptionally',
+      dispositionLabel: 'Cleared by exceptional means',
+      exceptionalClearanceCode: 'D',
+      exceptionalClearanceDate: '2026-11-25',
+      reason: 'Victim declined.',
+      requestedByUserId: 'me',
+      outcome: 'Returned',
+    });
+    const { u } = mount(
+      active('me', { approval: { pending: null, returned, selfApprovalAllowed: false } }),
+      investigator,
+      open,
+    );
+    await u.click(screen.getByRole('button', { name: 'Ask to close' }));
+    expect(screen.getByRole('button', { name: /Disposition/ })).toHaveTextContent('Cleared by exceptional means');
+    expect(await screen.findByRole('button', { name: /Reason \(DE 4\)/ })).toHaveTextContent(/Victim Refused/);
+    expect(screen.getByLabelText(/Cleared on \(DE 5\)/)).toHaveValue('2026-11-25');
+    expect(screen.getByRole('checkbox', { name: 'All four conditions are met' })).not.toBeChecked();
+    expect(screen.getByRole('textbox', { name: /Explanation/ })).toHaveValue('Victim declined.');
+  });
+
+  it("tells how a prosecutor's decline other than for probable cause is reported", async () => {
+    const { u } = mount(active('inv'), clearer, open);
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    await u.click(screen.getByRole('option', { name: 'Prosecution declined' }));
+    expect(
+      screen.getByText(/is reported by closing as “Cleared by exceptional means” with reason B/),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cleared on \(DE 5\)/)).toBeNull();
   });
 });
