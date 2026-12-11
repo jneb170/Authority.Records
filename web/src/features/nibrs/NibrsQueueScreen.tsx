@@ -281,7 +281,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
                 rows={submittedPage?.items ?? []}
                 rowKey={(i) => i.item.itemId}
                 // The row opens its submission's page, where the item is listed with the state's answer.
-                rowHref={(i) => `/nibrs/submissions/${i.item.submissionId}`}
+                rowHref={(i) => `/app/nibrs/submissions/${i.item.submissionId}`}
                 isLoading={isFetching}
                 empty={
                   page && page.totalCount > 0

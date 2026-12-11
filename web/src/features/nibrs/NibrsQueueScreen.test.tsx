@@ -293,6 +293,10 @@ describe('the NIBRS work queue', () => {
     expect(screen.getByText('Error 404, Level 4, DE 13')).toBeInTheDocument();
     expect(screen.getByText(/the value is not valid/)).toBeInTheDocument();
     expect(screen.getByText('Results about an arrestee are withheld from you.')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /Incident #10007/ })).toHaveAttribute(
+      'data-href',
+      '/app/nibrs/submissions/sub-1',
+    );
     expect(screen.getByText('1 report rejected by the state')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
