@@ -201,7 +201,7 @@ public sealed class RestrictionStampFailureTests : MasterIndexHarness
     /// <summary>
     /// Fails the restriction stamp of the next save that has one. That save opens its own transaction only when it touches
     /// a restriction's inputs; inside it, the first save is the record's own write and everything after it, up to the
-    /// commit, is the stamp's (<c>RecordRestrictionStamper.ApplyAsync</c>, then its <c>base.SaveChangesAsync</c>). Other
+    /// commit, is the stamp's (<c>RecordRestrictionStamper.ApplyAsync</c>, then its save through <c>AppDbContext.WriteAsync</c>). Other
     /// contexts, and the same context before it is armed or after it has thrown, are left alone.
     /// </summary>
     private sealed class StampFailure : IDbTransactionInterceptor, ISaveChangesInterceptor, IDbCommandInterceptor
