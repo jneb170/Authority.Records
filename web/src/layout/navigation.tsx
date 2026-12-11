@@ -71,7 +71,14 @@ export const navigation: NavSection[] = [
     entries: [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
-      { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], to: '/cases' },
+      // A case shows its incident: the case screens need incident.read too (cases/routes.tsx), as the classic menu's link did.
+      {
+        label: 'Cases',
+        icon: icon(Briefcase),
+        anyOf: [Permissions.caseRead],
+        andAnyOf: [Permissions.incidentRead],
+        to: '/cases',
+      },
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
       { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },

@@ -29,6 +29,12 @@ describe('visibleNavigation', () => {
     expect(labels(['nibrs.report', 'property.read'])).not.toContain('NIBRS work queue');
   });
 
+  it('shows Cases only to a user who can read cases and incidents, as their screens need both', () => {
+    expect(labels(['case.read', 'incident.read'])).toEqual(['Incidents', 'Cases']);
+    expect(labels(['case.read'])).not.toContain('Cases');
+    expect(labels(['case.read', 'citation.read'])).toEqual(['Citations']);
+  });
+
   it('shows Reports and Analytics in their own section to a holder of reports.run', () => {
     expect(labels(['reports.run'])).toEqual(['Reports', 'Analytics']);
     expect(visibleNavigation(['reports.run'], false).map((s) => s.title)).toEqual(['Reports']);

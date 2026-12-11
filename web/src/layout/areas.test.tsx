@@ -30,7 +30,9 @@ describe('landingEntry', () => {
   it('is the first screen of this app the user can read, in the menu order', () => {
     expect(landingEntry(user('incident.read', 'name.read'))?.to).toBe('/incidents');
     expect(landingEntry(user('name.read', 'location.read'))?.to).toBe('/names');
-    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/cases');
+    expect(landingEntry(user('case.read', 'incident.read', 'citation.read'))?.to).toBe('/incidents');
+    // Cases need incident.read as well (a case shows its incident): without it the menu skips them.
+    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/citations');
     // An entry with an andAnyOf rule needs both groups: nibrs.report alone skips the work queue (it needs a record read)
     // and lands on the submissions, which need none.
     expect(landingEntry(user('nibrs.report'))?.to).toBe('/nibrs/submissions');
