@@ -192,8 +192,8 @@ lists them). Read the one the screen needs before you build it:
   setting adds it to `GetClientSettingsQuery` (`Modules.Records.Application/Configurations/Queries/GetClientSettings/`)
   with its code default, never to the screen. The shell, which a session in no agency also sees (a Super user, an agency
   deactivated), reads them only when the session works in one (`useAgencySettings({ enabled })`, `worksInAgency` in
-  `web/src/layout/noAgency.ts`), since the server refuses the read otherwise, and shows the classic no-agency banner's
-  message instead (`NoAgencyBanner`).
+  `web/src/layout/noAgency.ts`), since the server refuses the read otherwise or, to a jurisdiction administrator in no
+  agency, answers with no agency's defaults; it shows the classic no-agency banner's message instead (`NoAgencyBanner`).
 
 ## Dates and times
 

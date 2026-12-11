@@ -227,7 +227,8 @@ describe('AppShell maintenance banner', () => {
 });
 
 describe('AppShell for a session in no agency', () => {
-  // What the server refuses such a session (403, classic B0 D10): neither read is made, from the cache or the server.
+  // What the server refuses such a session (403, classic B0 D10), or answers a jurisdiction administrator in no agency
+  // with no agency's defaults: neither read is made, from the cache or the server.
   const agencyReads = [agencySettingsQuery.queryKey, maintenanceNoticeQuery.queryKey];
   const noAgency = (session: Partial<CurrentUser>) =>
     mountAt('/app/', [], undefined, null, {
@@ -267,7 +268,12 @@ describe('AppShell for a session in no agency', () => {
   });
 
   it('tells a jurisdiction administrator with no agency active that record creation waits for one', async () => {
-    const { client } = noAgency({ roles: ['Admin'] });
+    // What /auth/me reports for one (no home agency, its role's default permissions, ActiveAgencyPermissions): it holds
+    // records.read and config.read, so its home page shows, and still the shell asks nothing of an agency.
+    const { client } = noAgency({
+      roles: ['Admin'],
+      permissions: ['records.read', 'config.read', 'name.read', 'location.read', 'picklist.read', 'admin.picklist'],
+    });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.getByTestId('no-agency-banner')).toHaveTextContent(
       'No active agency is available for this session. Record creation is disabled until an administrator assigns you a default agency and agency access.',

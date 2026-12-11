@@ -1,9 +1,9 @@
 // /app for a user who can read none of its screens and is not sent to the Super pages (homeBeforeLoad, layout/areas.ts).
 // Two cases (classic retirement A1b, when the site's root began to send every sign-in here):
-// - a session that works in no agency, not a Super user (its agency was deactivated, or the account has none): it holds
-//   no agency's permissions, so the menu is empty and the classic pages refuse it too. The shell's banner above says
-//   why, in the classic layout's words (NoAgencyBanner, layout/noAgency.ts); the page names the state and points
-//   nowhere;
+// - a session that works in no agency, not a Super user: in practice one whose agency was deactivated or taken away,
+//   which holds no agency's permissions, so the menu is empty and the classic pages refuse it too (a jurisdiction
+//   administrator in no agency keeps its role's permissions and has the home page). The shell's banner above says why,
+//   in the classic layout's words (NoAgencyBanner, layout/noAgency.ts); the page names the state and points nowhere;
 // - any other: every area it uses is still a classic page, each an entry of the menu. No link to the site's root, which
 //   redirects back here.
 import { PageHeader } from '../components/PageHeader';
