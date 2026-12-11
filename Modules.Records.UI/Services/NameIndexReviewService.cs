@@ -8,7 +8,6 @@ using Modules.Records.Application.Names.Nicknames.Commands.AddNickname;
 using Modules.Records.Application.Names.Nicknames.Commands.LoadStandardNicknames;
 using Modules.Records.Application.Names.Nicknames.Commands.SetNicknameActive;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
-using Modules.Records.Application.Names.Queries.FindNameMatches;
 
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
