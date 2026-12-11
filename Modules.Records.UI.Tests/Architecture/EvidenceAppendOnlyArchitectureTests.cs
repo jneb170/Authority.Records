@@ -67,12 +67,16 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             // Raw SQL in a file that names a custody type.
             ["Shared.Infrastructure/Persistence/Raw.cs"] = "var table = nameof(EvidenceItem) + \"s\";\nawait db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"\" + table + \"\\\" SET x = 1\");",
             [".claude/skills/some-skill/Example.cs"] = "db.EvidenceItems.ExecuteDelete();",
+            // A "/*" or "//" inside a string opens no comment that would hide what follows.
+            ["Modules.Records.Application/Evidence/Globbed.cs"] = "var g = \"**/*.cs\";\ndb.EvidenceItems.ExecuteDelete();\n/* c */",
+            ["Modules.Records.Application/Evidence/Linked.cs"] = "var u = @\"https://example.test/a\";\ndb.EvidenceItems.ExecuteDelete();",
         };
         var clean = new Dictionary<string, string>
         {
             ["Shared.Infrastructure/Persistence/Reads.cs"] = "var count = await db.EvidenceItems.CountAsync(ct);",
             ["Shared.Infrastructure/Persistence/Outbox.cs"] = "await db.OutboxMessages.Where(m => m.Done).ExecuteDeleteAsync(ct);",
             ["Shared.Infrastructure/Persistence/Commented.cs"] = "// never db.EvidenceItems.ExecuteDelete()\n/* nor DELETE FROM \"EvidenceItems\" */\nvar n = 1;",
+            ["Shared.Infrastructure/Persistence/Quoted.cs"] = "// it's \"EvidenceItems\": ExecuteDelete() is refused\nvar c = '\"';\nvar n = 1;",
             ["Modules.Records.Application/Catalog.cs"] = "[\"EvidenceItems\"] = StoreClass.OtherRecord,",
         };
         var skipped = new Dictionary<string, string>
@@ -209,14 +213,18 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     /// <summary>The files under <paramref name="root"/>, relative to it, that would change a protected table past the context.</summary>
     private static List<(string Path, string Why)> Offenders(string root, IReadOnlyCollection<string> names)
     {
+        // Built once per scan, each over every name: a pattern per name and statement would churn Regex's small cache as the
+        // guard's tables grow (PRs 4, 5a and 6).
+        var named = Named(names);
+        var sqlNaming = new Regex(SqlNaming(names), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var offenders = new List<(string, string)>();
         foreach (var path in ProductFiles(root))
         {
             var source = WithoutComments(File.ReadAllText(Path.Combine(root, path)));
-            var namesAny = NamesAny(source, names);
+            var namesAny = named.IsMatch(source);
             foreach (var statement in Statements(source))
             {
-                var namesHere = NamesAny(statement, names);
+                var namesHere = named.IsMatch(statement);
                 if (Bulk().IsMatch(statement))
                 {
                     if (namesHere)
@@ -228,18 +236,24 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
                 if (RawSqlApi().IsMatch(statement) && namesAny)
                     offenders.Add((path, "raw SQL in a file that names a custody table: " + Shorten(statement)));
             }
-            foreach (var table in names)
-                if (Regex.IsMatch(source, SqlNaming(table), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                    offenders.Add((path, $"SQL text names {table}."));
+            foreach (Match match in sqlNaming.Matches(source))
+                offenders.Add((path, $"SQL text names {match.Groups["table"].Value}."));
         }
         return offenders;
     }
 
-    /// <summary>A SQL verb or clause followed by the table, quoted as C# writes a PostgreSQL identifier (or not quoted at all).</summary>
-    private static string SqlNaming(string table) =>
-        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|FROM|JOIN|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?{table}\b";
+    /// <summary>
+    /// A SQL verb or clause followed by one of the tables, quoted as C# writes a PostgreSQL identifier (or not quoted at all); the
+    /// table is the group <c>table</c>.
+    /// </summary>
+    private static string SqlNaming(IEnumerable<string> tables) =>
+        $@"\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?|INSERT\s+INTO|FROM|JOIN|ALTER\s+TABLE|DROP\s+TABLE|COPY)\s+(ONLY\s+)?(\\?""|"""")?(public(\\?""|"""")?\.(\\?""|"""")?)?(?<table>{string.Join("|", tables.Select(Regex.Escape))})\b";
 
-    private static bool NamesAny(string source, IEnumerable<string> names) => names.Any(n => Regex.IsMatch(source, $@"\b{n}\b"));
+    /// <summary>Any of <paramref name="names"/>, as a whole word.</summary>
+    private static Regex Named(IEnumerable<string> names) =>
+        new($@"\b({string.Join("|", names.Select(Regex.Escape))})\b", RegexOptions.CultureInvariant);
+
+    private static bool NamesAny(string source, IEnumerable<string> names) => Named(names).IsMatch(source);
 
     private static string Shorten(string statement)
     {
@@ -250,7 +264,12 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     /// <summary>The source cut at each <c>;</c>: a statement, with whatever opened it since the last one.</summary>
     private static IEnumerable<string> Statements(string source) => source.Split(';');
 
-    private static string WithoutComments(string source) => LineComment().Replace(BlockComment().Replace(source, " "), string.Empty);
+    /// <summary>
+    /// The source with its comments blanked. Strings are matched first and kept, so a "//" or "/*" inside one (a URL, a glob such
+    /// as <c>"**/*.cs"</c>) opens no comment that would hide the code after it.
+    /// </summary>
+    private static string WithoutComments(string source) =>
+        CommentsAndStrings().Replace(source, match => match.Groups["comment"].Success ? " " : match.Value);
 
     [GeneratedRegex(@"\bExecute(Update|Delete)(Async)?\b")]
     private static partial Regex Bulk();
@@ -258,12 +277,10 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     [GeneratedRegex(@"\b(ExecuteSql\w*|FromSql\w*|SqlQuery\w*|CommandText|NpgsqlCommand|SqliteCommand|NpgsqlBatch|CreateCommand)\b|\.Sql\s*\(")]
     private static partial Regex RawSqlApi();
 
-    // A line comment, including a documentation comment; never "//" inside a string such as a URL's "https://".
-    [GeneratedRegex(@"(?<![:""])//.*$", RegexOptions.Multiline)]
-    private static partial Regex LineComment();
-
-    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
-    private static partial Regex BlockComment();
+    // A raw, verbatim or regular string or a character literal (kept), or a line or block comment (blanked), the first that
+    // starts at each place, left to right.
+    [GeneratedRegex(@"""""""[\s\S]*?""""""|@""(?:""""|[^""])*""|""(?:\\.|[^""\\\n])*""|'(?:\\.|[^'\\\n])+'|(?<comment>//[^\n]*|/\*[\s\S]*?\*/)")]
+    private static partial Regex CommentsAndStrings();
 
     /// <summary>The product's C# files under <paramref name="root"/>, relative to it: no tests, build output, agents' worktrees or migrations.</summary>
     private static List<string> ProductFiles(string root)

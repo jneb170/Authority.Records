@@ -477,6 +477,52 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
     }
 
+    public async Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them()
+    {
+        // A drug weight is kept at scale 3 and a firearm's barrel length at scale 1: each digest was made from the value as
+        // written (12.5, 4.5) and is checked against what this database reads back (12.500 or 12.5; 4.5).
+        var drugs = await TakenInAndAcceptedAsync("EV-2026-000021",
+            new PropertyItemDetails { PropertyDescriptionCode = "10", SerialNumberState = PropertySerialStates.None },
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Drugs, EvidenceRetentionClasses.Drugs, null, null),
+            new EvidencePackage(1, "BAG", "S-1", null, 12.5m, "g"));
+        var firearm = await TakenInAndAcceptedAsync("EV-2026-000022",
+            new PropertyItemDetails { PropertyDescriptionCode = "13", SerialNumberState = PropertySerialStates.None, GunTypeCode = "P", BarrelLength = 4.5m },
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, EvidenceRetentionClasses.Firearm, null, null),
+            new EvidencePackage(1, "BOX", "S-2", null, null, null));
+
+        foreach (var itemId in new[] { drugs, firearm })
+        {
+            var rows = await CustodyRowsAsync(itemId);
+            var (read, chain) = await ReadAsync(itemId);
+            Assert.Equal(2, chain.Count);
+            foreach (var e in chain)
+                Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
+        }
+        var (_, weighed) = await ReadAsync(drugs);
+        Assert.Equal(((decimal?)12.5m, (decimal?)12.5m, "g"), (weighed[0].NewGrossWeight, weighed[1].NewGrossWeight, weighed[1].NewWeightUnit));
+        Assert.Equal(4.5m, (await ReadAsync(firearm)).Item.IntakeCopy.BarrelLength);
+    }
+
+    /// <summary>An item of the given property, class and values, taken into a drop locker and accepted onto a shelf; its id.</summary>
+    private async Task<Guid> TakenInAndAcceptedAsync(string tag, PropertyItemDetails details, EvidenceClassification classification, EvidencePackage package)
+    {
+        var locker = await LocationAsync("DROP-" + tag[^2..], temporary: true);
+        var shelf = await LocationAsync("SHELF-" + tag[^2..]);
+        await using var db = CreateContext();
+        var property = new PropertyItem(Jurisdiction, Agency, details);
+        db.PropertyItems.Add(property);
+        await db.SaveChangesAsync();
+
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+            ReportPropertySnapshot.Of(property, Officer.UserId), classification, new EvidenceStateRules([], false, false), package, null);
+        var (item, submitted) = EvidenceItem.TakeIn(intake, EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
+        var accepted = item.Accept(Place(shelf), item.Package, sealIntact: true, new EvidenceAct(Custodian, Start.AddMinutes(3)));
+        db.EvidenceItems.Add(item);
+        db.EvidenceCustodyEvents.AddRange(submitted, accepted);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
+
     public async Task A_changed_column_of_an_event_or_of_what_its_submission_covers_no_longer_matches_its_digest()
     {
         var (itemId, shelf) = await TakenInAndAcceptedAsync();
@@ -723,6 +769,7 @@ public sealed class SqliteEvidenceAppendOnlyTests : IDisposable
     [Fact] public Task Bulk_sql_that_rewrites_an_event_breaks_its_digest_where_no_trigger_refuses_it() => _scenarios.Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers_and_otherwise_breaks_its_digest();
     [Fact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
     [Fact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios.A_context_without_the_custody_key_saves_no_custody_event();
+    [Fact] public Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them() => _scenarios.A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them();
 
     public void Dispose()
     {
@@ -772,26 +819,32 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
     [PostgresFact] public Task Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers() => _scenarios!.Bulk_sql_that_rewrites_an_event_is_refused_by_the_triggers_and_otherwise_breaks_its_digest();
     [PostgresFact] public Task An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key() => _scenarios!.An_event_whose_key_cannot_be_read_could_not_be_checked_and_later_events_take_the_new_key();
     [PostgresFact] public Task A_context_without_the_custody_key_saves_no_custody_event() => _scenarios!.A_context_without_the_custody_key_saves_no_custody_event();
+    [PostgresFact] public Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them() => _scenarios!.A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them();
     [PostgresFact] public Task The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item() => _scenarios!.The_triggers_refuse_changing_deleting_or_truncating_the_chain_and_deleting_or_truncating_an_item();
 
     [PostgresFact]
     public async Task The_migrations_down_removes_exactly_its_triggers_and_functions_and_up_makes_them_again()
     {
         await using var db = _scenarios!.Context();
-        var migrations = db.Database.GetMigrations().ToList();
-        var ours = migrations.FindIndex(m => m.EndsWith("_AddEvidenceAppendOnlyTriggers", StringComparison.Ordinal));
-        Assert.True(ours > 0);
         string[] triggers = ["EvidenceCustodyEvents_append_only", "EvidenceCustodyEvents_no_truncate", "EvidenceItems_never_deleted", "EvidenceItems_no_truncate"];
         string[] functions = ["EvidenceCustodyEvents_append_only", "EvidenceItems_never_deleted"];
         Assert.Equal(triggers, Triggers());
         Assert.Equal(functions, Functions());
 
-        var migrator = db.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
-        await migrator.MigrateAsync(migrations[ours - 1]);
+        // This migration's own steps, run alone, so a later migration's Down never enters this test. It changes no model: SQL only.
+        var migrations = db.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrationsAssembly>();
+        var type = Assert.Single(migrations.Migrations, m => m.Key.EndsWith("_AddEvidenceAppendOnlyTriggers", StringComparison.Ordinal)).Value;
+        var migration = migrations.CreateMigration(type, db.Database.ProviderName!);
+        var down = migration.DownOperations.Select(o => Assert.IsType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>(o).Sql).ToList();
+        var up = migration.UpOperations.Select(o => Assert.IsType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>(o).Sql).ToList();
+
+        foreach (var sql in down)
+            await db.Database.ExecuteSqlRawAsync(sql);
         Assert.Empty(Triggers());
         Assert.Empty(Functions());
 
-        await migrator.MigrateAsync();
+        foreach (var sql in up)
+            await db.Database.ExecuteSqlRawAsync(sql);
         Assert.Equal(triggers, Triggers());
         Assert.Equal(functions, Functions());
 

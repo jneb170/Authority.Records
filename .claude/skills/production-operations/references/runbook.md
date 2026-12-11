@@ -426,7 +426,7 @@ and kept in `auth.AuditKeys`, protected by the Data Protection keys like the int
 also what lets a search match tokens written before a restart. `Audit__IdentifierKey` in `app.env` (base64, at least 32
 bytes, never in a tracked file, and never a key that is or was `Audit__IntegrityKey`) overrides the generated identifier
 key; the user-name key has no setting. The trail names each key in use (`KeyRecorded` rows, on the first start and after
-each reset). Losing the keys, or changing the configured key, makes a new key (a `KeyReplaced` row, and a critical line);
+each reset), the custody key of roadmap 1.11 among them (see "Back up"). Losing the keys, or changing the configured key, makes a new key (a `KeyReplaced` row, and a critical line);
 the old tokens then match nothing. Setting a configured key over the generated one writes a `KeyReplaced` row too, at
 Information: the generated key can still be read, so its tokens still match. Rows written before PR 5b keep "provided" and `[SSN]`, and so does a rollback to an
 image from before it; nothing needs a migration or a data step.

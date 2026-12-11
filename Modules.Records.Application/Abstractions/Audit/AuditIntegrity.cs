@@ -53,7 +53,7 @@ public static class AuditChainNames
     public const string RecordsSystem = "records:system";
     public const string AccessSystem = "access:system";
 
-    /// <summary>What an alert about one audit key (its purpose: integrity, identifier, username) is filed under: no log.</summary>
+    /// <summary>What an alert about one audit key (its purpose: integrity, identifier, username, custody) is filed under: no log.</summary>
     public static string Key(string purpose) => $"key:{purpose}";
 
     /// <summary>

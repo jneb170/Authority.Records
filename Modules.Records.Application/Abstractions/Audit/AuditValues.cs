@@ -63,14 +63,14 @@ public static class IntegrityActions
     public const string EpochStarted = "EpochStarted";
 
     /// <summary>
-    /// The key a purpose's identifier tokens are made with, named in the trail (PR 5b): on its first start, and on the
-    /// first start over a records database created afresh.
+    /// The key a purpose's identifier tokens (PR 5b) or custody digests (1.11, D21) are made with, named in the trail: on its
+    /// first start, and on the first start over a records database created afresh.
     /// </summary>
     public const string KeyRecorded = "KeyRecorded";
 
     /// <summary>
-    /// An identifier or user-name key the trail named was replaced (PR 5b): still readable, or lost, in which case the
-    /// tokens made with it can no longer be matched.
+    /// An identifier, user-name or custody key the trail named was replaced (PR 5b; 1.11, D21): still readable, or lost, in
+    /// which case the tokens made with it can no longer be matched, or the custody events digested with it checked.
     /// </summary>
     public const string KeyReplaced = "KeyReplaced";
 
