@@ -13,7 +13,7 @@ import {
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
-import { vi } from 'vitest';
+import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
@@ -234,7 +234,7 @@ describe('AppShell for a session in no agency', () => {
       session: { agencyId: null, agencyName: null, homeAgencyId: null, ...session },
       agencyReads: false,
     });
-  let fetchSpy: ReturnType<typeof vi.spyOn<typeof globalThis, 'fetch'>>;
+  let fetchSpy: MockInstance<typeof globalThis.fetch>;
   beforeEach(() => {
     fetchSpy = vi.spyOn(globalThis, 'fetch');
   });
