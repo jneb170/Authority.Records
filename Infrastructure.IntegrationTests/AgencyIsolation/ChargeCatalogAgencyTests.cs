@@ -2,12 +2,10 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Charges.Commands.ActivateCharge;
 using Modules.Records.Application.Charges.Commands.DeactivateCharge;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
-using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
-using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -24,56 +22,45 @@ namespace Infrastructure.IntegrationTests.AgencyIsolation;
 public sealed class ChargeCatalogAgencyTests : MasterIndexHarness
 {
     [Fact]
-    public async Task The_link_commands_refuse_another_agencys_charge_and_take_the_agencys_own()
-    {
-        var (own, other) = await ChargesAsync();
-        ActAs(UserA, AgencyA);
-        var incidentId = await CreateIncidentAsync(open: false);
-        var (arrestId, citationId) = await ArrestAndCitationAsync();
-
-        Assert.Equal("Charge not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new LinkChargeToIncidentCommand(incidentId, other)))).Message);
-        Assert.Equal("Charge not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new LinkChargeToArrestCommand(arrestId, other)))).Message);
-        Assert.Equal("Charge not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new LinkChargeToCitationCommand(citationId, other)))).Message);
-
-        await Send(new LinkChargeToIncidentCommand(incidentId, own));
-        await Send(new LinkChargeToArrestCommand(arrestId, own));
-        await Send(new LinkChargeToCitationCommand(citationId, own));
-
-        await using var db = CreateDb();
-        Assert.Equal([own], await db.IncidentChargeLinks.Select(l => l.ChargeId).ToListAsync());
-        Assert.Equal([own], await db.ArrestChargeLinks.Select(l => l.ChargeId).ToListAsync());
-        Assert.Equal([own], await db.CitationChargeLinks.Select(l => l.ChargeId).ToListAsync());
-    }
-
-    [Fact]
-    public async Task The_page_saves_refuse_another_agencys_charge()
+    public async Task The_page_saves_refuse_another_agencys_charge_and_take_the_agencys_own()
     {
         var (own, other) = await ChargesAsync();
         ActAs(UserA, AgencyA);
         var incidentId = await CreateIncidentAsync(open: false, number: "26-000777");
-        var (arrestId, _) = await ArrestAndCitationAsync();
+        var (arrestId, citationId) = await ArrestAndCitationAsync();
 
         var details = new IncidentDetails { IncidentNum = "26-000777", Description = "Master index test incident", LocalNum = string.Empty };
         Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own, other])))).Message);
 
         var arrest = (await Send(new GetArrestByIdQuery(arrestId)))!;
+        SaveArrestPageCommand ArrestPage(Guid chargeId) =>
+            new(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum, ChargeIdsToAdd: [chargeId]);
         Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum,
-                ChargeIdsToAdd: [other])))).Message);
+            Send(ArrestPage(other)))).Message);
+
+        Citation citation;
+        await using (var db = CreateDb())
+            citation = await db.Citations.AsNoTracking().SingleAsync(c => c.Id == citationId);
+        SaveCitationPageCommand CitationPage(Guid chargeId) => new(citationId, citation.DefendantNameId, citation.Description,
+            citation.IssueDate, citation.CourtId, citation.CitationNum, ChargeIdsToAdd: [chargeId]);
+        Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(CitationPage(other)))).Message);
 
         await using (var db = CreateDb())
         {
             Assert.False(await db.IncidentChargeLinks.AnyAsync());
             Assert.False(await db.ArrestChargeLinks.AnyAsync());
+            Assert.False(await db.CitationChargeLinks.AnyAsync());
         }
 
         await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own]));
+        await Send(ArrestPage(own));
+        await Send(CitationPage(own));
         await using var check = CreateDb();
         Assert.Equal([own], await check.IncidentChargeLinks.Select(l => l.ChargeId).ToListAsync());
+        Assert.Equal([own], await check.ArrestChargeLinks.Select(l => l.ChargeId).ToListAsync());
+        Assert.Equal([own], await check.CitationChargeLinks.Select(l => l.ChargeId).ToListAsync());
     }
 
     [Fact]

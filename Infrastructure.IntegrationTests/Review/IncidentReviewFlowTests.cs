@@ -9,6 +9,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReopenIncident;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
@@ -405,8 +406,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
 
         var (incident, _) = await SubmittedAsync();
         ActAsOfficer();
-        var ex = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incident.Id, chargeId));
         Assert.Equal("incident.review.pending", ex.Code);
     }
 
@@ -577,12 +577,11 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         var incident = await ApprovedAsync();
         ActAsOfficer();
 
-        var refused = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
-        Assert.Equal("incident.amendment.required", refused.Code);
+        // The page save needs the report's lock, which an approved report gives only in an amendment.
+        Refused(await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incident.Id, chargeId)));
 
         var amendmentId = await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the burglary charge the DA asked for."));
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
+        await AddChargeOnPageAsync(incident.Id, chargeId);
 
         await using var db = CreateDb();
         var stored = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id);
@@ -604,7 +603,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         ActAsOfficer();
         await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the charge."));
 
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
+        await AddChargeOnPageAsync(incident.Id, chargeId);
 
         await using var db = CreateDb();
         Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ReviewStatus);
@@ -673,6 +672,15 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         db.Charges.Add(charge);
         await db.SaveChangesAsync();
         return charge.Id;
+    }
+
+    /// <summary>The report's page saved with its details as they are and one charge added, as the screen sends it.</summary>
+    private async Task AddChargeOnPageAsync(Guid incidentId, Guid chargeId)
+    {
+        IncidentDetails details;
+        await using (var db = CreateDb())
+            details = (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).Details;
+        await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [chargeId]));
     }
 
     private async Task<(Incident Incident, Guid ReviewId)> SubmittedAsync()

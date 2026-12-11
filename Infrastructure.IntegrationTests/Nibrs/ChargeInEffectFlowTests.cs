@@ -1,6 +1,5 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesInEffect;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -69,12 +68,9 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         var incidentId = await IncidentOnAsync(OccurredOn);
         var chargeId = await ChargeAsync(from: new DateOnly(2026, 9, 1));
 
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(incidentId, chargeId)));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(incidentId, OccurredOn, chargeId));
         Assert.Equal("charge.not-in-effect", ex.Code);
         Assert.Contains("2026-06-15", ex.Message);
-
-        ex = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(incidentId, OccurredOn, chargeId));
-        Assert.Equal("charge.not-in-effect", ex.Code);
 
         await using var db = CreateDb();
         Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId));
@@ -90,13 +86,15 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             chargeId = await db.Charges.Where(c => c.StatuteCitation == "38.02(b-1)").Select(c => c.Id).SingleAsync();
 
-        var before = await IncidentOnAsync(new DateTime(2023, 8, 31, 20, 0, 0));
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(before, chargeId)));
+        var dayBefore = new DateTime(2023, 8, 31, 20, 0, 0);
+        var before = await IncidentOnAsync(dayBefore);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(before, dayBefore, chargeId));
         Assert.Equal("charge.not-in-effect", ex.Code);
         Assert.Contains("from 2023-09-01", ex.Message);
 
-        var on = await IncidentOnAsync(new DateTime(2023, 9, 1, 20, 0, 0));
-        await Send(new LinkChargeToIncidentCommand(on, chargeId));
+        var onTheDay = new DateTime(2023, 9, 1, 20, 0, 0);
+        var on = await IncidentOnAsync(onTheDay);
+        await SaveAsync(on, onTheDay, chargeId);
     }
 
     private static string RepositoryRoot()
@@ -114,7 +112,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         var incidentId = await IncidentOnAsync(OccurredOn);
         var chargeId = await ChargeAsync(from: new DateOnly(2019, 9, 1), nextListFrom: new DateOnly(2025, 9, 1));
 
-        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(incidentId, chargeId)));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => SaveAsync(incidentId, OccurredOn, chargeId));
         Assert.Contains("to 2025-08-31", ex.Message);
     }
 
@@ -136,7 +134,10 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         var incidentId = await IncidentOnAsync(null);
         var chargeId = await ChargeAsync(from: new DateOnly(2026, 9, 1));
 
-        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
+        await SaveAsync(incidentId, null, chargeId);
+
+        await using var db = CreateDb();
+        Assert.True(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         await FirstListAsync(new DateOnly(2023, 9, 1));
         var incidentId = await IncidentOnAsync(null);
         var chargeId = await ChargeAsync(from: new DateOnly(2026, 9, 1));
-        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
+        await SaveAsync(incidentId, null, chargeId);
 
         await SaveAsync(incidentId, OccurredOn);
 
@@ -164,7 +165,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         var incidentId = await IncidentOnAsync(occurredOn);
         var chargeId = await ChargeAsync(from: new DateOnly(2025, 9, 1));
 
-        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
+        await SaveAsync(incidentId, occurredOn, chargeId);
 
         var dto = await Send(new GetIncidentNibrsQuery(incidentId));
         Assert.DoesNotContain(dto.Findings, f => f.ErrorNumber == "RMS-008");
@@ -220,12 +221,12 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
             Assert.Equal(datedInEffect, offered.Any(c => c.Id == dated));
 
             var incidentId = await IncidentOnAsync(occurred);
-            await Send(new LinkChargeToIncidentCommand(incidentId, firstList));
+            await SaveAsync(incidentId, occurred, firstList);
             if (datedInEffect)
-                await Send(new LinkChargeToIncidentCommand(incidentId, dated));
+                await SaveAsync(incidentId, occurred, dated);
             else
                 Assert.Equal("charge.not-in-effect",
-                    (await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(incidentId, dated)))).Code);
+                    (await Assert.ThrowsAsync<DomainException>(() => SaveAsync(incidentId, occurred, dated))).Code);
         }
     }
 

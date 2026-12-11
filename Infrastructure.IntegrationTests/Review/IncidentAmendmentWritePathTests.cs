@@ -68,9 +68,7 @@ public sealed partial class IncidentReviewFlowTests
             Refused(await Assert.ThrowsAsync<DomainException>(() =>
                 Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, new TexasSexOffenseLine(1, 1, ["04"], null)))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveTexasSexOffenseCommand(incidentId, lineId))));
-            // A charge is linked without the report's lock: the freeze is what refuses it.
-            AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
-                Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incidentId, chargeId))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incidentId, chargeId)));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
         }
 
@@ -131,6 +129,7 @@ public sealed partial class IncidentReviewFlowTests
     {
         // However the lock came to be held without one (a lock taken before enforcement, a path not yet known), the
         // freeze checks the amendment itself, on the aggregate.
+        var chargeId = await AddChargeAsync("ROBBERY");
         var (incidentId, _) = await ApprovedRobberyWithArrestAsync(id =>
             Send(new SetTexasDrugSeizureCommand(id, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(500, "GM")] })));
         await using (var db = CreateDb())
@@ -151,6 +150,10 @@ public sealed partial class IncidentReviewFlowTests
         // A precursor's quantity alone changes no incident column (1.10N PR 5a).
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetTexasDrugSeizureCommand(incidentId, new TexasDrugSeizure { Precursors = [new TexasPrecursorChemical(750, "GM")] }))));
+        // The page save that adds a charge, the one path that links a charge to a report.
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incidentId, chargeId)));
+        await using var check = CreateDb();
+        Assert.False(await check.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
     }
 
     [Fact]
