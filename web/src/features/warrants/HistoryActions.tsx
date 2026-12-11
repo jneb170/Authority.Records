@@ -159,7 +159,9 @@ export function availableActions(
   const write = has(Permissions.warrantWrite);
   const validate = has(Permissions.warrantValidate);
   const ours = w.stateFileOwner === 'ThisAgency';
-  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) || has(Permissions.caseRead);
+  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) ||
+    // A case is readable only with incident.read too (RecordAccess.CanReadCases), so case.read alone offers nothing to link.
+    (has(Permissions.caseRead) && has(Permissions.incidentRead));
   return [
     // A confirmation is recorded whatever the status (the court may say a closed warrant stands, or not).
     ...(serve || recall ? (['confirmation'] as const) : []),
@@ -586,6 +588,10 @@ export function EntryDialog({
 }) {
   // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
   useReportUnsaved(true);
+  const sessionUser = useCurrentUser();
+  // The server links a case only for a reader of cases and incidents (RecordAccess.CanReadCases), as the Links card shows it.
+  const canLinkCase =
+    hasPermission(sessionUser, Permissions.caseRead) && hasPermission(sessionUser, Permissions.incidentRead);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   // The agency's today and now, never the browser's, taken once when the dialog opens.
@@ -931,13 +937,14 @@ export function EntryDialog({
                 <div className={styles.grid}>
                   {text('incident', 'Incident #', { mono: true, maxLength: 15 })}
                   {text('citation', 'Citation #', { mono: true, maxLength: 15 })}
-                  {text('caseIncident', 'Link the case of incident #', {
-                    mono: true,
-                    maxLength: 15,
-                    description: warrant.linkedCase ? 'Blank keeps the case linked now.' : undefined,
-                  })}
+                  {canLinkCase &&
+                    text('caseIncident', 'Link the case of incident #', {
+                      mono: true,
+                      maxLength: 15,
+                      description: warrant.linkedCase ? 'Blank keeps the case linked now.' : undefined,
+                    })}
                 </div>
-                {warrant.linkedCase && (
+                {canLinkCase && warrant.linkedCase && (
                   <CheckboxField
                     id={`${formId}-removeCase`}
                     label="Remove the case link"
