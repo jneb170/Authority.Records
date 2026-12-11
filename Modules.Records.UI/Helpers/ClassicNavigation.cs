@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Template;
+using Modules.Records.UI.Endpoints;
 
 namespace Modules.Records.UI.Helpers;
 
@@ -11,8 +14,13 @@ namespace Modules.Records.UI.Helpers;
 /// </summary>
 public static class ClassicNavigation
 {
+    /// <summary>The removed pages' routes (<see cref="ClassicRedirects.Rows"/>), matched by shape: the server checks the constraints.</summary>
+    private static readonly TemplateMatcher[] RedirectRoutes =
+        [.. ClassicRedirects.Rows.Select(r => new TemplateMatcher(TemplateParser.Parse(r.Route), new RouteValueDictionary()))];
+
     /// <summary>
-    /// True for an address the Blazor router does not serve: the React app at <c>/app</c> and below, or another site.
+    /// True for an address the Blazor router does not serve: the React app at <c>/app</c> and below, a removed page's
+    /// address (a redirect there), or another site.
     /// </summary>
     public static bool LoadsFromServer(NavigationManager nav, string uri)
     {
@@ -21,7 +29,8 @@ public static class ClassicNavigation
             return true;
         var path = nav.ToBaseRelativePath(absolute).Split('?', '#')[0];
         return path.Equals("app", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("app/", StringComparison.OrdinalIgnoreCase);
+            || path.StartsWith("app/", StringComparison.OrdinalIgnoreCase)
+            || RedirectRoutes.Any(m => m.TryMatch("/" + path, new RouteValueDictionary()));
     }
 }
 
