@@ -26,7 +26,7 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
 {
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyId = Guid.NewGuid();
-    private static readonly DateTime Clock = new(2026, 3, 7, 4, 5, 6, DateTimeKind.Utc);
+    private static readonly DateTime Clock = new(2031, 3, 7, 4, 5, 6, DateTimeKind.Utc);
     private readonly TimeProvider _time = new FixedTime(Clock);
 
     private readonly SqliteConnection _connection;
@@ -49,6 +49,7 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
     [InlineData(ConfigurationKeys.ArrestFormat, "B-yyyy-xxxxx")]
     [InlineData(ConfigurationKeys.CitationFormat, null)]
     [InlineData(ConfigurationKeys.CitationFormat, "C-yy-xxx")]
+    [InlineData(ConfigurationKeys.ArrestFormat, "B-yyyymmdd-xxxx")]
     public async Task The_generator_numbers_with_the_format_the_catalog_resolves(string key, string? stored)
     {
         if (stored is not null)
@@ -59,7 +60,8 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         }
 
         var format = SettingsCatalog.Get(key).Resolve(stored, StateProfile.Texas)!;
-        // The generators read the UTC clock through TimeProvider: a fixed instant gives an exact number.
+        // The generators read the UTC clock through TimeProvider: a fixed instant gives an exact number. The pinned year is
+        // not the current one, so a generator that read the system clock instead would fail.
         var number = await GenerateAsync(key);
 
         Assert.Equal(IncidentNumFormatter.Format(format, Clock.Year, Clock.Month, Clock.Day, 1), number);
