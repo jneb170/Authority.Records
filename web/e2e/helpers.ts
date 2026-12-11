@@ -82,18 +82,30 @@ export async function displayNameOf(page: Page): Promise<string> {
 // The local admin's two-step sign-in key, shared with the accessibility crawl (scripts/demo-browser/a11y.js), which
 // enrols the admin on a fresh database and keeps the key here for later runs.
 const adminKeyFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'a11y', 'admin-totp-key.txt');
+// The local Super user's (scripts/run-local-demo.sh bootstraps it), and each account a test makes, kept the same way.
+const keyFileOf = (email: string) =>
+  join(
+    process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo',
+    'e2e',
+    `${email.replace(/[^a-z0-9.-]/gi, '_')}-totp-key.txt`,
+  );
 
-/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it. */
-function totp(base32: string): string {
+/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, at `at` (now by default). */
+function totp(base32: string, at = Date.now()): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
   const h = createHmac('sha1', key).update(counter).digest();
   const o = (h[h.length - 1] ?? 0) & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+/** The local administrator's two-step code at `at` (now by default), once `signInAsAdmin` has enrolled it. */
+export function adminTwoStepCode(at = Date.now()): string {
+  return totp(readFileSync(adminKeyFile, 'utf8').trim(), at);
 }
 
 /**
@@ -101,22 +113,53 @@ function totp(base32: string): string {
  * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does.
  */
 export async function signInAsAdmin(page: Page) {
+  await signInWithPassword(
+    page,
+    'admin@demo.authorityrecords.dev',
+    process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!',
+    adminKeyFile,
+  );
+}
+
+/** The local demo's Super user (scripts/run-local-demo.sh bootstraps it, with DEMO_SUPER_PASSWORD). */
+export const superAccount = {
+  email: 'super@demo.authorityrecords.dev',
+  password: process.env.DEMO_SUPER_PASSWORD ?? 'Local-Super-1!',
+};
+
+/** Signs in as the local demo's Super user, as the admin. */
+export async function signInAsSuper(page: Page) {
+  await signInWithPassword(page, superAccount.email, superAccount.password, keyFileOf(superAccount.email));
+}
+
+/** The two-step code at `at` (now by default) of an account `signInWithPassword` has enrolled, such as the Super user. */
+export function twoStepCodeOf(email: string, at = Date.now()): string {
+  const keyFile = keyFileOf(email);
+  if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
+  return totp(readFileSync(keyFile, 'utf8').trim(), at);
+}
+
+/**
+ * Signs `email` in on the Razor sign-in page with no return address, so it lands where a sign-in lands (the site's root),
+ * through the two-step sign-in: the first time, enrolling it and keeping its key in `keyFile` for later runs.
+ */
+export async function signInWithPassword(page: Page, email: string, password: string, keyFile = keyFileOf(email)) {
   await page.goto('/Account/Login');
-  await page.fill('input[name="Input.Email"]', 'admin@demo.authorityrecords.dev');
-  await page.fill('input[name="Input.Password"]', process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!');
+  await page.fill('input[name="Input.Email"]', email);
+  await page.fill('input[name="Input.Password"]', password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await page.waitForLoadState('load');
   const at = () => new URL(page.url()).pathname.toLowerCase();
   if (at().startsWith('/account/mfa')) {
     const key = (await page.locator('code[aria-label="Setup key"]').innerText()).trim();
-    mkdirSync(dirname(adminKeyFile), { recursive: true });
-    writeFileSync(adminKeyFile, key);
+    mkdirSync(dirname(keyFile), { recursive: true });
+    writeFileSync(keyFile, key);
     await page.fill('input[name="Input.Code"]', totp(key));
     await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
     await page.getByRole('link', { name: /I've saved my codes/ }).click();
   } else if (at().startsWith('/account/login-mfa')) {
-    if (!existsSync(adminKeyFile)) throw new Error(`The admin needs a two-step code and ${adminKeyFile} is missing.`);
-    await page.fill('input[name="Input.Code"]', totp(readFileSync(adminKeyFile, 'utf8').trim()));
+    if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
+    await page.fill('input[name="Input.Code"]', totp(readFileSync(keyFile, 'utf8').trim()));
     await page.getByRole('button', { name: 'Verify' }).click();
   }
   await page.waitForLoadState('load');

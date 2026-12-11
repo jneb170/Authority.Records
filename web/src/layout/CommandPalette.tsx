@@ -12,9 +12,10 @@ import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
 
-export function CommandPalette({ sections }: { sections: readonly NavSection[] }) {
+/** `inAgency`: whether the session works in an agency, whose hotkeys the palette leaves alone; in none it reads none. */
+export function CommandPalette({ sections, inAgency }: { sections: readonly NavSection[]; inAgency: boolean }) {
   const [open, setOpen] = useState(false);
-  const { data: settings } = useAgencySettings();
+  const { data: settings } = useAgencySettings({ enabled: inAgency });
   const hotkeys = settings?.hotkeys;
   const hint = paletteHint(isMac());
 

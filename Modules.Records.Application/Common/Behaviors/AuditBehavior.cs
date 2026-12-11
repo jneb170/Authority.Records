@@ -56,7 +56,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     public const int MaxSubjects = Modules.Records.Domain.Common.ConfigurationKeys.MaxExportMaxRows;
 
     /// <summary>
-    /// The most records a List names (D12): every page of a paged list, and the dashboard map or a case queue whole. An
+    /// The most records a List names (D12): every page of a paged list, and a case queue or the analytics map whole. An
     /// unbounded picker past it is named in part; <c>ResultCount</c> still says how many it showed.
     /// </summary>
     public const int MaxListSubjects = 5_000;
@@ -355,7 +355,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
             // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
-            // allow). A list names what it showed: a paged list its page, an unpaged one (the dashboard map, a case queue)
+            // allow). A list names what it showed: a paged list its page, an unpaged one (a case queue, the analytics map)
             // up to MaxListSubjects, with ResultCount saying how many it showed. Unbounded pickers (the incident picker on
             // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
             // under SQLite's single write lock. A view names extra records only when its response names them
@@ -427,8 +427,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
             Message = (shown > 0
-                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
-                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome))
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome, exception) + " " + AuditMessages.Shown(subjects[^shown..])
+                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome, exception))
                 + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
             // Only a request that succeeded handed its outputs over; any other row leaves them Prepared.

@@ -15,8 +15,9 @@ import {
   retryQuery,
   retryQueryDelay,
 } from './auth/activeAgency';
-import { sessionQuery } from './auth/session';
+import { showSignIn, startAfreshForAnotherUser } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
+import { lockedNavigationBlocker, sessionLockHolds } from './auth/sessionLock';
 import { createAppRouter } from './router';
 import { navigateBridge } from './routerBridge';
 import { applyPreferences } from './theme/preferences';
@@ -52,29 +53,28 @@ const queryClient = new QueryClient({
 });
 
 const router = createAppRouter(queryClient);
+// First, so it decides before any screen's unsaved-changes prompt: no navigation behind the lock screen (roadmap 1.5).
+router.history.block(lockedNavigationBlocker);
 
 sessionEvents.connect({
-  onSignedOut: () => {
-    // Nothing one user loaded may stay on screen or in memory for the next.
-    queryClient.clear();
-    queryClient.setQueryData(sessionQuery.queryKey, null);
-    void router.navigate({ to: '/sign-in', search: { returnTo: window.location.pathname + window.location.search } });
-  },
-  onUserChanged: () => {
-    // A full load drops every query, form value and component state the previous user's session left in memory.
-    queryClient.clear();
-    window.location.assign('/app/');
-  },
+  // Nothing one user loaded may stay on screen or in memory for the next, and no screen's prompt holds the page.
+  onSignedOut: () => showSignIn(queryClient, router),
+  // A full load drops everything the previous user's session left in memory; the page is hidden, and asks nothing, first.
+  onUserChanged: () => startAfreshForAnotherUser(queryClient),
   // The session moved to another agency (classic B0, D16, D17): an idle page starts afresh at /app/ (the record on
   // screen belongs to the agency left), and a page that is editing keeps its work and asks (auth/activeAgency.ts).
   onAgencyChanged: (agencyId) => followAgencyChange(queryClient, agencyId),
   onAgencyRestored: () => followAgencyRestored(queryClient),
 });
 
-// A page restored from the back/forward cache may show records from before a sign-out: clear and re-check.
+// A page restored from the back/forward cache may show records from before a sign-out: clear and re-check. Not a page
+// the idle lock covers, or whose lock time passed while it was away (roadmap 1.5 PR 3b): it keeps its work under the
+// cover, and the lock asks the server, which signs it out (clearing the cache) if the session ended, and uncovers it only
+// for the same user.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) {
     pageRestored();
+    if (sessionLockHolds()) return;
     queryClient.clear();
     void router.invalidate();
   }

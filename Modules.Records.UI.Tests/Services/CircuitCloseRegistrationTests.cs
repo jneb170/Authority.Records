@@ -47,8 +47,8 @@ public sealed class CircuitCloseRegistrationTests(ApiTestHost host) : IClassFixt
         {
             Category = AuditCategories.Of(AuditKind.List),
             ActionType = nameof(AuditKind.List),
-            EventType = "GetRecentActivityQuery",
-            RequestName = "GetRecentActivityQuery",
+            EventType = "GetMyRecentWorkQuery",
+            RequestName = "GetMyRecentWorkQuery",
             Outcome = AuditOutcomes.Cancelled,
             Severity = "Information",
             OccurredOnUtc = DateTime.UtcNow,
@@ -57,7 +57,7 @@ public sealed class CircuitCloseRegistrationTests(ApiTestHost host) : IClassFixt
             UserId = userId,
             Source = AuditSources.Web,
             ClientAddress = "203.0.113.9",
-            Message = "Cancelled: list (GetRecentActivityQuery).",
+            Message = "Cancelled: list (GetMyRecentWorkQuery).",
             Payload = """{"Error":"ObjectDisposedException","CallerLeft":true}""",
         }, CancellationToken.None);
 

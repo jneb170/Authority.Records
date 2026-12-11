@@ -110,8 +110,8 @@ apply to all of them. The section names are unchanged.
   by name only, never the e-mail the Blazor lookup falls back to. Lists and DTOs carry user ids, not names.
 - **Settings that are not for every role** get a route behind the permission the pages ask: the Google Maps key is
   `GET /api/v1/locations/map-settings` (`location.read`, as the location pages and search are), not on
-  `/agency/settings`, which every role reads. The home page's activity map, which Blazor shows to every signed-in
-  user, is a different screen and gets its own answer when it is built.
+  `/agency/settings`, which every role reads. The classic home page's activity map, which had its own default, was
+  removed in classic retirement A1b; the analytics map reads this answer.
 - **Files.** A route that returns a file (a report PDF, a CSV export: `OutputApiEndpoints`) declares it with
   `.Produces(200, typeof(IFormFile), "application/pdf")`, which the document gives as a binary string (`byte[]` would
   read as base64 text), and answers `TypedResults.File(bytes, type, fileName)`, an attachment. One that writes a log

@@ -17191,9 +17191,16 @@
             "format": "int32",
             "type": "integer"
           },
+          "currentMonth": {
+            "type": "string"
+          },
           "deletionNeeded": {
             "format": "int32",
             "type": "integer"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": "string"
           },
           "month": {
             "format": "int32",
@@ -17206,6 +17213,12 @@
           "newGroupB": {
             "format": "int32",
             "type": "integer"
+          },
+          "pastDueMonths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "startMonth": {
             "type": [
@@ -17226,7 +17239,10 @@
           "newGroupB",
           "changed",
           "deletionNeeded",
-          "beforeStartMonth"
+          "beforeStartMonth",
+          "currentMonth",
+          "dueOn",
+          "pastDueMonths"
         ],
         "type": "object"
       },
@@ -18056,6 +18072,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "responses": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionResponseDto"
+            },
+            "type": "array"
+          },
           "sentAtUtc": {
             "format": "date-time",
             "type": [
@@ -18098,7 +18120,8 @@
           "includedReportCount",
           "includeRejectedFrom",
           "itemsShown",
-          "itemsNotShown"
+          "itemsNotShown",
+          "responses"
         ],
         "type": "object"
       },
@@ -18295,6 +18318,63 @@
           "Withdrawn",
           "Resolved"
         ]
+      },
+      "NibrsSubmissionResponseDto": {
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "hasEndingRecord": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResponseKind"
+          },
+          "lineCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "loadedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "matchedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "removedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unmatchedCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "fileName",
+          "kind",
+          "hasEndingRecord",
+          "lineCount",
+          "matchedCount",
+          "unmatchedCount",
+          "loadedAtUtc",
+          "removedAtUtc"
+        ],
+        "type": "object"
       },
       "NibrsSubmissionResponseKind": {
         "enum": [
@@ -23483,6 +23563,27 @@
         ],
         "type": "object"
       },
+      "ReauthenticateRequest": {
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "password",
+          "code"
+        ],
+        "type": "object"
+      },
       "RecordAccessListUnitDto": {
         "properties": {
           "addedAtUtc": {
@@ -28642,6 +28743,44 @@
         },
         "required": [
           "created"
+        ],
+        "type": "object"
+      },
+      "SessionStatusResponse": {
+        "properties": {
+          "canUnlock": {
+            "type": "boolean"
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "endsAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lockAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nowUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unlockNeedsCode": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "nowUtc",
+          "lockAtUtc",
+          "endsAtUtc",
+          "unlockNeedsCode",
+          "demo",
+          "canUnlock"
         ],
         "type": "object"
       },
@@ -37491,6 +37630,102 @@
           }
         },
         "summary": "How this server offers sign-in",
+        "tags": [
+          "Sign-in"
+        ]
+      }
+    },
+    "/api/v1/auth/reauthenticate": {
+      "post": {
+        "description": "The password, and a code from the authenticator app or a recovery code once the session has been inactive 30 minutes (unlockNeedsCode). A demo visitor's session sends neither. Unlocks a locked session, or makes now the open session's latest authentication, and answers the session's status. 401 sign-in-failed for a wrong password or code, which counts toward the lockout; locking the account ends the session (401 unauthenticated). 400 validation when the password or a needed code is missing. 403 forbidden when the session cannot be unlocked at all (canUnlock false): sign out and sign in again. Recorded before it takes effect: 503 audit-unavailable when it cannot be, and nothing changes. Allowed while the session is locked.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthenticateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unlock the session, or confirm the password in an open one",
+        "tags": [
+          "Sign-in"
+        ]
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "description": "Whether the session is active or locked for inactivity, when it locks and ends, the server's time to time them by, and what an unlock needs. Answered while locked. Never counts as activity.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The session's idle lock and end",
+        "tags": [
+          "Sign-in"
+        ]
+      }
+    },
+    "/api/v1/auth/session/activity": {
+      "post": {
+        "description": "Sent by a page when the user types, clicks, scrolls or touches, at most once a minute: it moves the idle lock. 401 session-locked once the session has locked: activity cannot unlock it.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Report the user's activity",
         "tags": [
           "Sign-in"
         ]
@@ -48943,7 +49178,7 @@
     },
     "/api/v1/nibrs/due": {
       "get": {
-        "description": "Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is not set, when nothing new is counted. Audited as a reference read, naming no record.",
+        "description": "Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is not set, when nothing new is counted. currentMonth is the agency's month now (YYYY-MM), the last one that can be prepared; dueOn the day the month's submission is due (setting NibrsSubmissionDueDay of the following month); pastDueMonths the months from the start month whose due day has passed with no submission recorded as sent, newest first. Audited as a reference read, naming no record.",
         "parameters": [
           {
             "in": "query",
@@ -49163,7 +49398,7 @@
     },
     "/api/v1/nibrs/submissions/{id}": {
       "get": {
-        "description": "Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file or a report's projection.",
+        "description": "Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file or a report's projection. responses lists the response files loaded for it in the order loaded, removed ones marked, with what each is and how many of its lines matched, never their text (GET .../responses/{responseId} downloads one, under nibrs.submit).",
         "parameters": [
           {
             "in": "path",

@@ -149,16 +149,25 @@ lists them). Read the one the screen needs before you build it:
     the key is the area's `ModuleCatalog` key: `incidents`, `arrests`, `citations`, `cases`…). The user then gets "Page
     not found" inside the layout (`NotFoundScreen`), never the screen with a refusal; where the agency has switched the
     module off (`/auth/me`'s `switchedOffModules`), the page says "{Module} is switched off for this agency", with the
-    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A 403
+    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A create route asks for
+    the write permission instead (`Permissions.xWrite`, the same module key), as the classic create page did:
+    `/incidents/new`, `/arrests/new` and `/citations/new` do. A 403
     `module-switched-off` from any request shows in `ProblemMessage` as "Switched off for this agency" with the server's
     detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
-    links there. Never hard-code a landing screen.
+    links there. Never hard-code a landing screen. A holder of `super.jurisdictions` who can read none goes to the
+    Super pages, as from the site's root (`homeBeforeLoad`, `layout/areas.ts`).
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
-  `web/src/main.tsx`. A screen never redirects to sign-in itself.
+  `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes
+  prompt ask first; once the session has ended sign-in shows without it, and when another user signs in `/app/` loads
+  afresh without it, the page hidden first (`web/src/auth/session.ts`). A locked session (401 `session-locked`, roadmap 1.5)
+  is never "signed out": the shell's lock screen (`layout/LockScreen.tsx`, PR 3b) covers the whole page, which keeps its
+  state and unsaved work, and nothing is replayed; a read refused with it waits and is made again after the unlock
+  (`retryQuery`). A screen does nothing of its own for it, and a new layer (a portal, a toast) is a child of the body
+  so the cover hides it.
 - **The active agency is the session's** (classic B0; `Documents/specs/classic-B0-active-agency.md`). The server keeps
   it on the session row and every `/api/v1` request states the agency the page loaded for (`X-Active-Agency`, set by
   `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the
@@ -181,7 +190,10 @@ lists them). Read the one the screen needs before you build it:
   clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A screen that depends on them waits
   for them and shows the error if they cannot be read, never a guessed zone or timeout (`IncidentScreen`). A module that needs another
   setting adds it to `GetClientSettingsQuery` (`Modules.Records.Application/Configurations/Queries/GetClientSettings/`)
-  with its code default, never to the screen.
+  with its code default, never to the screen. The shell, which a session in no agency also sees (a Super user, an agency
+  deactivated), reads them only when the session works in one (`useAgencySettings({ enabled })`, `worksInAgency` in
+  `web/src/layout/noAgency.ts`), since the server refuses the read otherwise or, to a jurisdiction administrator in no
+  agency, answers with no agency's defaults; it shows the classic no-agency banner's message instead (`NoAgencyBanner`).
 
 ## Dates and times
 

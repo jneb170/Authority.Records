@@ -1180,12 +1180,12 @@ else if (_name is not null)
             else
             {
                 await ExitModifyModeAsync();
-                Nav.NavigateTo("/names/create");
+                Leave(NewNameAddress);
             }
         }
         else
         {
-            Nav.NavigateTo("/names/create");
+            Leave(NewNameAddress);
         }
     }
 
@@ -1199,7 +1199,7 @@ else if (_name is not null)
     // Where to go once the unsaved-changes prompt is resolved: an intercepted
     // navigation target if set, otherwise the create page for "Save & New".
     private string? PendingReleaseTarget =>
-        _pendingNavUri ?? (_pendingNewRecord ? "/names/create" : null);
+        _pendingNavUri ?? (_pendingNewRecord ? NewNameAddress : null);
 
     // Intercepts in-app navigation (sidebar links, back) while edits are
     // pending: cancels the navigation and shows the unsaved-changes prompt,
@@ -1230,9 +1230,19 @@ else if (_name is not null)
         if (await TrySaveAsync())
         {
             await ExitModifyModeAsync();
-            if (target is not null) Nav.NavigateTo(target);
+            if (target is not null) Leave(target);
         }
     }
+
+    // A target the Blazor router has no page for (the React app's /app/ addresses, which the menu links to since classic
+    // retirement A1) is loaded from the server, after the render that turns the browser's leave prompt off
+    // (LeaveAfterRender); any other goes in place, as before. The create form is a React screen since A2.
+    private const string NewNameAddress = "/app/names/new";
+    private readonly LeaveAfterRender _leave = new();
+
+    private void Leave(string target) => _leave.Go(Nav, target, StateHasChanged);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => _leave.AfterRenderAsync(Nav);
 
     private async Task DiscardAndReleaseAsync()
     {
@@ -1241,7 +1251,7 @@ else if (_name is not null)
         _pendingNewRecord = false;
         _pendingNavUri = null;
         await ExitModifyModeAsync();
-        if (target is not null) Nav.NavigateTo(target);
+        if (target is not null) Leave(target);
     }
 
     /// <param name="showLoading">

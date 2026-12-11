@@ -1713,6 +1713,27 @@ public static class SettingsCatalog
             LegalBasisFor = _ => "CJIS Security Policy IA-5 j (10) and IA-5 o (2): a session is re-authenticated at least every 12 hours.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
+        new()
+        {
+            Key = ConfigurationKeys.SessionIdleLockMinutes,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Idle lock (minutes)",
+            Description = "How many minutes without typing, clicking or scrolling lock a session. A locked session can do nothing " +
+                          "until the user gives their password again, and their authenticator or recovery code too once they have " +
+                          $"been away {ConfigurationKeys.SessionUnlockSecondFactorMinutes} minutes. Someone who belongs to several agencies " +
+                          "gets the shortest among them. The server applies a change to sessions already open within a minute or two; " +
+                          "a page already open learns of it when it next checks.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinSessionIdleLockMinutes,
+            Maximum = ConfigurationKeys.MaxSessionIdleLockMinutes,
+            DefaultFor = _ => ConfigurationKeys.DefaultSessionIdleLockMinutes.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinSessionIdleLockMinutes, ConfigurationKeys.MaxSessionIdleLockMinutes,
+                $"SessionIdleLockMinutes must be a whole number of minutes from {ConfigurationKeys.MinSessionIdleLockMinutes} " +
+                $"to {ConfigurationKeys.MaxSessionIdleLockMinutes}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5 j (11) and AC-11: a session locks after at most 30 minutes of inactivity.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
         new()
@@ -1762,7 +1783,7 @@ public static class SettingsCatalog
             Area = SettingAreas.Audit,
             Title = "Record every reference read",
             Description = "Whether the audit log also records successful reference reads: picklists, the charge catalog, settings " +
-                          "reads, lock state and dashboard counts. They hold no criminal justice information or person data, so by " +
+                          "reads and lock state. They hold no criminal justice information or person data, so by " +
                           "default they are recorded only when refused or failed. Some CSAs ask for every read to be recorded. It " +
                           "only adds entries: no kind of record access can be left out of the audit log. A change applies from the " +
                           "next reference read (within a minute on another server). Lock renewals are not reads and are not recorded.",

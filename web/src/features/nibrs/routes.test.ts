@@ -8,7 +8,7 @@ import { visibleNavigation } from '../../layout/navigation';
 
 vi.mock('../../routes/base', () => ({ signedInRoute: createRootRoute() }));
 const { nibrsRoutes } = await import('./routes');
-const [queue] = nibrsRoutes;
+const [queue, submissions, submission] = nibrsRoutes;
 
 const user = (permissions: string[], switchedOffModules: { key: string; name: string }[] = []) =>
   ({ userId: 'u', permissions, roles: [], switchedOffModules }) as unknown as CurrentUser;
@@ -41,14 +41,32 @@ describe('the NIBRS work queue route', () => {
   });
 
   it('is in the menu for nibrs.report with a record read, as a screen of this app', () => {
-    expect(menu(['nibrs.report'])).toEqual([]);
+    expect(menu(['nibrs.report'])).toEqual([['NIBRS submissions', '/nibrs/submissions']]);
     expect(menu(['nibrs.report', 'arrest.read'])).toEqual([
       ['Arrests', '/arrests'],
       ['NIBRS work queue', '/nibrs/queue'],
+      ['NIBRS submissions', '/nibrs/submissions'],
     ]);
     expect(menu(['records.read', 'incident.read', 'incident.clear'])).not.toContainEqual([
       'NIBRS work queue',
       '/nibrs/queue',
     ]);
+  });
+});
+
+describe('the NIBRS submissions routes', () => {
+  const guardOf = (route: typeof submissions | typeof submission, u: CurrentUser) => () =>
+    (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
+
+  it('open with nibrs.report, and are not found without it, nibrs.submit alone included', () => {
+    for (const route of [submissions, submission]) {
+      expect(guardOf(route, user(['nibrs.report']))).not.toThrow();
+      expect(isNotFound(thrownBy(guardOf(route, user(['nibrs.submit', 'incident.read']))))).toBe(true);
+    }
+  });
+
+  it('are in the menu for nibrs.report, with no record read needed: a submission’s counts name no record', () => {
+    expect(menu(['nibrs.report'])).toContainEqual(['NIBRS submissions', '/nibrs/submissions']);
+    expect(menu(['nibrs.submit', 'incident.read'])).not.toContainEqual(['NIBRS submissions', '/nibrs/submissions']);
   });
 });

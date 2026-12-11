@@ -1,0 +1,21 @@
+/* The session's warnings (SessionWarning.tsx), as the maintenance banner: a band under the header. */
+.warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+}
+
+.icon {
+  flex: none;
+}
+
+.text {
+  flex: 1;
+  margin: 0;
+}

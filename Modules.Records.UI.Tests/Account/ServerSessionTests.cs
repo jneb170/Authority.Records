@@ -280,6 +280,16 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public void The_session_cookies_ticket_does_not_slide_and_lasts_twelve_hours()
+    {
+        // D3 (roadmap 1.5 PR 3a): the session's row decides how long it lasts and when it locks; the ticket is a backstop.
+        var application = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<
+            Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        Assert.False(application.SlidingExpiration);
+        Assert.Equal(TimeSpan.FromHours(12), application.ExpireTimeSpan);
+    }
+
+    [Fact]
     public async Task Changing_the_session_limit_needs_admin_users_as_well_as_admin_config()
     {
         // D9: a role that may change settings but not users may not decide who stays signed in. (The agency administrator

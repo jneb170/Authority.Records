@@ -61,17 +61,22 @@ public sealed partial class SignInAuditRecorder(
         WriteAsync(Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId), issuesSession);
 
     /// <summary>
-    /// Records a row about a session the server ended with no request of its user behind it (the sweeper, roadmap 1.5): the
-    /// session's user's, in the agency chain its sign-in used (an exception to 1.4 D19's <c>access:system</c>, because the
-    /// agency's security officer must see it), with the origin of the work that ended it.
+    /// Records a row about a session, from its server-side row: the session's user's, with its <c>sid</c>, in the agency chain
+    /// its sign-in used. For the sweeper (roadmap 1.5) that is an exception to 1.4 D19's <c>access:system</c>, because the
+    /// agency's security officer must see it; for the lock, unlock and re-authentication rows (PR 3a) it is the owner's
+    /// answer on #655: the sign-in agency's chain, whatever agency the session works in. The origin is the work's.
     /// </summary>
-    public Task RecordAsync(string action, string step, SessionState session, string message)
+    /// <param name="required">
+    /// The row restores access (<see cref="AuthenticationActions.SessionUnlocked"/>, <see cref="AuthenticationActions.Reauthenticated"/>,
+    /// D21): if it cannot be written, this throws <see cref="AuditUnavailableException"/> and the caller restores nothing.
+    /// </param>
+    public Task RecordAsync(string action, string step, SessionState session, string message, bool required = false)
     {
         var attribution = session is { AgencyId: { } agency, JurisdictionId: { } jurisdiction } && agency != Guid.Empty && jurisdiction != Guid.Empty
             ? (jurisdiction, agency)
             : ((Guid, Guid)?)null;
         var userId = Guid.TryParse(session.UserId, out var id) ? id : (Guid?)null;
-        return WriteAsync(Entry(action, step, message, userId, attribution, session.Id), required: false);
+        return WriteAsync(Entry(action, step, message, userId, attribution, session.Id), required);
     }
 
     /// <summary>Records a row about a signed-in principal (a sign-out), attributed to the agency its claims carry.</summary>
@@ -180,7 +185,7 @@ public sealed partial class SignInAuditRecorder(
         var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
             or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
             or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused;
-        var failed = action is AuthenticationActions.ActiveAgencyNotChanged;
+        var failed = action is AuthenticationActions.ActiveAgencyNotChanged or AuthenticationActions.ReauthenticationNotApplied;
         return new AuditAccessEntry
         {
             Category = AuditCategories.Authentication,

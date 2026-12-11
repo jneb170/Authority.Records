@@ -86,7 +86,8 @@ async function checkVisitorFlow() {
       if (/\/account\/login/i.test(landing))
         throw new Error('still on the sign-in page after "Explore the live demo"');
       // A version from before visitors landed in the React app (a reset or check run from a newer
-      // master than the one deployed) lands on the classic home instead, which the next steps check.
+      // master than the one deployed) lands on the classic home instead (removed in classic retirement
+      // A1b), which is not checked here; the next steps check the React list and incident either way.
       if (landing.startsWith('/app/'))
         await t.page.getByRole('heading', { level: 1, name: 'Home' }).waitFor({ timeout: 20000 }).catch(() => {
           throw new Error(`landed on ${landing}, but the React home did not render (is the front end built?)`);

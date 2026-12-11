@@ -14,11 +14,17 @@
 #   scripts/run-local-demo.sh --no-web       # do not build the React app in web/ (served at /app/)
 #   scripts/run-local-demo.sh --no-publish   # reuse an existing $DEMO_WORK_DIR/pub (implies --no-web)
 #   scripts/run-local-demo.sh --publish-only # build web/ and publish to $DEMO_WORK_DIR/pub, then exit
+#   scripts/run-local-demo.sh --test-clock   # start as Development, with the clock tests move forward
+#                                            # (POST /test/clock/advance?minutes=N; roadmap 1.5 PR 3a). Never
+#                                            # production-equivalent: for the idle lock's end-to-end tests only.
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
 #   DEMO_PORT           HTTP port (default 8080)
 #   DEMO_ADMIN_PASSWORD password for admin@demo.authorityrecords.dev (default Local-Admin-1!)
+#   DEMO_SUPER_PASSWORD password for super@demo.authorityrecords.dev, the local Super user (default Local-Super-1!),
+#                       made on a fresh database by the production bootstrap (Bootstrap__SuperUser*), as a host's
+#                       first start makes one; the end-to-end tests sign it in (classic retirement A1b).
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
 #   Demo__Visitors__MaxNewAccountsPerHour  the cap on new visitor accounts an hour (default: production
@@ -50,6 +56,7 @@ SDK_ONLY=0
 NO_WEB=0
 NO_PUBLISH=0
 PUBLISH_ONLY=0
+TEST_CLOCK=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
@@ -59,6 +66,7 @@ for arg in "$@"; do
     --no-web) NO_WEB=1 ;;
     --no-publish) NO_PUBLISH=1; NO_WEB=1 ;;
     --publish-only) PUBLISH_ONLY=1 ;;
+    --test-clock) TEST_CLOCK=1 ;;
     -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo pipefail/d;p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -234,6 +242,8 @@ echo "Starting on $BASE (log: $WORK/app.log)"
 (
   cd "$WORK/pub"
   export ASPNETCORE_ENVIRONMENT=Production
+  # The test clock exists only in a Development host (Modules.Records.UI/Endpoints/TestClockEndpoints.cs).
+  if [[ "$TEST_CLOCK" == 1 ]]; then export ASPNETCORE_ENVIRONMENT=Development; fi
   export ASPNETCORE_URLS="$BASE"
   export DefaultDatabaseProvider=Postgres
   export ConnectionStrings__PostgresAppConnection="$PG_BASE;Database=$PG_APP_DB;Maximum Pool Size=15"
@@ -241,6 +251,9 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export DataProtection__KeysPath="$WORK/data/keys"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"
+  # A Super user, through the production bootstrap (Setup/SuperUserBootstrapper.cs): once one exists it does nothing.
+  export Bootstrap__SuperUserEmail="super@demo.authorityrecords.dev"
+  export Bootstrap__SuperUserPassword="${DEMO_SUPER_PASSWORD:-Local-Super-1!}"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
   # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
   # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.

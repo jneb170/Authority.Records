@@ -49,6 +49,7 @@ import {
   type NibrsCodeLists,
   type NibrsFinding,
 } from './api';
+import { LastSubmissionBlock } from './LastSubmissionBlock';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
 import { ChangedMeanwhile } from './NibrsFields';
 import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
@@ -153,6 +154,11 @@ export function NibrsSection({
     onDraft?.(dirty || clearanceDraft || propertyDrafts.length > 0);
     return () => onDraft?.(false);
   }, [dirty, clearanceDraft, propertyDrafts, onDraft]);
+  // The incident's route has no loader, so a link to #sec-nibrs (a submission's item) finds no section when the router
+  // scrolls to it: once this section is here, scroll to it.
+  useEffect(() => {
+    if (window.location.hash === '#sec-nibrs') document.getElementById('sec-nibrs')?.scrollIntoView?.();
+  }, []);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
@@ -520,6 +526,8 @@ export function NibrsSection({
       )}
 
       <FindingsBlock findings={nibrs.findings} hasOffenses={nibrs.offenses.length > 0} />
+
+      {nibrs.reportStatus?.lastSubmission && <LastSubmissionBlock last={nibrs.reportStatus.lastSubmission} />}
 
       <p className={styles.muted}>
         <a className={incidentStyles.secondaryLink} href={`/incidents/${incident.recordNumber}#nibrs-section`}>

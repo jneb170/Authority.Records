@@ -54,15 +54,76 @@ Source: #663
   because the hidden page body holds the recorder; full page loads are still recorded and nothing is served. Accepted
   as a residual risk until C2.
 
+## Owner decisions (10 December, about 13:21 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #665
+
+- **Q1, #665's last round.** `89ec1c3` (two tests added after round 3, no code change) is accepted without a fourth
+  review round.
+- **Q2, editors that hold only ticked boxes.** An editor that holds only ticked boxes (the case solvability editor,
+  public output's held rows) is not "editing" under D17 (`Documents/specs/classic-B0-active-agency.md`), so a switch of
+  agency in another tab restarts an idle tab over it. Accepted; revisited only if users report it.
+- **Q3, a read during a save refused for agency-changed.** An imperative read made during a save that was refused as
+  agency-changed waits behind the notice and, after Switch back, shows a generic save error; the user saves again
+  (nothing is lost and nothing ran on the server). Accepted.
+
+## Owner decisions (11 December, about 02:40 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #671
+
+- **Q1, #671's last round.** `fe0c6fb` (test-only after round 3) is accepted without a fourth review round.
+- **Q2, requests the A1a pages alone sent.** `LinkChargeToIncidentCommand`, `LinkChargeToArrestCommand`,
+  `LinkChargeToCitationCommand` and `GenerateIncidentNumCommand` are kept for now, and deleted with their handlers,
+  tests and `RequestRolesBaseline.tsv` rows in one cleanup PR after A2 (Opus 5.5 `xhigh`).
+- **Q3, archived incidents on the React list.** The React incident list gets the "N archived hidden" note in a Sonnet
+  follow-up (built in #674); the Generate-number preview stays out.
+- **Q4, Ctrl/Cmd-click on the classic "+ Add Arrest" and "+ Add Citation".** It opens the React form in the same tab,
+  after the incident's lock is released. Accepted.
+
+## Owner decisions (11 December, about 03:34 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #674
+
+- **Q1, tests of the archived note's guards.** The tests for the React incident list's archived note guards (`!deleted`
+  and `!error`) go in the next Sonnet PR that touches the React incident list; no dedicated PR.
+
+## Owner decisions (11 December, about 07:06 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #676
+
+- **Q1, #676's last round.** `8d16fe7` (comments, and the Auditor's end-to-end test after round 3) is accepted without
+  a fourth review round.
+- **Q2 and Q3, a session in no agency and a Super user in the React app.** One follow-up PR: the React shell skips the
+  agency reads (`/agency/settings`, `/agency/maintenance-notice`) for a session that works in no agency and shows the
+  classic agency banner's message (`web/src/layout/NoAgencyBanner.tsx`), and the React home sends a holder of
+  `super.jurisdictions` with no React screen to `/super/jurisdictions`, as the site's root does
+  (`homeBeforeLoad`, `web/src/layout/areas.ts`). The server's 403s for those reads stay (classic B0, D10).
+- **Q4, the React home's supplement queue.** Added outside #676's packet; accepted.
+- **Q5, the local Super account.** `scripts/run-local-demo.sh` bootstraps a local Super account, for local runs and CI
+  only; accepted.
+
+## Owner decisions (11 December, about 13:56 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #677
+
+- **Q1, a jurisdiction administrator with no agency active.** It is not refused: it keeps the Admin role's agency-level
+  permissions in no agency (classic B0, D10, as `ARCHITECTURE.md` states) and lands on the React home under the
+  no-agency banner, as the classic layout showed it. Accepted as built in #677; no server change.
+
 ## Owner decisions (11 December, about 15:48 UTC)
 
 Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
-Source: #679
+Source: #679 (Q4 is carried out by #680)
 
 - **Q1, the `/locations` redirect row.** It keeps signed-in only, as the page did (a refused React route writes no
   Denied row, as accepted earlier).
 - **Q2, #679's later fixes.** Commits bd20616 and 33a0cc3 (after round 3) are accepted without a fourth round.
 - **Q3, `NameAutoLinkNotice`.** It and its `NameDetails.razor` consumer are deleted in the post-A2 cleanup PR.
 - **Q4, the warrant screens' case row.** The warrant screens showed a warrant's case on case.read alone; a follow-up
-  (this PR) requires incident.read too, matching `RecordAccess.CanReadCases`. A user without incident.read sees no
+  (#680) requires incident.read too, matching `RecordAccess.CanReadCases`. A user without incident.read sees no
   case row and no case link, never "None".

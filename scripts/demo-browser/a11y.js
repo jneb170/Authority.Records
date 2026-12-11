@@ -2,7 +2,7 @@
 //
 //   (cd scripts/demo-browser && npm ci)                  # once, for axe-core
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/create
+//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/10000
 //
 // Signs in as a demo visitor (Supervisor) and checks the main pages at 1280x800 (desktop) and
 // 390x844 (phone), including the create forms and each record's edit form in Modify mode. Set
@@ -19,7 +19,7 @@
 // Baseline entries: { "rule": "<axe rule id>", "route": "<page pattern, * wildcard>",
 //   "target": "<optional substring of the node's CSS selector>", "reason": "<why it is accepted>" }.
 // The page pattern is matched against the route plus "#modify" for Modify mode, or "#<as>" (spaces
-// as dashes) for a page opened by clicks, e.g. "/names/*#modify" or "/arrests/create#name-search-dialog".
+// as dashes) for a page opened by clicks, e.g. "/names/*#modify" or "/arrests/10000#name-search-dialog".
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -57,29 +57,37 @@ const VIEWPORTS = (() => {
   return selected;
 })();
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true }.
+// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true,
+//   lockScreen?: true }.
 // clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
-// not load js/theme.js), checked once, as the sign-in page is. Record numbers are the fresh-database seed (see run-demo skill).
+// not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
+// page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
+// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
-  { route: '/' },
-  { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
+  // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
+  // A1), and so are the location list and create form, the case list and the name create form (A2): their /app/ rows are
+  // below, and their classic addresses (the site's root too) only redirect there.
+  { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
   { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
-  { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
-  { route: '/incidents/10000/case' }, { route: '/cases' },
+  // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
+  // draft 10007, whose Modify asks for no amendment and which no other row edits.
+  { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
+  { route: '/incidents/10000/case' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
   { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
-  { route: '/arrests' }, { route: '/arrests/create' }, { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
-  { route: '/arrests/create', clicks: ['button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
-  { route: '/citations' }, { route: '/citations/create' }, { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
-  { route: '/names' }, { route: '/names/create' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
+  { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
+  // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
+  { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
+  { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
+  { route: '/names' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
-  { route: '/locations' }, { route: '/locations/create' }, { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
+  { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
   { route: '/admin/picklists' }, { route: '/admin/charges' }, { route: '/admin/test-data' },
   { route: '/account/change-password', admin: true },
   { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },
@@ -130,6 +138,8 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
     { route: '/app/names/new' },
+    // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
+    { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
@@ -187,6 +197,14 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
+    { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
+    { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },
+    { route: '/app/nibrs/queue?queue=rejectedAfter', as: 'nibrs queue rejected after acceptance' },
+    // The NIBRS submissions (1.15 PR 8): the months, the seeded closed submission's page, and its "Load response" dialog.
+    // The closed one by its status, since a visitor's prepared or withdrawn submission may be listed first.
+    { route: '/app/nibrs/submissions' },
+    { route: '/app/nibrs/submissions', clicks: ['xpath=//span[normalize-space()="Closed"]/preceding-sibling::a[1]'], waitFor: 'h2:has-text("Responses")', as: 'nibrs submission' },
+    { route: '/app/nibrs/submissions', clicks: ['xpath=//span[normalize-space()="Closed"]/preceding-sibling::a[1]', 'button:has-text("Load response")'], waitFor: '[role="dialog"]', as: 'nibrs submission load response' },
     // Records release (1.19 PR 5): the queue, logging, a request with its step dialog, and the workbench of the copy the
     // seeded clerk prepared (DemoRelease.cs: the queue's second row is the news outlet's request, which holds it), with a
     // free text under review and the preview open.
@@ -316,6 +334,21 @@ async function waitForReactSettled(page, waitForIdle, timeout = 5000) {
   await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
 }
 
+// The status a locked session's page reads (GET /api/v1/auth/session, roadmap 1.5 PR 3a), for `lockScreen` entries.
+const SESSION_STATUS = '**/api/v1/auth/session';
+async function showLockScreen(page) {
+  await page.route(SESSION_STATUS, (route) => {
+    const now = new Date();
+    return route.fulfill({
+      json: {
+        state: 'locked', nowUtc: now.toISOString(), lockAtUtc: now.toISOString(),
+        endsAtUtc: new Date(now.getTime() + 3600_000).toISOString(),
+        unlockNeedsCode: true, demo: false, canUnlock: true,
+      },
+    });
+  });
+}
+
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
 // React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
 // so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
@@ -404,6 +437,13 @@ async function enterModify(t) {
 }
 
 async function leaveModify(t) {
+  // A dialog the row opened over the record in Modify (the charge and name searches) is closed first: it covers the
+  // banner's Release, and a lock left held refuses the next viewport's Modify.
+  const close = t.page.locator('.modal .btn-close').first();
+  if (await close.isVisible().catch(() => false)) {
+    await close.click().catch(() => {});
+    await close.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  }
   // Release the record lock so the next visitor (or the next viewport) can take it.
   const release = t.page.locator('.record-mode-banner button:has-text("Release")').first();
   if (await release.isVisible().catch(() => false)) {
@@ -528,7 +568,12 @@ async function runAxe(page) {
             });
             continue;
           }
-          await gotoReady(t.page, p.route, waitForIdle);
+          if (p.lockScreen) {
+            // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
+            // waitFor holds the check until the lock screen shows.
+            await showLockScreen(t.page);
+            await t.page.goto(BASE + p.route, { waitUntil: 'load' });
+          } else await gotoReady(t.page, p.route, waitForIdle);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
@@ -559,12 +604,14 @@ async function runAxe(page) {
           } else {
             await recordAxe(t.page, p, vp);
           }
+          if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
             await releaseReactLock(t.page);
           }
         } catch (e) {
+          if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

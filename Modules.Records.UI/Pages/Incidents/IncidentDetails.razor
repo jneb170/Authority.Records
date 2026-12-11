@@ -36,7 +36,7 @@ else if (_error is not null)
 }
 else if (_incident is null)
 {
-    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/incidents" ListLabel="incidents" />
+    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/app/incidents" ListLabel="incidents" />
 }
 else if (_incident is not null)
 {
@@ -45,7 +45,7 @@ else if (_incident is not null)
                     OnBeforeInternalNavigation="HandleInternalNavigation" />
     <nav aria-label="breadcrumb" class="record-breadcrumb">
         <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="/incidents">Incidents</a></li>
+            <li class="breadcrumb-item"><a href="/app/incidents">Incidents</a></li>
             <li class="breadcrumb-item active">Incident #@RecordNumber</li>
         </ol>
     </nav>
@@ -449,7 +449,7 @@ else if (_incident is not null)
             @if (_modifyMode)
             {
                 <AuthorizeView Policy="@Permissions.ArrestWrite" Context="addArrestAuth">
-                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/arrests/create">+ Add Arrest</a>
+                    <a class="btn btn-sm btn-outline-primary" href="@NewArrestAddress" @onclick="() => LeaveForNewAsync(NewArrestAddress)" @onclick:preventDefault>+ Add Arrest</a>
                 </AuthorizeView>
             }
         </div>
@@ -511,7 +511,7 @@ else if (_incident is not null)
             @if (_modifyMode)
             {
                 <AuthorizeView Policy="@Permissions.CitationWrite" Context="addCitationAuth">
-                    <a class="btn btn-sm btn-outline-primary" href="/incidents/@RecordNumber/citations/create">+ Add Citation</a>
+                    <a class="btn btn-sm btn-outline-primary" href="@NewCitationAddress" @onclick="() => LeaveForNewAsync(NewCitationAddress)" @onclick:preventDefault>+ Add Citation</a>
                 </AuthorizeView>
             }
         </div>
@@ -1045,12 +1045,12 @@ else if (_incident is not null)
             else
             {
                 await ExitModifyModeAsync();
-                Nav.NavigateTo("/incidents/create");
+                Leave(NewIncidentAddress);
             }
         }
         else
         {
-            Nav.NavigateTo("/incidents/create");
+            Leave(NewIncidentAddress);
         }
     }
 
@@ -1064,7 +1064,35 @@ else if (_incident is not null)
     // Where to go once the unsaved-changes prompt is resolved: an intercepted
     // navigation target if set, otherwise the create page for "Save & New".
     private string? PendingReleaseTarget =>
-        _pendingNavUri ?? (_pendingNewRecord ? "/incidents/create" : null);
+        _pendingNavUri ?? (_pendingNewRecord ? NewIncidentAddress : null);
+
+    // The React create form (classic retirement A1): loaded from the server, after the render that turns the
+    // browser's leave prompt off (LeaveAfterRender).
+    private const string NewIncidentAddress = "/app/incidents/new";
+    private readonly LeaveAfterRender _leave = new();
+
+    private void Leave(string target) => _leave.Go(Nav, target, StateHasChanged);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => _leave.AfterRenderAsync(Nav);
+
+    // The React create forms, started from this incident. They go back to the React incident, never here, so the links
+    // leave Modify first: the incident's lock is released rather than held until it times out. Edits still pending ask
+    // first, as any way out of the page does.
+    private string NewArrestAddress => $"/app/arrests/new?incident={_incidentId}";
+    private string NewCitationAddress => $"/app/citations/new?incident={_incidentId}";
+
+    private async Task LeaveForNewAsync(string target)
+    {
+        if (HasPendingChanges)
+        {
+            _pendingNewRecord = false;
+            _pendingNavUri = target;
+            _showReleaseConfirm = true;
+            return;
+        }
+        await ExitModifyModeAsync();
+        Leave(target);
+    }
 
     private async Task SaveAndReleaseAsync()
     {
@@ -1075,7 +1103,7 @@ else if (_incident is not null)
         if (await TrySaveAsync())
         {
             await ExitModifyModeAsync();
-            if (target is not null) Nav.NavigateTo(target);
+            if (target is not null) Leave(target);
         }
     }
 
@@ -1086,7 +1114,7 @@ else if (_incident is not null)
         _pendingNewRecord = false;
         _pendingNavUri = null;
         await ExitModifyModeAsync();
-        if (target is not null) Nav.NavigateTo(target);
+        if (target is not null) Leave(target);
     }
 
     // Intercepts in-app navigation (sidebar links, back) while edits are
@@ -1537,10 +1565,9 @@ else if (_incident is not null)
         ShortcutService.OnSave    -= HandleShortcutSave;
         if (_editContext is not null)
             _editContext.OnFieldChanged -= HandleFieldChanged;
-        // Only clean up the timer. The lock is intentionally NOT released here because
-        // the user may be navigating to a child page (e.g. ArrestCreate) that still
-        // requires the lock. The lock is released explicitly via "Release Record" or
-        // automatically when the 10-minute timeout elapses.
+        // Only clean up the timer. The lock is intentionally NOT released here: leaving the
+        // page keeps it until "Release Record" or the timeout (the Add Arrest and Add Citation
+        // links leave Modify first, LeaveForNewAsync).
         StopLockTimer();
         ReleaseAgencySelectionLock();
         return ValueTask.CompletedTask;

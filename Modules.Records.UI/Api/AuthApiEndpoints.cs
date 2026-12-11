@@ -28,13 +28,24 @@ public static class AuthApiEndpoints
 {
     public const string SignInRateLimitPolicy = "api-sign-in";
 
-    /// <summary>Routes a session that has not passed a second factor may use: signing in, out, and the token for both.</summary>
+    /// <summary>The session's idle lock and end (roadmap 1.5 PR 3a); <c>/activity</c> under it reports the user's input.</summary>
+    public const string SessionPath = ApiRoutes.Auth + "/session";
+
+    /// <summary>Unlocking, or re-authenticating in an open session (roadmap 1.5 PR 3a, D5, D19).</summary>
+    public const string ReauthenticatePath = ApiRoutes.Auth + "/reauthenticate";
+
+    /// <summary>
+    /// Routes a session that has not passed a second factor may use: signing in, out, the token for both, and the session's
+    /// lock, activity and unlock (roadmap 1.5 PR 3a: such a session locks too).
+    /// </summary>
     public static readonly string[] SecondFactorExemptPaths =
     [
         ApiRoutes.Auth + "/sign-in",
         ApiRoutes.Auth + "/sign-out",
         ApiRoutes.Auth + "/antiforgery",
         ApiRoutes.Auth + "/options",
+        SessionPath,
+        ReauthenticatePath,
     ];
 
     public static RouteGroupBuilder MapAuthApi(this RouteGroupBuilder api)
@@ -60,6 +71,30 @@ public static class AuthApiEndpoints
 
         auth.MapGet("/me", GetCurrentUser).Produces<CurrentUserResponse>()
             .WithSummary("Who is signed in, their agency, roles and permissions");
+
+        auth.MapGet("/session", GetSessionAsync).Produces<SessionStatusResponse>()
+            .WithSummary("The session's idle lock and end")
+            .WithDescription("Whether the session is active or locked for inactivity, when it locks and ends, the server's time to " +
+                "time them by, and what an unlock needs. Answered while locked. Never counts as activity.");
+
+        auth.MapPost("/session/activity", RecordActivityAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Report the user's activity")
+            .WithDescription("Sent by a page when the user types, clicks, scrolls or touches, at most once a minute: it moves the " +
+                "idle lock. 401 session-locked once the session has locked: activity cannot unlock it.");
+
+        auth.MapPost("/reauthenticate", ReauthenticateAsync).RequireRateLimiting(SignInRateLimitPolicy)
+            .Produces<SessionStatusResponse>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .WithSummary("Unlock the session, or confirm the password in an open one")
+            .WithDescription("The password, and a code from the authenticator app or a recovery code once the session has been " +
+                "inactive 30 minutes (unlockNeedsCode). A demo visitor's session sends neither. Unlocks a locked session, or makes " +
+                "now the open session's latest authentication, and answers the session's status. 401 sign-in-failed for a wrong " +
+                "password or code, which counts toward the lockout; locking the account ends the session (401 unauthenticated). " +
+                "400 validation when the password or a needed code is missing. 403 forbidden when the session cannot be " +
+                "unlocked at all (canUnlock false): sign out and sign in again. Recorded before it takes effect: 503 " +
+                "audit-unavailable when it cannot be, and nothing changes. Allowed while the session is locked.");
 
         auth.MapPut("/active-agency", SwitchAgencyAsync).Produces<CurrentUserResponse>()
             .ProducesValidationProblem()
@@ -193,6 +228,70 @@ public static class AuthApiEndpoints
         return CodeRejected(request.UseRecoveryCode);
     }
 
+    private static async Task<IResult> GetSessionAsync(ClaimsPrincipal user, SessionReauthenticator sessions, CancellationToken cancellationToken) =>
+        await sessions.StatusAsync(user, cancellationToken) is { } status
+            ? TypedResults.Ok(Describe(status))
+            : ApiProblems.ForStatus(StatusCodes.Status401Unauthorized);
+
+    /// <summary>
+    /// Records the user's activity (D4), as one conditional update that decides the lock first. The middleware has already
+    /// answered a locked session; one that locks meanwhile is answered here.
+    /// </summary>
+    private static async Task<IResult> RecordActivityAsync(
+        ClaimsPrincipal user, SessionValidator sessions, ISessionStore store, TimeProvider time)
+    {
+        // Not the request's token: a client that goes away mid-request does not matter to a one-row update.
+        var check = await sessions.CheckAsync(user, "SessionActivity", CancellationToken.None);
+        if (check.Status == SessionStatus.Open
+            && !await store.RecordActivityAsync(check.Session!.Id, time.GetUtcNow().UtcDateTime - check.IdleLock, CancellationToken.None))
+        {
+            // Nothing recorded: already this instant's activity, or the row locked or ended since the check. Decide again.
+            check = await sessions.CheckAsync(user, "SessionActivity", CancellationToken.None);
+        }
+
+        return check.Status switch
+        {
+            SessionStatus.Open => TypedResults.NoContent(),
+            SessionStatus.Locked => ApiProblems.SessionLocked(),
+            _ => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+        };
+    }
+
+    private static async Task<IResult> ReauthenticateAsync(
+        ReauthenticateRequest request, ClaimsPrincipal user, SessionReauthenticator sessions)
+    {
+        if (request.Code is { Length: > SecondFactorCodes.MaxLength })
+            return ValidationProblem(nameof(ReauthenticateRequest.Code), "That code is too long.");
+
+        // Not the request's token: once the row is being written, a client that goes away does not stop it halfway.
+        var outcome = await sessions.ReauthenticateAsync(user, request.Password, request.Code, CancellationToken.None);
+        return outcome switch
+        {
+            ReauthenticationOutcome.Unlocked or ReauthenticationOutcome.Reauthenticated =>
+                await sessions.StatusAsync(user, CancellationToken.None) is { } status
+                    ? TypedResults.Ok(Describe(status))
+                    : ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+            ReauthenticationOutcome.PasswordMissing => ValidationProblem(nameof(ReauthenticateRequest.Password), "Enter your password."),
+            ReauthenticationOutcome.CodeRequired => ValidationProblem(nameof(ReauthenticateRequest.Code),
+                "Enter the code from your authenticator app, or a recovery code."),
+            ReauthenticationOutcome.Refused => ApiProblems.Problem(StatusCodes.Status401Unauthorized, ApiProblems.SignInFailedCode,
+                "Not accepted", "That password or code was not accepted."),
+            ReauthenticationOutcome.CannotUnlock => ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.ForbiddenCode,
+                "Sign in again", "This session cannot be unlocked. Sign out and sign in again."),
+            _ => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+        };
+    }
+
+    private static SessionStatusResponse Describe(SessionLockStatus status) => new(
+        status.Locked ? SessionStatusResponse.Locked : SessionStatusResponse.Active,
+        status.NowUtc, status.LockAtUtc, status.EndsAtUtc, status.UnlockNeedsCode, status.Demo, status.CanUnlock);
+
+    private static IResult ValidationProblem(string field, string message) => Results.ValidationProblem(
+        new Dictionary<string, string[]> { [field] = [message] },
+        detail: "One or more fields are not valid.",
+        title: "Validation failed",
+        extensions: new Dictionary<string, object?> { ["code"] = ApiProblems.ValidationCode, ["traceId"] = System.Diagnostics.Activity.Current?.Id });
+
     private static async Task<IResult> SignOutAsync(SignInManager<ApplicationUser> signInManager)
     {
         await signInManager.SignOutAsync();
@@ -219,11 +318,7 @@ public static class AuthApiEndpoints
         // A body that names no agency is a malformed request, not a refusal to record (the Contract's 400 validation).
         if (request.AgencyId == Guid.Empty)
         {
-            return Results.ValidationProblem(
-                new Dictionary<string, string[]> { [nameof(ActiveAgencyRequest.AgencyId)] = ["Choose an agency."] },
-                detail: "One or more fields are not valid.",
-                title: "Validation failed",
-                extensions: new Dictionary<string, object?> { ["code"] = ApiProblems.ValidationCode, ["traceId"] = System.Diagnostics.Activity.Current?.Id });
+            return ValidationProblem(nameof(ActiveAgencyRequest.AgencyId), "Choose an agency.");
         }
 
         // Not the request's token: once the rows are being written, a client that goes away does not stop the move halfway.
@@ -233,6 +328,7 @@ public static class AuthApiEndpoints
             ActiveAgencySwitchOutcome.Switched or ActiveAgencySwitchOutcome.AlreadyActive =>
                 TypedResults.Ok(Describe(user, result.Active, currentUser.IsDemoUser, roles, modules)),
             ActiveAgencySwitchOutcome.SessionEnded => ApiProblems.ForStatus(StatusCodes.Status401Unauthorized),
+            ActiveAgencySwitchOutcome.SessionLocked => ApiProblems.SessionLocked(),
             ActiveAgencySwitchOutcome.ChangedMeanwhile => ApiProblems.Problem(StatusCodes.Status409Conflict,
                 ApiProblems.AgencyChangedCode, "Agency changed",
                 "The session moved to another agency while this switch was being made, so it did not take effect. Reload to see where the session is."),

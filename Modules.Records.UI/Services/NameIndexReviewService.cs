@@ -8,7 +8,6 @@ using Modules.Records.Application.Names.Nicknames.Commands.AddNickname;
 using Modules.Records.Application.Names.Nicknames.Commands.LoadStandardNicknames;
 using Modules.Records.Application.Names.Nicknames.Commands.SetNicknameActive;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
-using Modules.Records.Application.Names.Queries.FindNameMatches;
 
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
@@ -24,9 +23,6 @@ public sealed class NameIndexReviewService : INameIndexReviewService
     private readonly ISender _sender;
 
     public NameIndexReviewService(ISender sender) => _sender = sender;
-
-    public Task<IReadOnlyList<NameMatchCandidateDto>> FindMatchesAsync(FindNameMatchesQuery query, CancellationToken cancellationToken = default) =>
-        _sender.Send(query, cancellationToken);
 
     public Task<NameDuplicatePageDto> GetDuplicatesAsync(string status, int skip, int take) =>
         _sender.Send(new GetNameDuplicateCandidatesQuery(status, skip, take));

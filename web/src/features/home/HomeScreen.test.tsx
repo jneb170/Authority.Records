@@ -15,6 +15,11 @@ let arrestsAwaiting: unknown[] = [];
 let arrestsReturned: unknown[] = [];
 const askedArrestsReturned: string[] = [];
 let reopenRequests: unknown[] = [];
+// The supplements awaiting review (1.1 PR 6, on the classic home until classic retirement A1b), counted apart from the
+// reads above, which tests list exactly.
+let supplements: unknown[] = [];
+let failSupplements = false;
+const askedSupplements: string[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
 let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
@@ -69,6 +74,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('awaiting');
         return failAwaiting ? Promise.reject(new Error('down')) : Promise.resolve(page(awaiting));
+      },
+    },
+    awaitingSupplementReviewQuery: {
+      ...actual.awaitingSupplementReviewQuery,
+      queryFn: () => {
+        askedSupplements.push('supplements-awaiting');
+        return failSupplements ? Promise.reject(new Error('down')) : Promise.resolve(page(supplements));
       },
     },
     returnedToMeQuery: {
@@ -197,6 +209,9 @@ beforeEach(() => {
   arrestsReturned = [];
   askedArrestsReturned.length = 0;
   reopenRequests = [];
+  supplements = [];
+  failSupplements = false;
+  askedSupplements.length = 0;
   failAwaiting = false;
   caseCounts = {};
   recentWork = { drafts: [], draftCount: 0, recent: [] };
@@ -481,6 +496,59 @@ describe('the home page', () => {
     expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
   });
 
+  it('lists the supplements awaiting a reviewer, each opening its case, or the classic incident page, to decide it', async () => {
+    supplements = [
+      {
+        incidentId: 'i7',
+        recordNumber: 10007,
+        incidentNum: '26-000007',
+        narrativeId: 'n7',
+        title: 'Follow-up interview',
+        reviewId: 'sr7',
+        submittedByUserId: 'u2',
+        submittedByName: 'Det. Whitfield',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+        writtenByUserId: 'u2',
+        writtenByName: 'Det. Whitfield',
+      },
+    ];
+    permissions = [...everything, 'case.read'];
+    const { unmount } = mount();
+    const table = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
+    expect(within(table).getByText('Follow-up interview')).toBeInTheDocument();
+    expect(within(table).getByText('26-000007')).toBeInTheDocument();
+    expect(within(table).getByText('Det. Whitfield')).toBeInTheDocument();
+    expect(within(table).getAllByText(/09:00/).length).toBeGreaterThan(0);
+    const row = within(table)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('data-href'));
+    expect(row).toHaveAttribute('data-href', '/app/cases/by-incident/10007');
+    unmount();
+
+    // A reviewer who cannot read cases decides it on the classic incident page (the React incident screen offers no
+    // supplement's review), as the classic home linked it.
+    permissions = [...everything];
+    mount();
+    const plain = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
+    const plainRow = within(plain)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('data-href'));
+    expect(plainRow).toHaveAttribute('data-href', '/incidents/10007');
+  });
+
+  it('does not ask for the supplements awaiting review without incident.approve, and says so when they cannot be read', async () => {
+    permissions = ['records.read', 'incident.read', 'incident.write'];
+    mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    expect(askedSupplements).toEqual([]);
+
+    permissions = [...everything];
+    failSupplements = true;
+    mount();
+    expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
+    expect(askedSupplements).toEqual(['supplements-awaiting']);
+  });
+
   it('does not ask an author who may not approve for the reports awaiting review', async () => {
     returned = [
       report(3, {
@@ -582,6 +650,16 @@ describe('the home page', () => {
     });
 
     it('is not shown, and nothing is asked, without case.read', async () => {
+      caseCounts = { mine: 3 };
+      mount();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(asked).not.toContain('case-counts');
+      expect(asked).not.toContain('my-tasks');
+    });
+
+    it('is not shown, and nothing is asked, with case.read but not incident.read, which the server refuses', async () => {
+      permissions = [...everything.filter((p) => p !== 'incident.read'), 'case.read', 'case.supervise'];
       caseCounts = { mine: 3 };
       mount();
       await new Promise((r) => setTimeout(r, 0));
@@ -704,7 +782,6 @@ describe('the home page', () => {
       permissions = ['records.read', 'case.read'];
       recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, recent: [] };
       mount();
-      await waitFor(() => expect(asked).toContain('case-counts'));
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();
       expect(asked).not.toContain('recent-work');

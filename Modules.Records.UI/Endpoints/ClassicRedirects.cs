@@ -1,0 +1,169 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Net.Http.Headers;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.UI.Endpoints;
+
+/// <summary>
+/// The addresses of the classic Blazor pages the React app replaced (<c>Documents/classic-retirement-plan.md</c>, group
+/// A), each answered with a redirect to its React screen under <see cref="WebAppEndpoints.BasePath"/>, so a bookmark, a
+/// link in an e-mail or a sign-in's return address still arrives. The site's root is one of them: the classic home is
+/// removed, and every sign-in without a return address lands there. The owner keeps the table indefinitely (ruling of 9
+/// December, about 17:30 UTC, <c>Documents/rulings/process.md</c>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// A row keeps the permission policies its page carried (the plan's attack notes, finding 4). A signed-out visitor is
+/// challenged to the sign-in page with the classic address as the return address, and comes back through the redirect.
+/// A signed-in user the page refused is refused the same way, by <see cref="Authorization.PageRefusalResultHandler"/>:
+/// the access-denied page with the role or module message, or a 404 for a record type they cannot read at all, and a
+/// <c>Denied</c> row in the audit trail naming the row by its method and route template (CJIS AU-2), never the address
+/// typed.
+/// </para>
+/// <para>
+/// The answer cannot leave the site (finding 6): the target is a fixed template (a React screen's, or for the root a Super
+/// page's); a route value is written only from a <c>long</c> route constraint, as a number; a query parameter is passed
+/// on only when the row lists it and its value is a short word (a value the React screen does not know falls back to its
+/// default there), never the raw query string and never a return address; the request's <c>PathBase</c> is kept. A temporary redirect, never cached
+/// (finding 8): a permanent one would outlive a rollback to an image where the classic page is the only one.
+/// </para>
+/// <para>
+/// No lookup and no MediatR request. A row with two targets chooses from the caller's permissions alone, never from a
+/// record (finding 7): the nested create forms take an incident's number, the React create forms its id, so they land
+/// on the incident, where the Add buttons are; a caller the page admitted without <c>incident.read</c> gets the plain
+/// create form, as the classic page treated them. The site's root, where every sign-in without a return address lands,
+/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React home (finding 9).
+/// </para>
+/// </remarks>
+public static class ClassicRedirects
+{
+    /// <summary>
+    /// One removed classic route. <paramref name="Target"/> may name <paramref name="Route"/>'s parameters, which must
+    /// carry the <c>long</c> constraint; <paramref name="Otherwise"/> is the target for a caller without
+    /// <paramref name="TargetNeeds"/>.
+    /// </summary>
+    /// <param name="Route">The classic page's route template, its parameter names kept.</param>
+    /// <param name="Target">Where it goes now: a screen under <see cref="WebAppEndpoints.BasePath"/>, or for the root, a
+    /// Super user's page, which stays on the server.</param>
+    /// <param name="Policies">The page's <c>[Authorize]</c> policies, every one required, as on the page; none for a page
+    /// that asked only for a signed-in user.</param>
+    /// <param name="Query">The query parameters passed on, by name.</param>
+    /// <param name="TargetNeeds">The permission <paramref name="Target"/> needs, when it needs more than the policies.</param>
+    /// <param name="Otherwise">The target for a caller without <paramref name="TargetNeeds"/>.</param>
+    public sealed record Row(
+        string Route,
+        string Target,
+        IReadOnlyList<string> Policies,
+        IReadOnlyList<string>? Query = null,
+        string? TargetNeeds = null,
+        string? Otherwise = null);
+
+    /// <summary>The longest query value passed on: the values a row passes on are short words.</summary>
+    private const int MaxQueryValueLength = 40;
+
+    /// <summary>
+    /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
+    /// forms; A2: the location list and create form, the case list and the name create form).
+    /// </summary>
+    public static readonly IReadOnlyList<Row> Rows =
+    [
+        // The classic home asked only for a signed-in user. A Super user, who holds no agency's permissions, went from it
+        // (and from any classic page outside /super) to the jurisdictions page; super.jurisdictions is held exactly by the
+        // Super role (RolePermissions.IsGrantedInJurisdiction), and is what that page asks for.
+        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.BasePath + "/"),
+        new("/incidents", "/app/incidents", [Permissions.IncidentRead]),
+        new("/incidents/create", "/app/incidents/new", [Permissions.IncidentWrite]),
+        new("/arrests", "/app/arrests", [Permissions.ArrestRead]),
+        new("/arrests/create", "/app/arrests/new", [Permissions.ArrestWrite]),
+        // The classic home (removed in A1b) linked here with ?issued=correction, so a saved link may carry it; the React
+        // list reads the same parameter.
+        new("/citations", "/app/citations", [Permissions.CitationRead], Query: ["issued"]),
+        new("/citations/create", "/app/citations/new", [Permissions.CitationWrite]),
+        new("/incidents/{IncidentRecordNumber:long}/arrests/create", "/app/incidents/by-number/{IncidentRecordNumber}",
+            [Permissions.ArrestWrite], TargetNeeds: Permissions.IncidentRead, Otherwise: "/app/arrests/new"),
+        new("/incidents/{IncidentRecordNumber:long}/citations/create", "/app/incidents/by-number/{IncidentRecordNumber}",
+            [Permissions.CitationWrite], TargetNeeds: Permissions.IncidentRead, Otherwise: "/app/citations/new"),
+        // The classic location list asked only for a signed-in user, as the home did; its list request needs location.read.
+        new("/locations", "/app/locations", []),
+        new("/locations/create", "/app/locations/new", [Permissions.LocationWrite]),
+        // A case is the follow-up of an incident and shows it, so the classic list asked for incident.read as well
+        // (RecordAccess.CanReadCases). Its tabs linked to ?queue=<tab>, so a saved link may carry it; the React list reads the
+        // same parameter, with the same lower-case names.
+        new("/cases", "/app/cases", [Permissions.CaseRead, Permissions.IncidentRead], Query: ["queue"]),
+        new("/names/create", "/app/names/new", [Permissions.NameWrite]),
+    ];
+
+    /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>
+    public static IEndpointRouteBuilder MapClassicRedirects(this IEndpointRouteBuilder endpoints)
+    {
+        foreach (var row in Rows)
+        {
+            endpoints.MapMethods(row.Route, [HttpMethods.Get, HttpMethods.Head],
+                    (HttpContext context, IAuthorizationService authorization) => RedirectAsync(context, row, authorization))
+                .RequireAuthorization([.. AuthorizeDataOf(row)])
+                .ExcludeFromDescription();
+        }
+        return endpoints;
+    }
+
+    /// <summary>
+    /// What <paramref name="row"/>'s endpoint requires: each of its page's policies, or, for a page that named none, a
+    /// signed-in user (the default policy), as <c>Pages/_Imports.razor</c>'s <c>[Authorize]</c> asked of every page. Never
+    /// anonymous.
+    /// </summary>
+    public static IReadOnlyList<AuthorizeAttribute> AuthorizeDataOf(Row row) =>
+        row.Policies.Count == 0 ? [new AuthorizeAttribute()] : [.. row.Policies.Select(p => new AuthorizeAttribute { Policy = p })];
+
+    private static async Task<IResult> RedirectAsync(HttpContext context, Row row, IAuthorizationService authorization)
+    {
+        var target = row.Target;
+        if (row.TargetNeeds is { } needs && !(await authorization.AuthorizeAsync(context.User, needs)).Succeeded)
+            target = row.Otherwise ?? throw new InvalidOperationException($"{row.Route} names no target without {needs}.");
+
+        context.Response.Headers[HeaderNames.CacheControl] = "no-store";
+        return Results.Redirect(LocationOf(context.Request, row, target));
+    }
+
+    /// <summary>The redirect's address: <paramref name="target"/> under the request's path base, its route values and the
+    /// row's query parameters written in.</summary>
+    internal static string LocationOf(HttpRequest request, Row row, string target) =>
+        request.PathBase + Fill(target, request.RouteValues) + QueryOf(row, request.Query);
+
+    /// <summary>
+    /// <paramref name="target"/> with each <c>{name}</c> replaced by that route value as a number. Only a value the
+    /// route's <c>long</c> constraint admitted reaches here; anything else fails rather than be written into an address.
+    /// </summary>
+    internal static string Fill(string target, RouteValueDictionary values)
+    {
+        foreach (var (name, value) in values)
+        {
+            var placeholder = "{" + name + "}";
+            if (!target.Contains(placeholder, StringComparison.Ordinal))
+                continue;
+            // The constraint's own parse (LongRouteConstraint), so whatever it admitted is written back as the plain number.
+            if (!long.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+                throw new InvalidOperationException($"The route value {name} is not a record number.");
+            target = target.Replace(placeholder, number.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+        if (target.Contains('{', StringComparison.Ordinal))
+            throw new InvalidOperationException($"{target} names a route value the route does not carry.");
+        return target;
+    }
+
+    /// <summary>The row's listed parameters whose value is a short word (letters, digits, '-' or '_'), first value each.</summary>
+    internal static string QueryOf(Row row, IQueryCollection query)
+    {
+        var kept = new List<string>();
+        foreach (var name in row.Query ?? [])
+        {
+            if (query.TryGetValue(name, out var values) && values.FirstOrDefault() is { } value && IsWord(value))
+                kept.Add($"{name}={value}");
+        }
+        return kept.Count == 0 ? "" : "?" + string.Join('&', kept);
+    }
+
+    private static bool IsWord(string value) =>
+        value.Length is > 0 and <= MaxQueryValueLength
+        && value.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_');
+}

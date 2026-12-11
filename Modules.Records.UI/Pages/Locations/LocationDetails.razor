@@ -33,7 +33,7 @@ else if (_error is not null)
 }
 else if (_location is null)
 {
-    <RecordNotFound RecordType="Location" RecordNumber="RecordNumber" ListUrl="/locations" ListLabel="locations" />
+    <RecordNotFound RecordType="Location" RecordNumber="RecordNumber" ListUrl="/app/locations" ListLabel="locations" />
 }
 else if (_location is not null)
 {
@@ -42,7 +42,7 @@ else if (_location is not null)
                     OnBeforeInternalNavigation="HandleInternalNavigation" />
     <nav aria-label="breadcrumb" class="record-breadcrumb">
         <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="/locations">Locations</a></li>
+            <li class="breadcrumb-item"><a href="/app/locations">Locations</a></li>
             <li class="breadcrumb-item active">@FormatAddressTitle(_location)</li>
         </ol>
     </nav>
@@ -439,6 +439,7 @@ else if (_location is not null)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await _leave.AfterRenderAsync(Nav);
         // Show static map once after initial render (read-only mode, coordinates present)
         if (_mapsAvailable && !_modifyMode && !_staticMapRendered
             && !string.IsNullOrWhiteSpace(_location?.Coordinates))
@@ -522,7 +523,7 @@ else if (_location is not null)
     }
 
     [JSInvokable]
-    public async Task OnPlaceSelected(LocationCreate.PlaceSelectedPayload payload)
+    public async Task OnPlaceSelected(PlaceSelectedPayload payload)
     {
         _editVm.StreetNumber = payload.StreetNumber ?? _editVm.StreetNumber;
         _editVm.AptSuite     = payload.AptSuite     ?? _editVm.AptSuite;
@@ -634,12 +635,12 @@ else if (_location is not null)
             else
             {
                 await ExitModifyModeAsync();
-                Nav.NavigateTo("/locations/create");
+                Leave(NewLocationAddress);
             }
         }
         else
         {
-            Nav.NavigateTo("/locations/create");
+            Leave(NewLocationAddress);
         }
     }
 
@@ -653,7 +654,7 @@ else if (_location is not null)
     // Where to go once the unsaved-changes prompt is resolved: an intercepted
     // navigation target if set, otherwise the create page for "Save & New".
     private string? PendingReleaseTarget =>
-        _pendingNavUri ?? (_pendingNewRecord ? "/locations/create" : null);
+        _pendingNavUri ?? (_pendingNewRecord ? NewLocationAddress : null);
 
     private async Task SaveAndReleaseAsync()
     {
@@ -664,9 +665,17 @@ else if (_location is not null)
         if (await TrySaveAsync())
         {
             await ExitModifyModeAsync();
-            if (target is not null) Nav.NavigateTo(target);
+            if (target is not null) Leave(target);
         }
     }
+
+    // A target the Blazor router has no page for (the React app's /app/ addresses, which the menu links to since classic
+    // retirement A1) is loaded from the server, after the render that turns the browser's leave prompt off
+    // (LeaveAfterRender); any other goes in place, as before. The create form and the list are React screens since A2.
+    private const string NewLocationAddress = "/app/locations/new";
+    private readonly LeaveAfterRender _leave = new();
+
+    private void Leave(string target) => _leave.Go(Nav, target, StateHasChanged);
 
     private async Task DiscardAndReleaseAsync()
     {
@@ -675,7 +684,7 @@ else if (_location is not null)
         _pendingNewRecord = false;
         _pendingNavUri = null;
         await ExitModifyModeAsync();
-        if (target is not null) Nav.NavigateTo(target);
+        if (target is not null) Leave(target);
     }
 
     // Intercepts in-app navigation (sidebar links, back) while edits are
@@ -853,7 +862,7 @@ else if (_location is not null)
         try
         {
             await LocationService.SoftDeleteAsync(_locationId);
-            Nav.NavigateTo("/locations");
+            Leave("/app/locations");
         }
         catch (Exception ex)
         {

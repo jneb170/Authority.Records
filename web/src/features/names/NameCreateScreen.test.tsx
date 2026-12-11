@@ -439,6 +439,90 @@ describe('Scan licence', () => {
     expect(readLicenceScan).not.toHaveBeenCalled();
   });
 
+  // The four cases of the classic panel's tests (DriversLicenseScanPanelTests, removed with NameCreate.razor in classic
+  // retirement A2): the page keeps the last scan to add the card's address once the name exists, so a scan the panel
+  // drops must be dropped by the page too, or card A's address is added to whoever is created next.
+  const cardB = {
+    ...card,
+    lastName: 'Secondcard',
+    address: { ...card.address, street1: '2 Sample Road', oneLine: '2 Sample Road, Sampletown 00000' },
+  };
+  const created = (id: string) => ({ recordNumber: 10070, linkedToExisting: false, detailsProposed: [], name: { id } });
+
+  it('reads one scan at a time, so an earlier scan never finishes after a later one', async () => {
+    let finishA: (v: unknown) => void = () => {};
+    let finishB: (v: unknown) => void = () => {};
+    readLicenceScan
+      .mockReturnValueOnce(new Promise((r) => (finishA = r)))
+      .mockReturnValueOnce(new Promise((r) => (finishB = r)));
+    createName.mockResolvedValue(created('n7'));
+    addLicenceAddress.mockResolvedValue({});
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'card A');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    // A second card scanned while the first is read waits for it: no second read starts.
+    await u.click(scanBox());
+    await u.paste('B'.repeat(30));
+    await u.click(screen.getByRole('button', { name: /Read/ }));
+    expect(readLicenceScan).toHaveBeenCalledTimes(1);
+
+    finishA(card);
+    await waitFor(() => expect(readLicenceScan).toHaveBeenCalledTimes(2));
+    expect(readLicenceScan).toHaveBeenLastCalledWith('B'.repeat(30));
+    finishB(cardB);
+    expect(await screen.findByText('2 Sample Road, Sampletown 00000')).toBeInTheDocument();
+    expect(lastName()).toHaveValue('Secondcard');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(addLicenceAddress).toHaveBeenCalledTimes(1));
+    expect(addLicenceAddress).toHaveBeenCalledWith('n7', cardB.address, cardB.issueDate);
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.resolve({ success: false, error: 'That is not a driver licence barcode.' })],
+    ['fails', () => Promise.reject(new ApiProblem(500, { code: 'server-error' } as never))],
+  ])('forgets the earlier card when a later scan %s, so its address is not added', async (_case, second) => {
+    readLicenceScan.mockResolvedValueOnce(card).mockImplementationOnce(second);
+    createName.mockResolvedValue(created('n8'));
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'card A');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.type(scanBox(), 'garbage');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await waitFor(() => expect(screen.queryByText('1 Example Way, Sampletown 00000')).not.toBeInTheDocument());
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(addLicenceAddress).not.toHaveBeenCalled();
+  });
+
+  it('drops a scan still being read when Clear results is pressed', async () => {
+    let finishB: (v: unknown) => void = () => {};
+    readLicenceScan.mockResolvedValueOnce(card).mockReturnValueOnce(new Promise((r) => (finishB = r)));
+    createName.mockResolvedValue(created('n9'));
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'card A');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.type(scanBox(), 'card B');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    expect(readLicenceScan).toHaveBeenCalledTimes(2);
+    await u.click(screen.getByRole('button', { name: 'Clear results' }));
+    expect(screen.getByRole('button', { name: 'Reading…' })).toBeInTheDocument();
+
+    finishB(cardB);
+    // The read is over once its button reads "Read scan" again; its answer was dropped.
+    expect(await screen.findByRole('button', { name: 'Read scan' })).toBeInTheDocument();
+    expect(screen.queryByText('2 Sample Road, Sampletown 00000')).not.toBeInTheDocument();
+    expect(lastName()).toHaveValue('Testcase');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Create name/ })).toBeEnabled());
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(addLicenceAddress).not.toHaveBeenCalled();
+  });
+
   it('passes axe with a scan read', async () => {
     readLicenceScan.mockResolvedValue(card);
     const u = userEvent.setup();

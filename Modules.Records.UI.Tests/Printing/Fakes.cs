@@ -32,12 +32,8 @@ internal sealed class FakeCitationService : ICitationService
 
     public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Common.Paging.PagedResult<CitationDto>> GetPageAsync(
-        Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery query, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) => throw new NotImplementedException();
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) => throw new NotImplementedException();
-    public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "", string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false) => throw new NotImplementedException();
-    public Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate) => throw new NotImplementedException();
     public Task LinkToIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
     public Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
     public Task IssueAsync(Guid id) => throw new NotImplementedException();
@@ -91,7 +87,6 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotImplementedException();
-    public Task<string> GenerateIncidentNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateCitationNumAsync() => throw new NotImplementedException();
 }
@@ -105,8 +100,6 @@ internal sealed class FakeLocationService : ILocationService
 
     public Task<LocationDto?> GetByRecordNumberAsync(long recordNumber) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Common.Paging.PagedResult<LocationDto>> GetPageAsync(
-        Modules.Records.Application.Locations.Queries.GetLocationsPage.GetLocationsPageQuery query) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> SearchAsync(string? addressContains = null, string? city = null, Guid? stateId = null, string? zip = null, string? commonPlaceName = null) => throw new NotImplementedException();
     public Task<long> CreateAsync(string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
     public Task UpdateDetailsAsync(Guid locationId, string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null, Guid? expectedVersion = null) => throw new NotImplementedException();

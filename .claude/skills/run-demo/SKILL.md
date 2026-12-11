@@ -41,11 +41,12 @@ For custom flows, write a small script using the helper:
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
   const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
-  await t.go('/incidents/create');
-  await t.page.click('button:has-text("Generate")');
-  await t.page.click('button[type=submit]');
+  await t.go('/incidents/10007');                // a classic record page (the seeded draft: Modify asks no reason)
+  await t.page.click('button:has-text("Modify")');
   await t.page.waitForTimeout(3000);
-  await t.shot('incident-created');
+  await t.shot('incident-modify');
+  await t.page.click('.record-mode-banner button:has-text("Release")');   // never leave a seeded record locked
+  await t.page.waitForTimeout(1000);
   console.log(t.page.url(), t.events);           // events = console errors, page errors, HTTP >= 400
   await t.browser.close();
 })();
@@ -95,6 +96,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 | Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6), Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
+| `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Local-Super-1!`), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
 
 **Two-step sign-in is enforced for every account except the demo ones** (`Authentication:RequireMfa`,
 default true). After the admin's password, a fresh database sends you to `/account/mfa`: read the key
@@ -107,17 +109,17 @@ unlocks it (or `--fresh`); the shared `demo@…` account has lockout off.
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
 activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
-"To screen" queue (`/cases?queue=screening`) for a visitor to screen in or
+"To screen" queue (`/app/cases?queue=screening`) for a visitor to screen in or
 out: the shoplift `26-004571` (`10006`, four factors and a citation already issued), the car break-in
 `26-004583` (`10010`, a traceable laptop only) and the parcel theft `26-004579` (`10011`, nothing).
 The collision `10001` and the welfare check `10003` were screened out at intake. The
 harassment case `26-004466` (`/incidents/10008/case`) is the one in "No recent activity" (the demo
 agency's `CaseStalledAfterDays` is 4) and in "Overdue", with a task two days past due
-(`CaseSupplementIntervalDays` is 7). Case pages: `/cases`, `/incidents/{n}/case`, `/cases?queue=tasks`
+(`CaseSupplementIntervalDays` is 7). Case pages: `/app/cases`, `/incidents/{n}/case`, `/app/cases?queue=tasks`
 (burglary `10000` is pending prosecution with two open tasks, one handed to Okafor; robbery `10004` is
 pending lab with one; trespass `10002` was suspended at Whitfield's request with a sergeant's approval,
 so its history shows the ask and the approval). The assault `26-004530` (`/incidents/10005/case`) waits in
-"Awaiting approval" (`/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
+"Awaiting approval" (`/app/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
 asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
 `CaseClosureApproval` is `Supervisor`. Visitors hold Supervisor and InvestigationsSupervisor (the case screening and supervision since 1.3 PR 6), so they can record solvability factors, screen cases in or out, log and
 strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
@@ -160,7 +162,13 @@ Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
-`/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
+`/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`. The incident,
+arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
+arrests and citations), and so are the location list and create form, the case list and the name create form
+(`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
+`/cases`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
+So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
+`/super/jurisdictions`).
 
 **Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
 their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the

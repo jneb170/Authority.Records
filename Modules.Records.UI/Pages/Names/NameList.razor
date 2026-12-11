@@ -21,7 +21,7 @@
         <div class="d-flex flex-wrap gap-2 page-header-actions">
             <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.NameRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportNameListCommand(new GetNamesPageQuery(Criteria: _appliedCriteria, SortField: _sortColumn, SortDescending: !_sortAscending)))" />
             <AuthorizeView Policy="@Permissions.NameWrite" Context="createAuth">
-                <a class="btn btn-primary" href="/names/create"><i class="bi bi-plus-lg me-1"></i>New Name</a>
+                <a class="btn btn-primary" href="/app/names/new"><i class="bi bi-plus-lg me-1"></i>New Name</a>
             </AuthorizeView>
         </div>
     </Actions>
@@ -281,7 +281,9 @@ else if (_page is not null)
         await LoadPageAsync(showSpinner: true);
     }
 
-    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/names/create"); });
+    // The create form is a React screen (classic retirement A2): the Blazor router has no page for it, so it is loaded from
+    // the server.
+    private void HandleShortcutNew() => InvokeAsync(() => { if (_canWrite) Nav.NavigateTo("/app/names/new", forceLoad: true); });
 
     public void Dispose() => ShortcutService.OnNew -= HandleShortcutNew;
 

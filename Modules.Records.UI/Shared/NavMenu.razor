@@ -1,5 +1,6 @@
 @inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
 @inject NavigationManager Navigation
+@implements IDisposable
 <a href="/" class="sidebar-brand" @onclick="OnNavClicked">
     <span class="sidebar-brand-icon-wrap">
         <img src="/favicon.svg" width="24" height="24" alt="" />
@@ -22,53 +23,60 @@
             </button>
 
             <div class="@GetSectionContentClass(_operationsExpanded)">
+                @* The home page and the incident, arrest and citation lists are React screens (classic retirement A1), and so
+                   are the case and location lists (A2): plain anchors, which the browser loads from the server, as the menu's
+                   tests read them (NavMenuAuthorizationTests). Each record list stays lit on its classic record pages, as the
+                   NavLink's prefix match lit it (ClassicAreaClass); no classic page is the home's or the case list's (a case
+                   page is under /incidents), so those two are never lit. *@
                 <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
-                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="OnNavClicked" title="Home">
+                    <a href="/app/" class="nav-link" @onclick="OnNavClicked" title="Home">
                         <i class="bi bi-house-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Home</span>
                             <span class="nav-label-short">Home</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.IncidentRead" Context="navIncidentsAuth">
-                    <NavLink class="nav-link" href="incidents" @onclick="OnNavClicked" title="Incidents">
+                    <a href="/app/incidents" class="@ClassicAreaClass("incidents")" @onclick="OnNavClicked" title="Incidents">
                         <i class="bi bi-clipboard2-pulse-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Incidents</span>
                             <span class="nav-label-short">Incidents</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
-                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. *@
+                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. The
+                   list is a React screen (classic retirement A2): a plain anchor, as the incident list's. A classic case page is
+                   under /incidents, whose link it lights. *@
                 <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
                     <AuthorizeView Policy="@Permissions.IncidentRead" Context="navCasesIncidentsAuth">
-                        <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                        <a href="/app/cases" class="nav-link" @onclick="OnNavClicked" title="Cases">
                             <i class="bi bi-folder2-open"></i>
                             <span class="nav-link-label">
                                 <span class="nav-label-full">Cases</span>
                                 <span class="nav-label-short">Cases</span>
                             </span>
-                        </NavLink>
+                        </a>
                     </AuthorizeView>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
-                    <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">
+                    <a href="/app/arrests" class="@ClassicAreaClass("arrests")" @onclick="OnNavClicked" title="Arrests">
                         <i class="bi bi-person-badge-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Arrests</span>
                             <span class="nav-label-short">Arrests</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.CitationRead" Context="navCitationsAuth">
-                    <NavLink class="nav-link" href="citations" @onclick="OnNavClicked" title="Citations">
+                    <a href="/app/citations" class="@ClassicAreaClass("citations")" @onclick="OnNavClicked" title="Citations">
                         <i class="bi bi-file-earmark-text-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Citations</span>
                             <span class="nav-label-short">Citations</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
                     <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
@@ -88,14 +96,15 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
+                @* The location list is a React screen (classic retirement A2): a plain anchor, lit on the classic location pages. *@
                 <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
-                    <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
+                    <a href="/app/locations" class="@ClassicAreaClass("locations")" @onclick="OnNavClicked" title="Locations (MLI)">
                         <i class="bi bi-geo-alt-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Locations (MLI)</span>
                             <span class="nav-label-short">Locations</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
             </div>
         </div>
@@ -294,7 +303,7 @@
 
 @code {
     // A menu section shows to anyone who can open one of its pages (roadmap 1.3).
-    /// <summary>The Operations section: the dashboard and the record areas, each link guarded by its own read permission.</summary>
+    /// <summary>The Operations section: the home page and the record areas, each link guarded by its own read permission.</summary>
     private static readonly string OperationsPolicy = PermissionPolicyProvider.AnyOf(
         Permissions.RecordsRead, Permissions.IncidentRead, Permissions.CaseRead, Permissions.ArrestRead,
         Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);
@@ -320,4 +329,24 @@
     private Task OnNavClicked() => OnNavLinkClicked.InvokeAsync();
 
     private void OpenNewInterface() => Navigation.NavigateTo("/app/", forceLoad: true);
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// The class of a record list's menu link, a plain anchor to its React screen (classic retirement A1): active on the
+    /// classic pages under <paramref name="area"/> (<c>/incidents/10000</c> and below), as the <c>NavLink</c> it replaced
+    /// matched them by prefix.
+    /// </summary>
+    private string ClassicAreaClass(string area)
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+        var active = path.Equals(area, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(area + "/", StringComparison.OrdinalIgnoreCase);
+        return active ? "nav-link active" : "nav-link";
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 }

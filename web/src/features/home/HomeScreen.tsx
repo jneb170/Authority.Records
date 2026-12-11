@@ -1,7 +1,7 @@
 // The home page (Documents/specs/web-home.md), over routes /api/v1 already had and the one added for it, GET /me/recent-work.
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
 // review queues, "My recent work" (the user's own drafts and recently changed records, MyRecentWork.tsx, from
-// GET /me/recent-work), and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
+// GET /me/recent-work), and for case.read with incident.read the work waiting for this user (the case queue counts, each a link to its list, a zero
 // left out; no task rows: the my-tasks route is audited as a list of up to 500 cases). The classic home's agency-wide
 // counts, recent activity feed and activity map are dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
 // in, and agency counts and the map belong on a future analytics page. The agency feed's place is taken by the user's
@@ -26,10 +26,12 @@ import {
   awaitingArrestReviewQuery,
   awaitingReopenRequestsQuery,
   awaitingReviewQuery,
+  awaitingSupplementReviewQuery,
   returnedToMeQuery,
   type ArrestReviewQueueItem,
   type ReopenRequestQueueItem,
   type ReviewQueueItem,
+  type SupplementQueueItem,
 } from './api';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
@@ -109,7 +111,11 @@ export function HomeScreen() {
       )}
       {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
       {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
-      {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
+      {/* A case shows its incident: the server counts cases only for a reader of both (RecordAccess.CanReadCases), as the
+          case screens and the menu ask (cases/routes.tsx). */}
+      {can(Permissions.caseRead) && can(Permissions.incidentRead) && (
+        <WorkWaiting supervisor={can(Permissions.caseSupervise)} />
+      )}
     </>
   );
 }
@@ -237,7 +243,8 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
- * (incident.approve), reports returned to this author (incident.write), arrest reports awaiting this reviewer
+ * (incident.approve), supplements awaiting this reviewer (incident.approve, 1.1 PR 6: each opens its case, where it is
+ * decided, or for a reviewer who cannot read cases the classic incident page, which decides it too), reports returned to this author (incident.write), arrest reports awaiting this reviewer
  * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
  * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
  */
@@ -256,6 +263,8 @@ function ReviewQueues({
   const approver = incidents && hasPermission(user, Permissions.incidentApprove);
   const author = incidents && hasPermission(user, Permissions.incidentWrite);
   const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
+  const supplements = useQuery({ ...awaitingSupplementReviewQuery, enabled: approver });
+  const caseReader = hasPermission(user, Permissions.caseRead);
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
   const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
@@ -266,13 +275,21 @@ function ReviewQueues({
   const when = (utc: string | null | undefined) =>
     utc && timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '—';
   const awaitingItems = awaiting.data?.items ?? [];
+  const supplementItems = supplements.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
   const arrestItems = arrests.data?.items ?? [];
   const returnedArrestItems = returnedArrests.data?.items ?? [];
   const reopenItems = reopenRequests.data?.items ?? [];
-  const error = awaiting.error ?? returned.error ?? arrests.error ?? returnedArrests.error ?? reopenRequests.error;
+  const error =
+    awaiting.error ??
+    supplements.error ??
+    returned.error ??
+    arrests.error ??
+    returnedArrests.error ??
+    reopenRequests.error;
   if (
     awaitingItems.length === 0 &&
+    supplementItems.length === 0 &&
     returnedItems.length === 0 &&
     arrestItems.length === 0 &&
     returnedArrestItems.length === 0 &&
@@ -292,6 +309,12 @@ function ReviewQueues({
       cell: (i) =>
         i.nibrsErrorCount === 0 ? 'No errors' : `${i.nibrsErrorCount} error${i.nibrsErrorCount === 1 ? '' : 's'}`,
     },
+  ];
+  const supplementColumns: DataColumn<SupplementQueueItem>[] = [
+    { id: 'supplement', header: 'Supplement', isRowHeader: true, phone: 'title', cell: (i) => i.title || '—' },
+    { id: 'report', header: 'Report', cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
+    { id: 'writtenBy', header: 'Written by', cell: (i) => i.writtenByName || '—' },
+    { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
   ];
   const returnedColumns: DataColumn<ReviewQueueItem>[] = [
     { id: 'report', header: 'Report', isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
@@ -357,6 +380,23 @@ function ReviewQueues({
           />
         </div>
       )}
+      {supplementItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            Supplements awaiting my review <span className={styles.badge}>{supplements.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="Supplements awaiting my review"
+            columns={supplementColumns}
+            rows={supplementItems}
+            rowKey={(i) => i.reviewId}
+            // Decided on the case screen; a reviewer who cannot read cases decides it on the classic incident page, the
+            // only other screen that offers it (the React incident screen shows no supplement's review yet), as the
+            // classic home linked it. A path outside /app is a full page load (routerBridge.ts).
+            rowHref={(i) => (caseReader ? `/app/cases/by-incident/${i.recordNumber}` : `/incidents/${i.recordNumber}`)}
+          />
+        </div>
+      )}
       {arrestItems.length > 0 && (
         <div className={styles.queue}>
           <h3 className={styles.queueTitle}>
@@ -418,7 +458,7 @@ function ReviewQueues({
 }
 
 /**
- * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out. Only
+ * The work waiting for this user (case.read with incident.read, as the server counts cases): the case queue counts, each a link to its list, a zero left out. Only
  * GET /cases/counts is read (a reference read that names no records). The task list is not: GET /cases/my-tasks is
  * audited as a list naming up to 500 cases, which home would log as viewed though it shows a few, so "My open tasks"
  * and "My overdue tasks" link to the Cases screen's My tasks tab, where every row is shown.

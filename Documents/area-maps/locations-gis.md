@@ -37,7 +37,7 @@ Under `Modules.Records.Application/`:
 | `Reports/Facts/ReportFactBuilder.cs` | 777-811 | `FactPlace` (777), `ReadAsync` (781) | A report's ZIP, city, hundred block; `Version` (47) is 3. |
 | `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
 
-Also there: coordinate text parsed per request in `Common/Queries/GetMapMarkers/GetMapMarkersHandler.cs:38-43`, `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:63-65` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:63-65` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 
 Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
@@ -45,7 +45,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
-| `Api/ApiContracts.cs` | 324-375 | `LocationRequest` (324), `UpdateLocationRequest` (353), `ToCommand` (370) | The bodies. |
+| `Api/ApiContracts.cs` | 353-404 | `LocationRequest` (353), `UpdateLocationRequest` (382), `ToCommand` (369) | The bodies. |
 | `Demo/DemoDataset.cs` | 446-537 | `Places` (446), `RelocateLegacyPlacesAsync` (518) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (958). |
 
 `GoogleMapsPlacesClient.cs`: the server's only call to Google, for test data.
@@ -54,13 +54,13 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
 - **MediatR** (`Modules.Records.Application/Locations/`). `location.write`: `CreateLocationCommand`, `UpdateLocationDetailsCommand`, `AcquireLocationLockCommand` and its `Renew`, `Release` and `TakeOver` siblings. `location.delete`: `SoftDeleteLocationCommand`, `RestoreLocationCommand`. `location.read`: `GetLocationByIdQuery`, `GetLocationByRecordNumberQuery`, `GetLocationsPageQuery`, `GetLocationsByJurisdictionQuery`, `SearchLocationsQuery`, `GetLocationMapSettingsQuery`. Elsewhere: `ExportLocationListCommand`, `LinkLocationInvolvementCommand`.
 - **HTTP**, registered at `Modules.Records.UI/Api/RecordsApi.cs:233` (`MapLocationApi`): `GET` and `POST /api/v1/locations`; `POST /api/v1/locations/search` (the list, filters in the body, so no address in a URL); `GET /api/v1/locations/map-settings`; `GET /api/v1/locations/by-number/{recordNumber}`; `GET`, `PUT`, `DELETE /api/v1/locations/{id}`; `POST /api/v1/locations/{id}/restore`; `/api/v1/locations/{id}/lock` and, below it, `renew` and `take-over`. `POST /api/v1/locations/export`: `OutputApiEndpoints.cs`.
-- **Classic pages** (`Modules.Records.UI/Pages/Locations/`): `/locations`, `/locations/create`, `/locations/{RecordNumber}` and its `/relationships`; `LocationSearchModal.razor` (search and inline create on other pages). Through `LocationService.cs`; the map is `IGoogleMapsInterop` over `googleMaps.js`.
+- **Classic pages** (`Modules.Records.UI/Pages/Locations/`): `/locations/{RecordNumber}` and its `/relationships` (the list and create form are React screens since classic retirement A2: `/locations` and `/locations/create` redirect there, `Endpoints/ClassicRedirects.cs`); `LocationSearchModal.razor` (search and inline create on other pages). Through `LocationService.cs`; the map is `IGoogleMapsInterop` over `googleMaps.js`.
 - **React** (`web/src/features/locations/`, `routes.tsx`): `/app/locations` (`LocationListScreen.tsx`), `/app/locations/new` (`LocationNewScreen.tsx`), `/app/locations/$locationId` (`LocationScreen.tsx`). Form: `locationForm.ts:15-116` (`toLocationRequest`, `parseCoordinates`). Map and **geocoding, in the browser by Google's Geocoder**: `map/LocationMap.tsx:58-69` (`fromGeocoder`), `map/placeFields.ts:31-71` (`formatCoordinates`). `PossibleMatches.tsx`: an advisory, client-side check over the list. On other screens: `LocationPicker.tsx`, `NewLocationDialog.tsx`. No geofile, area, note or review screen.
 
 ## Tests
 
 - `Modules.Records.Domain.Tests/`: `Entities/LocationTests.cs`; the hundred block in `Common/ReportClassificationTests.cs`.
-- `Modules.Records.Application.Tests/Locations/`; `Modules.Records.Application.Tests/Common/Queries/GetMapMarkers/`; `Reports/PublicOutputRulesTests.cs`.
+- `Modules.Records.Application.Tests/Locations/`; `Modules.Records.Application.Tests/Common/Queries/GetMapMarkers/MarkerCoordinatesTests.cs`; `Reports/PublicOutputRulesTests.cs`.
 - `Infrastructure.IntegrationTests/`: `MasterIndices/LocationListPagingFlowTests.cs`, `MasterIndices/DriversLicenseScanFlowTests.cs`, `Projections/SoftDeleteRestoreProjectionTests.cs`, `Projections/ProjectionReplayTests.cs`, `AgencyIsolation/ParentIdQueryGuardTests.cs`, `Reports/PublicOutputTests.cs`.
 - `Modules.Records.UI.Tests/`: `Api/LocationApiTests.cs`, `Api/IndexRecordLifecycleApiTests.cs`, `Api/ScreenSupportApiTests.cs`, `Postgres/PostgresQuerySweepTests.cs`.
 - Web: tests beside the feature's files; `web/e2e/locations.spec.ts`.
@@ -80,7 +80,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR):
 
 - **PR 2**: kinds, cross street, unit type, county, place-name rows, premise type, verification fields; a second save command, chosen by `kind` on `PUT`; a required-fields setting. Changes the aggregate, events, formatter, `HundredBlock.Mask`, the fact version.
-- **PR 3**: latitude and longitude as numbers with a source; the text kept in step; a start-up backfill; the four map readers read numbers.
+- **PR 3**: latitude and longitude as numbers with a source; the text kept in step; a start-up backfill; the map readers read numbers (two since the classic home map went, classic retirement A1b).
 - **PR 4**: stored match keys, a matcher and its query, a duplicate-on-create setting; list filters by kind, block range, alias, distance; the classic search ignores case; the licence scan uses the matcher.
 - **PR 5**: area layers, dated versions, GeoJSON and address-range import (no PostGIS), per-agency assignments, a worker, the `admin.geofile` permission, its routes.
 - **PR 6**: area stamps on incidents, arrests and citations inside their save (`AppDbContext.SaveChangesAsync`), re-derive; 1.21's area dimension, a public area layer setting.
@@ -104,7 +104,7 @@ The Review pack of [audit and access](audit-access.md) also applies; its items a
 - [ ] **Duplicates.** Only the licence scan's rule: `DriversLicenseScanFlowTests.LicenceAddress_AlreadyInTheIndex_IsReused`. Create checks nothing (PR 4); no merge exists.
 - [ ] **Search ignores case.** The list: `LocationListPagingFlowTests.LocationsPage_FiltersIgnoringCase_AndSortsByCity`. `SearchLocationsHandler` does not on PostgreSQL; no test says so (PR 4).
 - [ ] **Typed search text is masked in the audit trail**: `GetLocationsPageQuery.cs:20-26` (`AddressContains`, `City`, `Zip`, `CommonPlaceName`; `SortField` is kept) and `SearchLocationsQuery`. `RequestAuditCoverageTests.Every_text_of_a_search_is_masked_or_kept_on_purpose`.
-- [ ] **Coordinates are valid.** Not enforced: validators check length, `MarkerCoordinates.TryParse` no range (`GetMapMarkersHandlerTests.Handle_ExcludesRecordsWithoutParseableCoordinates`). Ranges, both or neither: PR 3.
+- [ ] **Coordinates are valid.** Not enforced: validators check length, `MarkerCoordinates.TryParse` no range (`MarkerCoordinatesTests.Checks_no_range_so_an_impossible_point_still_parses`). Ranges, both or neither: PR 3.
 - [ ] **The geocoder** is Google's, in the browser, with the jurisdiction's key (`ScreenSupportApiTests.MapSettings_GiveEachJurisdictionItsOwnKey`); the server geocodes nothing (D29). Not a per-agency setting; no packet makes it one.
 - [ ] **No Texas assumption.** State is a picklist id; a new location defaults to the agency's state. No test enforces it.
 - [ ] **Public output gives a hundred block or an area**, never a unit, place name or coordinates (1.21 D42). `ReportClassificationTests.A_location_is_masked_to_its_hundred_block`, `PublicOutputTests.A_blotter_prints_only_its_allow_list_with_locations_masked_and_names_no_one`. A change to `Mask` raises `ReportFactBuilder.Version`.

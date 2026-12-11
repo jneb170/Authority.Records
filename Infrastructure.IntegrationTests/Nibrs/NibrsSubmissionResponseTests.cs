@@ -494,6 +494,14 @@ public sealed class NibrsSubmissionResponseTests : NibrsSubmissionHarness
             var removed = await db.NibrsSubmissionResponses.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Id == rejected.ResponseId);
             Assert.Equal((Guid?)UserA, removed.RemovedByUserId);
         }
+
+        // The submission's page lists every response in the order loaded, the removed ones marked, what each is, never its text.
+        var page = await Send(new GetNibrsSubmissionQuery(submission.Id));
+        Assert.Equal(
+            [(rejected.ResponseId, "eds-2.txt", NibrsSubmissionResponseKind.ErrorDataSet, true), (warning.ResponseId, "wds.txt", NibrsSubmissionResponseKind.WarningDataSet, true)],
+            page.Responses.TakeLast(2).Select(r => (r.Id, r.FileName, r.Kind, r.RemovedAtUtc is not null)));
+        Assert.Equal(3, page.Responses.Count);
+        Assert.Equal(("eds-1.txt", true, (DateTime?)null), (page.Responses[0].FileName, page.Responses[0].HasEndingRecord, page.Responses[0].RemovedAtUtc));
         Assert.Equal("nibrs.submission.response-removed", await RefusedAsync(() =>
             Send(new RemoveNibrsSubmissionResponseCommand(submission.Id, rejected.ResponseId))));
         Assert.Equal(NibrsSubmissionResponseSupport.ResponseNotFound, (await Assert.ThrowsAsync<InvalidOperationException>(() =>

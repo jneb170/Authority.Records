@@ -1,7 +1,7 @@
 // The Locations screens' routes. The state filter, sort and page are search parameters, so a list view can be
 // bookmarked and restored with Back; the typed address filters are kept in the history entry's state, so Back restores
 // them too but an address is never in a URL (listSearch.ts). A user who cannot read locations (location.read not in their role) gets "Page not
-// found" on every one of them (requireRead, layout/areas.ts).
+// found" on every one of them (requireRead, layout/areas.ts), and on the new-location form one who may not create them.
 import { createRoute } from '@tanstack/react-router';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { Permissions } from '../../auth/permissions';
@@ -36,11 +36,13 @@ const list = createRoute({
   },
 });
 
-// A static segment: the router ranks it before $locationId.
+// A static segment: the router ranks it before $locationId. It needs location.write, as the classic create page did
+// (classic retirement A2, finding 12), so it admits exactly the roles /locations/create sends here. location.write is held
+// only with location.read (roadmap 1.3, D34), so no role reaches it that cannot read the location it creates.
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/locations/new',
-  beforeLoad: readable,
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.locationWrite),
   component: LocationNewScreen,
 });
 

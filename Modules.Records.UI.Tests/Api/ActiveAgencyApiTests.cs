@@ -541,20 +541,33 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         stillOpen.StateAgency(orchard);
         var (citation, mugshot) = await CitationAndMugshotAsync(client, "Before the agency closed");
         var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
-        string[] corePages = ["/names/create", "/locations/create", "/admin/picklists"];
+        // The name and location create forms are React screens since classic retirement A2: their addresses are redirects
+        // that keep the pages' policies, so they are refused alike below.
+        string[] corePages = ["/admin/picklists", "/names/create", "/locations/create"];
 
-        // Working in its agency, each is served, as before.
+        // Working in its agency, each is served, as before; a removed page's address is followed to its React screen
+        // (classic retirement A1 and A2), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in corePages.Concat(["/incidents", "/citations", $"/citations/{number}/texas-pdf"]))
+            foreach (var page in new[] { "/admin/picklists", $"/citations/{number}", $"/citations/{number}/texas-pdf" })
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
+            foreach (var (address, target) in new[]
+                     {
+                         ("/incidents", "/app/incidents"), ("/citations", "/app/citations"),
+                         ("/names/create", "/app/names/new"), ("/locations/create", "/app/locations/new"),
+                     })
+            {
+                var redirect = await who.GetAsync(address);
+                Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
+                Assert.Equal(target, redirect.Headers.Location?.OriginalString);
+            }
             Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(image)).StatusCode);
         }
 
         await ServedAsync(client, citation, mugshot);
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/admin/users")).StatusCode);
-        Assert.Contains(Dashboard, await HtmlAsync(client, "/"));
+        await SentHomeAsync(client);
 
         await host.SetAgencyActiveAsync(harbor, false);
         foreach (var account in new[] { supervisor, administrator })
@@ -574,29 +587,37 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var page in corePages.Append(mugshot))
             SentToAccessDenied(await client.GetAsync(page));
         SentToAccessDenied(await admin.GetAsync("/admin/users"));
-        // A page of a switchable module stays not found, as it already was: a record type it cannot read (PageRefusal).
-        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}/texas-pdf" })
+        // A page of a switchable module stays not found, as it already was: a record type it cannot read (PageRefusal). The
+        // removed pages' addresses are refused alike, by the policies their redirects keep.
+        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
 
-        // A page no permission guards (the dashboard, a name's or a location's) is not shown either: the layout shows the
-        // banner in its place, so the page sends nothing the server would refuse.
-        foreach (var page in new[] { "/", "/names/1", "/locations/1" })
+        // A page no permission guards (a name's or a location's) is not shown either: the layout shows the banner in its
+        // place, so the page sends nothing the server would refuse. The site's root, which asked only for a signed-in user
+        // as the classic home did, still sends the session to the React app, whose shell gives it the banner's message
+        // (NoAgencyBanner, tested in web/src/layout/noAgency.test.tsx and AppShell.test.tsx) over its page for a role with
+        // no screen there (NoScreensScreen).
+        foreach (var page in new[] { "/names/1", "/locations/1" })
         {
             var html = await HtmlAsync(client, page);
             Assert.Contains(NoAgencyBanner, html);
-            Assert.DoesNotContain(Dashboard, html);
             Assert.DoesNotContain("class=\"page-header-title\"", html);
         }
+        await SentHomeAsync(client);
 
         // A session in an agency that is still open is unchanged.
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
-        var openHome = await HtmlAsync(stillOpen, "/");
-        Assert.Contains(Dashboard, openHome);
-        Assert.DoesNotContain(NoAgencyBanner, openHome);
+        Assert.DoesNotContain(NoAgencyBanner, await HtmlAsync(stillOpen, corePages[0]));
+        await SentHomeAsync(stillOpen);
     }
 
-    /// <summary>The dashboard's own section, which only the page itself renders.</summary>
-    private const string Dashboard = "class=\"dashboard-hero";
+    /// <summary>The site's root, a redirect since the classic home went (classic retirement A1b), to the React home.</summary>
+    private static async Task SentHomeAsync(ApiClient client)
+    {
+        var root = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
+        Assert.Equal("/app/", root.Headers.Location?.OriginalString);
+    }
 
     /// <summary>The classic layout's banner for a session in no agency whose account has a home agency.</summary>
     private const string NoAgencyBanner = "its pages are unavailable until an administrator restores your agency access";

@@ -7,9 +7,9 @@ namespace Shared.Infrastructure.Identity;
 /// <summary>
 /// Users' display names and agencies, each call on an accounts context of its own (see <see cref="AccountsContextLease"/>),
 /// never the scope's <c>UserManager</c> or <see cref="Persistence.AuthDbContext"/>. A page's prerender and its Blazor
-/// circuit are each one scope, and requests in them run at once: the home page's recent activity and its review queues
-/// both look names up here, and on one shared context the second threw "A second operation was started on this
-/// context instance".
+/// circuit are each one scope, and requests in them run at once: two sections of one page that both look names up here
+/// (as the classic home's recent activity and review queues did, until classic retirement A1b removed them) threw, on
+/// one shared context, "A second operation was started on this context instance".
 /// </summary>
 public sealed class UserLookupService(IServiceScopeFactory scopes) : IUserLookupService
 {

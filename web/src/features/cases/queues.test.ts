@@ -91,6 +91,12 @@ describe('the URL', () => {
     });
   });
 
+  it('reads the tab ignoring case, as the classic list did, so its saved links keep their tab', () => {
+    expect(caseListSearch.parse({ queue: 'Screening' }).queue).toBe('screening');
+    expect(caseListSearch.parse({ queue: 'TASKS' }).queue).toBe('tasks');
+    expect(caseListSearch.parse({ queue: 'All' }).queue).toBeUndefined();
+  });
+
   it('never carries typed search text', () => {
     expect(caseListSearch.parse({ queue: 'open', search: 'Smith' })).not.toHaveProperty('search');
   });

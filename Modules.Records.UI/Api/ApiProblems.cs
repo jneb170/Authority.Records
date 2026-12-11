@@ -34,6 +34,9 @@ namespace Modules.Records.UI.Api;
 /// in more than one agency without its <c>X-Active-Agency</c> (<c>bad-request</c>, classic B0, D12), or a missing
 /// antiforgery token (<c>antiforgery</c>).</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
+/// <item><term>401</term><description>A session locked for inactivity (<c>session-locked</c>, roadmap 1.5 PR 3a): every route
+/// but the session status, re-authentication, the antiforgery token and sign-out, answered before anything else
+/// (<c>agency-changed</c> included). The client unlocks it; it is never "signed out".</description></item>
 /// <item><term>403</term><description><see cref="ModuleSwitchedOffException"/> from <c>AuthorizationBehavior</c> when the
 /// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
@@ -85,6 +88,12 @@ public static class ApiProblems
 {
     public const string ValidationCode = "validation";
     public const string UnauthenticatedCode = "unauthenticated";
+
+    /// <summary>
+    /// 401 for a session locked for inactivity (roadmap 1.5 PR 3a, D5): the client sends the user to unlock it (PR 3a's
+    /// interim clients: <c>/account/unlock</c>), never treats it as signed out, and replays nothing until it is unlocked.
+    /// </summary>
+    public const string SessionLockedCode = "session-locked";
     public const string ForbiddenCode = "forbidden";
 
     /// <summary>
@@ -158,6 +167,11 @@ public static class ApiProblems
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");
 
+    /// <summary>The answer to any request of a locked session but those it may make (D5).</summary>
+    public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",
+        $"{SessionLockedException.DefaultMessage} Send your password (and your code, when GET {ApiRoutes.Auth}/session says so) to " +
+        $"POST {ApiRoutes.Auth}/reauthenticate, or sign out.");
+
     /// <summary>
     /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,
     /// a body that failed to bind), so a client always gets problem details.
@@ -211,6 +225,11 @@ public static class ApiProblems
         // can say so instead of "forbidden".
         ReportNeedsPermissionException needs => Problem(StatusCodes.Status403Forbidden, needs.Code, "Forbidden", needs.Message,
             new Dictionary<string, object?> { ["permission"] = needs.Permission }),
+
+        // SessionGateBehavior's, for a session locked between the middleware's check and the request's (D5).
+        SessionLockedException => SessionLocked(),
+        // The gate's, for a session that ended between the middleware's check and the request's: as for its cookie.
+        SessionEndedException => ForStatus(StatusCodes.Status401Unauthorized),
 
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",

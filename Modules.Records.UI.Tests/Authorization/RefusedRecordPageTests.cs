@@ -12,15 +12,13 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// Citations section said "No citations recorded" over a linked citation. Now a page of a switched-off module answers
 /// with a plain "{Module} is switched off for this agency" page, a page of a record type the role cannot read is not
 /// found, and a section, column or count of a record type the user cannot read is withheld, never shown as none.
-/// Each test uses an agency of its own (with its row in the accounts database, so the active agency resolves), and
+/// The removed lists' and create forms' addresses (classic retirement A1 and A2) are refused the same way: they keep the pages'
+/// policies on their redirects (<c>ClassicRedirects</c>). Each test uses an agency of its own (with its row in the accounts database, so the active agency resolves), and
 /// edits its roles before anyone in it signs in, while nothing has cached them.
 /// </summary>
 public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     private const string RoleMessage = "Your role doesn";
-
-    /// <summary>The citations list's search filter, which the refused page used to show above the error.</summary>
-    private const string CitationFilter = "aria-controls=\"citation-filter-body\"";
 
     /// <summary>A record page's own heading (PageHeader), which a refused page must not show.</summary>
     private const string PageHeading = "class=\"page-header-title\"";
@@ -35,11 +33,10 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
         var agency = await NewAgencyAsync();
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        // Before: the list's address is followed to its React screen; the arrangement is real.
         var list = await supervisor.GetAsync("/citations");
-        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
-        var listHtml = await list.Content.ReadAsStringAsync();
-        Assert.Contains(CitationFilter, listHtml);
-        Assert.Contains(PageHeading, listHtml);
+        Assert.Equal(HttpStatusCode.Redirect, list.StatusCode);
+        Assert.Equal("/app/citations", list.Headers.Location?.OriginalString);
 
         await SwitchAsync(admin, ModuleCatalog.Citations, enabled: false);
 
@@ -50,7 +47,6 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
         Assert.Contains("Citations is switched off for this agency", html);
         Assert.Contains("data-module-switched-off=\"citations\"", html);
         Assert.DoesNotContain(RoleMessage, html);
-        Assert.DoesNotContain(CitationFilter, html);
         Assert.DoesNotContain(PageHeading, html);
         Assert.DoesNotContain("You don&#x27;t have permission to do this", html);
     }
@@ -101,7 +97,6 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("Page not found", html);
-        Assert.DoesNotContain(CitationFilter, html);
         Assert.DoesNotContain(PageHeading, html);
         Assert.DoesNotContain(RoleMessage, html);
         Assert.DoesNotContain("switched off", html);
@@ -131,7 +126,7 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task The_incident_list_and_API_withhold_arrest_counts_from_a_role_that_cannot_read_arrests()
+    public async Task The_API_withholds_arrest_counts_from_a_role_that_cannot_read_arrests()
     {
         var agency = await NewAgencyAsync();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, Without(RoleNames.Officer, Permissions.ArrestRead));
@@ -143,11 +138,8 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
         var supervisorRows = (await ApiRecords.JsonAsync(await supervisor.GetAsync("/api/v1/incidents"))).GetProperty("page").GetProperty("items");
         Assert.Equal(JsonValueKind.Null, Assert.Single(officerRows.EnumerateArray()).GetProperty("arrestCount").ValueKind);
         Assert.Equal(0, Assert.Single(supervisorRows.EnumerateArray()).GetProperty("arrestCount").GetInt32());
-
-        var officerList = await (await officer.GetAsync("/incidents")).Content.ReadAsStringAsync();
-        var supervisorList = await (await supervisor.GetAsync("/incidents")).Content.ReadAsStringAsync();
-        Assert.DoesNotContain("Sort by Arrests", officerList);
-        Assert.Contains("Sort by Arrests", supervisorList);
+        // The list's Arrests column and its sort follow arrest.read on the React screen (IncidentListScreen.test.tsx);
+        // the classic list that showed "Sort by Arrests" is gone (classic retirement A1).
     }
 
     private static string[] Without(string role, string permission) =>

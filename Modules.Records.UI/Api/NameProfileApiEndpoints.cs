@@ -157,7 +157,7 @@ internal static class NameProfileApiEndpoints
     private static async Task<DriversLicenseScanDto> ReadLicenceAsync(LicenceScanRequest request, ISender sender, CancellationToken ct)
     {
         var scan = await sender.Send(new ReadDriversLicenseScanQuery(request.Payload), ct);
-        // Cased as the page cases them when it fills the form in (NameCreate's scan), so a client does not repeat the rules.
+        // Cased as the name form shows them when it fills itself in from the scan, so a client does not repeat the rules.
         return scan with
         {
             LastName = NameCaseConverter.ToNameCase(scan.LastName),

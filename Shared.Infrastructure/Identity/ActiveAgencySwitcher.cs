@@ -22,6 +22,12 @@ public enum ActiveAgencySwitchOutcome
     SessionEnded,
 
     /// <summary>
+    /// The session is locked for inactivity (roadmap 1.5 PR 3a, D5): it cannot switch until it is unlocked, so nothing changed
+    /// and nothing was written. Answered before anything about the agency asked for.
+    /// </summary>
+    SessionLocked,
+
+    /// <summary>
     /// The session moved to another agency (another switch, or a reset) between this switch's read and its update: this one
     /// did not take effect, and its rows say so.
     /// </summary>
@@ -47,7 +53,12 @@ public sealed record ActiveAgencySwitchResult(ActiveAgencySwitchOutcome Outcome,
 /// administrator, whose account has no agency of its own, works in the first agency it may by name.
 /// </para>
 /// </remarks>
-public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditRecorder audit, IServiceScopeFactory scopes)
+public sealed class ActiveAgencySwitcher(
+    ISessionStore sessions,
+    SignInAuditRecorder audit,
+    IServiceScopeFactory scopes,
+    ISessionLimits limits,
+    TimeProvider time)
 {
     /// <summary>The <c>EventType</c> of the switch's rows.</summary>
     public const string SwitchStep = "ActiveAgencySwitch";
@@ -132,6 +143,12 @@ public sealed class ActiveAgencySwitcher(ISessionStore sessions, SignInAuditReco
             session = await sessions.ReadAsync(sessionId, cancellationToken);
             if (session is null || session.Ended || !string.Equals(session.UserId, userId, StringComparison.Ordinal))
                 return new(ActiveAgencySwitchOutcome.SessionEnded, none);
+
+            // A locked session cannot switch (roadmap 1.5 PR 3a, D5), whoever asks: the API's middleware refuses the request
+            // first, but the classic header calls this from a circuit, outside MediatR. Read uncached, as the switch is.
+            var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
+            if (session.LockedUtc is not null || time.GetUtcNow().UtcDateTime >= session.LastActivityUtc + idle)
+                return new(ActiveAgencySwitchOutcome.SessionLocked, new ActiveAgencyFeature(ActiveAgency.Resolve(session), session.UsableAgencies));
         }
 
         // Where the session is now, by the same rule every request follows (D4); nowhere for Super.

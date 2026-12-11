@@ -46,8 +46,6 @@ namespace Modules.Records.UI.Services;
 public interface ICaseService
 {
     Task<CaseDetailDto?> GetByIncidentAsync(long incidentRecordNumber);
-    Task<IReadOnlyList<CaseListItemDto>> GetQueueAsync(CaseQueue queue, Guid? investigatorUserId = null, string? search = null);
-    Task<CaseQueueCountsDto> GetCountsAsync();
     Task<IReadOnlyList<CaseloadRowDto>> GetCaseloadAsync();
     Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync();
 
@@ -71,7 +69,6 @@ public interface ICaseService
     Task<Guid> LogActivityAsync(Guid caseId, string typeCode, DateTime performedOnUtc, string summary, Guid? narrativeId);
     Task StrikeActivityAsync(Guid activityId, string reason);
 
-    Task<IReadOnlyList<CaseTaskListItemDto>> GetMyTasksAsync();
     Task<Guid> AssignTaskAsync(Guid caseId, string typeCode, string instructions, Guid assigneeUserId, DateOnly dueOn);
     Task ChangeTaskAsync(Guid taskId, Guid assigneeUserId, DateOnly dueOn);
     Task<Guid> CompleteTaskAsync(Guid taskId, DateTime performedOnUtc, string summary, Guid? narrativeId);
@@ -97,11 +94,6 @@ public sealed class CaseService(ISender sender) : ICaseService
 {
     public Task<CaseDetailDto?> GetByIncidentAsync(long incidentRecordNumber) =>
         sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber));
-
-    public Task<IReadOnlyList<CaseListItemDto>> GetQueueAsync(CaseQueue queue, Guid? investigatorUserId = null, string? search = null) =>
-        sender.Send(new GetCasesQuery(queue, investigatorUserId, search));
-
-    public Task<CaseQueueCountsDto> GetCountsAsync() => sender.Send(new GetCaseQueueCountsQuery());
 
     public Task<IReadOnlyList<CaseloadRowDto>> GetCaseloadAsync() => sender.Send(new GetCaseloadQuery());
 
@@ -142,8 +134,6 @@ public sealed class CaseService(ISender sender) : ICaseService
 
     public Task StrikeActivityAsync(Guid activityId, string reason) =>
         sender.Send(new StrikeCaseActivityCommand(activityId, reason));
-
-    public Task<IReadOnlyList<CaseTaskListItemDto>> GetMyTasksAsync() => sender.Send(new GetMyCaseTasksQuery());
 
     public Task<Guid> AssignTaskAsync(Guid caseId, string typeCode, string instructions, Guid assigneeUserId, DateOnly dueOn) =>
         sender.Send(new AssignCaseTaskCommand(caseId, typeCode, instructions, assigneeUserId, dueOn));

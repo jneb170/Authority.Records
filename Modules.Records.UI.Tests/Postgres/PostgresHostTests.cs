@@ -167,7 +167,8 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         }).Select(call => Task.Run(call)));
     }
 
-    // The home page's recent activity and its review queues look names up at once, in one prerender or one circuit.
+    // Requests made at once look names up at once, in one prerender or one circuit (the classic home's recent activity
+    // and review queues did, until classic retirement A1b removed them; any page that renders two such sections still does).
     [PostgresFact]
     public async Task TheUserLookups_ThatRequestsMakeAtOnce_DoNotShareAnAccountsContext()
     {
@@ -214,23 +215,6 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         }).Select(call => Task.Run(call));
 
         Assert.All(await Task.WhenAll(calls), Assert.True);
-    }
-
-    // Index's activity and its review queues section render in one request: on one accounts context the second
-    // lookup threw, and the page answered with the error page.
-    [PostgresFact]
-    public async Task TheHomePage_WithItsActivityAndReviewQueues_Renders()
-    {
-        using var api = await SignedInAsDemoAsync();
-
-        for (var i = 0; i < 10; i++)
-        {
-            using var response = await api.GetAsync("/");
-            var html = await response.Content.ReadAsStringAsync();
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET / answered {(int)response.StatusCode} on load {i + 1}");
-            Assert.Contains("Reports needing you", html); // the review queues section, with what it found
-            Assert.DoesNotContain("second operation", html, StringComparison.OrdinalIgnoreCase); // the section shows its error
-        }
     }
 
     private async Task<ApiClient> SignedInAsDemoAsync()

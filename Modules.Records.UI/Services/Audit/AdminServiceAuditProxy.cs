@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Shared.Infrastructure.Identity;
@@ -30,6 +31,10 @@ namespace Modules.Records.UI.Services.Audit;
 /// <c>false</c>, or a failed <c>(Success, Error)</c>, is <c>Rejected</c> unless the error says why (a read's flag is its
 /// answer); a <c>null</c> read of one record is <c>NotFound</c>; an exception is classified as a MediatR request's is.</item>
 /// </list>
+/// <para>
+/// A call of a browser session that is locked for inactivity or has ended is refused before the service runs (roadmap 1.5
+/// PR 3a, D1, D5): its row is <c>Denied</c>. A call inside a MediatR request was gated by the pipeline.
+/// </para>
 /// <para>
 /// A method whose name starts with <c>Get</c> or <c>Is</c> is a read and fails closed when its row cannot be written
 /// (D9). A call made inside a MediatR request is covered by that request's row (D4).
@@ -70,15 +75,27 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
     private TService _target = null!;
     private AdminCallAuditRecorder _recorder = null!;
     private TimeProvider _clock = TimeProvider.System;
+    private ISessionGate _gate = new NoSessionGate();
 
-    public static TService Create(TService target, AdminCallAuditRecorder recorder, TimeProvider? clock = null)
+    public static TService Create(TService target, AdminCallAuditRecorder recorder, TimeProvider? clock = null, ISessionGate? gate = null)
     {
         var proxy = Create<TService, AdminServiceAuditProxy<TService>>();
         var self = (AdminServiceAuditProxy<TService>)(object)proxy;
         self._target = target;
         self._recorder = recorder;
         self._clock = clock ?? TimeProvider.System;
+        self._gate = gate ?? new NoSessionGate();
         return proxy;
+    }
+
+    /// <summary>
+    /// The call, once the caller's session passes the gate (roadmap 1.5 PR 3a, D1, D5): a locked or ended browser session is
+    /// refused before the service runs, reads and changes alike, and the refusal is this call's <c>Denied</c> row.
+    /// </summary>
+    private async Task<object?> GatedCallAsync(MethodInfo method, object?[] args)
+    {
+        await _gate.EnsureOpenAsync();
+        return Call(method, args);
     }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -123,7 +140,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         {
             try
             {
-                result = await (Task<T>)Call(method, args)!;
+                result = await (Task<T>)(await GatedCallAsync(method, args))!;
             }
             catch (Exception exception)
             {
@@ -173,7 +190,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         {
             try
             {
-                await (Task)Call(method, args)!;
+                await (Task)(await GatedCallAsync(method, args))!;
             }
             catch (Exception exception)
             {
@@ -333,7 +350,8 @@ public static class AdminServiceAuditRegistration
         services.AddScoped<TService>(sp => AdminServiceAuditProxy<TService>.Create(
             sp.GetRequiredService<TImplementation>(),
             sp.GetRequiredService<AdminCallAuditRecorder>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ISessionGate>()));
         return services;
     }
 }

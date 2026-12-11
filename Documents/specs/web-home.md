@@ -15,7 +15,10 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 - `/app/` is the home page for a role the menu offers Home to: `records.read`, as the classic NavMenu. The menu's
   Home entry opens it.
 - A role without `records.read` still lands on the first screen it can read, and one that can read none gets the
-  page pointing to the classic app (`layout/areas.ts`, `landingEntry`).
+  page pointing to the menu, whose entries open the classic pages it works on (`layout/areas.ts`, `landingEntry`;
+  until classic retirement A1b it linked to the classic home). A holder of `super.jurisdictions` that can read none
+  goes to `/super/jurisdictions` instead, as the site's root sends it (`homeBeforeLoad`; rulings of 11 December, about
+  07:06 UTC, in `Documents/rulings/classic-retirement.md`).
 - A record type the user cannot read (its read permission missing, or its module switched off, #370) is not shown at
   all: no tile, no count, no review queue, and none of its routes is asked. The session's permissions already leave out
   a switched-off module's.
@@ -27,7 +30,7 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
 | The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
 | A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
-| Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
+| Report review queues: awaiting my review, supplements awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report. Supplements were added in classic retirement A1b, when the classic home went: each opens its case, where it is decided (for a reviewer without `case.read`, the classic incident page, which decides it too: the React incident screen does not) | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/supplements/awaiting`, `GET /incidents/reviews/returned` |
 | (none) | **Arrest reports awaiting my review** (roadmap 1.1 PR 7), for `arrest.approve` only, in the same section (10 rows, with the total), each linked to its arrest. Empty unless the agency reviews arrest reports. **Arrest reports returned to me** (#499), for `arrest.write`, in the same section: what to fix, who returned it and when, each linked to its arrest (the server gives each row's comments only to the author it was returned to) | `GET /arrests/reviews/awaiting`, `GET /arrests/reviews/returned` |
 | (none) | **Requests to reopen** (roadmap 1.1 PR 8), for `incident.reopen` with `incident.read`, in the same section (10 rows, with the total): closed reports someone who wrote them asked to have reopened, oldest first, with the reason, each linked to its report, where the decider approves or declines | `GET /incidents/reopen-requests/awaiting` |
 | Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or changed, never the agency's (below) | `GET /me/recent-work` |
@@ -38,7 +41,7 @@ No count is taken from the record lists, though `GET /incidents?Status=Open` and
 `GET /citations?IsIssued=true&NeedsCorrection=true` total the same as the classic open and needing-correction counts.
 A list read is audited as a list (`AuditKind.List`) and names every record on its page, so a count read that way would
 log, on every home page load, that the user listed records they never saw; the classic page's
-`GetDashboardCountsQuery` is a reference read that names none. The 7-day counts could not be taken from the lists
+`GetDashboardCountsQuery` was a reference read that named none (removed with the classic home in classic retirement A1b). The 7-day counts could not be taken from the lists
 anyway: the server counts records created since an instant, and the arrest and citation lists filter by the arrest or
 issue date.
 
@@ -83,7 +86,7 @@ user, agency and jurisdiction come from the session.
   that deploys it resets the demo data straight after, rebuilding every record, but a deploy run by hand between nights
   is not followed by one.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
-  records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
+  records as the classic feed showed (`GetRecentActivityQuery`, removed with the classic home in classic retirement A1b).
 - **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted
   (juvenile, sensitive, sealed) record only for a user who qualifies or took part in it: the read models'
   `WhereVisibleTo`, as on the lists. A deleted incident and a name merged into another are left out.

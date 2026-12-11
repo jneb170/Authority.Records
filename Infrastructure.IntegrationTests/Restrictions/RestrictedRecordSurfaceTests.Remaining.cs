@@ -19,7 +19,6 @@ using Modules.Records.Application.Cases.Queries.GetCaseload;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
-using Modules.Records.Application.Common.Queries.GetMapMarkers;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
@@ -69,56 +68,6 @@ public sealed partial class RestrictedRecordSurfaceTests
         {
             ActWith(held);
         }
-    }
-
-    // ---- Map markers ------------------------------------------------------------------------------------------------
-
-    /// <summary>The juvenile report and its arrest, both placed on the map (a location with coordinates).</summary>
-    private async Task<Report> ReportOnTheMapAsync()
-    {
-        var report = await ReportAsync();
-        Guid locationId;
-        await using (var db = CreateDb())
-        {
-            var location = new Location(JurisdictionId, "Elm St", "Austin", streetNumber: "200", coordinates: "30.2672,-97.7431");
-            db.Locations.Add(location);
-            await db.SaveChangesAsync();
-            locationId = location.Id;
-        }
-
-        // The author places both (UserA holds a grant on each).
-        ActAs(UserA, AgencyA);
-        ActWith(Officer);
-        await Send(new AcquireIncidentLockCommand(report.IncidentId));
-        await Send(new AcquireArrestLockCommand(report.ArrestId));
-        await using (var db = CreateDb())
-        {
-            var context = new UserModificationContext(UserA);
-            (await db.Incidents.SingleAsync(i => i.Id == report.IncidentId)).SetLocation(locationId, context);
-            (await db.Arrests.SingleAsync(a => a.Id == report.ArrestId)).SetLocation(locationId, context);
-            await db.SaveChangesAsync();
-        }
-        await Send(new ReleaseIncidentLockCommand(report.IncidentId));
-        await Send(new ReleaseArrestLockCommand(report.ArrestId));
-        return report;
-    }
-
-    [Theory]
-    [InlineData(Reader.Outsider, false, false)]
-    [InlineData(Reader.Author, true, true)]
-    [InlineData(Reader.Contributor, true, false)] // the contributor to the incident took no part in the arrest
-    [InlineData(Reader.Holder, true, true)]
-    public async Task The_map_shows_a_juvenile_reports_marker_only_to_those_who_qualify(Reader reader, bool seesIncident, bool seesArrest)
-    {
-        var report = await ReportOnTheMapAsync();
-
-        ActAsReader(reader);
-        var markers = await Send(new GetMapMarkersQuery(JurisdictionId, null));
-
-        Assert.Equal(seesIncident, markers.Any(m => m.RecordType == "Incident" && m.RecordId == report.IncidentId));
-        Assert.Equal(seesArrest, markers.Any(m => m.RecordType == "Arrest" && m.RecordId == report.ArrestId));
-        if (!seesIncident && !seesArrest)
-            Assert.Empty(markers);
     }
 
     // ---- Mugshots by owner ------------------------------------------------------------------------------------------

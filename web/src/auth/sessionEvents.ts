@@ -4,16 +4,27 @@
 //  - signing in or out in one tab is broadcast to the others, which clear their cache and re-check;
 //  - the session moving to another agency than the page loaded for (409 `agency-changed`, /auth/me naming another
 //    agency, or another tab's switch, broadcast as `agency-changed`) restarts an idle page, or shows an editing one
-//    the notice, so nothing loaded in one agency is shown or saved in another (classic B0, D12, D16, D17).
+//    the notice, so nothing loaded in one agency is shown or saved in another (classic B0, D12, D16, D17);
+//  - a locked session (401 `session-locked`) shows the lock screen over the page, and is never "signed out"; a lock, an
+//    unlock or the user's activity in one tab is announced to the others, which ask the server (roadmap 1.5 PR 3a and
+//    3b, auth/sessionLock.ts, layout/LockScreen.tsx). With no lock screen on show (a page outside the signed-in layout)
+//    the page goes to /account/unlock and back here instead.
 // Nothing about the session is kept in browser storage; the cookie is HttpOnly. See Documents/specs/frontend-shell.md.
 import { ApiProblem, ProblemCodes } from '../api/problems';
+import { unsavedChanges } from '../components/useUnsavedGuard';
 import { currentReturnPath } from './returnPath';
 
 type Message =
   | { type: 'signed-in'; userId: string }
   | { type: 'signed-out' }
   // Another tab moved this user's session to `agencyId` (classic B0, D16).
-  | { type: 'agency-changed'; userId: string; agencyId: string };
+  | { type: 'agency-changed'; userId: string; agencyId: string }
+  // Another tab saw this user's session lock, unlocked it, or reported their activity (roadmap 1.5 PR 3a and 3b): a
+  // reason to ask the server (GET /api/v1/auth/session), never the answer.
+  | { type: 'session-lock'; userId: string; event: SessionLockEvent };
+
+/** What one tab tells the others about the idle lock. */
+export type SessionLockEvent = 'activity' | 'locked' | 'unlocked';
 
 export interface SessionHandlers {
   /** The session ended or changed hands: drop every cached record and show sign-in. */
@@ -36,6 +47,8 @@ export interface SessionHandlers {
 
 const channelName = 'authority-records-session';
 const enrolmentPath = '/account/mfa';
+/** Where a locked session unlocks, and returns from (Modules.Records.UI/Pages/Account/Unlock.cshtml). */
+export const unlockPath = '/account/unlock';
 
 class SessionEvents {
   private handlers: SessionHandlers | undefined;
@@ -43,9 +56,14 @@ class SessionEvents {
   private userId: string | undefined;
   // The agency this page loaded for (/auth/me's agencyId): undefined until known, null for a user in no agency (Super).
   private agencyId: string | null | undefined;
+  private lockListeners = new Set<(event: SessionLockEvent) => void>();
+  // The lock screen's way to cover the page (auth/sessionLock.ts), while the signed-in layout is on show.
+  private coverPage: (() => void) | undefined;
+  private leaving = false;
 
   connect(handlers: SessionHandlers) {
     this.handlers = handlers;
+    this.leaving = false;
     if (typeof BroadcastChannel !== 'undefined' && !this.channel) {
       this.channel = new BroadcastChannel(channelName);
       this.channel.onmessage = (event: MessageEvent<Message>) => {
@@ -53,6 +71,7 @@ class SessionEvents {
         if (message.type === 'signed-out') this.signedOut('elsewhere', false);
         else if (message.userId !== this.userId) this.handlers?.onUserChanged();
         else if (message.type === 'agency-changed') this.agencyAnnounced(message.agencyId);
+        else if (message.type === 'session-lock') this.lockListeners.forEach((listener) => listener(message.event));
       };
     }
   }
@@ -110,6 +129,59 @@ class SessionEvents {
     this.channel?.postMessage({ type: 'agency-changed', userId: this.userId, agencyId } satisfies Message);
   }
 
+  /** Listens for the other tabs' news of the idle lock (auth/sessionLock.ts). Returns the way to stop. */
+  onSessionLockNews(listener: (event: SessionLockEvent) => void): () => void {
+    this.lockListeners.add(listener);
+    return () => this.lockListeners.delete(listener);
+  }
+
+  /** Tells the other tabs of this user that the session locked, or that the user was active here. */
+  announceSessionLock(event: SessionLockEvent) {
+    if (this.userId === undefined) return;
+    this.channel?.postMessage({ type: 'session-lock', userId: this.userId, event } satisfies Message);
+  }
+
+  /**
+   * Where a locked session's page is covered (auth/sessionLock.ts, while the signed-in layout is on show). Returns the
+   * way to stop.
+   */
+  onSessionLocked(cover: () => void): () => void {
+    this.coverPage = cover;
+    return () => {
+      if (this.coverPage === cover) this.coverPage = undefined;
+    };
+  }
+
+  /**
+   * The session is locked (roadmap 1.5, D5): the lock screen covers the page, which keeps its state and unsaved work
+   * until the user unlocks (roadmap 1.5 PR 3b). Nothing is cleared and nothing is replayed; the user is the same one.
+   * With no lock screen on show (a page outside the signed-in layout), the page leaves for /account/unlock, which
+   * returns here once the session is unlocked.
+   */
+  sessionLocked() {
+    if (this.coverPage) {
+      this.coverPage();
+      return;
+    }
+    if (this.leaving) return;
+    this.leaving = true;
+    this.announceSessionLock('locked');
+    // No "Leave site?" for a form with unsaved input: with nobody there to answer it, the prompt would keep the page on
+    // show. The page is hidden first, so nothing of it stays on screen while the unlock page loads, or if it cannot.
+    unsavedChanges.leaveWithoutAsking();
+    document.documentElement.style.visibility = 'hidden';
+    window.location.assign(`${unlockPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
+  }
+
+  /**
+   * The session reached its absolute limit (roadmap 1.5, D3) while the server could not say so: the page clears its
+   * cache and shows sign-in, locked or not, as an ended session's 401 `unauthenticated` would.
+   */
+  sessionEnded() {
+    if (this.userId === undefined) return;
+    this.signedOut('expired', false);
+  }
+
   private agencyAnnounced(agencyId: string) {
     // Not yet known (the first /auth/me still on its way): that answer will say where the session is.
     if (this.agencyId === undefined) return;
@@ -128,7 +200,10 @@ class SessionEvents {
   reportProblem(problem: ApiProblem, url: string) {
     const path = safePathOf(url);
     if (path.startsWith('/api/v1/auth/sign-in')) return; // a wrong password or code is the form's business
-    if (problem.status === 401 && problem.code === ProblemCodes.unauthenticated && this.userId !== undefined) {
+    if (problem.status === 401 && problem.code === ProblemCodes.sessionLocked) {
+      // Locked, not signed out: never clear the cache or show sign-in for it.
+      this.sessionLocked();
+    } else if (problem.status === 401 && problem.code === ProblemCodes.unauthenticated && this.userId !== undefined) {
       this.signedOut('expired', false);
     } else if (problem.status === 403 && problem.code === ProblemCodes.mfaRequired) {
       window.location.assign(`${enrolmentPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
@@ -146,6 +221,17 @@ class SessionEvents {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
+    if (response.status === 401) {
+      // Locked meanwhile: the request is not sent again, and the user is not signed out (roadmap 1.5 PR 3a).
+      const problem = (await response
+        .clone()
+        .json()
+        .catch(() => undefined)) as { code?: string } | undefined;
+      if (problem?.code === ProblemCodes.sessionLocked) {
+        this.sessionLocked();
+        return false;
+      }
+    }
     const me = response.ok ? ((await response.json()) as { userId: string }) : undefined;
     if (me && me.userId === this.userId) return true;
     this.signedOut(me ? 'elsewhere' : 'expired', false);

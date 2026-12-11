@@ -97,6 +97,7 @@ public sealed record NibrsSubmissionSummaryDto(
 /// <param name="IncludedReportCount">How many reports the clerk added by name (D3 (f)); which, only the items say.</param>
 /// <param name="ItemsShown">The items <see cref="GetNibrsSubmissionItemsQuery"/> lists for this reader.</param>
 /// <param name="ItemsNotShown">The submission's other items: reports whose source this reader may not read or their scope does not reach.</param>
+/// <param name="Responses">The response files loaded for it, removed ones included, in the order they were loaded: what each is, never its text.</param>
 public sealed record NibrsSubmissionDto(
     NibrsSubmissionSummaryDto Summary,
     string Ori,
@@ -115,7 +116,26 @@ public sealed record NibrsSubmissionDto(
     int IncludedReportCount,
     Guid? IncludeRejectedFrom,
     int ItemsShown,
-    int ItemsNotShown);
+    int ItemsNotShown,
+    IReadOnlyList<NibrsSubmissionResponseDto> Responses);
+
+/// <summary>
+/// A response file loaded for a submission, as its page lists it (roadmap 1.15 PR 8): which file, what kind, whether it
+/// carried the EDS ending record, how many of its lines matched, and whether it was removed. Its text is downloaded by
+/// <see cref="GetNibrsSubmissionResponseQuery"/> under <c>nibrs.submit</c>, never returned here.
+/// </summary>
+/// <param name="Sequence">Its place among the responses not removed, 1 first (a removed one keeps the place it had).</param>
+public sealed record NibrsSubmissionResponseDto(
+    Guid Id,
+    int Sequence,
+    string FileName,
+    NibrsSubmissionResponseKind Kind,
+    bool HasEndingRecord,
+    int LineCount,
+    int MatchedCount,
+    int UnmatchedCount,
+    DateTime LoadedAtUtc,
+    DateTime? RemovedAtUtc);
 
 /// <summary>
 /// One item of a submission, as this reader may see it.
@@ -219,11 +239,21 @@ public sealed class GetNibrsSubmissionHandler(IApplicationDbContext db, ITenantP
             ?? throw new InvalidOperationException(NibrsSubmissionCommandSupport.NotFound);
 
         var shown = await NibrsSubmissionQuerySupport.ItemsShown(db, jurisdictionId, request.SubmissionId).CountAsync(cancellationToken);
+        var agencyId = db.Access.AgencyId;
+        var responses = await db.NibrsSubmissionResponses.AsNoTracking()
+            .Where(r => r.SubmissionId == request.SubmissionId && r.JurisdictionId == jurisdictionId && r.AgencyId == agencyId)
+            .OrderBy(r => r.LoadedAtUtc)
+            .ThenBy(r => r.Sequence)
+            .Select(r => new NibrsSubmissionResponseDto(
+                r.Id, r.Sequence, r.FileName, r.Kind, r.HasEndingRecord, r.LineCount, r.MatchedCount, r.UnmatchedCount, r.LoadedAtUtc,
+                r.RemovedAtUtc))
+            .ToListAsync(cancellationToken);
         return new NibrsSubmissionDto(
             submission.Summary, submission.Ori, submission.ReportsCargoTheft, submission.FailureReason, submission.PreparedByUserId,
             submission.FileSha256 is not null, submission.FileLineCount, submission.FileDownloadedAtUtc, submission.SentAtUtc,
             submission.StateReference, submission.DiscardedAtUtc, submission.WithdrawnAtUtc, submission.ClosedAtUtc, submission.ResponseCount,
-            NibrsReportSource.Split(submission.IncludedReports).Count, submission.IncludeRejectedFrom, shown, submission.Items - shown);
+            NibrsReportSource.Split(submission.IncludedReports).Count, submission.IncludeRejectedFrom, shown, submission.Items - shown,
+            responses);
     }
 }
 

@@ -160,7 +160,6 @@ builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublic
 builder.Services.AddScoped<INameProfileService, NameProfileService>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
-builder.Services.AddScoped<IHomeService, HomeService>();
 builder.Services.AddScoped<IMugshotService, MugshotService>();
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();
@@ -168,7 +167,6 @@ builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
 builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
 builder.Services.AddScoped<IArrestNibrsService, ArrestNibrsService>();
-builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
 builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
 builder.Services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
@@ -191,6 +189,10 @@ builder.Services.AddRecordsHealthChecks();
 builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
+
+// Roadmap 1.5 PR 3a: a clock end-to-end tests can move forward, in a Development host only (scripts/run-local-demo.sh
+// --test-clock); every other host keeps the system's.
+builder.Services.AddTestClock(builder.Environment);
 
 var app = builder.Build();
 
@@ -245,7 +247,10 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapTestClock(app.Environment);
 app.MapWebApp();
+// The removed classic pages' addresses, each a redirect to its React screen with the page's policies (classic retirement A1).
+app.MapClassicRedirects();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

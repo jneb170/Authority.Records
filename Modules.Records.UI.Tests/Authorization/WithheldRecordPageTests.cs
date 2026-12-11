@@ -10,13 +10,17 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// Access review, roadmap 1.3, on the real host: pages that showed a record type the reader cannot read as none, or
 /// led them to a page they cannot open. A role an agency left with <c>case.read</c> but without <c>incident.read</c>
 /// got the Cases link, an empty list and "case not found"; the arrest and citation create pages offered incidents to a
-/// role that cannot read them and went back to an incident it cannot open; the name merge preview said "0 arrests" to
-/// a reviewer who cannot read arrests. Each test uses an agency of its own, its roles edited before anyone signs in.
+/// role that cannot read them and went back to an incident it cannot open (their addresses now redirect, and only a
+/// reader of incidents is sent to the incident: <c>ClassicRedirectTests</c>, classic retirement A1); the name merge
+/// preview said "0 arrests" to a reviewer who cannot read arrests. Each test uses an agency of its own, its roles edited before anyone signs in.
 /// </summary>
 public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private const string CasesLink = "href=\"cases\"";
+    // The menu's link to the React case list (classic retirement A2), a plain anchor.
+    private const string CasesLink = "href=\"/app/cases\"";
 
+    // The removed list's address (classic retirement A2) keeps the page's two policies on its redirect, so it is refused
+    // alike (ClassicRedirectTests).
     [Theory]
     [InlineData("/cases")]
     [InlineData("/incidents/10005/case")]
@@ -31,7 +35,8 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("Page not found", html);
-        Assert.DoesNotContain("case-queue-tabs", html);
+        // Nothing of the page: its own heading (PageHeader) is not rendered.
+        Assert.DoesNotContain("class=\"page-header-title\"", html);
     }
 
     [Fact]
@@ -47,53 +52,12 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
     }
 
     [Fact]
-    public async Task The_arrest_create_page_opened_from_an_incident_offers_no_incident_to_a_role_that_cannot_read_them()
+    public void After_a_delete_an_incident_page_is_the_way_back_only_for_a_reader_of_incidents()
     {
-        var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, Without(RoleNames.Officer, Permissions.IncidentRead));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-
-        var html = await PageAsync(officer, "/incidents/10005/arrests/create");
-        Assert.DoesNotContain("Primary Incident", html);
-        Assert.DoesNotContain("Assign Incident", html);
-        Assert.DoesNotContain("Additional Incident Links", html);
-        Assert.DoesNotContain("href=\"/incidents/10005\"", html);
-        Assert.Contains("href=\"/arrests\"", html); // Cancel goes to the arrests, not to an incident they cannot open
-
-        var reader = await PageAsync(supervisor, "/incidents/10005/arrests/create");
-        Assert.Contains("Primary Incident", reader);
-        Assert.Contains("href=\"/incidents/10005\"", reader);
-    }
-
-    [Fact]
-    public async Task The_citation_create_page_opened_from_an_incident_goes_back_to_the_citations_for_a_role_that_cannot_read_incidents()
-    {
-        var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, Without(RoleNames.Officer, Permissions.IncidentRead));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        await ApiRecords.CreateIncidentAsync(supervisor); // so a reader of incidents has one to link
-
-        var html = await PageAsync(officer, "/incidents/10005/citations/create");
-        Assert.DoesNotContain("Link to Incident", html);
-        Assert.DoesNotContain("href=\"/incidents/10005\"", html);
-        Assert.Contains("href=\"/citations\"", html);
-
-        var reader = await PageAsync(supervisor, "/incidents/10005/citations/create");
-        Assert.Contains("Link to Incident", reader);
-        Assert.Contains("href=\"/incidents/10005\"", reader);
-    }
-
-    [Fact]
-    public void After_a_save_or_a_delete_an_incident_page_is_the_way_back_only_for_a_reader_of_incidents()
-    {
-        // The arrest and citation create pages after a save, and their record pages after a delete, use this.
+        // The arrest and citation record pages use this after a delete.
         Assert.Equal("/incidents/10005", IncidentReturnLinks.Or(10005, canReadIncidents: true, "/arrests/7"));
         Assert.Equal("/arrests/7", IncidentReturnLinks.Or(10005, canReadIncidents: false, "/arrests/7"));
-        Assert.Equal("/citations", IncidentReturnLinks.Or(null, canReadIncidents: true, "/citations"));
-        Assert.False(IncidentReturnLinks.FromReadableIncident(10005, canReadIncidents: false));
-        Assert.True(IncidentReturnLinks.FromReadableIncident(10005, canReadIncidents: true));
+        Assert.Equal("/app/citations", IncidentReturnLinks.Or(null, canReadIncidents: true, "/app/citations"));
     }
 
     [Fact]

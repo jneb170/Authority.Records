@@ -2,7 +2,9 @@
 // its own id, as the API addresses it, and /cases/by-incident/{n} serves links that know only the incident's record
 // number (the classic pages, the incident screen) and replaces itself with the id route. A user who cannot read cases,
 // the module switched off or case.read not in their role, gets "Page not found" on every one of them (requireRead,
-// layout/areas.ts).
+// layout/areas.ts). So does one who cannot read incidents: a case shows its incident, so the server reads cases only with
+// both (RecordAccess.CanReadCases) and refuses every request of these screens without incident.read, and the classic
+// case pages asked both (classic retirement A2, finding 12).
 import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
@@ -11,8 +13,10 @@ import { CaseListScreen } from './CaseListScreen';
 import { CaseByIncidentScreen, CaseScreen } from './CaseScreen';
 import { caseListSearch, withDefaults } from './listSearch';
 
-const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
+const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) => {
   requireRead(context.user, Permissions.caseRead, 'cases');
+  requireRead(context.user, Permissions.incidentRead, 'incidents');
+};
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
@@ -24,14 +28,10 @@ const list = createRoute({
   },
 });
 
-// A static segment: the router ranks it before $caseId.
-// It reads the incident first, so it needs incident.read too ("Page not found", or Incidents switched off, without it).
+// A static segment: the router ranks it before $caseId. It reads the incident first.
 const byIncident = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: (args) => {
-    readable(args);
-    requireRead(args.context.user, Permissions.incidentRead, 'incidents');
-  },
+  beforeLoad: readable,
   path: '/cases/by-incident/$recordNumber',
   component: function CaseByIncidentRoute() {
     const { recordNumber } = byIncident.useParams();

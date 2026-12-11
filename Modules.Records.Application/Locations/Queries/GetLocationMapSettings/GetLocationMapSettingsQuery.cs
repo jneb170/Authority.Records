@@ -14,8 +14,8 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 /// so the query asks <see cref="Permissions.LocationRead"/>, not the settings permission every role holds.
 /// </summary>
 /// <remarks>
-/// The home page's activity map is another screen: Blazor shows it to every signed-in user, starting at its own
-/// default (39.5, -98.35). Its React screen gets its own answer when it is built; this one is the location pages'.
+/// The classic home page's activity map, which started at its own default (39.5, -98.35), was removed in classic
+/// retirement A1b; this answer is the location pages' (and the analytics map's).
 /// </remarks>
 [RequiresPermission(Permissions.LocationRead)]
 [Audited(AuditKind.Reference)]

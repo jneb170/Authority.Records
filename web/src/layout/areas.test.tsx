@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,7 +9,16 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { CurrentUser } from '../auth/session';
-import { homeRedirect, landingEntry, requireAnyOf, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
+import {
+  homeBeforeLoad,
+  homeRedirect,
+  landingEntry,
+  requireAnyOf,
+  requireRead,
+  superPagesHome,
+  switchedOffSentence,
+  type SwitchedOffModule,
+} from './areas';
 import { NotFoundScreen } from './NotFoundScreen';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -26,13 +36,82 @@ describe('homeRedirect', () => {
   });
 });
 
+describe('homeBeforeLoad', () => {
+  // The home route as router.tsx declares it, under the app's base path, and one screen to land on in this app.
+  function openHome(signedIn: CurrentUser) {
+    const root = createRootRoute({ component: Outlet });
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: '/',
+      beforeLoad: () => homeBeforeLoad(signedIn),
+      component: () => <h1>Home</h1>,
+    });
+    const incidents = createRoute({
+      getParentRoute: () => root,
+      path: '/incidents',
+      component: () => <h1>Incidents</h1>,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([home, incidents]),
+      basepath: '/app',
+      history: createMemoryHistory({ initialEntries: ['/app/'] }),
+    });
+    render(<RouterProvider router={router} />);
+    return router;
+  }
+
+  // A full page load is the browser's: the test stands in for it, and the router's own navigation never runs.
+  const replace = vi.fn();
+  const assign = vi.fn();
+  beforeEach(() => {
+    replace.mockClear();
+    assign.mockClear();
+    vi.stubGlobal('location', { ...window.location, replace, assign, origin: window.location.origin });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The Super role's permissions (RolePermissions.IsGrantedInJurisdiction): no screen of this app.
+  const superUser = { ...user('super.jurisdictions', 'super.audit-read'), roles: ['Super'] } as CurrentUser;
+
+  it('sends a holder of super.jurisdictions with no screen here to the Super pages, replacing /app in the history', async () => {
+    openHome(superUser);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(superPagesHome));
+    expect(superPagesHome).toBe('/super/jurisdictions');
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Home' })).toBeNull();
+  });
+
+  it('keeps a holder of super.jurisdictions who has a screen here in this app', async () => {
+    const withAScreen = openHome({ ...superUser, permissions: [...superUser.permissions, 'incident.read'] });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Incidents' })).toBeInTheDocument();
+    expect(withAScreen.state.location.pathname).toBe('/incidents');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps a holder of super.jurisdictions and records.read on the home page', async () => {
+    openHome({ ...superUser, permissions: [...superUser.permissions, 'records.read'] });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps anyone else with no screen here on the page that points to the menu', async () => {
+    openHome({ ...user('admin.config'), roles: ['Clerk'] } as CurrentUser);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
 describe('landingEntry', () => {
   it('is the first screen of this app the user can read, in the menu order', () => {
     expect(landingEntry(user('incident.read', 'name.read'))?.to).toBe('/incidents');
     expect(landingEntry(user('name.read', 'location.read'))?.to).toBe('/names');
-    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/cases');
-    // An entry with an andAnyOf rule needs both groups.
-    expect(landingEntry(user('nibrs.report'))).toBeUndefined();
+    expect(landingEntry(user('case.read', 'incident.read', 'citation.read'))?.to).toBe('/incidents');
+    // Cases need incident.read as well (a case shows its incident): without it the menu skips them.
+    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/citations');
+    // An entry with an andAnyOf rule needs both groups: nibrs.report alone skips the work queue (it needs a record read)
+    // and lands on the submissions, which need none.
+    expect(landingEntry(user('nibrs.report'))?.to).toBe('/nibrs/submissions');
     expect(landingEntry(user('nibrs.report', 'arrest.read'))?.to).toBe('/arrests');
   });
 
@@ -91,6 +170,13 @@ describe('requireRead', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(screen.getByTestId('layout')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Things' })).not.toBeInTheDocument();
+  });
+
+  it('points a user with no screen here at the menu, never at the site root, which only redirects back (A1b)', async () => {
+    show([]);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.getByText('Open the area you need from the menu.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toEqual([]);
   });
 });
 

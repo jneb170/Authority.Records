@@ -40,6 +40,7 @@ public sealed class MfaEnforcementMiddlewareTests
     [InlineData("/Account/Login")]
     [InlineData("/account/login-mfa")]
     [InlineData("/account/logout")]
+    [InlineData("/account/unlock")]
     [InlineData("/Error/403")]
     public async Task PasswordOnlySession_CanReachSignInAndEnrollmentPages(string path)
     {

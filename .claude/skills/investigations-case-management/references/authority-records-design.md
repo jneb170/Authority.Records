@@ -20,8 +20,8 @@ turning a slice of it into a feature.
   Suspend and close go through the approval workflow below; reopen is a supervisor action.
 - `CaseReadModel`, projection, read-model rebuild, queues (`GetCasesQuery` with
   `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
-- `Investigator` role; `InvestigativeUnit` picklist; pages `/cases` and
-  `/incidents/{n}/case`, and a case panel on the incident page.
+- `Investigator` role; `InvestigativeUnit` picklist; the React case list (`/app/cases`, the classic `/cases`
+  redirects there since classic retirement A2), the case page `/incidents/{n}/case`, and a case panel on the incident page.
 - Activity log (step 2): `CaseActivity` (`Modules.Records.Domain/Entities/CaseActivity.cs`),
   created by `Case.LogActivity` but stored in its own `CaseActivities` table with its own
   `RowVersion` rather than as an owned collection, so logging never modifies the case row

@@ -15,7 +15,6 @@ using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
-using Modules.Records.Application.Common.Queries.GetDashboardCounts;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
@@ -190,7 +189,7 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task NeedsCorrection_CombinesWithTheOtherFilters_AndTheDashboardCountsIt()
+    public async Task NeedsCorrection_CombinesWithTheOtherFilters()
     {
         var broken = await IssueCompleteAsync();
         await RemoveAsync(broken, CitationIssueRequirements.Court);
@@ -202,9 +201,6 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
 
         var none = await Send(new GetCitationsPageQuery(DescriptionContains: "speeding", NeedsCorrection: true));
         Assert.Empty(none.Items);
-
-        var counts = await Send(new GetDashboardCountsQuery(DateTime.UtcNow.AddDays(-7)));
-        Assert.Equal(1, counts.CitationsNeedingCorrection);
     }
 
     // ---- Statute from the linked charge -------------------------------------------------------

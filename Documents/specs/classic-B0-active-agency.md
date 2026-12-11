@@ -48,7 +48,8 @@ record type away from such a user in every other agency.
   home agency) has an `agency` claim of `Guid.Empty` and may have memberships; classic gives them the first by name,
   the API none.
 - **React.** `web/src/auth/sessionEvents.ts` already restarts the page when another user signs in
-  (`onUserChanged`: clear the cache, load `/app/`), and broadcasts sign-in and sign-out to other tabs.
+  (`onUserChanged`: clear the cache, load `/app/`; since #675 with no "Leave site?" and the page hidden
+  first, `startAfreshForAnotherUser` in `web/src/auth/session.ts`), and broadcasts sign-in and sign-out to other tabs.
   `web/src/api/client.ts` adds the antiforgery header and, after an `antiforgery` refusal, fetches a new token and
   **replays the request once** for the same user. The header shows the agency's name from the settings query.
 
