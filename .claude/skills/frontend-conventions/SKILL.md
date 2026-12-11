@@ -161,7 +161,7 @@ lists them). Read the one the screen needs before you build it:
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes
-  prompt ask first, and once the session has ended sign-in shows without it (`web/src/auth/session.ts`). A locked session (401 `session-locked`, roadmap 1.5)
+  prompt ask first; once the session has ended sign-in shows without it, and when another user signs in `/app/` loads afresh without it, the page hidden first (`web/src/auth/session.ts`). A locked session (401 `session-locked`, roadmap 1.5)
   is never "signed out": the shell's lock screen (`layout/LockScreen.tsx`, PR 3b) covers the whole page, which keeps its
   state and unsaved work, and nothing is replayed; a read refused with it waits and is made again after the unlock
   (`retryQuery`). A screen does nothing of its own for it, and a new layer (a portal, a toast) is a child of the body

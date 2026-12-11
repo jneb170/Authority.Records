@@ -4,6 +4,7 @@ import type { AnyRouter, BlockerFn } from '@tanstack/react-router';
 import { api, forgetAntiforgeryToken, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import type { components } from '../api/schema.gen';
+import { unsavedChanges } from '../components/useUnsavedGuard';
 import { sessionEvents } from './sessionEvents';
 
 export type CurrentUser = components['schemas']['CurrentUserResponse'];
@@ -156,6 +157,21 @@ export function showSignIn(queryClient: QueryClient, router: AnyRouter) {
     search: { returnTo: window.location.pathname + window.location.search },
     ignoreBlocker: true,
   });
+}
+
+/**
+ * Another user is now signed in than the one this page loaded for (another tab's sign-in, or /auth/me naming someone
+ * else; sessionEvents.ts): the app loads afresh at /app/, which drops every query, form value and component state the
+ * previous user's session left in memory (main.tsx). No screen's "Leave site?" is asked on the way, as the lock does
+ * not ask when it leaves for /account/unlock: with nobody there to answer it (the first user walked away), it would
+ * keep the first user's page on show for the second. The page is hidden first, so nothing of it stays on screen while
+ * the new load happens, or if it cannot.
+ */
+export function startAfreshForAnotherUser(queryClient: QueryClient) {
+  unsavedChanges.leaveWithoutAsking();
+  document.documentElement.style.visibility = 'hidden';
+  queryClient.clear();
+  window.location.assign('/app/');
 }
 
 /** True when a sign-in was refused because the account must first enrol a second factor (no session was made). */

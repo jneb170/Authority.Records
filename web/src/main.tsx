@@ -15,7 +15,7 @@ import {
   retryQuery,
   retryQueryDelay,
 } from './auth/activeAgency';
-import { showSignIn } from './auth/session';
+import { showSignIn, startAfreshForAnotherUser } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
 import { lockedNavigationBlocker, sessionLockHolds } from './auth/sessionLock';
 import { createAppRouter } from './router';
@@ -59,11 +59,8 @@ router.history.block(lockedNavigationBlocker);
 sessionEvents.connect({
   // Nothing one user loaded may stay on screen or in memory for the next, and no screen's prompt holds the page.
   onSignedOut: () => showSignIn(queryClient, router),
-  onUserChanged: () => {
-    // A full load drops every query, form value and component state the previous user's session left in memory.
-    queryClient.clear();
-    window.location.assign('/app/');
-  },
+  // A full load drops everything the previous user's session left in memory; the page is hidden, and asks nothing, first.
+  onUserChanged: () => startAfreshForAnotherUser(queryClient),
   // The session moved to another agency (classic B0, D16, D17): an idle page starts afresh at /app/ (the record on
   // screen belongs to the agency left), and a page that is editing keeps its work and asks (auth/activeAgency.ts).
   onAgencyChanged: (agencyId) => followAgencyChange(queryClient, agencyId),
