@@ -159,7 +159,9 @@ export function availableActions(
   const write = has(Permissions.warrantWrite);
   const validate = has(Permissions.warrantValidate);
   const ours = w.stateFileOwner === 'ThisAgency';
-  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) || has(Permissions.caseRead);
+  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) ||
+    // A case is readable only with incident.read too (RecordAccess.CanReadCases), so case.read alone offers nothing to link.
+    (has(Permissions.caseRead) && has(Permissions.incidentRead));
   return [
     // A confirmation is recorded whatever the status (the court may say a closed warrant stands, or not).
     ...(serve || recall ? (['confirmation'] as const) : []),

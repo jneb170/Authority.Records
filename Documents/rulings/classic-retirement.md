@@ -53,3 +53,16 @@ Source: #663
 - **Q3, no Denied row in a circuit.** In a circuit, navigating to a refused page in no agency writes no Denied row,
   because the hidden page body holds the recorder; full page loads are still recorded and nothing is served. Accepted
   as a residual risk until C2.
+
+## Owner decisions (11 December, about 15:48 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #679
+
+- **Q1, the `/locations` redirect row.** It keeps signed-in only, as the page did (a refused React route writes no
+  Denied row, as accepted earlier).
+- **Q2, #679's later fixes.** Commits bd20616 and 33a0cc3 (after round 3) are accepted without a fourth round.
+- **Q3, `NameAutoLinkNotice`.** It and its `NameDetails.razor` consumer are deleted in the post-A2 cleanup PR.
+- **Q4, the warrant screens' case row.** The warrant screens showed a warrant's case on case.read alone; a follow-up
+  (this PR) requires incident.read too, matching `RecordAccess.CanReadCases`. A user without incident.read sees no
+  case row and no case link, never "None".

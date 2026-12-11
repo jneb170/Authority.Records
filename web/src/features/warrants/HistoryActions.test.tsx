@@ -85,6 +85,12 @@ describe('what each role may record', () => {
     expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['confirmation', 'status']);
   });
 
+  it('offers the links only to a writer who can read something to link: case.read counts only with incident.read', () => {
+    const writer = ['warrant.read', 'warrant.write'];
+    expect(availableActions(aWarrant(), may([...writer, 'case.read']))).not.toContain('links');
+    expect(availableActions(aWarrant(), may([...writer, 'case.read', 'incident.read']))).toContain('links');
+  });
+
   it('offers no closing once a late recall stands, and no links or seal while another user edits the facts', () => {
     const lateRecall = aWarrant({ status: 'Served', attention: ['served-after-recall'] });
     expect(availableActions(lateRecall, may([...officer, ...dispatcher]))).toEqual(['confirmation']);
