@@ -313,9 +313,16 @@ describe("another user signed in, with a form's input unsaved", () => {
       const { client } = mount(history);
       await typeIntoForm();
       expect(closing()).toBe(true);
-      const loads: { href: string; hidden: boolean; asks: boolean }[] = [];
+      // A screen's title may name a person or a record (NameScreen, the incident screen).
+      document.title = 'Pat Example · Names · Authority Records';
+      const loads: { href: string; hidden: boolean; title: string; asks: boolean }[] = [];
       const assign = vi.fn((href: string) =>
-        loads.push({ href, hidden: document.documentElement.style.visibility === 'hidden', asks: closing() }),
+        loads.push({
+          href,
+          hidden: document.documentElement.style.visibility === 'hidden',
+          title: document.title,
+          asks: closing(),
+        }),
       );
       vi.stubGlobal('location', { ...window.location, assign, origin: window.location.origin });
 
@@ -325,6 +332,7 @@ describe("another user signed in, with a form's input unsaved", () => {
     } finally {
       history.destroy();
       document.documentElement.style.visibility = '';
+      document.title = '';
       window.history.replaceState(null, '', '/');
     }
   }
@@ -338,9 +346,9 @@ describe("another user signed in, with a form's input unsaved", () => {
         TestChannel.deliverAll();
       });
 
-      // One load, of /app/, with the page already hidden and nothing left to ask before it goes: with nobody there to
-      // answer a "Leave site?", it would keep the first user's page on show for the second.
-      expect(loads).toEqual([{ href: '/app/', hidden: true, asks: false }]);
+      // One load, of /app/, with the page already hidden, its title the app's, and nothing left to ask before it goes:
+      // with nobody there to answer a "Leave site?", it would keep the first user's page on show for the second.
+      expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
       expect(signOutCalls()).toHaveLength(0);
@@ -354,7 +362,7 @@ describe("another user signed in, with a form's input unsaved", () => {
       sessionEvents.setUser('user-b', 'agency-a');
     });
 
-    expect(loads).toEqual([{ href: '/app/', hidden: true, asks: false }]);
+    expect(loads).toEqual([{ href: '/app/', hidden: true, title: 'Authority Records', asks: false }]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(client.getQueryData(sessionQuery.queryKey)).toBeUndefined();
   });
