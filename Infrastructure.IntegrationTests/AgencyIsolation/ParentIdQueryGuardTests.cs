@@ -12,9 +12,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
-using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
-using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -407,7 +404,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident.Id, personId, suspect));
 
-        Guid arrestId, citationId, chargeId;
+        Guid arrestId, citationId;
         await using (var db = CreateDb())
         {
             var charge = new Charge(JurisdictionId, AgencyB, UsStates.Texas, "BRAVO ROBBERY", "Robbery", "A", "Property", "120",
@@ -420,18 +417,18 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             db.Citations.Add(citation);
             db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, arrest.Id, UserB));
             db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incident.Id, citation.Id, UserB));
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incident.Id, charge.Id, UserB));
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrest.Id, charge.Id, UserB));
+            db.CitationChargeLinks.Add(new CitationChargeLink(JurisdictionId, citation.Id, charge.Id, UserB));
 
             var photoId = Guid.NewGuid();
             db.Mugshots.Add(new Mugshot(photoId, JurisdictionId, AgencyB, "bravo.jpg", "image/jpeg", 3,
                 $"{JurisdictionId:N}/{photoId:N}.jpg", $"/mugshots/{photoId:N}", DateTime.UtcNow));
             db.MugshotLinks.Add(new MugshotLink(JurisdictionId, photoId, MugshotOwnerTypes.Arrest, arrest.Id, UserB, true, 0));
             await db.SaveChangesAsync();
-            (arrestId, citationId, chargeId) = (arrest.Id, citation.Id, charge.Id);
+            (arrestId, citationId) = (arrest.Id, citation.Id);
         }
 
-        await Send(new LinkChargeToIncidentCommand(incident.Id, chargeId));
-        await Send(new LinkChargeToArrestCommand(arrestId, chargeId));
-        await Send(new LinkChargeToCitationCommand(citationId, chargeId));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "BRAVO arrest", "BRAVO arrest narrative"));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "BRAVO citation", "BRAVO citation narrative"));
 
@@ -496,7 +493,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, doomed.Id, witnessId, suspect));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, live.Id, personId, suspect));
 
-        Guid doomedArrestId, doomedCitationId, chargeId;
+        Guid doomedArrestId, doomedCitationId;
         await using (var db = CreateDb())
         {
             var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "ALPHA ROBBERY", "Robbery", "A", "Property", "120",
@@ -513,18 +510,18 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, doomed.Id, liveArrest.Id, UserA));
             db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, live.Id, doomedCitation.Id, UserA));
             db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, doomed.Id, liveCitation.Id, UserA));
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, doomed.Id, charge.Id, UserA));
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, doomedArrest.Id, charge.Id, UserA));
+            db.CitationChargeLinks.Add(new CitationChargeLink(JurisdictionId, doomedCitation.Id, charge.Id, UserA));
 
             var photoId = Guid.NewGuid();
             db.Mugshots.Add(new Mugshot(photoId, JurisdictionId, AgencyA, "alpha.jpg", "image/jpeg", 3,
                 $"{JurisdictionId:N}/{photoId:N}.jpg", $"/mugshots/{photoId:N}", DateTime.UtcNow));
             db.MugshotLinks.Add(new MugshotLink(JurisdictionId, photoId, MugshotOwnerTypes.Arrest, doomedArrest.Id, UserA, true, 0));
             await db.SaveChangesAsync();
-            (doomedArrestId, doomedCitationId, chargeId) = (doomedArrest.Id, doomedCitation.Id, charge.Id);
+            (doomedArrestId, doomedCitationId) = (doomedArrest.Id, doomedCitation.Id);
         }
 
-        await Send(new LinkChargeToIncidentCommand(doomed.Id, chargeId));
-        await Send(new LinkChargeToArrestCommand(doomedArrestId, chargeId));
-        await Send(new LinkChargeToCitationCommand(doomedCitationId, chargeId));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, doomedArrestId, "ALPHA arrest", "ALPHA arrest narrative"));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, doomedCitationId, "ALPHA citation", "ALPHA citation narrative"));
 

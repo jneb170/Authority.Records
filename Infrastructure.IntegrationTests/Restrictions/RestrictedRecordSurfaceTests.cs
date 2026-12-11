@@ -24,7 +24,6 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
@@ -88,16 +87,14 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, juvenile,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Report", "The suspect was found at the scene."));
-        var chargeId = Guid.Empty;
         await using (var chargeDb = CreateDb())
         {
             var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF HABITATION", "Burglary", "A", "Property", "220",
                 OffenseLevel.SecondDegreeFelony, isCitationEligible: false, "PC", "30.02");
             chargeDb.Charges.Add(charge);
+            chargeDb.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incidentId, charge.Id, UserA));
             await chargeDb.SaveChangesAsync();
-            chargeId = charge.Id;
         }
-        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
         // The same person entered twice, for the merge preview: the duplicate is on no record.
         var duplicate = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
         var today = DateTime.UtcNow.Date;

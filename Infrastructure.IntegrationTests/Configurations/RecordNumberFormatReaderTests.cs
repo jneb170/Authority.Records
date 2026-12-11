@@ -3,12 +3,14 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
 using Modules.Records.Application.Configurations.Commands.GenerateCitationNum;
-using Modules.Records.Application.Configurations.Commands.GenerateIncidentNum;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 
@@ -17,7 +19,8 @@ namespace Infrastructure.IntegrationTests.Configurations;
 /// <summary>
 /// The record-number generators read <see cref="ConfigurationKeys.IncidentFormat"/>, <see cref="ConfigurationKeys.ArrestFormat"/>
 /// and <see cref="ConfigurationKeys.CitationFormat"/> as the settings catalog says they do (roadmap 1.26): the stored format
-/// as it is, or the default when unset. Run against the real <c>AppDbContext</c> on SQLite, with its sequence counters.
+/// as it is, or the default when unset. An incident's number is generated when one is created with none entered. Run against
+/// the real <c>AppDbContext</c> on SQLite, with its sequence counters.
 /// </summary>
 public sealed class RecordNumberFormatReaderTests : IDisposable
 {
@@ -71,10 +74,19 @@ public sealed class RecordNumberFormatReaderTests : IDisposable
         await using var db = CreateContext();
         return key switch
         {
-            ConfigurationKeys.IncidentFormat => await new GenerateIncidentNumHandler(db, _tenant).Handle(new GenerateIncidentNumCommand(), CancellationToken.None),
+            ConfigurationKeys.IncidentFormat => await CreateIncidentWithNoNumberAsync(db),
             ConfigurationKeys.ArrestFormat => await new GenerateArrestNumHandler(db, _tenant).Handle(new GenerateArrestNumCommand(), CancellationToken.None),
             _ => await new GenerateCitationNumHandler(db, _tenant).Handle(new GenerateCitationNumCommand(), CancellationToken.None),
         };
+    }
+
+    /// <summary>The number <see cref="CreateIncidentHandler"/> gives an incident created with none entered.</summary>
+    private async Task<string> CreateIncidentWithNoNumberAsync(SqliteTestAppDbContext db)
+    {
+        var details = new IncidentDetails { IncidentNum = string.Empty, Description = "Format reader", LocalNum = string.Empty };
+        var recordNumber = await new CreateIncidentHandler(db, _tenant, new IncidentFactory())
+            .Handle(new CreateIncidentCommand(details), CancellationToken.None);
+        return (await db.Incidents.AsNoTracking().SingleAsync(i => i.RecordNumber == recordNumber)).IncidentNum;
     }
 
     private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());
