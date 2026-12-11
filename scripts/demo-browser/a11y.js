@@ -428,6 +428,13 @@ async function enterModify(t) {
 }
 
 async function leaveModify(t) {
+  // A dialog the row opened over the record in Modify (the charge and name searches) is closed first: it covers the
+  // banner's Release, and a lock left held refuses the next viewport's Modify.
+  const close = t.page.locator('.modal .btn-close').first();
+  if (await close.isVisible().catch(() => false)) {
+    await close.click().catch(() => {});
+    await close.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  }
   // Release the record lock so the next visitor (or the next viewport) can take it.
   const release = t.page.locator('.record-mode-banner button:has-text("Release")').first();
   if (await release.isVisible().catch(() => false)) {
