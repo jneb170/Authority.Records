@@ -69,6 +69,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const when = (utc: string) =>
     settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
   const page = data?.page;
+  // The server leaves archived reports out unless the status filter asks for them, and counts what it left out. The
+  // deleted list is a different list: its count is not shown.
+  const hiddenArchived = !deleted && !params.status ? (current.data?.hiddenArchivedCount ?? 0) : 0;
 
   const columns: DataColumn<Incident>[] = [
     {
@@ -195,6 +198,14 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           update({ ...f, page: 1 });
         }}
       />
+      {hiddenArchived > 0 && (
+        <p className={styles.listMode} data-testid="archived-hidden">
+          {hiddenArchived.toLocaleString()} archived {hiddenArchived === 1 ? 'report is' : 'reports are'} hidden.{' '}
+          <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, status: 'Archived', page: 1 })}>
+            Show archived reports
+          </Link>
+        </p>
+      )}
       {error ? (
         <ProblemMessage error={error} action="Could not load incidents" />
       ) : (

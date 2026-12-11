@@ -20,7 +20,7 @@ vi.mock('../../api/agency', () => ({
     error: null,
   }),
 }));
-const rows = vi.hoisted(() => ({ items: [] as unknown[] }));
+const rows = vi.hoisted(() => ({ items: [] as unknown[], hidden: 0 }));
 const mockUser = vi.hoisted(() => ({ userId: 'me', permissions: ['incident.read'] }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => mockUser,
@@ -32,7 +32,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['incidents', 'list', params],
     queryFn: () =>
       Promise.resolve({
-        hiddenArchivedCount: 0,
+        hiddenArchivedCount: rows.hidden,
         page: { items: rows.items, pageNumber: 1, pageSize: 50, totalCount: rows.items.length },
       }),
   }),
@@ -57,6 +57,7 @@ beforeEach(() => {
   navigate.mockReset();
   mockUser.permissions = ['incident.read'];
   rows.items = [];
+  rows.hidden = 0;
 });
 
 describe('IncidentListScreen filters', () => {
@@ -123,5 +124,33 @@ describe('IncidentListScreen description column', () => {
     show(base);
     expect(await screen.findAllByText('No description yet')).toHaveLength(2);
     expect(screen.getByText('Stolen laptop')).toBeInTheDocument();
+  });
+});
+
+describe('IncidentListScreen archived note', () => {
+  it('says how many archived reports are hidden when no status is chosen', async () => {
+    rows.hidden = 3;
+    show(base);
+    expect(await screen.findByText(/3 archived reports are hidden\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show archived reports' })).toBeInTheDocument();
+  });
+
+  it('uses the singular for one', async () => {
+    rows.hidden = 1;
+    show(base);
+    expect(await screen.findByText(/1 archived report is hidden\./)).toBeInTheDocument();
+  });
+
+  it('shows nothing when none are hidden', async () => {
+    show(base);
+    await screen.findByText('No incidents yet.');
+    expect(screen.queryByText(/archived reports? (is|are) hidden/)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing once a status is chosen', async () => {
+    rows.hidden = 3;
+    show({ ...base, status: 'Open' });
+    await screen.findByText('No incidents match your filters.');
+    expect(screen.queryByText(/archived reports? (is|are) hidden/)).not.toBeInTheDocument();
   });
 });
