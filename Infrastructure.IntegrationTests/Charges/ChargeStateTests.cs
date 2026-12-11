@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges.Commands.CreateCharge;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -97,24 +96,6 @@ public sealed class ChargeStateTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateAsync("Local Ordinance", "", OffenseLevel.ClassCMisdemeanor));
-    }
-
-    [Fact]
-    public async Task LinkToIncident_RefusesAnotherStatesCharge()
-    {
-        await SeedTexasAsync();
-        var texasRow = await ChargeIdAsync("Disorderly Conduct");
-        var incidentId = await AddIncidentAsync();
-        await SetAgencyStateAsync("CA");
-
-        await using var db = NewDb();
-        var handler = new LinkChargeToIncidentHandler(db, Tenant());
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            handler.Handle(new LinkChargeToIncidentCommand(incidentId, texasRow), CancellationToken.None));
-        Assert.Contains("follows Texas law", ex.Message);
-
-        await using var check = NewDb();
-        Assert.False(await check.IncidentChargeLinks.AnyAsync());
     }
 
     [Fact]

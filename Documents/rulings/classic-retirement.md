@@ -127,3 +127,16 @@ Source: #679 (Q4 is carried out by #680)
 - **Q4, the warrant screens' case row.** The warrant screens showed a warrant's case on case.read alone; a follow-up
   (#680) requires incident.read too, matching `RecordAccess.CanReadCases`. A user without incident.read sees no
   case row and no case link, never "None".
+
+## Owner decisions (11 December, about 18:11 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #681
+
+- **Q1, #681's last commit.** `12abac4` (deletes `AssigneeSelect` and `OrgUnitSelect`, rewords comments, after round 3) is
+  accepted without a fourth review round.
+- **Q2, the `/incidents/{n}/case` redirect row.** It names its number `IncidentRecordNumber` (not `RecordNumber`), so
+  `PageRefusalAuditRecorder` keeps naming the incident on a refusal; the same 11 roles are admitted.
+- **Q3, approving a "Cleared by arrest" closure without arrest.read.** The React case page does not offer Approve on a
+  closure asked as "Cleared by arrest" to a supervisor who cannot read arrests (the server refuses it), and the classic
+  page's sentence about it is restored; accepted as parity with the removed page.

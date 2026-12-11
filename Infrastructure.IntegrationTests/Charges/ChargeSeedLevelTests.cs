@@ -6,7 +6,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Charges.Commands.ActivateCharge;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
@@ -357,13 +356,8 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Assert.DoesNotContain(await SearchAsync(new SearchChargesQuery()), c => c.Id == fraudId);
         Assert.Contains(await SearchAsync(new SearchChargesQuery(IncludeInactive: true)), c => c.Id == fraudId);
         var otherIncident = await AddIncidentAsync("INC-2");
-        await using (var db = NewDb())
-        {
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                new LinkChargeToIncidentHandler(db, new UserTenantProvider(_jurisdictionId, _agencyId))
-                    .Handle(new LinkChargeToIncidentCommand(otherIncident, fraudId), CancellationToken.None));
-            Assert.Contains("active", ex.Message);
-        }
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => SaveIncidentAsync(otherIncident, [fraudId]));
+        Assert.Contains("active", ex.Message);
     }
 
     [Fact]

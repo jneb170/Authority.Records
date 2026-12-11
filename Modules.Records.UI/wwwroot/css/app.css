@@ -1237,13 +1237,6 @@ h1:focus-visible,
     display: none;
 }
 
-.list-cell-truncate {
-    max-width: 22rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 @media (max-width: 767.98px) {
     .list-table-shell.list-card-shell {
         overflow: visible;
@@ -1360,17 +1353,6 @@ h1:focus-visible,
 
     .list-card-table > tbody > tr > td[colspan] {
         grid-column: 1 / -1;
-    }
-
-    /* Long text (a description or case summary) keeps to three lines on a card. */
-    .list-card-table > tbody > tr > td.list-cell-truncate {
-        display: -webkit-box;
-        max-width: none;
-        overflow: hidden;
-        white-space: normal;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        line-clamp: 3;
     }
 
     .list-card-table .list-card-only {
@@ -1781,12 +1763,6 @@ h1:focus-visible,
     margin-top: 0.25rem;
 }
 
-.record-form-header {
-    margin-bottom: 0.8rem;
-}
-
-
-.record-grid-2,
 .record-grid-3 {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2103,10 +2079,6 @@ h1:focus-visible,
 }
 
 @media (min-width: 768px) {
-    .record-grid-2 {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
     .record-field-span-2 {
         grid-column: span 2;
     }
@@ -2549,24 +2521,6 @@ kbd.shortcut-hint {
     .top-header-user {
         flex: 1 1 auto;
         min-width: 0;
-    }
-}
-
-
-/* Record-number input + Generate button (issue #101). On phones the button squeezed the input to a few
-   characters; stack the button under the input instead. */
-@media (max-width: 575.98px) {
-    .ar-generate-group {
-        flex-wrap: wrap;
-        row-gap: 0.5rem;
-    }
-
-    .ar-generate-group > .form-control,
-    .ar-generate-group > .btn {
-        flex: 1 1 100%;
-        width: 100%;
-        margin-left: 0 !important;
-        border-radius: var(--bs-border-radius) !important;
     }
 }
 

@@ -9,6 +9,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReopenIncident;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
@@ -405,8 +406,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
 
         var (incident, _) = await SubmittedAsync();
         ActAsOfficer();
-        var ex = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incident.Id, chargeId));
         Assert.Equal("incident.review.pending", ex.Code);
     }
 
@@ -577,12 +577,12 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         var incident = await ApprovedAsync();
         ActAsOfficer();
 
-        var refused = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
-        Assert.Equal("incident.amendment.required", refused.Code);
+        // The page save needs the report's lock, which an approved report gives only in an amendment.
+        Assert.Equal("record.lock.required",
+            (await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incident.Id, chargeId))).Code);
 
         var amendmentId = await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the burglary charge the DA asked for."));
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
+        await AddChargeOnPageAsync(incident.Id, chargeId);
 
         await using var db = CreateDb();
         var stored = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id);
@@ -596,6 +596,33 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_freeze_holds_a_charge_link_saved_with_no_change_to_the_report()
+    {
+        // The page save writes the report too, which the freeze holds on its own; a charge link saved alone reaches the
+        // freeze's own case for it: refused while the report waits for review, and after approval without an amendment;
+        // saved and noted in one.
+        var chargeId = await AddChargeAsync();
+        var (pending, _) = await SubmittedAsync();
+        ActAsOfficer();
+        Assert.Equal("incident.review.pending", (await Assert.ThrowsAsync<DomainException>(() => SaveLinkAloneAsync(pending.Id, chargeId))).Code);
+
+        var approved = await ApprovedAsync();
+        ActAsOfficer();
+        Assert.Equal("incident.amendment.required",
+            (await Assert.ThrowsAsync<DomainException>(() => SaveLinkAloneAsync(approved.Id, chargeId))).Code);
+
+        await Send(new StartIncidentAmendmentCommand(approved.Id, "Add the burglary charge."));
+        await SaveLinkAloneAsync(approved.Id, chargeId);
+
+        await using var db = CreateDb();
+        Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == pending.Id));
+        Assert.True(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == approved.Id && l.ChargeId == chargeId));
+        var stored = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == approved.Id);
+        Assert.NotNull(Assert.Single(stored.Amendments).FirstChangedAtUtc);
+        Assert.True(stored.ChangedAfterApproval);
+    }
+
+    [Fact]
     public async Task Under_re_approval_a_child_change_in_an_amendment_sends_the_report_back_and_the_read_model_follows()
     {
         await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
@@ -604,7 +631,8 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         ActAsOfficer();
         await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the charge."));
 
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
+        // The link alone, so the freeze loads the report itself to send it back (the page save holds it already).
+        await SaveLinkAloneAsync(incident.Id, chargeId);
 
         await using var db = CreateDb();
         Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ReviewStatus);
@@ -673,6 +701,26 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         db.Charges.Add(charge);
         await db.SaveChangesAsync();
         return charge.Id;
+    }
+
+    /// <summary>
+    /// The report's page saved with its stored details and one charge added. It sends no date or place, which would clear
+    /// them: the reports here have none.
+    /// </summary>
+    private async Task AddChargeOnPageAsync(Guid incidentId, Guid chargeId)
+    {
+        IncidentDetails details;
+        await using (var db = CreateDb())
+            details = (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).Details;
+        await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [chargeId]));
+    }
+
+    /// <summary>A charge link saved as the acting user, alone: no request, no change to the report itself.</summary>
+    private async Task SaveLinkAloneAsync(Guid incidentId, Guid chargeId)
+    {
+        await using var db = CreateDb();
+        db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incidentId, chargeId, _actor.UserId));
+        await db.SaveChangesAsync();
     }
 
     private async Task<(Incident Incident, Guid ReviewId)> SubmittedAsync()

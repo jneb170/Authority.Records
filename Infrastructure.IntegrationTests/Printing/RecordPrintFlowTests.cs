@@ -383,9 +383,9 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             db.Charges.Add(charge);
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incidentId, charge.Id, UserA));
             await db.SaveChangesAsync();
         }
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incidentId, charge.Id));
         ReportTable Table(RecordReport r) => (ReportTable)r.Sections.Single(s => s.Code == PrintSections.Offenses).Blocks[0];
         IReadOnlyList<string> Headers(RecordReport r) => Table(r).Headers;
 
