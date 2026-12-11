@@ -25,13 +25,13 @@ else if (_error is not null)
 }
 else if (_incident is null)
 {
-    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/cases" ListLabel="cases" />
+    <RecordNotFound RecordType="Incident" RecordNumber="RecordNumber" ListUrl="/app/cases" ListLabel="cases" />
 }
 else
 {
     <nav aria-label="breadcrumb" class="record-breadcrumb">
         <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="/cases">Cases</a></li>
+            <li class="breadcrumb-item"><a href="/app/cases">Cases</a></li>
             <li class="breadcrumb-item"><a href="/incidents/@RecordNumber">Incident #@RecordNumber</a></li>
             <li class="breadcrumb-item active">Case file</li>
         </ol>

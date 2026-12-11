@@ -16,8 +16,11 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// </summary>
 public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private const string CasesLink = "href=\"cases\"";
+    // The menu's link to the React case list (classic retirement A2), a plain anchor.
+    private const string CasesLink = "href=\"/app/cases\"";
 
+    // The removed list's address (classic retirement A2) keeps the page's two policies on its redirect, so it is refused
+    // alike (ClassicRedirectTests).
     [Theory]
     [InlineData("/cases")]
     [InlineData("/incidents/10005/case")]
@@ -32,7 +35,8 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("Page not found", html);
-        Assert.DoesNotContain("case-queue-tabs", html);
+        // Nothing of the page: its own heading (PageHeader) is not rendered.
+        Assert.DoesNotContain("class=\"page-header-title\"", html);
     }
 
     [Fact]

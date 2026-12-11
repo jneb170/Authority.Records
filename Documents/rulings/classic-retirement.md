@@ -105,3 +105,12 @@ Source: #676
 - **Q4, the React home's supplement queue.** Added outside #676's packet; accepted.
 - **Q5, the local Super account.** `scripts/run-local-demo.sh` bootstraps a local Super account, for local runs and CI
   only; accepted.
+
+## Owner decisions (11 December, about 13:56 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #677
+
+- **Q1, a jurisdiction administrator with no agency active.** It is not refused: it keeps the Admin role's agency-level
+  permissions in no agency (classic B0, D10, as `ARCHITECTURE.md` states) and lands on the React home under the
+  no-agency banner, as the classic layout showed it. Accepted as built in #677; no server change.

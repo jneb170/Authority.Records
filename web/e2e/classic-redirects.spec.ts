@@ -1,6 +1,6 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
-// retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs) land on their React screens, signed in or after
-// signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
+// retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), and of the location list and create form, the case
+// list and the name create form (A2), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
 // React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
@@ -343,5 +343,100 @@ test('the unsaved-changes prompt on a classic name page goes on to the React lis
   await expect(page).toHaveURL(/\/app\/incidents$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
   asked();
+  noErrors();
+});
+
+/** A location of the test's own, which nobody holds. */
+async function newLocation(page: Page): Promise<{ recordNumber: number }> {
+  const response = await page.request.post('/api/v1/locations', {
+    headers: await antiforgery(page),
+    data: { streetAddress: `Redirect Way ${Date.now()}`, city: 'Plano' },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as { recordNumber: number };
+}
+
+test('the classic location, case and name addresses land on their React screens, the case tab carried', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+
+  await page.goto('/locations');
+  await expect(page).toHaveURL(/\/app\/locations$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
+
+  await page.goto('/locations/create');
+  await expect(page).toHaveURL(/\/app\/locations\/new$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'New location' })).toBeVisible();
+
+  // The classic tab's name, any case, as the classic list read it; anything else the address carried is left behind.
+  await page.goto('/cases?queue=Tasks&returnUrl=https://example.org');
+  await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
+  const landed = new URL(page.url());
+  expect(landed.pathname).toBe('/app/cases');
+  expect(landed.searchParams.get('returnUrl')).toBeNull();
+  await expect(page.getByRole('tab', { selected: true })).toHaveText(/^My tasks/);
+
+  await page.goto('/names/create');
+  await expect(page).toHaveURL(/\/app\/names\/new$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  noErrors();
+});
+
+test("the New hotkey and Save & New on a classic location or name, and the name search's New hotkey, open the React form", async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const asked = noBrowserLeavePrompt(page);
+
+  const location = await newLocation(page);
+  const name = await newName(page);
+  for (const [address, field, form] of [
+    [`/locations/${location.recordNumber}`, '#loc-commonplace', /\/app\/locations\/new$/],
+    [`/names/${name.recordNumber}`, '#name-first', /\/app\/names\/new$/],
+  ] as const) {
+    // The New hotkey (Alt+N) with no edit pending: a navigation in code, loaded from the server.
+    await page.goto(address);
+    await expect(async () => {
+      await page.keyboard.press('Alt+n');
+      await expect(page).toHaveURL(form, { timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    // With an edit pending: the page's prompt, then Save & New.
+    await openClassicInModify(page, address);
+    // Blazor binds the field on change: Tab commits the edit, so the hotkey meets the unsaved-changes prompt.
+    await page.locator(field).fill(`Redirect ${Date.now() % 100000}`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Alt+n');
+    await page.getByRole('button', { name: 'Save & New' }).click();
+    await expect(page).toHaveURL(form);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  }
+
+  // The classic name search's New hotkey, a navigation in code too.
+  await page.goto('/names');
+  await expect(async () => {
+    await page.keyboard.press('Alt+n');
+    await expect(page).toHaveURL(/\/app\/names\/new$/, { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  asked();
+  noErrors();
+});
+
+test('deleting a classic location lands on the React location list', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const location = await newLocation(page);
+
+  await openClassicInModify(page, `/locations/${location.recordNumber}`);
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Confirm' }).click();
+
+  await expect(page).toHaveURL(/\/app\/locations$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
   noErrors();
 });

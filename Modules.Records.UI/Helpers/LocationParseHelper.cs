@@ -4,7 +4,7 @@ namespace Modules.Records.UI.Helpers;
 
 /// <summary>
 /// Shared helper for parsing Google Maps route strings into Location picklist IDs.
-/// Used by both LocationCreate and LocationSearchModal.
+/// Used by the classic location page and LocationSearchModal.
 /// </summary>
 public static class LocationParseHelper
 {

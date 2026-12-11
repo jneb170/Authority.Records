@@ -1,5 +1,6 @@
-// Every location route answers "Page not found" to a user who cannot read locations (requireRead, layout/areas.ts):
-// the list, a record and a new location. The server still refuses each request on its own.
+// Every location route answers "Page not found" to a user who cannot read locations (requireRead, layout/areas.ts): the
+// list and a record. A new location needs location.write instead, as the classic create page did (classic retirement A2,
+// finding 12). The server still refuses each request on its own.
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
@@ -13,18 +14,35 @@ const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [
 const guard = (route: (typeof locationRoutes)[number], u: CurrentUser) => () =>
   (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
 
+const notFound = (attempt: () => void) => {
+  try {
+    attempt();
+    return false;
+  } catch (e) {
+    return isNotFound(e);
+  }
+};
+const pathOf = (r: (typeof locationRoutes)[number]) => (r.options as { path?: string }).path;
+const readRoutes = locationRoutes.filter((r) => pathOf(r) !== '/locations/new');
+
 describe('the location routes', () => {
-  it.each(locationRoutes.map((r) => [(r.options as { path?: string }).path, r] as const))(
+  it('/locations/new needs location.write, as the classic create page did', () => {
+    const create = locationRoutes.find((r) => pathOf(r) === '/locations/new');
+    if (!create) throw new Error('No /locations/new route');
+    expect(notFound(guard(create, user('location.read', 'location.write')))).toBe(false);
+    // The guard decides by write alone, as the redirect's policy does (ClassicRedirectTests).
+    expect(notFound(guard(create, user('location.write')))).toBe(false);
+    // A reader who may not create is not let in, as /locations/create did not let them in.
+    expect(notFound(guard(create, user('location.read', 'incident.write')))).toBe(true);
+    // A role stored with write and no read holds neither (roadmap 1.3, D34), so its session lists neither: refused.
+    expect(notFound(guard(create, user()))).toBe(true);
+  });
+
+  it.each(readRoutes.map((r) => [pathOf(r), r] as const))(
     '%s is not found without location.read, and opens with it',
     (_path, route) => {
-      let thrown: unknown;
-      try {
-        guard(route, user('location.write', 'incident.read'))();
-      } catch (e) {
-        thrown = e;
-      }
-      expect(isNotFound(thrown)).toBe(true);
-      expect(guard(route, user('location.read'))).not.toThrow();
+      expect(notFound(guard(route, user('location.write', 'incident.read')))).toBe(true);
+      expect(notFound(guard(route, user('location.read')))).toBe(false);
     },
   );
 });

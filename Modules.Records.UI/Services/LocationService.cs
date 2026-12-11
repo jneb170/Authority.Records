@@ -31,9 +31,6 @@ public sealed class LocationService : ILocationService
     public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetLocationsByJurisdictionQuery());
 
-    public Task<PagedResult<LocationDto>> GetPageAsync(GetLocationsPageQuery query) =>
-        _sender.Send(query);
-
     public Task<IReadOnlyList<LocationDto>> SearchAsync(
         string? addressContains = null,
         string? city            = null,

@@ -9,9 +9,10 @@ const { start } = require('./lib');
 
 const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   // The home page and the incident, arrest and citation lists and create forms are React screens now (classic retirement
-  // A1), crawled by a11y.js and the end-to-end tests; their classic addresses (the site's root too) only redirect.
+  // A1), and so are the location list and create form, the case list and the name create form (A2), crawled by a11y.js
+  // and the end-to-end tests; their classic addresses (the site's root too) only redirect.
   '/incidents/10000', '/arrests/10000', '/citations/10000', '/names', '/names/10000', '/names/10000/relationships',
-  '/locations', '/locations/20000', '/admin/configurations', '/admin/picklists',
+  '/locations/20000', '/admin/configurations', '/admin/picklists',
   '/admin/test-data', '/admin/read-model-rebuild', '/account/change-password', '/does-not-exist',
 ];
 

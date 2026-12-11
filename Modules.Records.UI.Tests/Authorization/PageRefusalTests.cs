@@ -33,7 +33,6 @@ public sealed class PageRefusalTests
     [InlineData(typeof(Pages.Citations.CitationRelationships), ModuleCatalog.Citations)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
     [InlineData(typeof(Pages.Incidents.IncidentDetails), ModuleCatalog.Incidents)]
-    [InlineData(typeof(Pages.Cases.CaseList), ModuleCatalog.Cases)]
     [InlineData(typeof(Pages.Cases.CaseDetails), ModuleCatalog.Cases)]
     public void A_page_of_a_switched_off_module_says_so(Type page, string module)
     {
@@ -44,8 +43,9 @@ public sealed class PageRefusalTests
         Assert.Equal(module, refusal.SwitchedOff!.Key);
     }
 
-    /// <summary>The removed pages' addresses keep their policies (classic retirement A1), so they are refused alike.</summary>
+    /// <summary>The removed pages' addresses keep their policies (classic retirement A1 and A2), so they are refused alike.</summary>
     [Theory]
+    [InlineData("/cases", ModuleCatalog.Cases)]
     [InlineData("/citations", ModuleCatalog.Citations)]
     [InlineData("/citations/create", ModuleCatalog.Citations)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/citations/create", ModuleCatalog.Citations)]
@@ -63,11 +63,17 @@ public sealed class PageRefusalTests
     }
 
     [Theory]
-    [InlineData(typeof(Pages.Cases.CaseList))]
     [InlineData(typeof(Pages.Cases.CaseDetails))]
-    public void A_case_page_says_cases_is_off_and_names_incidents_when_incidents_are_switched_off(Type page)
+    public void A_case_page_says_cases_is_off_and_names_incidents_when_incidents_are_switched_off(Type page) =>
+        AssertCasesOffForIncidents(PageRefusal.PoliciesOf(page));
+
+    [Fact]
+    public void The_classic_case_list_address_says_cases_is_off_and_names_incidents_when_incidents_are_switched_off() =>
+        AssertCasesOffForIncidents(Redirect("/cases"));
+
+    private static void AssertCasesOffForIncidents(IEnumerable<string?> policies)
     {
-        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor, ModuleCatalog.Incidents);
+        var refusal = Decide(policies, Supervisor, ModuleCatalog.Incidents);
 
         Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
         Assert.Equal(ModuleCatalog.Cases, refusal.Module!.Key);
@@ -91,7 +97,6 @@ public sealed class PageRefusalTests
     [InlineData(typeof(Pages.Citations.CitationDetails), Permissions.CitationRead)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), Permissions.ArrestRead)]
     [InlineData(typeof(Pages.Incidents.IncidentDetails), Permissions.IncidentRead)]
-    [InlineData(typeof(Pages.Cases.CaseList), Permissions.CaseRead)]
     [InlineData(typeof(Pages.Cases.CaseDetails), Permissions.CaseRead)]
     public void A_page_of_a_record_type_the_role_cannot_read_is_not_found(Type page, string read)
     {
@@ -104,6 +109,7 @@ public sealed class PageRefusalTests
     [InlineData("/citations", Permissions.CitationRead)]
     [InlineData("/arrests", Permissions.ArrestRead)]
     [InlineData("/incidents", Permissions.IncidentRead)]
+    [InlineData("/cases", Permissions.CaseRead)]
     public void A_classic_list_of_a_record_type_the_role_cannot_read_is_not_found(string route, string read)
     {
         Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect(route), Supervisor.Where(p => p != read).ToHashSet()).Kind);
@@ -157,16 +163,22 @@ public sealed class PageRefusalTests
     }
 
     [Theory]
-    [InlineData(typeof(Pages.Cases.CaseList))]
     [InlineData(typeof(Pages.Cases.CaseDetails))]
-    public void A_case_page_is_not_found_for_a_role_that_reads_cases_but_not_incidents(Type page)
-    {
-        // A case shows its incident, so the server reads it only with both (RecordAccess.CanReadCases): the page asks
-        // both too, and a role an agency left without incident.read finds it not found, not an empty list or "Case not
-        // found" (access review, roadmap 1.3).
-        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(page));
+    public void A_case_page_is_not_found_for_a_role_that_reads_cases_but_not_incidents(Type page) =>
+        AssertNotFoundWithoutIncidents([.. PageRefusal.PoliciesOf(page)]);
 
-        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor.Where(p => p != Permissions.IncidentRead).ToHashSet());
+    [Fact]
+    public void The_classic_case_list_address_is_not_found_for_a_role_that_reads_cases_but_not_incidents() =>
+        AssertNotFoundWithoutIncidents([.. Redirect("/cases")]);
+
+    private static void AssertNotFoundWithoutIncidents(IReadOnlyList<string?> policies)
+    {
+        // A case shows its incident, so the server reads it only with both (RecordAccess.CanReadCases): the page (and the
+        // removed list's address, classic retirement A2) asks both too, and a role an agency left without incident.read
+        // finds it not found, not an empty list or "Case not found" (access review, roadmap 1.3).
+        Assert.Contains(Permissions.IncidentRead, policies);
+
+        var refusal = Decide(policies, Supervisor.Where(p => p != Permissions.IncidentRead).ToHashSet());
 
         Assert.Equal(PageRefusalKind.NotFound, refusal.Kind);
     }

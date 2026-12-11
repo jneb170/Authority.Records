@@ -37,6 +37,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/citations/create", "/app/citations/new" },
         { "/incidents/10005/arrests/create", "/app/incidents/by-number/10005" },
         { "/incidents/10005/citations/create", "/app/incidents/by-number/10005" },
+        { "/locations", "/app/locations" },
+        { "/locations/create", "/app/locations/new" },
+        { "/cases", "/app/cases" },
+        { "/names/create", "/app/names/new" },
     };
 
     [Theory]
@@ -62,9 +66,11 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.All(ClassicRedirects.Rows.Where(r => r.Route != "/"), r =>
         {
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
-            Assert.NotEmpty(r.Policies);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
         });
+        // Only the home and the location list asked for nothing but a signed-in user (Pages/_Imports.razor); every other
+        // page named its policies, and its row keeps them.
+        Assert.Equal(["/", "/locations"], ClassicRedirects.Rows.Where(r => r.Policies.Count == 0).Select(r => r.Route).Order(StringComparer.Ordinal));
 
         // The home asked only for a signed-in user, as every page did (Pages/_Imports.razor); a Super user went on to the
         // jurisdictions page, which asks for exactly the permission the row decides by.
@@ -107,6 +113,12 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents?returnUrl=//example.org&status=Open", "/app/incidents")]
     [InlineData("/arrests/create?incident=//example.org", "/app/arrests/new")]
     [InlineData("/?returnUrl=https://example.org&utm_source=x", "/app/")]
+    [InlineData("/cases?queue=tasks", "/app/cases?queue=tasks")]
+    [InlineData("/cases?queue=Screening&page=2", "/app/cases?queue=Screening")]
+    [InlineData("/cases?queue=%2F%2Fexample.org", "/app/cases")]
+    [InlineData("/cases?queue=mine&returnUrl=//example.org", "/app/cases?queue=mine")]
+    [InlineData("/locations?q=Main&returnUrl=//example.org", "/app/locations")]
+    [InlineData("/names/create?last=Doe", "/app/names/new")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -284,6 +296,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/citations/create", "/citations/create")]
     [InlineData("/incidents/10005/arrests/create", "/incidents/{IncidentRecordNumber:long}/arrests/create")]
     [InlineData("/incidents/10005/citations/create", "/incidents/{IncidentRecordNumber:long}/citations/create")]
+    [InlineData("/cases", "/cases")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its
@@ -320,6 +333,121 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.Redirect, withheld.StatusCode);
         Assert.Equal(form, withheld.Headers.Location?.OriginalString);
         Assert.Equal("/app/incidents/by-number/10005", reader.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task The_case_list_address_is_not_found_to_a_role_that_reads_cases_but_not_incidents_and_recorded_so()
+    {
+        // Finding 12: a case shows its incident, so the classic list asked for incident.read as well as case.read, and its
+        // row keeps both. A supervisor role an agency left without incident.read, in an agency of its own.
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead)]);
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var client = await host.SignedInAsync(supervisor);
+
+        var refused = await client.GetAsync("/cases?queue=tasks&x=query-marker");
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        Assert.Null(refused.Headers.Location);
+        Assert.Contains("Page not found", await refused.Content.ReadAsStringAsync());
+        var row = Assert.Single(await host.AuditRowsForAsync(supervisor.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied), (row.Category, row.Outcome));
+        Assert.Equal("GET /cases", row.RequestName);
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        // The row's own policies, never anything the request carried.
+        Assert.Equal([Permissions.CaseRead, Permissions.IncidentRead], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("NotFound", payload.GetProperty("Refusal").GetString());
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
+    }
+
+    [Fact]
+    public async Task A_role_that_reads_cases_but_not_incidents_is_refused_every_request_of_the_case_list()
+    {
+        // Finding 12: /app/cases asks for incident.read too now (web/src/features/cases/routes.test.ts), as the classic list
+        // did. Behind it the requests decide alike: the session lists case.read without incident.read, and every request the
+        // list sends is refused (RecordAccess.CanReadCases needs both), so no case, and nothing of its incident, reaches the
+        // role, even with a case open in its agency.
+        var agency = await NewAgencyAsync();
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
+            Modules.Records.Domain.Common.ReportApprovalTypes.None);
+        // With the caseload's and the export's own permissions, so each is refused for incident.read alone.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead)
+                .Union([Permissions.CaseSupervise, Permissions.RecordsExport])]);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var blind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var marker = $"Case marker {Guid.NewGuid():N}"[..24];
+        var incident = await ApiRecords.CreateCompleteIncidentAsync(admin, marker);
+        await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incident}/open"));
+        var opened = await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/incidents/{incident}/case"), HttpStatusCode.Created);
+        var caseId = opened.GetProperty("summary").GetProperty("id").GetGuid();
+        // The arrangement is real: the administrator reads the case in the open queue.
+        Assert.Contains(caseId.ToString(), await (await admin.GetAsync("/api/v1/cases?queue=2")).Content.ReadAsStringAsync());
+
+        var permissions = (await ApiRecords.JsonAsync(await blind.GetAsync("/api/v1/auth/me"))).GetProperty("permissions")
+            .EnumerateArray().Select(p => p.GetString()).ToList();
+        Assert.Contains(Permissions.CaseRead, permissions);
+        Assert.Contains(Permissions.CaseSupervise, permissions);
+        Assert.Contains(Permissions.RecordsExport, permissions);
+        Assert.DoesNotContain(Permissions.IncidentRead, permissions);
+
+        // Every request the React list sends (web/src/features/cases/api.ts): the counts, a queue page (GET /cases, or
+        // POST /cases/search with typed text), My tasks, a supervisor's caseload and the CSV export. The administrator, who
+        // reads incidents too, is answered each.
+        static async Task<HttpResponseMessage[]> ListRequestsAsync(ApiClient client, string search) =>
+        [
+            await client.GetAsync("/api/v1/cases/counts"),
+            await client.GetAsync("/api/v1/cases?queue=2"),
+            await client.PostAsync("/api/v1/cases/search", new { queue = 2, search }),
+            await client.GetAsync("/api/v1/cases/my-tasks"),
+            await client.GetAsync("/api/v1/cases/caseload"),
+            await client.PostAsync("/api/v1/cases/export", new { queue = 2 }),
+        ];
+        Assert.All(await ListRequestsAsync(admin, marker), r => Assert.True(r.IsSuccessStatusCode, $"{r.RequestMessage?.RequestUri} {r.StatusCode}"));
+
+        foreach (var response in await ListRequestsAsync(blind, marker))
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.DoesNotContain(caseId.ToString(), body);
+            Assert.DoesNotContain(marker, body);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await blind.GetAsync($"/api/v1/cases/{caseId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_role_stored_with_location_write_but_not_location_read_is_refused_the_create_address_as_by_the_React_form()
+    {
+        // Finding 12: location.write is held only with location.read (roadmap 1.3, D34), so a role an agency stored with
+        // write and no read holds neither. The create address's policy refuses it, as the classic page did; the session
+        // lists neither, so /app/locations/new (which asks for location.write, web/src/features/locations/routes.test.ts)
+        // refuses it too; and its create request is refused (LocationApiTests). An officer, who holds both, is sent on.
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.LocationRead)]);
+        var writer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(writer);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, await NewAgencyAsync()));
+
+        var permissions = (await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/auth/me"))).GetProperty("permissions")
+            .EnumerateArray().Select(p => p.GetString()).ToList();
+        Assert.DoesNotContain(Permissions.LocationRead, permissions);
+        Assert.DoesNotContain(Permissions.LocationWrite, permissions);
+
+        // Locations are a core module, so the refusal is the role's (PageRefusal), as the classic page's was.
+        var refused = await client.GetAsync("/locations/create");
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Assert.Equal("/account/access-denied", new Uri(Site, refused.Headers.Location!).AbsolutePath);
+        var row = Assert.Single(await host.AuditRowsForAsync(writer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal(("GET /locations/create", AuditOutcomes.Denied), (row.RequestName, row.Outcome));
+        Assert.Equal("Role", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Refusal").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsync("/api/v1/locations", new { streetAddress = "Write only", city = "Plano" })).StatusCode);
+
+        var sent = await officer.GetAsync("/locations/create");
+        Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+        Assert.Equal("/app/locations/new", sent.Headers.Location?.OriginalString);
     }
 
     [Fact]

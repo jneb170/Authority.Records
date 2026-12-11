@@ -64,7 +64,7 @@ public static class ClassicRedirects
 
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
-    /// forms).
+    /// forms; A2: the location list and create form, the case list and the name create form).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -84,6 +84,14 @@ public static class ClassicRedirects
             [Permissions.ArrestWrite], TargetNeeds: Permissions.IncidentRead, Otherwise: "/app/arrests/new"),
         new("/incidents/{IncidentRecordNumber:long}/citations/create", "/app/incidents/by-number/{IncidentRecordNumber}",
             [Permissions.CitationWrite], TargetNeeds: Permissions.IncidentRead, Otherwise: "/app/citations/new"),
+        // The classic location list asked only for a signed-in user, as the home did; its list request needs location.read.
+        new("/locations", "/app/locations", []),
+        new("/locations/create", "/app/locations/new", [Permissions.LocationWrite]),
+        // A case is the follow-up of an incident and shows it, so the classic list asked for incident.read as well
+        // (RecordAccess.CanReadCases). Its tabs linked to ?queue=<tab>, so a saved link may carry it; the React list reads the
+        // same parameter, with the same lower-case names.
+        new("/cases", "/app/cases", [Permissions.CaseRead, Permissions.IncidentRead], Query: ["queue"]),
+        new("/names/create", "/app/names/new", [Permissions.NameWrite]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>
