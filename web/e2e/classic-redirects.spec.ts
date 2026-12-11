@@ -384,7 +384,7 @@ test('the classic location, case and name addresses land on their React screens,
   noErrors();
 });
 
-test('from a classic location and a classic name, the New hotkey and Save & New open the React form, asked once', async ({
+test("the New hotkey and Save & New on a classic location or name, and the name search's New hotkey, open the React form", async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);
@@ -415,6 +415,14 @@ test('from a classic location and a classic name, the New hotkey and Save & New 
     await expect(page).toHaveURL(form);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
+
+  // The classic name search's New hotkey, a navigation in code too.
+  await page.goto('/names');
+  await expect(async () => {
+    await page.keyboard.press('Alt+n');
+    await expect(page).toHaveURL(/\/app\/names\/new$/, { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
   asked();
   noErrors();
 });

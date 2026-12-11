@@ -371,8 +371,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         var agency = await NewAgencyAsync();
         await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalRequired,
             Modules.Records.Domain.Common.ReportApprovalTypes.None);
+        // With the caseload's and the export's own permissions, so each is refused for incident.read alone.
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
-            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead)]);
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead)
+                .Union([Permissions.CaseSupervise, Permissions.RecordsExport])]);
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         using var blind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var marker = $"Case marker {Guid.NewGuid():N}"[..24];
@@ -386,15 +388,25 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         var permissions = (await ApiRecords.JsonAsync(await blind.GetAsync("/api/v1/auth/me"))).GetProperty("permissions")
             .EnumerateArray().Select(p => p.GetString()).ToList();
         Assert.Contains(Permissions.CaseRead, permissions);
+        Assert.Contains(Permissions.CaseSupervise, permissions);
+        Assert.Contains(Permissions.RecordsExport, permissions);
         Assert.DoesNotContain(Permissions.IncidentRead, permissions);
 
-        foreach (var response in new[]
-        {
-            await blind.GetAsync("/api/v1/cases?queue=2"),
-            await blind.GetAsync("/api/v1/cases/counts"),
-            await blind.GetAsync("/api/v1/cases/my-tasks"),
-            await blind.PostAsync("/api/v1/cases/search", new { queue = 2, search = marker }),
-        })
+        // Every request the React list sends (web/src/features/cases/api.ts): the counts, a queue page (GET /cases, or
+        // POST /cases/search with typed text), My tasks, a supervisor's caseload and the CSV export. The administrator, who
+        // reads incidents too, is answered each.
+        static async Task<HttpResponseMessage[]> ListRequestsAsync(ApiClient client, string search) =>
+        [
+            await client.GetAsync("/api/v1/cases/counts"),
+            await client.GetAsync("/api/v1/cases?queue=2"),
+            await client.PostAsync("/api/v1/cases/search", new { queue = 2, search }),
+            await client.GetAsync("/api/v1/cases/my-tasks"),
+            await client.GetAsync("/api/v1/cases/caseload"),
+            await client.PostAsync("/api/v1/cases/export", new { queue = 2 }),
+        ];
+        Assert.All(await ListRequestsAsync(admin, marker), r => Assert.True(r.IsSuccessStatusCode, $"{r.RequestMessage?.RequestUri} {r.StatusCode}"));
+
+        foreach (var response in await ListRequestsAsync(blind, marker))
         {
             var body = await response.Content.ReadAsStringAsync();
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

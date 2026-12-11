@@ -1,7 +1,7 @@
 // The home page (Documents/specs/web-home.md), over routes /api/v1 already had and the one added for it, GET /me/recent-work.
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
 // review queues, "My recent work" (the user's own drafts and recently changed records, MyRecentWork.tsx, from
-// GET /me/recent-work), and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
+// GET /me/recent-work), and for case.read with incident.read the work waiting for this user (the case queue counts, each a link to its list, a zero
 // left out; no task rows: the my-tasks route is audited as a list of up to 500 cases). The classic home's agency-wide
 // counts, recent activity feed and activity map are dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
 // in, and agency counts and the map belong on a future analytics page. The agency feed's place is taken by the user's
@@ -458,7 +458,7 @@ function ReviewQueues({
 }
 
 /**
- * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out. Only
+ * The work waiting for this user (case.read with incident.read, as the server counts cases): the case queue counts, each a link to its list, a zero left out. Only
  * GET /cases/counts is read (a reference read that names no records). The task list is not: GET /cases/my-tasks is
  * audited as a list naming up to 500 cases, which home would log as viewed though it shows a few, so "My open tasks"
  * and "My overdue tasks" link to the Cases screen's My tasks tab, where every row is shown.

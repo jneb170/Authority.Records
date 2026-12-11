@@ -1363,8 +1363,7 @@ h1:focus-visible,
     }
 
     /* Long text (a description or case summary) keeps to three lines on a card. */
-    .list-card-table > tbody > tr > td.list-cell-truncate,
-    .list-card-table > tbody > tr > td.case-queue-summary {
+    .list-card-table > tbody > tr > td.list-cell-truncate {
         display: -webkit-box;
         max-width: none;
         overflow: hidden;
@@ -1778,10 +1777,6 @@ h1:focus-visible,
     font-weight: 700;
 }
 
-.record-form-shell {
-    max-width: 76rem;
-}
-
 .record-form-card + .record-form-card {
     margin-top: 0.25rem;
 }
@@ -1790,35 +1785,6 @@ h1:focus-visible,
     margin-bottom: 0.8rem;
 }
 
-.record-form-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    align-items: center;
-    margin-top: 1rem;
-    padding-top: 0.35rem;
-}
-
-.record-validation-summary {
-    margin-bottom: 1rem;
-    padding: 0.8rem 0.95rem;
-    border: 1px solid rgba(185, 28, 28, .14);
-    border-radius: 0.9rem;
-    background: var(--ar-danger-bg);
-    color: var(--ar-danger-ink);
-}
-
-.record-validation-summary ul {
-    margin: 0;
-    padding-left: 1.1rem;
-}
-
-.record-form-note {
-    margin: -0.15rem 0 0.9rem;
-    color: var(--ar-muted);
-    font-size: 0.8rem;
-    line-height: 1.45;
-}
 
 .record-grid-2,
 .record-grid-3 {
@@ -2492,13 +2458,10 @@ kbd.shortcut-hint {
         width: 100%;
     }
 
-    .record-header-meta,
-    .record-form-actions {
+    .record-header-meta {
         width: 100%;
     }
 
-    .record-form-actions .btn,
-    .record-form-actions a,
     .ar-modal-footer .btn,
     .record-link-picker .form-select,
     .record-link-picker .btn {
@@ -2690,10 +2653,6 @@ kbd.shortcut-hint {
     margin-bottom: var(--ar-space-4);
 }
 
-.case-caseload-card {
-    max-width: 44rem;
-}
-
 .case-reason {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -2704,31 +2663,6 @@ kbd.shortcut-hint {
 
 .case-action-card {
     border-left: 3px solid var(--ar-gold);
-}
-
-.case-queue-tabs .nav-link {
-    color: var(--ar-ink);
-}
-
-.case-queue-tabs .nav-link.active {
-    color: var(--ar-ink);
-    font-weight: 600;
-}
-
-.case-queue-search {
-    max-width: 16rem;
-}
-
-.case-queue-summary {
-    max-width: 24rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.case-caseload-table td,
-.case-caseload-table th {
-    font-size: var(--ar-font-sm);
 }
 
 .case-timeline {
@@ -2801,11 +2735,6 @@ kbd.shortcut-hint {
     background: #0f766e;
 }
 
-/* Suspension and closure approval */
-.case-approval-table td {
-    vertical-align: top;
-}
-
 /* Case solvability */
 .case-solvability-score {
     font-size: 1.5rem;
@@ -2841,16 +2770,6 @@ kbd.shortcut-hint {
 .case-solvability-checklist .form-check-input {
     margin-top: 0.2rem;
     flex: 0 0 auto;
-}
-
-/* The screening queue: factor lists wrap instead of widening the table past its card. */
-.case-screen-table .case-queue-summary {
-    max-width: 18rem;
-}
-
-.case-screen-factors-text {
-    white-space: normal;
-    max-width: 18rem;
 }
 
 /* Case tasks */
@@ -2945,11 +2864,6 @@ kbd.shortcut-hint {
     color: var(--ar-muted);
 }
 
-.case-queue-due-overdue {
-    color: var(--ar-danger-ink);
-    font-weight: 600;
-}
-
 .case-timeline-content {
     min-width: 0;
 }
@@ -2957,26 +2871,6 @@ kbd.shortcut-hint {
 .case-timeline-title {
     font-weight: 600;
     color: var(--ar-ink);
-}
-
-@media (max-width: 575.98px) {
-    .case-queue-search {
-        max-width: none;
-        width: 100%;
-    }
-
-    .case-queue-summary {
-        max-width: 12rem;
-    }
-
-    .case-queue-tabs {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-    }
-
-    .case-queue-tabs .nav-link {
-        white-space: nowrap;
-    }
 }
 
 /* ── Possible matches and the duplicate queue (name matching) ── */
