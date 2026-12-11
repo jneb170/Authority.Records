@@ -1,7 +1,7 @@
 // The signed-in shell: its navigation links (Home matches only the root route so another screen does not keep Home
 // marked as the current page), the command palette, the maintenance banner, and a session in no agency, which reads
 // nothing of an agency and sees the classic layout's agency banner.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -240,16 +240,18 @@ describe('AppShell for a session in no agency', () => {
   });
   afterEach(() => fetchSpy.mockRestore());
 
+  /** Whether the cache records a read of `queryKey`: one under way, answered or refused. */
+  function queried(client: QueryClient, queryKey: QueryKey): boolean {
+    const state = client.getQueryState(queryKey);
+    return state !== undefined && (state.fetchStatus !== 'idle' || state.dataUpdateCount + state.errorUpdateCount > 0);
+  }
+
   /** Whether the shell asked the server for any of the agency reads, by the cache's record and by the requests sent. */
   function askedForTheAgency(client: QueryClient): boolean {
     const urls = fetchSpy.mock.calls.map(([input]) => (input instanceof Request ? input.url : String(input)));
-    const queried = agencyReads.some((queryKey) => {
-      const state = client.getQueryState(queryKey);
-      return (
-        state !== undefined && (state.fetchStatus !== 'idle' || state.dataUpdateCount + state.errorUpdateCount > 0)
-      );
-    });
-    return queried || urls.some((url) => url.includes('/api/v1/agency/'));
+    return (
+      agencyReads.some((queryKey) => queried(client, queryKey)) || urls.some((url) => url.includes('/api/v1/agency/'))
+    );
   }
 
   it('reads neither the agency settings nor the maintenance notice, and shows the classic banner for an agency lost', async () => {
@@ -293,7 +295,7 @@ describe('AppShell for a session in no agency', () => {
     const { client } = mountAt('/app/', undefined, undefined, null, { agencyReads: false });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.queryByTestId('no-agency-banner')).toBeNull();
-    // The control: the same check finds the reads a session in an agency makes.
-    await waitFor(() => expect(askedForTheAgency(client)).toBe(true));
+    // The control: the same check finds each of the reads a session in an agency makes.
+    await waitFor(() => expect(agencyReads.map((queryKey) => queried(client, queryKey))).toEqual([true, true]));
   });
 });
