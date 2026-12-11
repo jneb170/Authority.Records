@@ -67,8 +67,10 @@ export function caseSteps(user: CurrentUser, detail: CaseDetail): CaseStep[] {
     // A request that carries an exceptional clearance also needs incident.clear (ApproveCaseClosureCommand).
     const mayDecide = selfApproval || (!isPrimary && pending.requestedByUserId !== user.userId);
     const clears = Boolean(pending.exceptionalClearanceCode);
-    // The clearance changes the incident, refused to a reader who sees only the case (incidentHidden).
-    if (mayDecide && (!clears || mayClearIncident(user, detail))) steps.add('approve');
+    // The clearance changes the incident, refused to a reader who sees only the case (incidentHidden); "Cleared by
+    // arrest" turns on the incident's arrests, refused to one who cannot read them (EnsureMayChooseClearedByArrest).
+    if (mayDecide && (!clears || mayClearIncident(user, detail)) && !approvalNeedsArrests(user, pending))
+      steps.add('approve');
     // Returning is refused only to whoever asked (Case.ReturnClosure).
     if (pending.requestedByUserId !== user.userId) steps.add('returnRequest');
   }
@@ -95,6 +97,14 @@ export interface IncidentState {
   isVoided?: boolean | undefined;
   isDeleted?: boolean | undefined;
 }
+
+/**
+ * A closure asked for as "Cleared by arrest", which a supervisor who cannot read arrests may not approve: whether it
+ * were accepted would tell them an arrest is linked (CaseCommandSupport.EnsureMayChooseClearedByArrest). They can still
+ * return it.
+ */
+export const approvalNeedsArrests = (user: CurrentUser, pending: { kind: string; disposition: string }) =>
+  pending.kind === 'Close' && pending.disposition === 'ClearedByArrest' && !hasPermission(user, Permissions.arrestRead);
 
 /**
  * The incident's exceptional clearance may still change: not voided, deleted or archived, as the server requires of a

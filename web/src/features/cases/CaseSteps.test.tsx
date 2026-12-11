@@ -479,6 +479,33 @@ describe('closing as cleared by exceptional means', () => {
     expect(await screen.findByText('Case closed.')).toBeInTheDocument();
   });
 
+  it('reads the incident anew once a closure clears it, its NIBRS view and its read by number', async () => {
+    const { u, client } = mount(active('inv'), clearer, open);
+    const invalidated = vi.spyOn(client, 'invalidateQueries');
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await chooseClearance(u);
+    await u.click(screen.getByText('All four conditions are met'));
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'Declined.');
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    expect(await screen.findByText('Case closed.')).toBeInTheDocument();
+    const keys = invalidated.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(keys).toContain(JSON.stringify(['incidents', 'detail', 'i1']));
+    expect(keys).toContain(JSON.stringify(['incidents', 'by-number', 41]));
+  });
+
+  it('leaves the incident alone when a closure does not clear it', async () => {
+    const { u, client } = mount(active('inv'), clearer, open);
+    const invalidated = vi.spyOn(client, 'invalidateQueries');
+    await u.click(screen.getByRole('button', { name: 'Close case' }));
+    await u.click(screen.getByRole('button', { name: /Disposition/ }));
+    await u.click(screen.getByRole('option', { name: 'Unfounded' }));
+    await u.type(screen.getByRole('textbox', { name: /Explanation/ }), 'No offense.');
+    await u.click(within(form()).getByRole('button', { name: 'Close case' }));
+    expect(await screen.findByText('Case closed.')).toBeInTheDocument();
+    const keys = invalidated.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(keys).not.toContain(JSON.stringify(['incidents', 'detail', 'i1']));
+  });
+
   it('sends it for approval from a primary investigator who may not clear the incident, though the agency lets them close', async () => {
     const { u } = mount(
       active('me', { approval: { pending: null, returned: null, selfApprovalAllowed: true } }),

@@ -233,10 +233,13 @@ export function ApprovalBanner({
   isSupervisor,
   userId,
   canClear = false,
+  readsArrests = true,
 }: SectionProps & {
   isSupervisor: boolean;
   /** incident.clear, which approving a request that clears the incident exceptionally needs. */
   canClear?: boolean;
+  /** arrest.read, which approving a closure as "Cleared by arrest" needs. */
+  readsArrests?: boolean;
 }) {
   const approval = detail.approval;
   const pending = approval?.pending;
@@ -248,7 +251,10 @@ export function ApprovalBanner({
         ? isPrimary
           ? 'You work this case, so another supervisor approves it.'
           : 'You asked for this, so another supervisor approves it.'
-        : undefined;
+        : isSupervisor && !readsArrests && pending.kind === 'Close' && pending.disposition === 'ClearedByArrest'
+          ? // As the removed classic page said it (ApprovalNeedsArrests): the server refuses the approval.
+            '"Cleared by arrest" depends on the incident\'s arrests, which you cannot see, so a supervisor who can see them approves it. You can return the request.'
+          : undefined;
     return (
       <section className={`${styles.banner} ${styles.bannerInfo}`} aria-label="Waiting for approval">
         <p className={styles.strong}>

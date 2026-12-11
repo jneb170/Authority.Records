@@ -93,8 +93,9 @@ The inventory below was taken on 2026-11-27 from the files named at the top.
 | Incident page | `CasePanel`: the case's status, investigator, last activity, due work, filing and approval lines, "Open case file", or Open case for a supervisor |
 
 The classic page offers exceptional clearance since roadmap 1.2 PR 7a ("Cleared by exceptional means" with
-the reason, date and four conditions in its close and request-closure dialogs). This item does not (see
-[Not in this item](#not-in-this-item)).
+the reason, date and four conditions in its close and request-closure dialogs). This item did not (see
+[Not in this item](#not-in-this-item)); classic retirement B17 (#681) ported it to the React Close step and removed
+the classic page (decision 5).
 
 ## The API (what the screens may call)
 

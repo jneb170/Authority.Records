@@ -183,6 +183,7 @@ function CaseView({
           userId={user.userId}
           isSupervisor={isSupervisor}
           canClear={hasPermission(user, Permissions.incidentClear)}
+          readsArrests={hasPermission(user, Permissions.arrestRead)}
         />
         <CaseSteps detail={detail} user={user} ctx={ctx} incident={incident.data} />
         <SolvabilitySection detail={detail} settings={settings} userId={user.userId} work={work} />

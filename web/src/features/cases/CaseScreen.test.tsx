@@ -171,6 +171,48 @@ describe('the case page', () => {
     expect(screen.getByText('You work this case, so another supervisor approves it.')).toBeInTheDocument();
   });
 
+  it('tells a supervisor who cannot read arrests why a closure as "Cleared by arrest" is not theirs to approve', async () => {
+    permissions = [...reader, 'case.work', 'case.supervise'];
+    detail = caseDetail(
+      {
+        approval: {
+          pending: {
+            id: 'r1',
+            kind: 'Close',
+            disposition: 'ClearedByArrest',
+            dispositionLabel: 'Cleared by arrest',
+            reason: 'Arrested on the warrant.',
+            requestedByUserId: 'inv',
+            requestedByName: 'Dana Whitfield',
+            requestedAtUtc: '2026-11-26T10:00:00',
+            outcome: 'Pending',
+            decidedByUserId: null,
+            decidedByName: null,
+            decidedAtUtc: null,
+            decisionNote: null,
+          },
+          returned: null,
+          selfApprovalAllowed: false,
+        },
+      },
+      { status: 'Active', primaryInvestigatorUserId: 'inv' },
+    );
+    const view = mount();
+    expect(
+      await screen.findByText(
+        '"Cleared by arrest" depends on the incident\'s arrests, which you cannot see, so a supervisor who can see them approves it. You can return the request.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve closure' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Return request' })).toBeInTheDocument();
+    view.unmount();
+
+    permissions = [...reader, 'case.work', 'case.supervise', 'arrest.read'];
+    mount();
+    expect(await screen.findByRole('button', { name: 'Approve closure' })).toBeInTheDocument();
+    expect(screen.queryByText(/which you cannot see/)).toBeNull();
+  });
+
   it('says nothing of separation of duties where the agency lets investigators approve their own', async () => {
     permissions = [...reader, 'case.supervise'];
     const base = caseDetail({}, { primaryInvestigatorUserId: 'me' });

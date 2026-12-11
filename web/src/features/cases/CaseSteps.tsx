@@ -20,6 +20,7 @@ import { CheckboxField, SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
 import { picklistQuery } from '../../api/lookups';
+import { incidentKeys } from '../incidents/api';
 import { nibrsCodeListsQuery } from '../incidents/nibrs/api';
 import {
   assigneesQuery,
@@ -748,7 +749,22 @@ export function CaseSteps({
           initial={initialValues(open.step, detail, user.userId, ctx, clearance !== undefined)}
           codes={codeOptions(open.step, detail, clearance !== undefined)}
           warnings={<StepWarnings step={open.step} detail={detail} />}
-          send={(values) => sendStep(open.step, detail, values, asks(open.step, values), ctx, open.requestId)}
+          send={async (values) => {
+            const answer = await sendStep(open.step, detail, values, asks(open.step, values), ctx, open.requestId);
+            // A closure that clears the incident exceptionally changes the incident: its NIBRS view and its read by
+            // number are read anew wherever they are next shown.
+            if (
+              (open.step === 'close' && values.code === clearedExceptionally) ||
+              (open.step === 'approve' && detail.approval?.pending?.exceptionalClearanceCode)
+            )
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: incidentKeys.detail(detail.summary.incidentId) }),
+                queryClient.invalidateQueries({
+                  queryKey: ['incidents', 'by-number', detail.summary.incidentRecordNumber],
+                }),
+              ]);
+            return answer;
+          }}
           done={(values) => doneMessage(open.step, detail, values, asks(open.step, values), user.userId)}
           onDirtyChange={(d) => {
             dirty.current = d;

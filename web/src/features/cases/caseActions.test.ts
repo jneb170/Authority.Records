@@ -79,6 +79,16 @@ describe('approving and returning a request', () => {
     ).not.toContain('approve');
   });
 
+  it('needs arrest.read to approve a closure as "Cleared by arrest", and returns it without', () => {
+    const byArrest = waiting(request({ disposition: 'ClearedByArrest', dispositionLabel: 'Cleared by arrest' }));
+    // A supervisor whose role cannot read arrests: approving would tell them one is linked (EnsureMayChooseClearedByArrest).
+    expect(caseSteps(supervisor, byArrest)).not.toContain('approve');
+    expect(caseSteps(supervisor, byArrest)).toContain('returnRequest');
+    expect(caseSteps(user(...supervisor.permissions, 'arrest.read'), byArrest)).toContain('approve');
+    // Every other disposition needs no arrest.read.
+    expect(caseSteps(supervisor, waiting(request()))).toContain('approve');
+  });
+
   it('lets whoever asked, or the investigator, withdraw it, with case.work', () => {
     expect(caseSteps(investigator, waiting(request(), 'me'))).toContain('withdraw');
     expect(caseSteps(investigator, waiting(request({ requestedByUserId: 'me' }), 'inv'))).toContain('withdraw');
