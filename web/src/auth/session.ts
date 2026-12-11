@@ -123,8 +123,10 @@ let signOutAsks = 0;
 /**
  * The header's "Sign out". It leaves the page, so a screen holding unsaved input asks first, in its own words, while the
  * session is still open (useUnsavedGuard): the router's blockers are asked with a navigation to sign-in, and a last
- * blocker, added after every screen's, ends the session once they all let the page go. "Cancel" there keeps the page and
- * the session as they were. That navigation goes no further: once the session has ended, `showSignIn` goes to sign-in.
+ * blocker ends the session once they all let the page go. It is last for that navigation because it is added in the same
+ * tick as the navigation, which takes its list of blockers before anything is awaited (a screen's blocker is added again
+ * on each render, so it may come after this one for a later navigation). "Cancel" there keeps the page and the session
+ * as they were. That navigation goes no further: once the session has ended, `showSignIn` goes to sign-in.
  */
 export function signOutAskingFirst(queryClient: QueryClient, router: AnyRouter) {
   const ask = ++signOutAsks;
