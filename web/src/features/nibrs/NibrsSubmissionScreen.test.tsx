@@ -21,7 +21,24 @@ import type { NibrsSubmissionView } from './listSearch';
 
 const navigate = vi.fn();
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  // The route and its parameters are shown as the link's address, so a test can see where it goes.
+  Link: ({
+    children,
+    to,
+    params,
+    hash,
+  }: {
+    children: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+    hash?: string;
+  }) => (
+    <a
+      href={`/app${Object.entries(params ?? {}).reduce((t, [k, v]) => t.replace(`$${k}`, v), to)}${hash ? `#${hash}` : ''}`}
+    >
+      {children}
+    </a>
+  ),
   useNavigate: () => navigate,
 }));
 vi.mock('../../api/agency', () => ({
@@ -507,11 +524,22 @@ describe('a NIBRS submission’s page', () => {
     expect(await screen.findByText('The check found errors: correct them on the record.')).toBeInTheDocument();
     expect(screen.getByText('075, 101')).toBeInTheDocument();
     expect(screen.getByText(/2 more not shown/)).toBeInTheDocument();
+    // The React incident shows the report's last submission, so an incident's item opens its NIBRS section there.
     expect(screen.getByRole('link', { name: /Incident #10007/ })).toHaveAttribute(
       'href',
-      '/incidents/10007#nibrs-section',
+      '/app/incidents/11111111-1111-4111-8111-111111111111#sec-nibrs',
     );
     expect(askedItems[0]?.filter).toBe('Held');
+  });
+
+  it('opens an arrest’s or citation’s item on the classic page, which still holds its NIBRS section', async () => {
+    submission = make('Prepared');
+    items = [item({ sourceKind: 'Arrest', sourceRecordNumber: 20031, reportType: 'GroupBArrest' })];
+    mount();
+    expect(await screen.findByRole('link', { name: /Arrest #20031/ })).toHaveAttribute(
+      'href',
+      '/arrests/20031#nibrs-section',
+    );
   });
 
   it('prepares the month again with the reports chosen from the list to add', async () => {

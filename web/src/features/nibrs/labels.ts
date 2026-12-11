@@ -14,6 +14,7 @@ import type {
   NibrsSubmissionItem,
   NibrsSubmissionOutcome,
   NibrsSubmissionStatus,
+  NibrsSubmittedQueueKind,
 } from './api';
 import type { QueueTab } from './listSearch';
 
@@ -61,6 +62,16 @@ export const tabLabels: Record<QueueTab, string> = {
   all: 'All',
   resubmit: 'To resubmit',
   delete: 'To delete',
+  awaiting: 'Awaiting the state',
+  rejected: 'Rejected',
+  rejectedAfter: 'Rejected after acceptance',
+};
+
+/** The submission kinds the queue's last three tabs list (GET /nibrs/queue/submitted). */
+export const submittedKindOf: Partial<Record<QueueTab, NibrsSubmittedQueueKind>> = {
+  awaiting: 'AwaitingResponse',
+  rejected: 'Rejected',
+  rejectedAfter: 'RejectedAfterAcceptance',
 };
 
 /** The empty queue of each tab, for a reader who may open every incident, arrest and citation. */
@@ -68,6 +79,9 @@ export const emptyText: Record<QueueTab, string> = {
   all: 'Nothing to resubmit or delete: every report the state accepted still matches its record.',
   resubmit: 'No accepted report has changed since the state accepted it.',
   delete: 'No accepted report needs deleting at the state.',
+  awaiting: 'No report sent to the state is waiting for its answer.',
+  rejected: 'No report the state rejected is waiting to be corrected.',
+  rejectedAfter: 'The state has passed on no error about a report it accepted.',
 };
 
 /**
@@ -78,6 +92,9 @@ export const emptyTextOfReadable: Record<QueueTab, string> = {
   all: 'Nothing to resubmit or delete among the records you may open.',
   resubmit: 'No report of a record you may open has changed since the state accepted it.',
   delete: 'No report of a record you may open needs deleting at the state.',
+  awaiting: 'No report of a record you may open is waiting for the state’s answer.',
+  rejected: 'No report of a record you may open was rejected by the state.',
+  rejectedAfter: 'The state has passed on no error about an accepted report of a record you may open.',
 };
 
 /** A status the queue does not hold, should the server ever send one, is shown as it comes. */

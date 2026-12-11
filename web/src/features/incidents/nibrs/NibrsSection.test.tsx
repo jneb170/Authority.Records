@@ -246,6 +246,69 @@ describe('reading', () => {
       await screen.findByRole('link', { name: /Arrestees, the Texas segments and the report's status/ }),
     ).toBeInTheDocument();
   });
+
+  const reportStatus = (lastSubmission: NonNullable<IncidentNibrs['reportStatus']>['lastSubmission']) =>
+    ({
+      sourceKind: 'Incident',
+      sourceId: 'i-1',
+      reportType: 'GroupAIncident',
+      isReported: true,
+      status: 'ChangedSinceAcceptance',
+      lastSubmission,
+    }) as IncidentNibrs['reportStatus'];
+
+  it("shows the last submission that carried the report with the state's numbers and a link to it", async () => {
+    view = emptyNibrs({
+      reportStatus: reportStatus({
+        submissionId: 'sub-7',
+        itemId: 'item-1',
+        reportingYear: 2026,
+        reportingMonth: 10,
+        sequence: 2,
+        sentOn: '2026-11-03',
+        action: 'Replace',
+        outcome: 'Rejected',
+        outcomeAtUtc: '2026-11-05T15:00:00',
+        outcomeSource: 'Response',
+        rejectedAfterAcceptance: true,
+        results: [
+          {
+            kind: 'Error',
+            number: '404',
+            segmentLevel: '4',
+            dataElement: '13',
+            message: 'the value is not valid',
+            valueInError: 'XX',
+            recordedByHand: false,
+            responseLine: 3,
+            submissionRecordNumber: null,
+          },
+        ],
+        resultsWithheld: ['Results about property are withheld from you.'],
+      }),
+    });
+    const { container } = show();
+    const block = await screen.findByRole('region', { name: 'Last submission' });
+    expect(within(block).getByText('October 2026')).toBeInTheDocument();
+    expect(within(block).getByText(/Replacement/)).toBeInTheDocument();
+    expect(within(block).getByText('Rejected')).toBeInTheDocument();
+    expect(within(block).getByText('Rejected after acceptance')).toBeInTheDocument();
+    expect(within(block).getByText('Error 404, Level 4, DE 13')).toBeInTheDocument();
+    expect(within(block).getByText(/the value is not valid/)).toBeInTheDocument();
+    expect(within(block).getByText('Results about property are withheld from you.')).toBeInTheDocument();
+    expect(within(block).getByRole('link', { name: 'Open the October 2026 submission' })).toHaveAttribute(
+      'href',
+      '/app/nibrs/submissions/sub-7',
+    );
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('shows no last submission when the server gives none', async () => {
+    view = emptyNibrs({ reportStatus: reportStatus(null) });
+    show();
+    await screen.findByRole('region', { name: 'NIBRS check' });
+    expect(screen.queryByRole('region', { name: 'Last submission' })).not.toBeInTheDocument();
+  });
 });
 
 describe('editing', () => {

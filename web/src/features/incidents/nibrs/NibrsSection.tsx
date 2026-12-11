@@ -49,6 +49,7 @@ import {
   type NibrsCodeLists,
   type NibrsFinding,
 } from './api';
+import { LastSubmissionBlock } from './LastSubmissionBlock';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
 import { ChangedMeanwhile } from './NibrsFields';
 import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
@@ -520,6 +521,8 @@ export function NibrsSection({
       )}
 
       <FindingsBlock findings={nibrs.findings} hasOffenses={nibrs.offenses.length > 0} />
+
+      {nibrs.reportStatus?.lastSubmission && <LastSubmissionBlock last={nibrs.reportStatus.lastSubmission} />}
 
       <p className={styles.muted}>
         <a className={incidentStyles.secondaryLink} href={`/incidents/${incident.recordNumber}#nibrs-section`}>

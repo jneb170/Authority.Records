@@ -2,13 +2,23 @@
 // value falling back to its default. Nothing typed is a parameter: the queue has no search.
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
-import type { NibrsItemFilter, NibrsQueueParams, NibrsQueueStatus, NibrsSubmissionOutcome } from './api';
+import type {
+  NibrsItemFilter,
+  NibrsQueueParams,
+  NibrsQueueStatus,
+  NibrsSubmissionOutcome,
+  NibrsSubmittedQueueParams,
+} from './api';
+import { submittedKindOf } from './labels';
 
-/** The tabs: every report in the queue, those to resubmit, and those to delete. */
-export const queueTabs = ['all', 'resubmit', 'delete'] as const;
+/**
+ * The tabs: every accepted report to resubmit or delete, those to resubmit, those to delete, then the three kinds of
+ * submitted report (GET /nibrs/queue/submitted): awaiting the state's answer, rejected, rejected after acceptance.
+ */
+export const queueTabs = ['all', 'resubmit', 'delete', 'awaiting', 'rejected', 'rejectedAfter'] as const;
 export type QueueTab = (typeof queueTabs)[number];
 
-const statusOf: Record<QueueTab, NibrsQueueStatus | undefined> = {
+const statusOf: Partial<Record<QueueTab, NibrsQueueStatus | undefined>> = {
   all: undefined,
   resubmit: 'ChangedSinceAcceptance',
   delete: 'DeletionNeeded',
@@ -44,6 +54,12 @@ export function withDefaults(s: NibrsQueueSearch): NibrsQueueView {
 /** The request a view sends. */
 export function toQueueParams(view: NibrsQueueView): NibrsQueueParams {
   return { status: statusOf[view.tab], page: view.page, size: view.size };
+}
+
+/** The request of a submission-kind tab, or undefined on a tab of the accepted reports. */
+export function toSubmittedParams(view: NibrsQueueView): NibrsSubmittedQueueParams | undefined {
+  const kind = submittedKindOf[view.tab];
+  return kind ? { kind, page: view.page, size: view.size } : undefined;
 }
 
 // ----- Submissions (roadmap 1.15, PR 8) -------------------------------------------------------------------------------

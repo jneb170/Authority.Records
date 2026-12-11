@@ -11,6 +11,9 @@ export type NibrsQueueItem = components['schemas']['NibrsWorkQueueItemDto'];
 export type NibrsQueuePage = components['schemas']['PagedResultOfNibrsWorkQueueItemDto'];
 export type NibrsSourceKind = components['schemas']['NibrsReportSourceKind'];
 export type NibrsReportType = components['schemas']['NibrsReportType'];
+export type NibrsSubmittedQueueItem = components['schemas']['NibrsSubmittedQueueItemDto'];
+export type NibrsSubmittedQueuePage = components['schemas']['PagedResultOfNibrsSubmittedQueueItemDto'];
+export type NibrsSubmittedQueueKind = components['schemas']['NibrsSubmittedQueueKind'];
 export type NibrsRecheckResult = components['schemas']['NibrsReportsRecheckedDto'];
 
 /** The two statuses the queue holds (GetNibrsWorkQueueValidator refuses any other). */
@@ -26,8 +29,15 @@ export interface NibrsQueueParams {
   size: number;
 }
 
+export interface NibrsSubmittedQueueParams {
+  kind: NibrsSubmittedQueueKind;
+  page: number;
+  size: number;
+}
+
 export const nibrsKeys = {
   all: ['nibrs'] as const,
+  submittedQueue: (params: NibrsSubmittedQueueParams) => ['nibrs', 'queue-submitted', params] as const,
   queue: (params: NibrsQueueParams) => ['nibrs', 'queue', params] as const,
   due: (year: number, month: number) => ['nibrs', 'due', year, month] as const,
   submissions: (page: number, size: number) => ['nibrs', 'submissions', 'list', page, size] as const,
@@ -57,6 +67,24 @@ export const nibrsQueueQuery = (params: NibrsQueueParams) =>
     // under this tab's name.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2]?.status === params.status ? keepPreviousData(previous) : undefined,
+  });
+
+/**
+ * The queue's submission kinds (GET /nibrs/queue/submitted, roadmap 1.15 PR 6b): reports sent and awaiting the state's
+ * answer, rejected by it, or rejected after it accepted them. Each row is a submission's item with its month and sent date.
+ */
+export const nibrsSubmittedQueueQuery = (params: NibrsSubmittedQueueParams) =>
+  queryOptions({
+    queryKey: nibrsKeys.submittedQueue(params),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/nibrs/queue/submitted', {
+          signal,
+          params: { query: { Kind: params.kind, Page: params.page, PageSize: params.size } },
+        }),
+      ),
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2]?.kind === params.kind ? keepPreviousData(previous) : undefined,
   });
 
 /**

@@ -13,7 +13,7 @@
 // says how many others the submission holds, never which.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Ban, CheckCheck, ExternalLink, FileDown, FileUp, Send, Trash2, Undo2, Upload } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { fetchFile, saveFile } from '../../api/download';
@@ -47,7 +47,6 @@ import {
   type NibrsSubmissionItem,
   type NibrsSubmissionOutcome,
   type NibrsSubmissionResponse,
-  type NibrsSubmissionResult,
 } from './api';
 import {
   acceptedNumberLabels,
@@ -66,7 +65,7 @@ import {
   type NibrsSubmissionSearch,
   type NibrsSubmissionView,
 } from './listSearch';
-import { OutcomeBadge, SubmissionStatusBadge } from './SubmissionParts';
+import { OutcomeBadge, ResultText, SubmissionStatusBadge } from './SubmissionParts';
 import {
   AcceptRestDialog,
   DiscardDialog,
@@ -844,7 +843,19 @@ function ItemCard({
     <>
       <div className={styles.itemHead}>
         <h3 className={styles.itemTitle}>
-          {href ? (
+          {item.sourceKind === 'Incident' && item.sourceId ? (
+            // The React incident shows the report's last submission and the state's numbers in its NIBRS section.
+            <Link
+              to="/incidents/$incidentId"
+              params={{ incidentId: item.sourceId }}
+              hash="sec-nibrs"
+              className={styles.recordLink}
+            >
+              {name}
+              <span className="sr-only">, opens its NIBRS section</span>
+            </Link>
+          ) : href ? (
+            // No React arrest or citation page shows its report: those open the classic page's NIBRS section.
             <a href={href} className={styles.recordLink}>
               {name}
               <span className="sr-only">, classic view, opens its NIBRS section</span>
@@ -947,50 +958,6 @@ function ItemCard({
           )}
         </div>
       )}
-    </>
-  );
-}
-
-/** "Error 404, Level 4, DE 13: the value is not valid. Value in error: XX." */
-function ResultText({
-  result: r,
-  where,
-  number,
-}: {
-  result: Pick<
-    NibrsSubmissionResult,
-    'kind' | 'number' | 'segmentLevel' | 'dataElement' | 'message' | 'valueInError' | 'recordedByHand' | 'responseLine'
-  >;
-  /** Where the line came from, for a line matched to no report. */
-  where?: string;
-  /** The incident or transaction number the line names, for a line matched to no report. */
-  number?: string | null;
-}) {
-  const head = [
-    `${r.kind === 'Error' ? 'Error' : 'Warning'} ${r.number}`,
-    r.segmentLevel ? `Level ${r.segmentLevel}` : null,
-    r.dataElement ? `DE ${r.dataElement}` : null,
-  ]
-    .filter(Boolean)
-    .join(', ');
-  return (
-    <>
-      <span className={styles.mono}>{head}</span>
-      {r.message && <>: {r.message}</>}
-      {r.valueInError && (
-        <>
-          {' '}
-          <span className={styles.muted}>Value in error:</span> <span className={styles.mono}>{r.valueInError}</span>
-        </>
-      )}
-      {number && (
-        <>
-          {' '}
-          <span className={styles.muted}>Number:</span> <span className={styles.mono}>{number}</span>
-        </>
-      )}
-      {where && <span className={styles.muted}> ({where})</span>}
-      {r.recordedByHand && <span className={styles.muted}> (recorded by hand)</span>}
     </>
   );
 }

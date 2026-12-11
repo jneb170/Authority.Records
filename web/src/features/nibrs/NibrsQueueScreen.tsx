@@ -24,7 +24,15 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { Tabs } from '../../components/Tabs';
 import { formatWallDate } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { nibrsKeys, nibrsQueueQuery, recheckNibrsReports, type NibrsQueueItem, type NibrsRecheckResult } from './api';
+import {
+  nibrsKeys,
+  nibrsQueueQuery,
+  nibrsSubmittedQueueQuery,
+  recheckNibrsReports,
+  type NibrsQueueItem,
+  type NibrsRecheckResult,
+  type NibrsSubmittedQueueItem,
+} from './api';
 import {
   acceptedNumberLabels,
   classicHref,
@@ -34,16 +42,36 @@ import {
   reportTypeLabels,
   sourceLabels,
   statusActions,
+  monthName,
   statusLabels,
+  submissionActionLabels,
   tabLabels,
 } from './labels';
-import { queueTabs, toQueueParams, type NibrsQueueSearch, type NibrsQueueView, type QueueTab } from './listSearch';
+import {
+  queueTabs,
+  toQueueParams,
+  toSubmittedParams,
+  type NibrsQueueSearch,
+  type NibrsQueueView,
+  type QueueTab,
+} from './listSearch';
+import { OutcomeBadge, ResultText } from './SubmissionParts';
 import styles from './nibrs.module.css';
 
 export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   const navigate = useNavigate({ from: '/nibrs/queue' });
   const { data: settings, error: settingsError } = useAgencySettings();
-  const { data: page, error, isFetching } = useQuery(nibrsQueueQuery(toQueueParams(view)));
+  // The first three tabs list accepted reports (GET /nibrs/queue); the others list submitted ones (.../queue/submitted).
+  const submittedParams = toSubmittedParams(view);
+  const accepted = useQuery({ ...nibrsQueueQuery(toQueueParams(view)), enabled: !submittedParams });
+  const submitted = useQuery({
+    ...nibrsSubmittedQueueQuery(submittedParams ?? { kind: 'AwaitingResponse', page: 1, size: 50 }),
+    enabled: !!submittedParams,
+  });
+  const active = submittedParams ? submitted : accepted;
+  const { data: page, error, isFetching } = active;
+  const acceptedPage = accepted.data;
+  const submittedPage = submitted.data;
   // The server lists only reports whose record type this reader may read, so an empty queue speaks for those only.
   const user = useCurrentUser();
   const readsEveryType = [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].every((p) =>
@@ -130,6 +158,71 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     },
   ];
 
+  // The submitted kinds: the report's item at the state, with its submission's month and sent date, and the state's numbers.
+  const submittedColumns: DataColumn<NibrsSubmittedQueueItem>[] = [
+    {
+      id: 'record',
+      header: 'Record',
+      isRowHeader: true,
+      phone: 'title',
+      cell: ({ item }) => (
+        <span className={styles.stack}>
+          <span>
+            {item.sourceKind && item.sourceRecordNumber !== null
+              ? `${sourceLabels[item.sourceKind]} #${item.sourceRecordNumber}`
+              : submissionActionLabels[item.action]}
+          </span>
+          {item.reportType && <span className={styles.muted}>{reportTypeLabels[item.reportType]}</span>}
+        </span>
+      ),
+    },
+    {
+      id: 'outcome',
+      header: 'Outcome',
+      phone: 'badge',
+      cell: ({ item }) => (
+        <span className={styles.stack}>
+          <OutcomeBadge outcome={item.outcome} />
+          <span className={styles.muted}>{submissionActionLabels[item.action]}</span>
+        </span>
+      ),
+    },
+    {
+      id: 'submission',
+      header: 'Submission',
+      cell: (i) => (
+        <span className={styles.stack}>
+          <span>{monthName(i.reportingYear, i.reportingMonth)}</span>
+          <span className={styles.muted}>
+            #{i.sequence}
+            {i.sentOn ? `, sent ${formatWallDate(i.sentOn)}` : ''}
+          </span>
+        </span>
+      ),
+    },
+    {
+      id: 'state',
+      header: 'What the state said',
+      cell: ({ item }) =>
+        item.results.length === 0 && item.resultsWithheld.length === 0 ? (
+          <span className={styles.muted}>{item.outcome === 'Pending' ? 'Not answered yet' : '—'}</span>
+        ) : (
+          <ul className={styles.results}>
+            {item.results.map((r, n) => (
+              <li key={`${r.kind}-${r.number}-${r.responseLine ?? 'hand'}-${n}`}>
+                <ResultText result={r} />
+              </li>
+            ))}
+            {item.resultsWithheld.map((w) => (
+              <li key={w} className={styles.muted}>
+                {w}
+              </li>
+            ))}
+          </ul>
+        ),
+    },
+  ];
+
   const total = page?.totalCount;
   return (
     <>
@@ -164,9 +257,9 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
         </div>
       )}
       <p className={styles.note}>
-        Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest
-        change first. Each opens on its record's classic page, whose NIBRS section shows the report and records the
-        state's acceptance or deletion. Only reports of records you may open are listed.
+        {submittedParams
+          ? 'Reports sent to the state that are waiting for its answer, that it rejected, or on which it passed on an error after accepting them. Each opens its submission, where the item is listed with the state’s numbers and messages. Only reports of records you may open are listed.'
+          : 'Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change first. Each opens on its record’s classic page, whose NIBRS section shows the report and records the state’s acceptance or deletion. Only reports of records you may open are listed.'}
       </p>
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
@@ -181,22 +274,39 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
           <ProblemMessage error={error} action="Could not load the NIBRS work queue" />
         ) : (
           <div className={styles.listCard}>
-            <DataTable
-              label={`NIBRS work queue: ${tabLabels[view.tab]}`}
-              columns={columns}
-              rows={page?.items ?? []}
-              rowKey={(i) => i.reportId}
-              // The whole row is the link: one tab stop, named for where it goes.
-              rowHref={classicHref}
-              isLoading={isFetching}
-              // The server reads a page past the end as the last one, so this is only a page that emptied between the
-              // server's count and its read: never say the queue is empty while the count says otherwise.
-              empty={
-                page && page.totalCount > 0
-                  ? 'No reports on this page.'
-                  : (readsEveryType ? emptyText : emptyTextOfReadable)[view.tab]
-              }
-            />
+            {submittedParams ? (
+              <DataTable
+                label={`NIBRS work queue: ${tabLabels[view.tab]}`}
+                columns={submittedColumns}
+                rows={submittedPage?.items ?? []}
+                rowKey={(i) => i.item.itemId}
+                // The row opens its submission's page, where the item is listed with the state's answer.
+                rowHref={(i) => `/nibrs/submissions/${i.item.submissionId}`}
+                isLoading={isFetching}
+                empty={
+                  page && page.totalCount > 0
+                    ? 'No reports on this page.'
+                    : (readsEveryType ? emptyText : emptyTextOfReadable)[view.tab]
+                }
+              />
+            ) : (
+              <DataTable
+                label={`NIBRS work queue: ${tabLabels[view.tab]}`}
+                columns={columns}
+                rows={acceptedPage?.items ?? []}
+                rowKey={(i) => i.reportId}
+                // The whole row is the link: one tab stop, named for where it goes.
+                rowHref={classicHref}
+                isLoading={isFetching}
+                // The server reads a page past the end as the last one, so this is only a page that emptied between
+                // the server's count and its read: never say the queue is empty while the count says otherwise.
+                empty={
+                  page && page.totalCount > 0
+                    ? 'No reports on this page.'
+                    : (readsEveryType ? emptyText : emptyTextOfReadable)[view.tab]
+                }
+              />
+            )}
             {page && (
               <Pager
                 label="NIBRS work queue pages"
@@ -219,6 +329,14 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
  * state accepted, never a claim about reports it has not been sent.
  */
 function countText(total: number, tab: QueueTab): string {
+  if (tab === 'awaiting' || tab === 'rejected' || tab === 'rejectedAfter') {
+    const kind = {
+      awaiting: 'awaiting the state',
+      rejected: 'rejected by the state',
+      rejectedAfter: 'rejected after acceptance',
+    }[tab];
+    return total === 0 ? `No reports ${kind}` : `${total.toLocaleString()} report${total === 1 ? '' : 's'} ${kind}`;
+  }
   const what = tab === 'resubmit' ? 'to resubmit' : tab === 'delete' ? 'to delete' : 'to resubmit or delete';
   if (total === 0) return `No reports ${what}`;
   return `${total.toLocaleString()} report${total === 1 ? '' : 's'} ${what}`;
