@@ -8,7 +8,7 @@ changes. Method: `@page` directives under `Modules.Records.UI` (46 pages in 46 `
 
 **Attacked on 9 December before the first removal PR** (base `e8af631`): the findings, the corrections made to this
 file and the open owner questions are in [Attack notes](#attack-notes) at the end. The first three PRs have build
-packets: `Documents/build-packets/classic-A0.md`, `classic-A1.md`, `classic-A2.md`.
+packets: `Documents/build-packets/classic-A0.md`, `classic-A1.md` (both built and deleted), `classic-A2.md`.
 
 ## Counts
 
@@ -185,7 +185,7 @@ bUnit test covered.
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
 | ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (#651): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
-| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC). A1a built (#671): the table, the six list and create pages; A1b (`Index` and the `/` row) left | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
+| ~~A1~~ | ~~Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay.~~ Built: A1a (#671), the table and the six list and create pages; A1b (#676), `Index`, `HomeService` and the home's four requests, and the `/` row (a Super user to `/super/jurisdictions`) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
 | A4 | Remove `LocationDetails`, after port B3 | S | Opus high |

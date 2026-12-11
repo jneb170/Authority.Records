@@ -137,16 +137,26 @@ test('a Super user signs in on the jurisdictions page, and the React app points 
   await expect(page).toHaveURL(/\/super\/jurisdictions$/);
   await expect(page.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();
 
-  // The site's root sends them back there; the React app has no screen for a role with no agency's permissions.
+  // The site's root sends them back there.
   await page.goto('/');
   await expect(page).toHaveURL(/\/super\/jurisdictions$/);
+  noErrors();
+
+  // The React app, typed in, has no screen for a role with no agency's permissions. Its session works; the shell's two
+  // reads of the agency (its settings and maintenance notice) are refused, since a Super user works in no agency, and
+  // nothing else is (reported on the classic retirement A1b PR).
+  const refused: string[] = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
   await page.goto('/app/');
   await expect(page.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeVisible();
   await expect(page.getByText('Open them from the menu.')).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: /^Jurisdictions/ })).toHaveAttribute('href', '/super/jurisdictions');
   await expect(page.locator('a[href="/"]')).toHaveCount(0);
-  noErrors();
+  for (const r of refused)
+    expect(['403 /api/v1/agency/settings', '403 /api/v1/agency/maintenance-notice']).toContain(r);
 });
 
 test('an Auditor signs in to the React app and reaches the logs from its menu', async ({ page, browser }) => {

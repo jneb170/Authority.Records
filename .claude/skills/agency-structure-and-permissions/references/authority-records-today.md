@@ -54,7 +54,7 @@ approve or return a report submitted for review, roadmap 1.1; `clear`: the NIBRS
 arrest reports, 1.1 PR 7, where the agency reviews them; granted by the `AddArrestReview` migration to every edited role
 holding `arrest.delete`, each grant audited), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
-any record (narratives, people on reports, mugshots, related records, dashboard and map),
+any record (narratives, people on reports, mugshots, related records, the home page),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
 logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, reading the audit log's rows tied to such an incident in full, and changing text that names the victim, which the screens offer to correct to the pseudonym (1.19 and 1.27, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
@@ -215,15 +215,15 @@ export's juvenile withholding, a print's JUVENILE marking) reads through `ReadTo
 instead: the active agency (the jurisdiction for names), whatever the caller's read permissions and module switches,
 deleted rows included, its values used only to decide, never shown, and failing closed when it cannot decide (spec D36). Names and locations shown on another record's page (relationships,
 involvements) are limited by `name.read` and `location.read`. So a record type the user cannot read is absent from
-lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
-activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
+lists, counts, relationships, the name profile, name links and merge preview, report persons, the analytics map and
+the case queues (the classic home's counts, map and activity feed went with it in classic retirement A1b). `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
 narratives, mugshots, involvements and charge links follow their owner; a narrative linked to no record is visible
 only to its author, a photo linked to no record only to its agency. Writes follow the same rule: linking people,
 uploading photos, linking an arrest or citation to an incident and relinking a name's records need the owner's read
 permission, so `records.write` (a core permission) never reaches a switched-off module's records. The Blazor record
-pages and the dashboard only load and show the record types the user can read. **A count, section, list or link for a
+pages only load and show the record types the user can read. **A count, section, list or link for a
 record type the user cannot read is withheld, never shown as zero or none** (QA on 1.3): `IncidentDto.ArrestCount`
-and `CitationCount` and the dashboard counts are null for such a reader; the incident list drops its Arrests column
+and `CitationCount` are null for such a reader; the incident list drops its Arrests column
 (on screen and in the export); the incident page leaves out its Arrests or Citations section, an arrest or citation
 page its Linked Incidents section (and an arrest its Primary Incident field); `GetIncidentsByArrestQuery` and
 `GetIncidentsByCitationQuery` refuse a reader who cannot read incidents (403 on `/api/v1/arrests/{id}/incidents`);
@@ -337,9 +337,10 @@ switched-off module (cases on incidents), answers "{Module} is switched off for 
 and never the page's own heading or filters; a page of a record type the user's role cannot read at all is a plain
 not-found page; anything else keeps the role message. The interactive router renders `Components/PageNotAuthorized`;
 a full page load gets the same answer from `PageRefusalResultHandler` (a redirect to
-`/account/access-denied?module=…`, which checks the key against the agency's modules, or a 404). The dashboard and
-the name and location pages do not narrow: any signed-in user can open them, and their queries refuse a user
-without the area's read permission.
+`/account/access-denied?module=…`, which checks the key against the agency's modules, or a 404). The name and
+location pages do not narrow: any signed-in user can open them, and their queries refuse a user without the area's
+read permission. The site's root (the classic home's address) asks only for a signed-in user too, and redirects: a
+Super user to `/super/jurisdictions`, everyone else to the React home (`Endpoints/ClassicRedirects.cs`).
 `NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.
