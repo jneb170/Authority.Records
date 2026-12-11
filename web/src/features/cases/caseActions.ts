@@ -1,4 +1,4 @@
-// Which steps the case page offers the signed-in user now, on the classic page's rules (CaseDetails.razor,
+// Which steps the case page offers the signed-in user now, on the removed classic page's rules (CaseDetails.razor,
 // AvailableActions and the Can… properties, 2026-11-27) with each route's permission added (Documents/specs/web-cases.md,
 // "Steps"). The rules only decide what is offered: the server checks every one again, with the agency's settings,
 // and its refusal is shown as it words it. Kept in one tested function until the API says what is allowed (gap 4).

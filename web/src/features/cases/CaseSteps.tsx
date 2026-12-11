@@ -1,5 +1,5 @@
 // The case's steps (Documents/specs/web-cases.md, "Steps"): a toolbar of what the user may do now (caseActions.ts),
-// opening one form at a time in place, as the classic page does. Cases have no edit lock: each step is a command the
+// opening one form at a time in place, as the removed classic page did. Cases have no edit lock: each step is a command the
 // server checks again (the investigator-or-supervisor rules, the agency's approval and screening settings), and its
 // refusal is shown in its words, the form and its values kept. A step answers the case read back, which replaces the
 // one on screen.

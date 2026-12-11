@@ -172,7 +172,8 @@ turning a slice of it into a feature.
   incident, and a holder of `incident.clear` sets or removes it directly only while the case is
   closed (removing is also allowed on a reopened case), never as the case's own investigator unless
   the agency allows self-approval, which the audit trail then marks. Clearance by arrest follows with
-  the arrestee segment. On the Blazor case page (1.2 PR 7a) the close and request-closure dialogs offer
+  the arrestee segment. On the case page (the Blazor page from 1.2 PR 7a; the React Close step since classic
+  retirement B17, which removed the Blazor page) the close and request-closure forms offer
   "Cleared by exceptional means" with the reason, the date and the four conditions (to a holder of
   `incident.clear`, and to the primary investigator, whose closure then goes to a holder for approval
   even under self-approval), the pending request shows the clearance asked for, and an open case whose

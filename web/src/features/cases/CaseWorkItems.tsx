@@ -1,6 +1,6 @@
 // The actions on a section's items (Documents/specs/web-cases.md, "Work log"): a task's Done, Change and Cancel, an
 // activity entry's Strike, and recording the solvability factors. Each opens its form in place under its item, as the
-// classic page does, on the rules of caseActions.ts; the server checks each again and its refusal is shown as it words it.
+// removed classic page did, on the rules of caseActions.ts; the server checks each again and its refusal is shown as it words it.
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { CurrentUser } from '../../auth/session';
