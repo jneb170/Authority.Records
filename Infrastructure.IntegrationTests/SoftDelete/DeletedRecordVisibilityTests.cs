@@ -8,7 +8,6 @@ using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
@@ -234,8 +233,8 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
             var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "CRIMINAL MISCHIEF", "Vandalism", "A", "Property", "290",
                 OffenseLevel.ClassCMisdemeanor, isCitationEligible: true, "PC", "28.03");
             db.Charges.Add(charge);
+            db.IncidentChargeLinks.Add(new IncidentChargeLink(JurisdictionId, incidentId, charge.Id, UserA));
             await db.SaveChangesAsync();
-            await Send(new LinkChargeToIncidentCommand(incidentId, charge.Id));
             recordNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
         }
 

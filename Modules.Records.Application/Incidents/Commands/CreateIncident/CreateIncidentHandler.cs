@@ -15,13 +15,16 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
     private readonly ITenantProvider _tenantProvider;
     private readonly IncidentFactory _factory;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
+    private readonly TimeProvider _time;
 
     public CreateIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IncidentFactory factory,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _factory = factory;
@@ -67,7 +70,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
-        var now = DateTime.UtcNow;
+        var now = _time.GetUtcNow().UtcDateTime;
         var year = now.Year;
 
         var config = await _dbContext.AgencyConfigurations

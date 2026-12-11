@@ -12,10 +12,10 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionHotkeys;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
@@ -29,6 +29,7 @@ using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -144,7 +145,7 @@ public sealed class AuthorizationBehaviorTests
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), RoleNames.Dispatcher, demo: false));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new LinkChargeToIncidentCommand(Guid.NewGuid(), Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleChargeOnIncident(), RoleNames.Dispatcher, demo: false));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
         // Reading a picklist seeds its defaults on first use, which every reader must be able to trigger.
         Assert.True(await Run(new SeedDefaultPicklistItemsCommand(PicklistTypes.Sex), RoleNames.Dispatcher, demo: false));
@@ -215,7 +216,7 @@ public sealed class AuthorizationBehaviorTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new UpdateJurisdictionHotkeysCommand(null, null, null, null), RoleNames.Supervisor, demo: false));
         Assert.True(await Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
         // Officers still attach charges to their own records.
-        Assert.True(await Run(new LinkChargeToIncidentCommand(Guid.NewGuid(), Guid.NewGuid()), RoleNames.Officer, demo: false));
+        Assert.True(await Run(SampleChargeOnIncident(), RoleNames.Officer, demo: false));
     }
 
     [Fact]
@@ -230,6 +231,11 @@ public sealed class AuthorizationBehaviorTests
     private static CreateNameCommand SampleCreateName() =>
         new("Person", "Doe", null, null, null, null, null, null, null,
             null, null, null, null, null, null, null, null, null, false, null);
+
+    /// <summary>A save of an incident's page that links a charge: an incident write, as every charge on a report now is.</summary>
+    private static SaveIncidentPageCommand SampleChargeOnIncident() =>
+        new(Guid.NewGuid(), new IncidentDetails { IncidentNum = "26-000001", Description = "Burglary", LocalNum = string.Empty },
+            ChargeIdsToAdd: [Guid.NewGuid()]);
 
     [Fact]
     public void TimeZoneId_cannot_be_deleted_and_must_be_valid()
