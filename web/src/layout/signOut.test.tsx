@@ -1,0 +1,242 @@
+// Signing out with a form's input unsaved (the pre-existing bug of #669: the page ended on the router's error page,
+// because a screen rendered once more with no session). The header's "Sign out" lets the screen ask first, in its own
+// words, while the session is still open; once the session has ended, sign-in shows without asking (auth/session.ts).
+import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { agencySettingsQuery } from '../api/agency';
+import { ApiProblem } from '../api/problems';
+import { sessionQuery, showSignIn, signInOptionsQuery, useCurrentUser, type CurrentUser } from '../auth/session';
+import { sessionEvents } from '../auth/sessionEvents';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { TextField } from '../components/fields';
+import { resetUnsavedChangesForTests, useUnsavedGuard } from '../components/useUnsavedGuard';
+import { flush, harness, minute, status } from '../test/sessionLockHarness';
+import { TestChannel } from '../test/testChannel';
+import { maintenanceNoticeQuery } from './maintenanceNotice';
+
+vi.stubGlobal('BroadcastChannel', TestChannel);
+vi.mock('../theme/preferences', () => ({
+  usePreferences: () => ({ theme: 'system', density: 'standard' }),
+  setTheme: vi.fn(),
+  setDensity: vi.fn(),
+}));
+// The shell starts the idle lock on the test's clock and server.
+let lockHarness: ReturnType<typeof harness>;
+vi.mock('../auth/sessionLock', async (original) => {
+  const actual = await original<typeof import('../auth/sessionLock')>();
+  return { ...actual, startSessionLock: () => actual.startSessionLock(lockHarness.deps) };
+});
+
+const { AppShell } = await import('./AppShell');
+
+/** A create form that asks before the user leaves with typing unsaved, as the screens do (IncidentCreateScreen). */
+function NewReport() {
+  const user = useCurrentUser();
+  const [text, setText] = useState('');
+  const blocker = useUnsavedGuard(text !== '');
+  return (
+    <>
+      <h1>New report by {user.displayName}</h1>
+      <TextField label="Narrative" value={text} onChange={setText} />
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without creating the report?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        What you typed here is not saved anywhere.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+const signOutCalls = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([request]) => request instanceof Request && request.url.endsWith('/api/v1/auth/sign-out'));
+
+function mount() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/v1/auth/antiforgery'))
+        return Response.json({ headerName: 'RequestVerificationToken', requestToken: 'token' });
+      if (url.endsWith('/api/v1/auth/sign-out')) return new Response(null, { status: 204 });
+      return Response.json({ status: 404, code: 'not-found' }, { status: 404 });
+    }),
+  );
+  const root = createRootRoute({ component: () => <Outlet /> });
+  const signIn = createRoute({ getParentRoute: () => root, path: '/sign-in', component: () => <h1>Sign in</h1> });
+  const signedIn = createRoute({
+    getParentRoute: () => root,
+    id: 'signed-in',
+    component: () => (
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    ),
+  });
+  const list = createRoute({ getParentRoute: () => signedIn, path: '/incidents', component: () => <h1>Incidents</h1> });
+  const create = createRoute({ getParentRoute: () => signedIn, path: '/incidents/new', component: NewReport });
+  const router = createRouter({
+    routeTree: root.addChildren([signIn, signedIn.addChildren([list, create])]),
+    basepath: '/app',
+    history: createMemoryHistory({ initialEntries: ['/app/incidents/new'] }),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  // As main.tsx wires it.
+  sessionEvents.connect({
+    onSignedOut: () => showSignIn(client, router),
+    onUserChanged: () => {},
+    onAgencyChanged: () => {},
+  });
+  sessionEvents.setUser(undefined);
+  sessionEvents.setUser('user-a', 'agency-a');
+  client.setQueryData(sessionQuery.queryKey, {
+    userId: 'user-a',
+    displayName: 'Pat Officer',
+    email: 'pat@example.com',
+    agencyId: 'agency-a',
+    permissions: ['records.read'],
+    roles: ['Supervisor'],
+    isDemoUser: false,
+    switchedOffModules: [],
+  } as unknown as CurrentUser);
+  client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD', timeZoneId: 'America/Chicago' } as never);
+  client.setQueryData(maintenanceNoticeQuery.queryKey, null);
+  client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { router, client };
+}
+
+/** Opens the form and types into it, so leaving asks first. */
+async function typeIntoForm() {
+  const user = userEvent.setup();
+  expect(await screen.findByRole('heading', { level: 1, name: 'New report by Pat Officer' })).toBeInTheDocument();
+  await user.type(screen.getByRole('textbox', { name: 'Narrative' }), 'Typed, never saved.');
+  return user;
+}
+
+const headerSignOut = () => screen.getByRole('button', { name: 'Sign out' });
+
+beforeEach(() => {
+  lockHarness = harness([status(30 * minute)]);
+});
+
+afterEach(() => {
+  sessionEvents.setUser(undefined);
+  resetUnsavedChangesForTests();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('BroadcastChannel', TestChannel);
+});
+
+describe("the header's Sign out with a form's input unsaved", () => {
+  it("asks first in the screen's own words, and Cancel keeps the page, its input and the session", async () => {
+    const { router, client } = mount();
+    const user = await typeIntoForm();
+
+    await user.click(headerSignOut());
+    const prompt = await screen.findByRole('alertdialog', { name: 'Leave without creating the report?' });
+    // Asked while the session is still open: nothing has been sent yet.
+    expect(signOutCalls()).toHaveLength(0);
+
+    await user.click(within(prompt).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Narrative' })).toHaveValue('Typed, never saved.');
+    expect(router.state.location.pathname).toBe('/incidents/new');
+    expect(client.getQueryData(sessionQuery.queryKey)).toMatchObject({ userId: 'user-a' });
+    expect(sessionEvents.currentUserId).toBe('user-a');
+
+    // Nothing waits behind the Cancel: the next navigation goes ahead (once the form lets it) and signs nobody out.
+    await user.clear(screen.getByRole('textbox', { name: 'Narrative' }));
+    await act(() => router.navigate({ to: '/incidents' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Incidents' })).toBeInTheDocument();
+    expect(signOutCalls()).toHaveLength(0);
+    expect(sessionEvents.currentUserId).toBe('user-a');
+  });
+
+  it('signs out on Leave and shows sign-in, asking nothing more', async () => {
+    const { router, client } = mount();
+    const user = await typeIntoForm();
+
+    await user.click(headerSignOut());
+    const prompt = await screen.findByRole('alertdialog', { name: 'Leave without creating the report?' });
+    await user.click(within(prompt).getByRole('button', { name: 'Leave' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/sign-in');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByText('Something went wrong!')).toBeNull();
+    expect(signOutCalls()).toHaveLength(1);
+    expect(client.getQueryData(sessionQuery.queryKey)).toBeNull();
+    expect(sessionEvents.currentUserId).toBeUndefined();
+  });
+});
+
+describe('signing out with nothing to ask, or once the session has ended', () => {
+  it('signs out at once from the header when nothing is unsaved', async () => {
+    const { router } = mount();
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { level: 1, name: 'New report by Pat Officer' });
+
+    await user.click(headerSignOut());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/sign-in');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(signOutCalls()).toHaveLength(1);
+  });
+
+  it("shows sign-in without the screen's prompt when the session ended elsewhere", async () => {
+    const { client } = mount();
+    await typeIntoForm();
+
+    // A request answered "unauthenticated": the session ended (another tab, the classic view, its absolute limit).
+    act(() =>
+      sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'unauthenticated' }), '/api/v1/incidents'),
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByText('Something went wrong!')).toBeNull();
+    expect(client.getQueryData(sessionQuery.queryKey)).toBeNull();
+    // This page did not sign out itself: the session was already gone.
+    expect(signOutCalls()).toHaveLength(0);
+  });
+
+  it('signs out from the lock screen with input unsaved under it, opening no prompt over the cover', async () => {
+    const { router } = mount();
+    const user = await typeIntoForm();
+    await act(flush);
+
+    // The session locks: the cover comes up over the page, which keeps its input under it.
+    lockHarness.deps.readStatus.mockResolvedValue(status(0, 'locked'));
+    act(() =>
+      sessionEvents.reportProblem(new ApiProblem(401, { status: 401, code: 'session-locked' }), '/api/v1/incidents'),
+    );
+    const lock = await screen.findByRole('dialog', { name: 'Session locked' });
+
+    await user.click(within(lock).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/sign-in');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
+    expect(screen.queryByText('Something went wrong!')).toBeNull();
+    expect(signOutCalls()).toHaveLength(1);
+  });
+});

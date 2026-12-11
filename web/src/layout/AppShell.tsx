@@ -1,9 +1,9 @@
 // The signed-in layout: AppFrame with the user's navigation, agency (AgencySwitcher), user menu and preferences.
 import { useEffect, type ReactNode } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut, Monitor, Moon, Sun } from 'lucide-react';
-import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
+import { signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { SelectField } from '../components/fields';
@@ -28,6 +28,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function SignedInShell({ user, children }: { user: CurrentUser; children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const router = useRouter();
   const queryClient = useQueryClient();
   const initials = (user.displayName ?? user.email ?? '?')
     .split(/\s+/)
@@ -99,7 +100,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
                 <span className={frameStyles.userRole}>{user.roles.join(', ')}</span>
               </span>
             </div>
-            <Button variant="quiet" onPress={() => void signOut(queryClient)} aria-label="Sign out">
+            <Button variant="quiet" onPress={() => signOutAskingFirst(queryClient, router)} aria-label="Sign out">
               <LogOut aria-hidden="true" />
               <span className={styles.signOutText}>Sign out</span>
             </Button>

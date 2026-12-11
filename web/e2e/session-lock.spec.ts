@@ -95,6 +95,29 @@ test('the page is covered at the lock time on its own timer, keeps its unsaved t
   noErrors();
 });
 
+test('Sign out on the lock screen goes to sign-in with no prompt, though the page under the cover holds unsaved text', async ({
+  page,
+  request,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await openShell(page, '/app/incidents');
+  await page.getByRole('link', { name: /New incident/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Description' }).fill('Typed before the lock, never saved.');
+
+  await letTimePass(request, page, 31);
+  const lock = lockScreen(page);
+  await expect(lock).toBeVisible();
+  await lock.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(lock).toBeHidden();
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  noErrors();
+});
+
 test('an account with a second factor unlocks with its password and code, and a wrong password keeps the cover', async ({
   page,
   request,

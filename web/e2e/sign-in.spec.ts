@@ -50,6 +50,35 @@ test('the demo visitor signs in, and signing out in one tab signs out the other'
   noErrors();
 });
 
+test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in, and Leave lands on sign-in", async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.getByRole('link', { name: /New incident/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
+  const description = page.getByRole('textbox', { name: 'Description' });
+  await description.fill('Typed, never saved.');
+
+  // The screen asks in its own words while the session is still open.
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  await signOut.click();
+  const prompt = page.getByRole('alertdialog', { name: 'Leave without creating the report?' });
+  await expect(prompt.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await prompt.getByRole('button', { name: 'Cancel' }).click();
+  await expect(prompt).toBeHidden();
+  await expect(description).toHaveValue('Typed, never saved.');
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(200);
+
+  await signOut.click();
+  await prompt.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+  noErrors();
+});
+
 test('an ended session returns to sign-in on the next request, keeping where the user was', async ({
   page,
   context,
