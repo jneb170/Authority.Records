@@ -11,6 +11,8 @@ export const Permissions = {
   incidentApprove: 'incident.approve',
   incidentClear: 'incident.clear',
   nibrsReport: 'nibrs.report',
+  // Sending the agency's NIBRS submissions (roadmap 1.15): restricted access, held agency-wide only.
+  nibrsSubmit: 'nibrs.submit',
   caseRead: 'case.read',
   caseWork: 'case.work',
   caseSupervise: 'case.supervise',

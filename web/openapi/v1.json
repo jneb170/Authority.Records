@@ -17191,9 +17191,16 @@
             "format": "int32",
             "type": "integer"
           },
+          "currentMonth": {
+            "type": "string"
+          },
           "deletionNeeded": {
             "format": "int32",
             "type": "integer"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": "string"
           },
           "month": {
             "format": "int32",
@@ -17206,6 +17213,12 @@
           "newGroupB": {
             "format": "int32",
             "type": "integer"
+          },
+          "pastDueMonths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "startMonth": {
             "type": [
@@ -17226,7 +17239,10 @@
           "newGroupB",
           "changed",
           "deletionNeeded",
-          "beforeStartMonth"
+          "beforeStartMonth",
+          "currentMonth",
+          "dueOn",
+          "pastDueMonths"
         ],
         "type": "object"
       },
@@ -18056,6 +18072,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "responses": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSubmissionResponseDto"
+            },
+            "type": "array"
+          },
           "sentAtUtc": {
             "format": "date-time",
             "type": [
@@ -18098,7 +18120,8 @@
           "includedReportCount",
           "includeRejectedFrom",
           "itemsShown",
-          "itemsNotShown"
+          "itemsNotShown",
+          "responses"
         ],
         "type": "object"
       },
@@ -18295,6 +18318,63 @@
           "Withdrawn",
           "Resolved"
         ]
+      },
+      "NibrsSubmissionResponseDto": {
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "hasEndingRecord": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsSubmissionResponseKind"
+          },
+          "lineCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "loadedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "matchedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "removedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unmatchedCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "fileName",
+          "kind",
+          "hasEndingRecord",
+          "lineCount",
+          "matchedCount",
+          "unmatchedCount",
+          "loadedAtUtc",
+          "removedAtUtc"
+        ],
+        "type": "object"
       },
       "NibrsSubmissionResponseKind": {
         "enum": [
@@ -49098,7 +49178,7 @@
     },
     "/api/v1/nibrs/due": {
       "get": {
-        "description": "Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is not set, when nothing new is counted. Audited as a reference read, naming no record.",
+        "description": "Needs nibrs.report. year and month name the month (month 1 to 12; 400 otherwise). Counts only reports whose record you may read and your nibrs.report scope reaches; no report is built and no check runs, so a report the preparation will hold is still counted. startMonth is the agency's first NIBRS month (YYYY-MM), null while it is not set, when nothing new is counted. currentMonth is the agency's month now (YYYY-MM), the last one that can be prepared; dueOn the day the month's submission is due (setting NibrsSubmissionDueDay of the following month); pastDueMonths the months from the start month whose due day has passed with no submission recorded as sent, newest first. Audited as a reference read, naming no record.",
         "parameters": [
           {
             "in": "query",
@@ -49318,7 +49398,7 @@
     },
     "/api/v1/nibrs/submissions/{id}": {
       "get": {
-        "description": "Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file or a report's projection.",
+        "description": "Needs nibrs.report. itemsShown is how many of its items GET .../items lists for you, itemsNotShown how many others it holds (reports whose record you may not read or your scope does not reach), never which. Never the file or a report's projection. responses lists the response files loaded for it in the order loaded, removed ones marked, with what each is and how many of its lines matched, never their text (GET .../responses/{responseId} downloads one, under nibrs.submit).",
         "parameters": [
           {
             "in": "path",

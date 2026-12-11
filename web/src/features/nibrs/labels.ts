@@ -5,7 +5,16 @@
 // shows the report's status and records the state's acceptance or deletion (id "nibrs-section" in
 // IncidentNibrsSection.razor and ArrestNibrsSection.razor), as the case page's link does. The arrest and citation pages
 // go to it once it has loaded (ArrestNibrsSection, FragmentLanding); the incident page does not yet, so it opens at its top.
-import type { NibrsQueueItem, NibrsQueueStatus, NibrsReportType, NibrsSourceKind } from './api';
+import type {
+  NibrsQueueItem,
+  NibrsQueueStatus,
+  NibrsReportType,
+  NibrsSourceKind,
+  NibrsSubmissionAction,
+  NibrsSubmissionItem,
+  NibrsSubmissionOutcome,
+  NibrsSubmissionStatus,
+} from './api';
 import type { QueueTab } from './listSearch';
 
 export const sourceLabels: Record<NibrsSourceKind, string> = {
@@ -73,3 +82,129 @@ export const emptyTextOfReadable: Record<QueueTab, string> = {
 
 /** A status the queue does not hold, should the server ever send one, is shown as it comes. */
 export const isQueueStatus = (status: string): status is NibrsQueueStatus => status in statusLabels;
+
+// ----- Submissions (roadmap 1.15, PR 8) -------------------------------------------------------------------------------
+
+/** A submission's status as records staff say it. */
+export const submissionStatusLabels: Record<NibrsSubmissionStatus, string> = {
+  Preparing: 'Preparing',
+  Prepared: 'Prepared',
+  Failed: 'Failed',
+  Discarded: 'Discarded',
+  Sent: 'Sent',
+  Withdrawn: 'Withdrawn',
+  Closed: 'Closed',
+};
+
+/** The badge tint of each status (the status pairs tokens.test.ts checks); the words carry the meaning. */
+export const submissionStatusTone: Record<NibrsSubmissionStatus, 'draft' | 'open' | 'closed' | 'archived' | 'voided'> =
+  {
+    Preparing: 'draft',
+    Prepared: 'draft',
+    Failed: 'voided',
+    Discarded: 'archived',
+    Sent: 'open',
+    Withdrawn: 'archived',
+    Closed: 'closed',
+  };
+
+/** What an item does in the file. */
+export const submissionActionLabels: Record<NibrsSubmissionAction, string> = {
+  Report: 'New report',
+  Replace: 'Replacement',
+  Delete: 'Delete',
+  ZeroReport: 'Zero report',
+};
+
+/** An item's outcome at the state; None is an item not sent (held, or the submission not sent yet). */
+export const outcomeLabels: Record<NibrsSubmissionOutcome, string> = {
+  None: 'Not sent',
+  Pending: 'Awaiting the state',
+  Accepted: 'Accepted',
+  AcceptedWithWarnings: 'Accepted with warnings',
+  Rejected: 'Rejected',
+  Withdrawn: 'Withdrawn',
+  Resolved: 'Resolved',
+};
+
+/** The outcomes a clerk records by hand (RecordNibrsItemOutcomeRequest: any other is a 400). */
+export const manualOutcomes = ['Accepted', 'AcceptedWithWarnings', 'Rejected', 'Resolved'] as const;
+export type ManualOutcome = (typeof manualOutcomes)[number];
+
+/**
+ * The outcomes the server takes by hand from an item's outcome now (RecordNibrsSubmissionOutcomeHandler,
+ * NibrsSubmission.RecordOutcome and ResolveRejection): one awaiting the state takes any answer; an accepted one can be
+ * accepted again (which records the acceptance on the report if it did not reach it) or still be rejected (an error the
+ * state passes on after accepting it, D15); a rejected or resolved one can be rejected again to add error numbers not
+ * kept yet (a 056 entered on a second try, for the state's copy), and a rejected one marked resolved. Anything else is
+ * refused (outcome-recorded), so it is not offered.
+ */
+export function manualOutcomesFrom(outcome: NibrsSubmissionOutcome): ManualOutcome[] {
+  switch (outcome) {
+    case 'Pending':
+      return ['Accepted', 'AcceptedWithWarnings', 'Rejected'];
+    case 'Accepted':
+      return ['Accepted', 'Rejected'];
+    case 'AcceptedWithWarnings':
+      return ['AcceptedWithWarnings', 'Rejected'];
+    case 'Rejected':
+      return ['Rejected', 'Resolved'];
+    case 'Resolved':
+      return ['Rejected'];
+    default:
+      return [];
+  }
+}
+
+/** The state's errors that say it already holds a report under this number (RecordNibrsStateCopyCommand). */
+export const duplicateErrors = ['056', '759'] as const;
+
+/** "November 2026", from a submission's or the API's year and month (1 to 12), in English as the rest of the app. */
+export function monthName(year: number, month: number): string {
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** "2026-11", the API's month key. */
+export const monthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
+
+/** Reads "2026-11" into its year and month; undefined for anything else. */
+export function parseMonthKey(key: string | null | undefined): { year: number; month: number } | undefined {
+  const m = /^(\d{4})-(\d{2})$/.exec(key ?? '');
+  if (!m) return undefined;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  return month >= 1 && month <= 12 ? { year, month } : undefined;
+}
+
+/** The months from `first` to `last` ("YYYY-MM" each), newest first; none when `first` is after `last`. */
+export function monthsBetween(first: string, last: string): string[] {
+  const from = parseMonthKey(first);
+  const to = parseMonthKey(last);
+  if (!from || !to) return [];
+  const months: string[] = [];
+  for (
+    let y = to.year, m = to.month;
+    y > from.year || (y === from.year && m >= from.month);
+    m === 1 ? (y--, (m = 12)) : m--
+  )
+    months.push(monthKey(y, m));
+  return months;
+}
+
+/** Where an item's record shows its report: the record's classic page, at its NIBRS section; none for the zero report. */
+export function itemHref(item: Pick<NibrsSubmissionItem, 'sourceKind' | 'sourceRecordNumber'>): string | undefined {
+  return item.sourceKind && item.sourceRecordNumber !== null
+    ? classicHref({ sourceKind: item.sourceKind, sourceRecordNumber: item.sourceRecordNumber })
+    : undefined;
+}
+
+/** "Incident #10005", or "Zero report" for the item that names no record. */
+export function itemName(item: Pick<NibrsSubmissionItem, 'sourceKind' | 'sourceRecordNumber' | 'action'>): string {
+  return item.sourceKind && item.sourceRecordNumber !== null
+    ? `${sourceLabels[item.sourceKind]} #${item.sourceRecordNumber}`
+    : submissionActionLabels[item.action];
+}

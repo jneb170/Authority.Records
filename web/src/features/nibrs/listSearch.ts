@@ -2,7 +2,7 @@
 // value falling back to its default. Nothing typed is a parameter: the queue has no search.
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
-import type { NibrsQueueParams, NibrsQueueStatus } from './api';
+import type { NibrsItemFilter, NibrsQueueParams, NibrsQueueStatus, NibrsSubmissionOutcome } from './api';
 
 /** The tabs: every report in the queue, those to resubmit, and those to delete. */
 export const queueTabs = ['all', 'resubmit', 'delete'] as const;
@@ -44,4 +44,55 @@ export function withDefaults(s: NibrsQueueSearch): NibrsQueueView {
 /** The request a view sends. */
 export function toQueueParams(view: NibrsQueueView): NibrsQueueParams {
   return { status: statusOf[view.tab], page: view.page, size: view.size };
+}
+
+// ----- Submissions (roadmap 1.15, PR 8) -------------------------------------------------------------------------------
+
+/** The submissions list: its page and page size. */
+export const nibrsSubmissionsSearch = z.object({
+  page: z.number().int().min(1).optional().catch(undefined),
+  size: z
+    .number()
+    .refine((n) => (pageSizes as readonly number[]).includes(n))
+    .optional()
+    .catch(undefined),
+});
+export type NibrsSubmissionsSearch = z.infer<typeof nibrsSubmissionsSearch>;
+
+/** A submission's item lists: in the file, held, and those the clerk may add to the next preparation. */
+export const itemTabs = ['written', 'held', 'listed'] as const;
+export type ItemTab = (typeof itemTabs)[number];
+
+export const itemFilterOf: Record<ItemTab, NibrsItemFilter> = { written: 'Written', held: 'Held', listed: 'Listed' };
+
+const outcomes = ['None', 'Pending', 'Accepted', 'AcceptedWithWarnings', 'Rejected', 'Withdrawn', 'Resolved'] as const;
+
+/** A submission's page: the item list, its outcome filter, its page and page size. */
+export const nibrsSubmissionSearch = z.object({
+  // Left out, the items in the file.
+  items: z
+    .enum(itemTabs.filter((t) => t !== 'written') as [ItemTab, ...ItemTab[]])
+    .optional()
+    .catch(undefined),
+  outcome: z.enum(outcomes).optional().catch(undefined),
+  page: z.number().int().min(1).optional().catch(undefined),
+  size: z
+    .number()
+    .refine((n) => (pageSizes as readonly number[]).includes(n))
+    .optional()
+    .catch(undefined),
+});
+export type NibrsSubmissionSearch = z.infer<typeof nibrsSubmissionSearch>;
+
+export interface NibrsSubmissionView {
+  tab: ItemTab;
+  /** Only on the items in the file: a held item has no outcome at the state. */
+  outcome: NibrsSubmissionOutcome | undefined;
+  page: number;
+  size: number;
+}
+
+export function submissionViewOf(s: NibrsSubmissionSearch): NibrsSubmissionView {
+  const tab = s.items ?? 'written';
+  return { tab, outcome: tab === 'written' ? s.outcome : undefined, page: s.page ?? 1, size: s.size ?? 50 };
 }

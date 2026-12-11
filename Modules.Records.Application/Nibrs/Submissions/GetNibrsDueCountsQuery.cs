@@ -36,6 +36,14 @@ public sealed record GetNibrsDueCountsQuery(int Year, int Month) : IRequest<Nibr
 /// <param name="Changed">Accepted reports whose record changed since (a replacement), not awaiting an outcome.</param>
 /// <param name="DeletionNeeded">Accepted reports the state must delete, not awaiting an outcome.</param>
 /// <param name="BeforeStartMonth">Incidents reportable now, never accepted, dated before the start month: never sent from here (D21).</param>
+/// <param name="CurrentMonth">The agency's current month (YYYY-MM), the last a submission may be prepared for.</param>
+/// <param name="DueOn">The day the month's submission is due: <c>NibrsSubmissionDueDay</c> of the following month.</param>
+/// <param name="PastDueMonths">
+/// The months (YYYY-MM), from the start month on, whose due day has passed in the agency's days with no submission recorded as
+/// sent for them (sent or closed; a withdrawn one never reached the state), newest first; empty while the start month is not
+/// set. Whose they are to act on, <c>nibrs.submit</c>'s holders, is the screen's to show (spec, "Report status and the work
+/// queue"); they are months, naming no record.
+/// </param>
 public sealed record NibrsDueCountsDto(
     int Year,
     int Month,
@@ -44,7 +52,10 @@ public sealed record NibrsDueCountsDto(
     int NewGroupB,
     int Changed,
     int DeletionNeeded,
-    int BeforeStartMonth);
+    int BeforeStartMonth,
+    string CurrentMonth,
+    DateOnly DueOn,
+    IReadOnlyList<string> PastDueMonths);
 
 public sealed class GetNibrsDueCountsValidator : AbstractValidator<GetNibrsDueCountsQuery>
 {
@@ -79,10 +90,12 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
         var changed = byStatus.FirstOrDefault(s => s.Key == NibrsReportStatus.ChangedSinceAcceptance)?.Count ?? 0;
         var deletionNeeded = byStatus.FirstOrDefault(s => s.Key == NibrsReportStatus.DeletionNeeded)?.Count ?? 0;
 
-        if (settings.StartMonth is not { } start)
-            return new NibrsDueCountsDto(request.Year, request.Month, null, 0, 0, changed, deletionNeeded, 0);
-
         var today = settings.Today(DateTime.UtcNow);
+        var currentMonth = NibrsSettings.StartMonth(new DateOnly(today.Year, today.Month, 1));
+        var dueOn = DueOn(settings, request.Year, request.Month);
+        if (settings.StartMonth is not { } start)
+            return new NibrsDueCountsDto(request.Year, request.Month, null, 0, 0, changed, deletionNeeded, 0, currentMonth, dueOn, []);
+
         var window = NibrsDueWindow.For(start, request.Year, request.Month, today);
         var zone = settings.Nibrs.TimeZone;
 
@@ -98,7 +111,44 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
         var beforeStart = await Incidents().DatedBefore(window.StartMonth, zone).CountAsync(cancellationToken);
         var newGroupB = await CountGroupBAsync(jurisdictionId, agencyId, settings, window, access, scope, cancellationToken);
 
-        return new NibrsDueCountsDto(request.Year, request.Month, NibrsSettings.StartMonth(start), newGroupA, newGroupB, changed, deletionNeeded, beforeStart);
+        var pastDue = await PastDueMonthsAsync(jurisdictionId, agencyId, settings, start, today, cancellationToken);
+
+        return new NibrsDueCountsDto(
+            request.Year, request.Month, NibrsSettings.StartMonth(start), newGroupA, newGroupB, changed, deletionNeeded, beforeStart, currentMonth,
+            dueOn, pastDue);
+    }
+
+    /// <summary>The day a month's submission is due: the agency's due day (1 to 28) of the following month.</summary>
+    private static DateOnly DueOn(NibrsSubmissionSettings settings, int year, int month)
+    {
+        var next = new DateOnly(year, month, 1).AddMonths(1);
+        return new DateOnly(next.Year, next.Month, settings.DueDay);
+    }
+
+    /// <summary>
+    /// The months from the start month whose due day is before today with no sent or closed submission, newest first (spec,
+    /// "Report status and the work queue": a month is due once its due day has passed with no sent submission for it).
+    /// </summary>
+    private async Task<IReadOnlyList<string>> PastDueMonthsAsync(
+        Guid jurisdictionId, Guid agencyId, NibrsSubmissionSettings settings, DateOnly start, DateOnly today, CancellationToken cancellationToken)
+    {
+        var sent = (await db.NibrsSubmissions.AsNoTracking()
+                .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
+                            && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
+                .Select(s => new { s.ReportingYear, s.ReportingMonth })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .Select(s => (s.ReportingYear, s.ReportingMonth))
+            .ToHashSet();
+        var months = new List<string>();
+        for (var month = new DateOnly(start.Year, start.Month, 1); DueOn(settings, month.Year, month.Month) < today; month = month.AddMonths(1))
+        {
+            if (!sent.Contains((month.Year, month.Month)))
+                months.Add(NibrsSettings.StartMonth(month));
+        }
+
+        months.Reverse();
+        return months;
     }
 
     /// <summary>

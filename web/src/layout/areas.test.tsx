@@ -31,8 +31,9 @@ describe('landingEntry', () => {
     expect(landingEntry(user('incident.read', 'name.read'))?.to).toBe('/incidents');
     expect(landingEntry(user('name.read', 'location.read'))?.to).toBe('/names');
     expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/cases');
-    // An entry with an andAnyOf rule needs both groups.
-    expect(landingEntry(user('nibrs.report'))).toBeUndefined();
+    // An entry with an andAnyOf rule needs both groups: nibrs.report alone skips the work queue (it needs a record read)
+    // and lands on the submissions, which need none.
+    expect(landingEntry(user('nibrs.report'))?.to).toBe('/nibrs/submissions');
     expect(landingEntry(user('nibrs.report', 'arrest.read'))?.to).toBe('/arrests');
   });
 
