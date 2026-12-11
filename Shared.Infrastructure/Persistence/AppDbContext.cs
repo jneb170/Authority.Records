@@ -537,12 +537,37 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>Saves what the restriction stamper added, without the persistence layer's own steps (roadmap 1.3).</summary>
-    internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => base.SaveChangesAsync(cancellationToken);
+    internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => WriteAsync(cancellationToken);
+
+    /// <summary>
+    /// EF Core's own save, with none of this context's steps: the write <see cref="SaveChangesAsync(CancellationToken)"/> ends in,
+    /// and the stamps' save. It calls the base class's overload that takes <c>acceptAllChangesOnSuccess</c> directly, because
+    /// <see cref="DbContext.SaveChangesAsync(CancellationToken)"/> reaches it through the override below, which refuses.
+    /// </summary>
+    private Task<int> WriteAsync(CancellationToken cancellationToken) =>
+        base.SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
 
     public override int SaveChanges()
     {
         return SaveChangesAsync().GetAwaiter().GetResult();
     }
+
+    /// <summary>
+    /// Refused. EF Core's overloads that take <c>acceptAllChangesOnSuccess</c> would write past every step of
+    /// <see cref="SaveChangesAsync(CancellationToken)"/>: the evidence append-only guard, the review freeze, the change and
+    /// outbox rows, the custody digests, the restriction stamping and the dispatch. Save with <see cref="SaveChanges()"/> or
+    /// <see cref="SaveChangesAsync(CancellationToken)"/>.
+    /// </summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess) => throw SaveSkippingThePipelineRefused();
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default) =>
+        throw SaveSkippingThePipelineRefused();
+
+    private static InvalidOperationException SaveSkippingThePipelineRefused() => new(
+        "AppDbContext does not save through EF Core's overloads that take acceptAllChangesOnSuccess: they would skip the "
+        + "evidence guard, the review freeze, the change and outbox rows, the custody digests, the restriction stamping and the dispatch. "
+        + "Call SaveChanges() or SaveChangesAsync(CancellationToken) instead.");
 
     private string? _reviewFreezeExemption;
 
@@ -701,14 +726,14 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         int result;
         try
         {
-            result = await base.SaveChangesAsync(cancellationToken);
+            result = await WriteAsync(cancellationToken);
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.
             if (restrictionsTouched.Any)
             {
                 var savingUserId = TryGetCurrentUserId();
                 await RecordRestrictionStamper.ApplyAsync(
-                    this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), base.SaveChangesAsync, CancellationToken.None);
+                    this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), WriteAsync, CancellationToken.None);
             }
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);

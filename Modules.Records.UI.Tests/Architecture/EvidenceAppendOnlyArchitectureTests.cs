@@ -28,6 +28,17 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             ("The context declares the custody sets; its one bulk update marks this save's outbox rows delivered.", ["OutboxMessages"]),
     };
 
+    /// <summary>
+    /// The file that may call, once and on <c>base</c> only, the overload that takes <c>acceptAllChangesOnSuccess</c>, and why.
+    /// Anywhere else, and any other call in it, is an offender.
+    /// </summary>
+    private static readonly Dictionary<string, string> BaseSaveAcceptingAll = new(StringComparer.Ordinal)
+    {
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] =
+            "The context's own write (WriteAsync), which ends its save pipeline: DbContext.SaveChangesAsync(CancellationToken) "
+            + "reaches that overload through the context's override, which refuses it.",
+    };
+
     /// <summary>Where SQL naming the tables belongs: the migrations, and the trigger helper they call.</summary>
     private const string Migrations = "Shared.Infrastructure/Persistence/Migrations/";
 
@@ -73,6 +84,8 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
             ["Shared.Infrastructure/Persistence/Merge.cs"] = "const string Sql = \"MERGE INTO \\\"EvidenceCustodyEvents\\\" AS e USING x ON true WHEN MATCHED THEN DELETE\";",
             // A save that skips the context's guard, whatever it saves.
             ["Modules.Records.UI/Services/Saver.cs"] = "await db.SaveChangesAsync(acceptAllChangesOnSuccess: true, ct);",
+            // The same on base, in a file not allowed it.
+            ["Shared.Infrastructure/Persistence/OtherContext.cs"] = "Task<int> Write(CancellationToken ct) => base.SaveChangesAsync(true, ct);",
         };
         var clean = new Dictionary<string, string>
         {
@@ -137,10 +150,43 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
     }
 
     [Fact]
+    public void The_context_may_save_on_the_base_overload_once_and_no_other_call_may()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "evidence-scan-" + Guid.NewGuid().ToString("N"));
+        var context = Path.Combine(root, "Shared.Infrastructure/Persistence/AppDbContext.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(context)!);
+        try
+        {
+            const string Write = "private Task<int> WriteAsync(CancellationToken ct) =>\n    base.SaveChangesAsync(acceptAllChangesOnSuccess: true, ct);\n";
+            File.WriteAllText(context, Write);
+            Assert.Empty(Offenders(root, ProtectedNames()));
+
+            // Not on base: the override that refuses would be reached.
+            File.WriteAllText(context, Write + "public Task<int> Other(CancellationToken ct) => SaveChangesAsync(true, ct);");
+            Assert.Single(Offenders(root, ProtectedNames()));
+
+            // A second write past the pipeline.
+            File.WriteAllText(context, Write + "internal int Quick() => base.SaveChanges(false);");
+            Assert.Single(Offenders(root, ProtectedNames()));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void The_allow_list_names_files_that_exist_and_still_need_it()
     {
         // A stale entry would let a new file of the same name through unnoticed.
         var root = FindSolutionRoot();
+        foreach (var path in BaseSaveAcceptingAll.Keys)
+        {
+            var full = Path.Combine(root, path);
+            Assert.True(File.Exists(full), $"{path} is on the allow-list but does not exist.");
+            Assert.True(BaseSave().Count(WithoutComments(File.ReadAllText(full))) == 1,
+                $"{path} is allowed one save on the base class's overload that takes acceptAllChangesOnSuccess but does not make exactly one.");
+        }
         var names = ProtectedNames();
         foreach (var (path, (_, sets)) in BulkBesideCustody)
         {
@@ -236,6 +282,7 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
         {
             var source = WithoutComments(File.ReadAllText(Path.Combine(root, path)));
             var namesAny = named.IsMatch(source);
+            var baseSaves = 0;
             foreach (var statement in Statements(source))
             {
                 var namesHere = named.IsMatch(statement);
@@ -250,10 +297,15 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
                 if (RawSqlApi().IsMatch(statement) && namesAny)
                     offenders.Add((path, "raw SQL in a file that names a custody table: " + Shorten(statement)));
                 // AppDbContext runs the guard (and writes the change rows and the custody digests) in SaveChanges() and
-                // SaveChangesAsync(CancellationToken) only: EF's overloads that take acceptAllChangesOnSuccess go past them.
-                if (SaveAcceptingAll().IsMatch(statement))
+                // SaveChangesAsync(CancellationToken) only: EF's overloads that take acceptAllChangesOnSuccess go past them. The
+                // context refuses them at run time too; the scan finds a call before any test has to reach it.
+                var allowedBase = BaseSaveAcceptingAll.ContainsKey(path) ? BaseSave().Matches(statement).Count : 0;
+                baseSaves += allowedBase;
+                if (SaveAcceptingAll().Matches(statement).Count > allowedBase)
                     offenders.Add((path, "a save through the overload that skips the context's guard: " + Shorten(statement)));
             }
+            if (baseSaves > 1)
+                offenders.Add((path, $"{baseSaves} saves on the base class's overload that skips the context's guard, where one is allowed."));
             foreach (Match match in sqlNaming.Matches(source))
                 offenders.Add((path, $"SQL text names {match.Groups["table"].Value}."));
         }
@@ -298,6 +350,10 @@ public sealed partial class EvidenceAppendOnlyArchitectureTests
 
     [GeneratedRegex(@"\bSaveChanges(Async)?\s*\(\s*(true\b|false\b|acceptAllChangesOnSuccess\b)")]
     private static partial Regex SaveAcceptingAll();
+
+    /// <summary>The same call on <c>base</c>: only a subclass of the context can make it.</summary>
+    [GeneratedRegex(@"\bbase\s*\.\s*SaveChanges(Async)?\s*\(\s*(true\b|false\b|acceptAllChangesOnSuccess\b)")]
+    private static partial Regex BaseSave();
 
     // A raw, verbatim or regular string or a character literal (kept), or a line or block comment (blanked), the first that
     // starts at each place, left to right.
