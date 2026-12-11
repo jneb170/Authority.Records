@@ -190,10 +190,10 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   const noErrors = watchForErrors(auditor);
   await signInWithPassword(auditor, email, password);
 
-  // The root sent them into the React app, to the first screen they can read there.
-  await expect(auditor).toHaveURL(/\/app\//);
-  await expect(auditor.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(auditor.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toHaveCount(0);
+  // The root sent them into the React app, to the first screen they can read there: My shortcuts (config.read; the
+  // plan's finding 9), the menu's first entry an Auditor holds.
+  await expect(auditor).toHaveURL(/\/app\/settings\/shortcuts$/);
+  await expect(auditor.getByRole('heading', { level: 1, name: 'My shortcuts' })).toBeVisible();
   await auditor.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /^Logs/ }).click();
   await expect(auditor).toHaveURL(/\/admin\/logs$/);
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();

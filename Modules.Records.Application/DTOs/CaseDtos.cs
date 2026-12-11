@@ -278,7 +278,7 @@ public sealed record CaseloadRowDto(
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, InvestigatorUserId);
 }
 
-/// <summary>Case counts for queue tabs and the dashboard.</summary>
+/// <summary>Case counts for queue tabs and the home page's work waiting.</summary>
 /// <param name="Stalled">Assigned, open cases with no activity or supplement in <paramref name="StalledAfterDays"/> days.</param>
 /// <param name="Overdue">Open cases with an overdue task or an overdue progress supplement.</param>
 /// <param name="MyTasks">Open tasks assigned to the signed-in user, on any case.</param>
