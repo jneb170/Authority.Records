@@ -12,7 +12,7 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// Citations section said "No citations recorded" over a linked citation. Now a page of a switched-off module answers
 /// with a plain "{Module} is switched off for this agency" page, a page of a record type the role cannot read is not
 /// found, and a section, column or count of a record type the user cannot read is withheld, never shown as none.
-/// The removed lists' and create forms' addresses (classic retirement A1) are refused the same way: they keep the pages'
+/// The removed lists' and create forms' addresses (classic retirement A1 and A2) are refused the same way: they keep the pages'
 /// policies on their redirects (<c>ClassicRedirects</c>). Each test uses an agency of its own (with its row in the accounts database, so the active agency resolves), and
 /// edits its roles before anyone in it signs in, while nothing has cached them.
 /// </summary>

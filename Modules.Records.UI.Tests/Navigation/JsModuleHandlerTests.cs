@@ -229,26 +229,3 @@ public sealed class ApplicationActivityHandlerTests
         public Task WaitForActivityAsync(DateTime observedLastActivityUtc, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
-
-/// <summary>The licence-scan panel: a page left while licenseScan.js loads attaches nothing to the input that is gone.</summary>
-public sealed class DriversLicenseScanPanelTests
-{
-    [Fact]
-    public async Task A_page_left_while_the_module_loads_attaches_nothing_and_disposes_the_late_module()
-    {
-        var js = new KeyboardShortcutHandlerTests.FakeJsRuntime();
-        var panel = new Modules.Records.UI.Components.DriversLicenseScanPanel();
-        KeyboardShortcutHandlerTests.Inject(panel, typeof(IJSRuntime), js);
-
-        var render = (Task)typeof(Modules.Records.UI.Components.DriversLicenseScanPanel)
-            .GetMethod("OnAfterRenderAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(panel, [true])!;
-        await js.ImportRequested.Task.WaitAsync(KeyboardShortcutHandlerTests.Timeout);
-        await panel.DisposeAsync();
-        js.CompleteImport();
-        await render.WaitAsync(KeyboardShortcutHandlerTests.Timeout);
-
-        Assert.Empty(js.Module.Calls);
-        Assert.True(js.Module.Disposed);
-    }
-}

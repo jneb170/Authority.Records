@@ -23,7 +23,7 @@ public sealed partial class FormMarkupAccessibilityTests
     public void TheScanFindsTheFormPages()
     {
         var files = RazorFiles().Select(f => (string)f[0]).ToList();
-        Assert.Contains(files, f => f.EndsWith("NameCreate.razor", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.EndsWith("NameDetails.razor", StringComparison.Ordinal));
         Assert.Contains(files, f => f.EndsWith("PicklistSelect.razor", StringComparison.Ordinal));
     }
 

@@ -45,16 +45,18 @@
                         </span>
                     </a>
                 </AuthorizeView>
-                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. *@
+                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. The
+                   list is a React screen (classic retirement A2): a plain anchor, as the incident list's. A classic case page is
+                   under /incidents, whose link it lights. *@
                 <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
                     <AuthorizeView Policy="@Permissions.IncidentRead" Context="navCasesIncidentsAuth">
-                        <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                        <a href="/app/cases" class="nav-link" @onclick="OnNavClicked" title="Cases">
                             <i class="bi bi-folder2-open"></i>
                             <span class="nav-link-label">
                                 <span class="nav-label-full">Cases</span>
                                 <span class="nav-label-short">Cases</span>
                             </span>
-                        </NavLink>
+                        </a>
                     </AuthorizeView>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
@@ -93,14 +95,15 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
+                @* The location list is a React screen (classic retirement A2): a plain anchor, lit on the classic location pages. *@
                 <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
-                    <NavLink class="nav-link" href="locations" @onclick="OnNavClicked" title="Locations (MLI)">
+                    <a href="/app/locations" class="@ClassicAreaClass("locations")" @onclick="OnNavClicked" title="Locations (MLI)">
                         <i class="bi bi-geo-alt-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Locations (MLI)</span>
                             <span class="nav-label-short">Locations</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
             </div>
         </div>

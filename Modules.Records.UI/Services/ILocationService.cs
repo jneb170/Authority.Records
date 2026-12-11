@@ -9,8 +9,6 @@ public interface ILocationService
     Task<LocationDto?> GetByIdAsync(Guid id);
     Task<LocationDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync();
-    /// <summary>One page of the Locations list, filtered and sorted in the database (issue #130).</summary>
-    Task<PagedResult<LocationDto>> GetPageAsync(GetLocationsPageQuery query);
     Task<IReadOnlyList<LocationDto>> SearchAsync(
         string? addressContains = null,
         string? city            = null,

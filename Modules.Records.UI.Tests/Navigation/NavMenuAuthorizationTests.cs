@@ -176,14 +176,16 @@ public sealed partial class NavMenuAuthorizationTests
 
     /// <summary>
     /// Each React screen a classic address redirects to without a choice, with the roles the address admits (the
-    /// removed page's policies, all required).
+    /// removed page's policies, all required; null for a page that asked only for a signed-in user, the location list).
     /// </summary>
     private static Dictionary<string, string[]?> RedirectTargets() =>
         ClassicRedirects.Rows
             .Where(r => r.TargetNeeds is null && !r.Target.Contains('{'))
             .ToDictionary(
                 r => r.Target,
-                r => (string[]?)r.Policies.Select(p => RolesFor(p).ToArray()).Aggregate((x, y) => x.Intersect(y, StringComparer.OrdinalIgnoreCase).ToArray()),
+                r => r.Policies.Count == 0
+                    ? null
+                    : (string[]?)r.Policies.Select(p => RolesFor(p).ToArray()).Aggregate((x, y) => x.Intersect(y, StringComparer.OrdinalIgnoreCase).ToArray()),
                 StringComparer.OrdinalIgnoreCase);
 
     [Fact]
@@ -194,7 +196,9 @@ public sealed partial class NavMenuAuthorizationTests
         Assert.Contains("/app/incidents", hrefs);
         Assert.Contains("/app/arrests", hrefs);
         Assert.Contains("/app/citations", hrefs);
-        Assert.DoesNotContain(hrefs, h => h.TrimStart('/') is "incidents" or "arrests" or "citations");
+        Assert.Contains("/app/cases", hrefs);
+        Assert.Contains("/app/locations", hrefs);
+        Assert.DoesNotContain(hrefs, h => h.TrimStart('/') is "incidents" or "arrests" or "citations" or "cases" or "locations");
     }
 
     [Fact]

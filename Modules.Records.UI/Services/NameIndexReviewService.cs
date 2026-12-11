@@ -25,9 +25,6 @@ public sealed class NameIndexReviewService : INameIndexReviewService
 
     public NameIndexReviewService(ISender sender) => _sender = sender;
 
-    public Task<IReadOnlyList<NameMatchCandidateDto>> FindMatchesAsync(FindNameMatchesQuery query, CancellationToken cancellationToken = default) =>
-        _sender.Send(query, cancellationToken);
-
     public Task<NameDuplicatePageDto> GetDuplicatesAsync(string status, int skip, int take) =>
         _sender.Send(new GetNameDuplicateCandidatesQuery(status, skip, take));
 

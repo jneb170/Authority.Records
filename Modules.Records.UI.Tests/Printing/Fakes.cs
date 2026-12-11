@@ -100,8 +100,6 @@ internal sealed class FakeLocationService : ILocationService
 
     public Task<LocationDto?> GetByRecordNumberAsync(long recordNumber) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Common.Paging.PagedResult<LocationDto>> GetPageAsync(
-        Modules.Records.Application.Locations.Queries.GetLocationsPage.GetLocationsPageQuery query) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> SearchAsync(string? addressContains = null, string? city = null, Guid? stateId = null, string? zip = null, string? commonPlaceName = null) => throw new NotImplementedException();
     public Task<long> CreateAsync(string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
     public Task UpdateDetailsAsync(Guid locationId, string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null, Guid? expectedVersion = null) => throw new NotImplementedException();
