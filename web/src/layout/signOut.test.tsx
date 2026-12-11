@@ -4,12 +4,14 @@
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  type RouterHistory,
 } from '@tanstack/react-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,6 +20,7 @@ import { agencySettingsQuery } from '../api/agency';
 import { ApiProblem } from '../api/problems';
 import { sessionQuery, showSignIn, signInOptionsQuery, useCurrentUser, type CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
+import { lockedNavigationBlocker } from '../auth/sessionLock';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { TextField } from '../components/fields';
 import { resetUnsavedChangesForTests, useUnsavedGuard } from '../components/useUnsavedGuard';
@@ -67,7 +70,7 @@ const signOutCalls = () =>
     .mocked(fetch)
     .mock.calls.filter(([request]) => request instanceof Request && request.url.endsWith('/api/v1/auth/sign-out'));
 
-function mount() {
+function mount(history: RouterHistory = createMemoryHistory({ initialEntries: ['/app/incidents/new'] })) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -94,10 +97,11 @@ function mount() {
   const router = createRouter({
     routeTree: root.addChildren([signIn, signedIn.addChildren([list, create])]),
     basepath: '/app',
-    history: createMemoryHistory({ initialEntries: ['/app/incidents/new'] }),
+    history,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  // As main.tsx wires it.
+  // As main.tsx wires it: the lock's blocker first, then the session's news.
+  router.history.block(lockedNavigationBlocker);
   sessionEvents.connect({
     onSignedOut: () => showSignIn(client, router),
     onUserChanged: () => {},
@@ -193,6 +197,35 @@ describe("the header's Sign out with a form's input unsaved", () => {
     expect(signOutCalls()).toHaveLength(1);
     expect(client.getQueryData(sessionQuery.queryKey)).toBeNull();
     expect(sessionEvents.currentUserId).toBeUndefined();
+  });
+});
+
+describe("the header's Sign out and closing the tab", () => {
+  it('leaves nothing that asks before the tab closes once a Cancel was followed by the input going', async () => {
+    window.history.replaceState(null, '', '/app/incidents/new');
+    const history = createBrowserHistory();
+    try {
+      mount(history);
+      const user = await typeIntoForm();
+      const closing = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      // The form asks before the tab closes while its input is unsaved (the browser's own "Leave site?").
+      expect(closing()).toBe(true);
+
+      await user.click(headerSignOut());
+      const prompt = await screen.findByRole('alertdialog', { name: 'Leave without creating the report?' });
+      await user.click(within(prompt).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      await user.clear(screen.getByRole('textbox', { name: 'Narrative' }));
+      // The sign-out's own blocker, still waiting for the next navigation, never asks on closing the tab.
+      expect(closing()).toBe(false);
+    } finally {
+      history.destroy();
+      window.history.replaceState(null, '', '/');
+    }
   });
 });
 
