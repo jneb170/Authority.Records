@@ -139,6 +139,21 @@ describe('the warrant page', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('shows the case row only for a reader of cases and incidents, and no case row for case.read alone', async () => {
+    warrant = aWarrant({ linkedCase: { id: 'c1', recordNumber: 24001 } as Warrant['linkedCase'] });
+    permissions = ['warrant.read', 'case.read', 'incident.read'];
+    const both = mount(<WarrantScreen id="w1" />);
+    expect(await screen.findByText('The case of incident #24001')).toBeInTheDocument();
+    expect(screen.getByText('Case')).toBeInTheDocument();
+    both.unmount();
+    // The server withholds the case without incident.read: no case row, never a "None" for it.
+    permissions = ['warrant.read', 'case.read'];
+    mount(<WarrantScreen id="w1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: /Warrant #/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Where it came from' })).toBeNull();
+    expect(screen.queryByText('Case')).toBeNull();
+  });
+
   it('offers a writer Modify on an active warrant and on a closed one (whose notes and paper location still change)', async () => {
     permissions = ['warrant.read', 'warrant.write', 'name.read'];
     warrant = aWarrant();

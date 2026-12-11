@@ -197,7 +197,8 @@ export function Links({ warrant }: { warrant: Warrant }) {
   const user = useCurrentUser();
   const canReadIncidents = hasPermission(user, Permissions.incidentRead);
   const canReadCitations = hasPermission(user, Permissions.citationRead);
-  const canReadCases = hasPermission(user, Permissions.caseRead);
+  // The server withholds a warrant's case unless the user reads incidents too (RecordAccess.CanReadCases), as the case screens ask.
+  const canReadCases = hasPermission(user, Permissions.caseRead) && canReadIncidents;
   if (!canReadIncidents && !canReadCitations && !canReadCases) return null;
   return (
     <Card id="warrant-links" title="Where it came from">

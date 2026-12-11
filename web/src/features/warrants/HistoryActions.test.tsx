@@ -85,6 +85,12 @@ describe('what each role may record', () => {
     expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['confirmation', 'status']);
   });
 
+  it('offers the links only to a writer who can read something to link: case.read counts only with incident.read', () => {
+    const writer = ['warrant.read', 'warrant.write'];
+    expect(availableActions(aWarrant(), may([...writer, 'case.read']))).not.toContain('links');
+    expect(availableActions(aWarrant(), may([...writer, 'case.read', 'incident.read']))).toContain('links');
+  });
+
   it('offers no closing once a late recall stands, and no links or seal while another user edits the facts', () => {
     const lateRecall = aWarrant({ status: 'Served', attention: ['served-after-recall'] });
     expect(availableActions(lateRecall, may([...officer, ...dispatcher]))).toEqual(['confirmation']);
@@ -110,6 +116,23 @@ describe('what each role may record', () => {
     expect(offered).not.toContain('Entered');
     expect(offered).not.toContain('Modified');
     expect(offered).toContain('Located');
+  });
+
+  it('offers the case field in the links dialog only with case.read and incident.read', async () => {
+    const writer = ['warrant.read', 'warrant.write', 'citation.read'];
+    const open = async (permissions: string[]) => {
+      const view = show(permissions);
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Link an incident, citation or case' }));
+      await screen.findByRole('dialog', { name: 'Link an incident, citation or case' });
+      return view;
+    };
+    const withoutIncident = await open([...writer, 'case.read']);
+    expect(screen.getByRole('textbox', { name: /Citation #/ })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Link the case of incident/ })).toBeNull();
+    withoutIncident.unmount();
+    await open([...writer, 'case.read', 'incident.read']);
+    expect(screen.getByRole('textbox', { name: /Link the case of incident/ })).toBeInTheDocument();
   });
 
   it('offers no second locate while one stands (D33)', () => {
