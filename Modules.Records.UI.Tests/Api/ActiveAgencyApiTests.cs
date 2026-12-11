@@ -543,11 +543,18 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
         string[] corePages = ["/names/create", "/locations/create", "/admin/picklists"];
 
-        // Working in its agency, each is served, as before.
+        // Working in its agency, each is served, as before; a removed list's address is followed to its React screen
+        // (classic retirement A1), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in corePages.Concat(["/incidents", "/citations", $"/citations/{number}/texas-pdf"]))
+            foreach (var page in corePages.Concat([$"/citations/{number}", $"/citations/{number}/texas-pdf"]))
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
+            foreach (var address in new[] { "/incidents", "/citations" })
+            {
+                var redirect = await who.GetAsync(address);
+                Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
+                Assert.Equal("/app" + address, redirect.Headers.Location?.OriginalString);
+            }
             Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(image)).StatusCode);
         }
 
@@ -574,8 +581,9 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var page in corePages.Append(mugshot))
             SentToAccessDenied(await client.GetAsync(page));
         SentToAccessDenied(await admin.GetAsync("/admin/users"));
-        // A page of a switchable module stays not found, as it already was: a record type it cannot read (PageRefusal).
-        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}/texas-pdf" })
+        // A page of a switchable module stays not found, as it already was: a record type it cannot read (PageRefusal). The
+        // removed pages' addresses are refused alike, by the policies their redirects keep.
+        foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
 
         // A page no permission guards (the dashboard, a name's or a location's) is not shown either: the layout shows the

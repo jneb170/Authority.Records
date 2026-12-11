@@ -3,7 +3,6 @@ using MediatR;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.ArchiveArrest;
 using Modules.Records.Application.Arrests.Commands.CloseArrest;
-using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
@@ -17,11 +16,9 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
-using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 
 namespace Modules.Records.UI.Services;
 
@@ -43,28 +40,11 @@ public sealed class ArrestService : IArrestService
     public Task<IReadOnlyList<ArrestDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetArrestsByJurisdictionQuery());
 
-    public Task<PagedResult<ArrestDto>> GetPageAsync(GetArrestsPageQuery query, CancellationToken cancellationToken = default) =>
-        _sender.Send(query, cancellationToken);
-
     public Task<IReadOnlyList<ArrestDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetArrestsByIncidentQuery(incidentId));
 
     public Task<IReadOnlyList<IncidentArrestLinkDto>> GetLinkedIncidentsAsync(Guid arrestId) =>
         _sender.Send(new GetIncidentsByArrestQuery(arrestId));
-
-    public Task<long> CreateAsync(Guid nameId, DateTime arrestedAt, IReadOnlyList<long> incidentRecordNumbers, string arrestNum = "", Guid? primaryIncidentId = null,
-        string? entryTimeZoneId = null, AmbiguousTimeChoice? arrestedAtChoice = null, bool arrestedAtTimeUnknown = false) =>
-        _sender.Send(new CreateArrestCommand(nameId, arrestedAt, incidentRecordNumbers, arrestNum, primaryIncidentId,
-            EntryTimeZoneId: entryTimeZoneId, ArrestedAtChoice: arrestedAtChoice, ArrestedAtTimeUnknown: arrestedAtTimeUnknown));
-
-    public async Task<long> CreateAsync(Guid incidentId, Guid nameId, DateTime arrestedAt)
-    {
-        var incident = await _sender.Send(new GetIncidentByIdQuery(incidentId));
-        var recordNumbers = incident is not null
-            ? new List<long> { incident.RecordNumber } as IReadOnlyList<long>
-            : new List<long>() as IReadOnlyList<long>;
-        return await _sender.Send(new CreateArrestCommand(nameId, arrestedAt, recordNumbers, PrimaryIncidentId: incidentId));
-    }
 
     public Task LinkToIncidentAsync(Guid arrestId, Guid incidentId) =>
         _sender.Send(new LinkArrestToIncidentCommand(arrestId, incidentId));

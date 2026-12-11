@@ -3,13 +3,14 @@
 // and writes screenshots to $DEMO_WORK_DIR/shots (default /tmp/authority-demo/shots).
 //
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /incidents /names
+//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /incidents/10000 /names
 //   SMOKE_STRICT=1 node scripts/demo-browser/smoke.js   # exit 1 if any page is flagged (CI)
 const { start } = require('./lib');
 
 const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
-  '/', '/incidents', '/incidents/create', '/incidents/10000', '/arrests', '/arrests/10000',
-  '/citations', '/citations/10000', '/names', '/names/10000', '/names/10000/relationships',
+  // The incident, arrest and citation lists and create forms are React screens now (classic retirement A1), crawled by
+  // a11y.js and the end-to-end tests; their classic addresses only redirect.
+  '/', '/incidents/10000', '/arrests/10000', '/citations/10000', '/names', '/names/10000', '/names/10000/relationships',
   '/locations', '/locations/20000', '/admin/configurations', '/admin/picklists',
   '/admin/test-data', '/admin/read-model-rebuild', '/account/change-password', '/does-not-exist',
 ];

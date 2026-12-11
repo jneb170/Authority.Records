@@ -2,7 +2,7 @@
 //
 //   const { start } = require('./lib');
 //   const t = await start();                 // signs in via "Explore the live demo" (lands on /app/)
-//   await t.go('/incidents'); await t.shot('incidents');
+//   await t.go('/names'); await t.shot('names');
 //   console.log(t.events);                   // console errors, page errors, HTTP >= 400
 //   await t.browser.close();
 //

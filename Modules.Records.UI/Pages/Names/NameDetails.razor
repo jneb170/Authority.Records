@@ -1230,9 +1230,18 @@ else if (_name is not null)
         if (await TrySaveAsync())
         {
             await ExitModifyModeAsync();
-            if (target is not null) Nav.NavigateTo(target);
+            if (target is not null) Leave(target);
         }
     }
+
+    // A target the Blazor router has no page for (the React app's /app/ addresses, which the menu links to since classic
+    // retirement A1) is loaded from the server, after the render that turns the browser's leave prompt off
+    // (LeaveAfterRender); any other goes in place, as before.
+    private readonly LeaveAfterRender _leave = new();
+
+    private void Leave(string target) => _leave.Go(Nav, target, StateHasChanged);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => _leave.AfterRenderAsync(Nav);
 
     private async Task DiscardAndReleaseAsync()
     {
@@ -1241,7 +1250,7 @@ else if (_name is not null)
         _pendingNewRecord = false;
         _pendingNavUri = null;
         await ExitModifyModeAsync();
-        if (target is not null) Nav.NavigateTo(target);
+        if (target is not null) Leave(target);
     }
 
     /// <param name="showLoading">

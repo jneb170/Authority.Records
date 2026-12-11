@@ -5,9 +5,6 @@ using Modules.Records.Application.Charges.Commands.DeactivateCharge;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
-using Modules.Records.Application.Charges.Commands.LinkChargeToArrest;
-using Modules.Records.Application.Charges.Commands.LinkChargeToCitation;
-using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromCitation;
@@ -70,20 +67,11 @@ public sealed class ChargeService : IChargeService
     public Task<IReadOnlyList<RecordChargeDto>> GetByCitationAsync(Guid citationId) =>
         _sender.Send(new GetChargesByCitationQuery(citationId));
 
-    public Task LinkToIncidentAsync(Guid incidentId, Guid chargeId) =>
-        _sender.Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
-
     public Task UnlinkFromIncidentAsync(Guid incidentId, Guid chargeId) =>
         _sender.Send(new UnlinkChargeFromIncidentCommand(incidentId, chargeId));
 
-    public Task LinkToArrestAsync(Guid arrestId, Guid chargeId) =>
-        _sender.Send(new LinkChargeToArrestCommand(arrestId, chargeId));
-
     public Task UnlinkFromArrestAsync(Guid arrestId, Guid chargeId) =>
         _sender.Send(new UnlinkChargeFromArrestCommand(arrestId, chargeId));
-
-    public Task LinkToCitationAsync(Guid citationId, Guid chargeId) =>
-        _sender.Send(new LinkChargeToCitationCommand(citationId, chargeId));
 
     public Task UnlinkFromCitationAsync(Guid citationId, Guid chargeId) =>
         _sender.Send(new UnlinkChargeFromCitationCommand(citationId, chargeId));

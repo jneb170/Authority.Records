@@ -143,7 +143,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 - Host: `App.razor`, `Routes.razor`, `Shared/` (`MainLayout`, `NavMenu`, `NotFoundLayout`, `KeyboardShortcutHandler`,
   `ApplicationActivityHandler`), the `_blazor` hub and `AddRazorComponents`/interactive server wiring in `Program.cs`.
 - All 80 or so `Components/*.razor` (pickers, modals, panels, `NameProfilePanel`, `AuditLogViewer`, NIBRS panels, ...),
-  `ViewModels/`, `Helpers/` (`Debouncer`, `ListPageSizePreference`, view-state helpers), `Interop/`, most of `wwwroot/js`, `wwwroot/css`.
+  `ViewModels/`, `Helpers/` (`ListPageSizePreference`, view-state helpers; `Debouncer` went with the lists in A1a), `Interop/`, most of `wwwroot/js`, `wwwroot/css`.
 - Circuit plumbing: `BlazorTenantProvider`, `BlazorCurrentUserContext`, `CircuitRequests` (the counting `ISender`),
   `RevalidatingIdentityAuthenticationStateProvider`, `UiAuditOrigin`, `RecordLockService` circuit cleanup,
   `KeyboardShortcutService`, `FragmentLanding`, `AuditStatusState`.
@@ -185,7 +185,7 @@ bUnit test covered.
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
 | ~~A0~~ | ~~Move `check-deploy.js`'s list step to the React app, keep one classic step until the last classic record page goes; delete `review-flow.js` (the React e2e covers it); **no page removed**.~~ Built (#651): the check opens `/app/incidents`, that incident in the React app and on its classic page | S | Opus high (it gates rollback) |
-| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC) | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
+| A1 | Redirect table (`ClassicRedirects`) and its tests; remove `Index`, `IncidentList/Create`, `ArrestList/Create`, `CitationList/Create`; every link and navigation to them in the pages that stay. Packet `classic-A1`. After B0 (the owner's ruling of 9 December, about 18:29 UTC). A1a built (#671): the table, the six list and create pages; A1b (`Index` and the `/` row) left | M to L | Opus xhigh (routing, page-refusal audit, baseline) |
 | A2 | Remove `LocationList/Create`, `CaseList`, `NameCreate` (`CaseDetails` is not at parity: B17). Packet `classic-A2` | M | Opus xhigh (access: the pages' policies move to the redirects) |
 | A3 | Retire `Admin/TestDataGeneration` (approved, owner question 1) | S | Sonnet medium (pure delete) |
 | A4 | Remove `LocationDetails`, after port B3 | S | Opus high |

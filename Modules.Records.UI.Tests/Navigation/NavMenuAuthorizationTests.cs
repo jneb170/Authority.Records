@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Endpoints;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -10,7 +11,8 @@ namespace Modules.Records.UI.Tests.Navigation;
 /// Guards against sidebar links that lead straight to "access denied" (issue #97): every role that can see a
 /// <c>NavLink</c> (through its enclosing <c>AuthorizeView Policy="…"</c> blocks) must be allowed by the
 /// target page's <see cref="AuthorizeAttribute"/> policy. Policies are permission names (roadmap 1.3), turned
-/// into roles with <see cref="RolePermissions"/>.
+/// into roles with <see cref="RolePermissions"/>. A plain link to a React screen that replaced a classic page (classic
+/// retirement A1) is held to that page's policies, which its classic address keeps (<see cref="ClassicRedirects"/>).
 /// </summary>
 public sealed partial class NavMenuAuthorizationTests
 {
@@ -99,6 +101,9 @@ public sealed partial class NavMenuAuthorizationTests
 
             if (m.Groups["href"].Success)
                 result.Add((m.Groups["href"].Value, stack.Count > 0 ? stack.Peek() : null));
+            // A plain link to the React app counts when it is a removed page's screen; the footer's "/app/" is no page's.
+            if (m.Groups["app"].Success && RedirectTargets().ContainsKey(m.Groups["app"].Value))
+                result.Add((m.Groups["app"].Value, stack.Count > 0 ? stack.Peek() : null));
         }
 
         return result;
@@ -163,7 +168,33 @@ public sealed partial class NavMenuAuthorizationTests
                 map[route.Template.TrimEnd('/') is "" ? "/" : route.Template.TrimEnd('/')] = effective;
         }
 
+        foreach (var (target, roles) in RedirectTargets())
+            map[target] = roles;
+
         return map;
+    }
+
+    /// <summary>
+    /// Each React screen a classic address redirects to without a choice, with the roles the address admits (the
+    /// removed page's policies, all required).
+    /// </summary>
+    private static Dictionary<string, string[]?> RedirectTargets() =>
+        ClassicRedirects.Rows
+            .Where(r => r.TargetNeeds is null && !r.Target.Contains('{'))
+            .ToDictionary(
+                r => r.Target,
+                r => (string[]?)r.Policies.Select(p => RolesFor(p).ToArray()).Aggregate((x, y) => x.Intersect(y, StringComparer.OrdinalIgnoreCase).ToArray()),
+                StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void The_record_lists_are_linked_at_their_React_screens()
+    {
+        var hrefs = ParseNavLinks(File.ReadAllText(FindNavMenuPath())).Select(l => l.Href).ToList();
+
+        Assert.Contains("/app/incidents", hrefs);
+        Assert.Contains("/app/arrests", hrefs);
+        Assert.Contains("/app/citations", hrefs);
+        Assert.DoesNotContain(hrefs, h => h.TrimStart('/') is "incidents" or "arrests" or "citations");
     }
 
     private static string FindNavMenuPath()
@@ -176,6 +207,6 @@ public sealed partial class NavMenuAuthorizationTests
         return Path.Combine(dir!.FullName, "Modules.Records.UI", "Shared", "NavMenu.razor");
     }
 
-    [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bPolicy="(?<policy>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)""", RegexOptions.Singleline)]
+    [GeneratedRegex("""(?<close></AuthorizeView>)|(?<open><AuthorizeView\b(?:[^>]*?\bPolicy="(?<policy>[^"]*)")?[^>]*>)|<NavLink\b[^>]*?\bhref="(?<href>[^"]*)"|<a\b[^>]*?\bhref="(?<app>/app/[^"]*)""", RegexOptions.Singleline)]
     private static partial Regex TokenRegex();
 }

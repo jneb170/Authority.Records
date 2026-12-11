@@ -27,8 +27,15 @@ public sealed class PageNotAuthorizedTests
     private static readonly Guid AgencyA = Guid.NewGuid();
     private static readonly Guid AgencyB = Guid.NewGuid();
 
-    /// <summary>Citation create needs citation.write. A switches citations off; in B the role reads citations but may not write them.</summary>
-    private static readonly Type RefusedPage = typeof(Pages.Citations.CitationCreate);
+    /// <summary>
+    /// A page that needs citation.write, as the classic citation create page did until classic retirement A1 removed it
+    /// (no page that stays asks for a write permission of a module an agency can switch off). A switches citations off;
+    /// in B the role reads citations but may not write them.
+    /// </summary>
+    private static readonly Type RefusedPage = typeof(CitationWritePage);
+
+    [Microsoft.AspNetCore.Authorization.Authorize(Policy = Permissions.CitationWrite)]
+    private sealed class CitationWritePage : ComponentBase;
 
     private const string SwitchedOff = "data-module-switched-off=\"citations\"";
     private const string RoleMessage = "data-page-refused=\"role\"";
@@ -59,7 +66,7 @@ public sealed class PageNotAuthorizedTests
 
         var row = Assert.Single(fixture.Rows);
         Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied), (row.Category, row.Outcome));
-        Assert.Equal((PageRefusalAuditRecorder.EventType, "Citations.CitationCreate"), (row.EventType, row.RequestName));
+        Assert.Equal((PageRefusalAuditRecorder.EventType, nameof(CitationWritePage)), (row.EventType, row.RequestName));
         Assert.Equal(AgencyB, row.AgencyId);
         Assert.Equal(("203.0.113.9", "session-9"), (row.ClientAddress, row.SessionId));
         Assert.Contains("\"Refusal\":\"Role\"", row.Payload);

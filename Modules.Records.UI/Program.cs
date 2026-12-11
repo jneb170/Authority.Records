@@ -251,6 +251,8 @@ app.MapRecordsApi();
 app.MapRecordsHealthChecks();
 app.MapTestClock(app.Environment);
 app.MapWebApp();
+// The removed classic pages' addresses, each a redirect to its React screen with the page's policies (classic retirement A1).
+app.MapClassicRedirects();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

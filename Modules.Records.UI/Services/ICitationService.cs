@@ -1,4 +1,3 @@
-using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
@@ -11,16 +10,8 @@ public interface ICitationService
     Task<CitationDto?> GetByIdAsync(Guid id);
     Task<CitationDto?> GetByRecordNumberAsync(long recordNumber);
     Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync();
-    /// <summary>One page of the Citations list, filtered and sorted in the database (issue #130).</summary>
-    Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId);
     Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId);
-    /// <param name="entryTimeZoneId">The zone the create screen showed the time in (#134).</param>
-    /// <param name="issueDateChoice">The user's answer when the time happened twice as the clocks went back.</param>
-    /// <param name="issueTimeUnknown">Only the date is known; the time of day was not entered.</param>
-    Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "",
-        string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false);
-    Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate);
     Task LinkToIncidentAsync(Guid citationId, Guid incidentId);
     Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId);
     Task IssueAsync(Guid id);

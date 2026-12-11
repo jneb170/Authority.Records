@@ -33,11 +33,6 @@ public interface IAgencyConfigurationService
     Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone);
 
     /// <summary>
-    /// Atomically reserves and returns the next formatted IncidentNum for the current agency.
-    /// </summary>
-    Task<string> GenerateIncidentNumAsync();
-
-    /// <summary>
     /// Atomically reserves and returns the next formatted ArrestNum for the current agency.
     /// </summary>
     Task<string> GenerateArrestNumAsync();

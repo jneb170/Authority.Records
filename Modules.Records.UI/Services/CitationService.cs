@@ -1,6 +1,5 @@
 using MediatR;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
-using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
 using Modules.Records.Application.Citations.Commands.LinkCitationToIncident;
 using Modules.Records.Application.Citations.Commands.ReleaseCitationLock;
@@ -18,11 +17,9 @@ using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
-using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
 using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 
@@ -46,28 +43,11 @@ public sealed class CitationService : ICitationService
     public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() =>
         _sender.Send(new GetCitationsByJurisdictionQuery());
 
-    public Task<PagedResult<CitationDto>> GetPageAsync(GetCitationsPageQuery query, CancellationToken cancellationToken = default) =>
-        _sender.Send(query, cancellationToken);
-
     public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetCitationsByIncidentQuery(incidentId));
 
     public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) =>
         _sender.Send(new GetIncidentsByCitationQuery(citationId));
-
-    public Task<long> CreateAsync(string description, DateTime issueDate, IReadOnlyList<long> incidentRecordNumbers, string citationNum = "",
-        string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, bool issueTimeUnknown = false) =>
-        _sender.Send(new CreateCitationCommand(description, issueDate, incidentRecordNumbers, citationNum,
-            EntryTimeZoneId: entryTimeZoneId, IssueDateChoice: issueDateChoice, IssueTimeUnknown: issueTimeUnknown));
-
-    public async Task<long> CreateAsync(Guid incidentId, string description, DateTime issueDate)
-    {
-        var incident = await _sender.Send(new GetIncidentByIdQuery(incidentId));
-        var recordNumbers = incident is not null
-            ? new List<long> { incident.RecordNumber } as IReadOnlyList<long>
-            : new List<long>() as IReadOnlyList<long>;
-        return await _sender.Send(new CreateCitationCommand(description, issueDate, recordNumbers));
-    }
 
     public Task LinkToIncidentAsync(Guid citationId, Guid incidentId) =>
         _sender.Send(new LinkCitationToIncidentCommand(citationId, incidentId));

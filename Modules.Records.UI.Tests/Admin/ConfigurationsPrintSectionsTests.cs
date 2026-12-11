@@ -178,7 +178,6 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) =>
             Task.FromResult(Preview ?? throw new NotSupportedException());
         public Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotSupportedException();
-        public Task<string> GenerateIncidentNumAsync() => throw new NotSupportedException();
         public Task<string> GenerateArrestNumAsync() => throw new NotSupportedException();
         public Task<string> GenerateCitationNumAsync() => throw new NotSupportedException();
     }

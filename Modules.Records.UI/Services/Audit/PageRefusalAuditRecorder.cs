@@ -251,19 +251,24 @@ public sealed class PageRefusalAuditRecorder(
         ["Locations"] = AuditSubjects.Location,
     };
 
-    /// <summary>The records a refused Blazor page is about, from its typed route values; none for a Razor Page or endpoint.</summary>
+    /// <summary>
+    /// The records a refused Blazor page is about, from its typed route values; none for a Razor Page. An endpoint names
+    /// only its <c>IncidentRecordNumber</c>: a classic redirect keeps the removed page's route values, so its refusal names
+    /// the incident as the page's did (<c>ClassicRedirects</c>, classic retirement A1).
+    /// </summary>
     private static List<AuditSubject> SubjectsOf(string target, IReadOnlyList<KeyValuePair<string, object?>>? routeValues)
     {
         var subjects = new List<AuditSubject>();
+        var endpoint = target.Contains(' ', StringComparison.Ordinal);
         var dot = target.IndexOf('.', StringComparison.Ordinal);
-        if (routeValues is null || dot <= 0 || target.Contains(' ', StringComparison.Ordinal) || target.Contains('/', StringComparison.Ordinal))
+        if (routeValues is null || (!endpoint && (dot <= 0 || target.Contains('/', StringComparison.Ordinal))))
             return subjects;
 
         foreach (var (name, value) in routeValues)
         {
             if (value is not long number)
                 continue;
-            if (name == "RecordNumber" && RecordOfFolder.TryGetValue(target[..dot], out var recordType))
+            if (name == "RecordNumber" && !endpoint && RecordOfFolder.TryGetValue(target[..dot], out var recordType))
                 subjects.Insert(0, AuditSubject.ByNumber(recordType, number));
             else if (name == "IncidentRecordNumber")
                 subjects.Add(AuditSubject.ByNumber(AuditSubjects.Incident, number));
