@@ -180,7 +180,7 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
     await page.locator(field).fill(value);
     await page.locator(field).press('Tab');
   }
-  await page.locator('#users-primary-agency').selectOption({ index: 1 });
+  await page.locator('#users-primary-agency').selectOption({ label: 'Demo Police Department' });
   await page.locator('#role_Auditor').check();
   await page.getByRole('button', { name: /Save/ }).click();
   await expect(page.getByText('User created successfully.')).toBeVisible();

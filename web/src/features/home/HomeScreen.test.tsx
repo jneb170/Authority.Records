@@ -519,7 +519,9 @@ describe('the home page', () => {
     expect(within(table).getByText('26-000007')).toBeInTheDocument();
     expect(within(table).getByText('Det. Whitfield')).toBeInTheDocument();
     expect(within(table).getAllByText(/09:00/).length).toBeGreaterThan(0);
-    const row = within(table).getAllByRole('row').find((r) => r.getAttribute('data-href'));
+    const row = within(table)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('data-href'));
     expect(row).toHaveAttribute('data-href', '/app/cases/by-incident/10007');
     unmount();
 
@@ -527,7 +529,9 @@ describe('the home page', () => {
     permissions = [...everything];
     mount();
     const plain = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
-    const plainRow = within(plain).getAllByRole('row').find((r) => r.getAttribute('data-href'));
+    const plainRow = within(plain)
+      .getAllByRole('row')
+      .find((r) => r.getAttribute('data-href'));
     expect(plainRow).toHaveAttribute('data-href', '/app/incidents/i7');
   });
 

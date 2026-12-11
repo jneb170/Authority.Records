@@ -15,7 +15,8 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 - `/app/` is the home page for a role the menu offers Home to: `records.read`, as the classic NavMenu. The menu's
   Home entry opens it.
 - A role without `records.read` still lands on the first screen it can read, and one that can read none gets the
-  page pointing to the classic app (`layout/areas.ts`, `landingEntry`).
+  page pointing to the menu, whose entries open the classic pages it works on (`layout/areas.ts`, `landingEntry`;
+  until classic retirement A1b it linked to the classic home).
 - A record type the user cannot read (its read permission missing, or its module switched off, #370) is not shown at
   all: no tile, no count, no review queue, and none of its routes is asked. The session's permissions already leave out
   a switched-off module's.
@@ -38,7 +39,7 @@ No count is taken from the record lists, though `GET /incidents?Status=Open` and
 `GET /citations?IsIssued=true&NeedsCorrection=true` total the same as the classic open and needing-correction counts.
 A list read is audited as a list (`AuditKind.List`) and names every record on its page, so a count read that way would
 log, on every home page load, that the user listed records they never saw; the classic page's
-`GetDashboardCountsQuery` is a reference read that names none. The 7-day counts could not be taken from the lists
+`GetDashboardCountsQuery` was a reference read that named none (removed with the classic home in classic retirement A1b). The 7-day counts could not be taken from the lists
 anyway: the server counts records created since an instant, and the arrest and citation lists filter by the arrest or
 issue date.
 

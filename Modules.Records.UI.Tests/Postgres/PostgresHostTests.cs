@@ -167,7 +167,8 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         }).Select(call => Task.Run(call)));
     }
 
-    // The home page's recent activity and its review queues look names up at once, in one prerender or one circuit.
+    // Requests made at once look names up at once, in one prerender or one circuit (the classic home's recent activity
+    // and review queues did, until classic retirement A1b removed them; any page that renders two such sections still does).
     [PostgresFact]
     public async Task TheUserLookups_ThatRequestsMakeAtOnce_DoNotShareAnAccountsContext()
     {
