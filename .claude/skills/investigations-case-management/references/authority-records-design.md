@@ -21,7 +21,9 @@ turning a slice of it into a feature.
 - `CaseReadModel`, projection, read-model rebuild, queues (`GetCasesQuery` with
   `CaseQueue`), counts, caseload, assignees (`ICaseAssigneeDirectory`).
 - `Investigator` role; `InvestigativeUnit` picklist; the React case list (`/app/cases`, the classic `/cases`
-  redirects there since classic retirement A2), the case page `/incidents/{n}/case`, and a case panel on the incident page.
+  redirects there since classic retirement A2), the React case page (`/app/cases/by-incident/{n}`, to which the classic
+  `/incidents/{n}/case` redirects since B17, the exceptional clearance on its Close step), and a case panel on the
+  classic incident page.
 - Activity log (step 2): `CaseActivity` (`Modules.Records.Domain/Entities/CaseActivity.cs`),
   created by `Case.LogActivity` but stored in its own `CaseActivities` table with its own
   `RowVersion` rather than as an owned collection, so logging never modifies the case row
