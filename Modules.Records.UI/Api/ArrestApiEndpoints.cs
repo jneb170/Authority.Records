@@ -18,6 +18,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Arrests.Queries.GetDeletedArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
@@ -32,7 +33,7 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// Arrests over HTTP (roadmap 1.25 slice B): list, read, create, save under the record lock, the lifecycle (open,
-/// finalize, close, archive), delete and restore, the arrest's charges, incidents and narratives, and the arrests on an
+/// finalize, close, archive), delete, the deleted arrests and restore, the arrest's charges, incidents and narratives, and the arrests on an
 /// incident. Each endpoint sends the MediatR request the arrest pages send (see <c>ArrestService</c> and
 /// <c>NarrativeService</c>), so permissions, validation, the demo quota, lock ownership and lifecycle rules are the
 /// server's. The tenant query filters decide what exists: another agency's arrest is a 404.
@@ -46,7 +47,8 @@ namespace Modules.Records.UI.Api;
 /// on the page, which does so under the arrest's lock: the stand-alone link commands, which check neither the lock nor
 /// the arrest's status, are not exposed.</para>
 /// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it, and <c>actions</c> but for a
-/// caller who may restore it.</para>
+/// caller who may restore it. It is listed only by <c>GET /arrests/deleted</c> (and its POST form), for holders of
+/// <c>arrest.delete</c> whose scope reaches it (D30), so that it can be found to restore.</para>
 /// <para>The arrestee snapshot's SSN is masked in every answer (<c>***-**-1234</c>); a save that sends the mask back
 /// keeps the stored number.</para>
 /// </remarks>
@@ -62,6 +64,16 @@ public static class ArrestApiEndpoints
             .Produces<PagedResult<ArrestDto>>()
             .WithSummary("The Arrests list, with its filters in the body: what to send when a filter holds what a person typed")
             .WithDescription("The same filters, limits and answer as GET /arrests. A POST so that a suspect's name never travels in a URL, "
+                + "which proxy logs and browser history keep. Nothing is changed.");
+        arrests.MapGet("/deleted", ListDeletedAsync).Produces<PagedResult<ArrestDto>>()
+            .WithSummary("One page of the agency's deleted arrests, filtered and sorted as the list, for finding one to restore")
+            .WithDescription("Needs arrest.delete, and lists only the deleted arrests its scope reaches; a deleted arrest is seen by no one else. "
+                + "The filters, limits and rows are GET /arrests's; updatedAtUtc and modifiedBy say when the arrest was deleted and by whom. "
+                + "A deleted arrest does not open (GET /arrests/{id} is a 404): POST /arrests/{id}/restore brings it back.");
+        arrests.MapPost("/deleted/search", (ArrestListParameters? filters, ISender sender, CancellationToken ct) => ListDeletedAsync(filters ?? new(), sender, ct))
+            .Produces<PagedResult<ArrestDto>>()
+            .WithSummary("The deleted arrests, with the filters in the body: what to send when a filter holds what a person typed")
+            .WithDescription("The same filters, limits and answer as GET /arrests/deleted. A POST so that a suspect's name never travels in a URL, "
                 + "which proxy logs and browser history keep. Nothing is changed.");
         arrests.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<ArrestDto>()
             .WithSummary("One arrest");
@@ -166,6 +178,20 @@ public static class ArrestApiEndpoints
     private static async Task<PagedResult<ArrestDto>> ListAsync([AsParameters] ArrestListParameters parameters, ISender sender, CancellationToken ct)
     {
         var page = await sender.Send(new GetArrestsPageQuery(
+            NullIfBlank(parameters.SuspectContains),
+            parameters.ArrestedFrom?.ToDateTime(TimeOnly.MinValue),
+            parameters.ArrestedTo?.ToDateTime(TimeOnly.MinValue),
+            NullIfBlank(parameters.Status),
+            parameters.Sort ?? ArrestListSortFields.RecordNumber,
+            parameters.Descending ?? true,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+        return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
+    }
+
+    private static async Task<PagedResult<ArrestDto>> ListDeletedAsync([AsParameters] ArrestListParameters parameters, ISender sender, CancellationToken ct)
+    {
+        var page = await sender.Send(new GetDeletedArrestsPageQuery(
             NullIfBlank(parameters.SuspectContains),
             parameters.ArrestedFrom?.ToDateTime(TimeOnly.MinValue),
             parameters.ArrestedTo?.ToDateTime(TimeOnly.MinValue),
@@ -370,8 +396,9 @@ public static class ArrestApiEndpoints
 }
 
 /// <summary>
-/// The Arrests list's filters, sort and page: query string values for <c>GET /arrests</c>, or the JSON body of
-/// <c>POST /arrests/search</c>, which a client uses when a filter holds what a person typed. Every one is optional.
+/// The Arrests list's filters, sort and page: query string values for <c>GET /arrests</c> and <c>GET /arrests/deleted</c>,
+/// or the JSON body of <c>POST /arrests/search</c> and <c>POST /arrests/deleted/search</c>, which a client uses when a
+/// filter holds what a person typed. Every one is optional.
 /// </summary>
 /// <param name="SuspectContains">Contained in the arrestee's last or business name, first name, or "Last, First", ignoring case.</param>
 /// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-11-01</c>).</param>

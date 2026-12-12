@@ -214,21 +214,32 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         using var client = await SignedInAsync(DemoEmail);
         var runs = 0;
 
-        foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
+        // The deleted list (1.25 PR 8) reads the arrests themselves, not the read model: each sort and filter both ways too.
+        foreach (var route in new[] { "/api/v1/arrests", "/api/v1/arrests/deleted" })
         {
-            foreach (var descending in BothWays)
+            var current = route == "/api/v1/arrests";
+            foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
             {
-                var items = PageItems(await GetOkAsync(client, $"/api/v1/arrests?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
-                Assert.NotEmpty(items);
-                if (ArrestSortKeys.TryGetValue(sort, out var key))
-                    AssertOrdered(items.Select(key), descending, $"arrests sorted by {sort}");
+                foreach (var descending in BothWays)
+                {
+                    var items = PageItems(await GetOkAsync(client, $"{route}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                    if (current)
+                        Assert.NotEmpty(items);
+                    if (ArrestSortKeys.TryGetValue(sort, out var key))
+                        AssertOrdered(items.Select(key), descending, $"{route} sorted by {sort}");
+                    runs++;
+                }
+            }
+
+            foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
+            {
+                var count = PageItems(await GetOkAsync(client, $"{route}?{query}")).Count;
+                if (current)
+                    AssertRows(count, expectRows, $"{route} {label}");
                 runs++;
             }
-        }
 
-        foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
-        {
-            AssertRows(PageItems(await GetOkAsync(client, $"/api/v1/arrests?{query}")).Count, expectRows, $"arrests {label}");
+            await GetOkAsync(client, $"{route}?suspectContains=Ab&status=Dr");
             runs++;
         }
 
@@ -239,7 +250,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?status={Uri.EscapeDataString(MixCase(sample.GetProperty("status").GetString()!))}")));
         runs += 2;
 
-        output.WriteLine($"Arrest list: {runs} requests.");
+        output.WriteLine($"Arrest list and deleted list: {runs} requests.");
     }
 
     [PostgresFact]

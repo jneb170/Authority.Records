@@ -37476,6 +37476,126 @@
         ]
       }
     },
+    "/api/v1/arrests/deleted": {
+      "get": {
+        "description": "Needs arrest.delete, and lists only the deleted arrests its scope reaches; a deleted arrest is seen by no one else. The filters, limits and rows are GET /arrests's; updatedAtUtc and modifiedBy say when the arrest was deleted and by whom. A deleted arrest does not open (GET /arrests/{id} is a 404): POST /arrests/{id}/restore brings it back.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "SuspectContains",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ArrestedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ArrestedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's deleted arrests, filtered and sorted as the list, for finding one to restore",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/deleted/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /arrests/deleted. A POST so that a suspect's name never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrestListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The deleted arrests, with the filters in the body: what to send when a filter holds what a person typed",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/export": {
       "post": {
         "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
