@@ -170,6 +170,26 @@ public sealed class PostgresEvidenceVisibilityTests : IDisposable
                 .Select(i => i.Id).ToListAsync()).Order());
         }
 
+        // A sealed report's item: no role qualifies for it (D11), so a reader who holds every other category does not see it
+        // (closing for evidence RecordAccess.SeesEveryRestriction's short-cut until 1.20); a custodian does.
+        var sealedReport = Guid.NewGuid();
+        var sealedItem = await ItemAsync(Database.AgencyId, locker, Other, North, sealedReport);
+        await using (var app = Writer(Database.AgencyId))
+        {
+            app.Set<RestrictedRecord>().Add(new RestrictedRecord(sealedReport, Database.TenantId, Database.AgencyId,
+                RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await app.SaveChangesAsync();
+        }
+        await using (var everyCategory = Reader(PermissionScope.Agency,
+                         Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal))
+        {
+            var seen = await everyCategory.EvidenceItems.WhereVisibleTo(everyCategory.Access).Where(i => i.Id == sealedItem || i.Id == restricted)
+                .Select(i => i.Id).ToListAsync();
+            Assert.Equal([restricted], seen);
+        }
+        await using (var custodian = Reader(PermissionScope.Agency, Permissions.EvidenceCustody))
+            Assert.True(await custodian.EvidenceItems.WhereVisibleTo(custodian.Access).AnyAsync(i => i.Id == sealedItem));
+
         // Without evidence.read, nothing.
         await using var none = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,

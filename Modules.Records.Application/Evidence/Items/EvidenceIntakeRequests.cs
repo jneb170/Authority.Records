@@ -148,6 +148,13 @@ public sealed class TakeEvidenceInHandler(
             .Include(x => x.DrugLines)
             .FirstOrDefaultAsync(x => x.Id == request.EntryId && x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId, cancellationToken)
             ?? throw new DomainException("evidence.entry.unknown", "That property entry is not on the report.");
+        // D26: an unlink of the item's entries, or the delete of a report recording it, at the same moment conflicts with this
+        // intake: both write the property item's token. Held first, then the report and the entry are checked again, so one that
+        // saved before this read finds them gone here, and one after meets a changed token at its save.
+        await EvidenceReportGuard.HoldPropertyItemsAsync(db, [entry.PropertyItemId], cancellationToken);
+        await EnsureReportAsync(request.OwnerType, request.OwnerId, cancellationToken);
+        if (!await db.PropertyInvolvements.AnyAsync(x => x.Id == entry.Id, cancellationToken))
+            throw new DomainException("evidence.entry.unknown", "That property entry is not on the report.");
         var role = await PropertyReportRules.RoleValueAsync(db, entry.AgencyId, entry.RoleId, cancellationToken);
         if (PropertyInvolvementRoles.DescribesItemNotHeld(role))
             throw new DomainException("evidence.entry.role",

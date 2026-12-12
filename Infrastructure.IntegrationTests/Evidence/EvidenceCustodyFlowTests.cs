@@ -772,6 +772,34 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
+    public async Task A_correction_never_leaves_an_item_waiting_on_someone_who_could_not_take_it()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        var handed = await TakeInAsync(Intake(incident, entry, Guid.Empty) with { DropOffLocationId = null, CustodianUserId = Tech }, Investigator);
+
+        // Correcting where the waiting submission really went replays it to whoever the correction names, who must then be able to
+        // accept it, as a custodian named at intake must: not a dispatcher, an investigator without custody or an inactive user.
+        foreach (var (who, code) in new[]
+                 {
+                     (Dispatcher, "evidence.person.cannot-act"), (Detective, "evidence.person.cannot-act"), (Retired, "evidence.person.inactive"),
+                 })
+        {
+            As(Tech2);
+            Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => Send(new CorrectCustodyEventCommand(handed.Id, handed.EventId,
+                "Handed to someone else", To: new EvidenceEndpointInput(UserId: who))))).Code);
+        }
+        Assert.Equal(((Guid?)Tech, 1), ((await ItemOfAsync(handed.Id)).PendingReceiverUserId, (await ItemOfAsync(handed.Id)).LastSequence));
+
+        // On a restricted report, also someone who sees the item: the other technician holds custody, so does.
+        await RestrictAsync(incident);
+        As(Tech2);
+        await Send(new CorrectCustodyEventCommand(handed.Id, handed.EventId, "Handed to the other technician",
+            To: new EvidenceEndpointInput(UserId: Tech2)));
+        Assert.Equal((Guid?)Tech2, (await ItemOfAsync(handed.Id)).PendingReceiverUserId);
+    }
+
+    [Fact]
     public async Task A_correction_sets_an_event_aside_and_never_leaves_the_item_in_a_location_no_longer_in_use()
     {
         var locations = await SeedAsync();

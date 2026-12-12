@@ -314,8 +314,8 @@ internal static class AgencyScopeExtensions
     /// The active agency's evidence items the user sees (roadmap 1.11, D23 and D24): none without <c>evidence.read</c> (its
     /// module on); those its scope covers (<see cref="EvidenceInScope"/>); and of those taken in from a report that carries a
     /// restriction (juvenile, sensitive, internal or sealed), only what a holder of <c>evidence.custody</c> sees within that scope,
-    /// or a user who qualifies for the report (<see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>
-    /// on the report: the categories they hold, their part in it, or its access list). A custodian who does not qualify sees the
+    /// or a user who qualifies for the report (<see cref="WhereEvidenceReportAllows{T}"/>: the categories they hold, their part in
+    /// it, or its access list; never a role for a sealed one). A custodian who does not qualify sees the
     /// item and its chain, never the report: whether a read may name the report is the report's own read
     /// (<c>EvidenceItemViews.VisibleReportsAsync</c>: its type, scope, restrictions and deletion). Another agency's item is
     /// never seen, whatever the property item it holds. Every read, count and list of items, and every command's lookup of the
@@ -329,9 +329,7 @@ internal static class AgencyScopeExtensions
         query = query.Where(i => i.AgencyId == agencyId);
         if (!SystemAccess.IsActive && EvidenceInScope(access, scope) is { } inScope)
             query = query.Where(inScope);
-        return access.ScopeFor(Permissions.EvidenceCustody) is not null
-            ? query
-            : query.WhereRestrictionsAllow(access, i => i.OwnerId);
+        return query.WhereEvidenceReportAllows(access, i => i.OwnerId);
     }
 
     /// <summary>
@@ -374,13 +372,23 @@ internal static class AgencyScopeExtensions
     }
 
     /// <summary>
-    /// Whether <paramref name="access"/>'s user may see the restricted report <paramref name="recordId"/> names in the rows of
-    /// <paramref name="query"/>, for an evidence item taken in from it (D24): what <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/>
-    /// asks of a user who holds no <c>evidence.custody</c>. For a decision about another user (one an act names), whose access
-    /// carries this context's restriction tables.
+    /// Keeps the rows whose report (<paramref name="recordId"/>), the one an evidence item was taken in from, lets
+    /// <paramref name="access"/>'s user see the item (D24): every row for a holder of <c>evidence.custody</c>; otherwise a report
+    /// that carries no restriction they do not qualify for, or one they took part in or are listed on, as
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> tests it, except that a
+    /// sealed report is never qualified for by a role (D11): <see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut, which
+    /// lets a user who holds every other category past a sealed record until roadmap 1.20 closes it, is not taken here, so the
+    /// evidence of a sealed report fails closed. What <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> applies,
+    /// and, for a decision about another user (one an act names), on their access carrying this context's restriction tables.
     /// </summary>
     internal static IQueryable<T> WhereEvidenceReportAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
-        => access.ScopeFor(Permissions.EvidenceCustody) is not null ? query : query.WhereRestrictionsAllow(access, recordId);
+    {
+        if (access.ScopeFor(Permissions.EvidenceCustody) is not null
+            || RecordAllows(access, UnitOf.LookedUp, sealedByNoRole: true) is not { } allows)
+            return query;
+        var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
 
     /// <summary>
     /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)
@@ -456,11 +464,15 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// The records' test on a record id and a unit the second parameter holds, read as <paramref name="unitOf"/> says; null
-    /// when it lets every record through.
+    /// when it lets every record through. With <paramref name="sealedByNoRole"/>, a user who qualifies for every category a role
+    /// can qualify for is still tested for Sealed, which no role qualifies for (D11), instead of being let through
+    /// (<see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut until roadmap 1.20).
     /// </summary>
-    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf)
+    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf, bool sealedByNoRole = false)
     {
-        if (access.SeesEveryRestriction || SystemAccess.IsActive)
+        if (SystemAccess.IsActive || access.RestrictedRecords is null || access.Grants is null)
+            return null;
+        if (access.SeesEveryRestriction && !(sealedByNoRole && access.UnqualifiedRestrictions != 0))
             return null;
         var restricted = access.RestrictedRecords!;
         var grants = access.Grants!;

@@ -22,19 +22,21 @@ namespace Modules.Records.UI.Demo;
 /// <item>an evidence technician, Priya Holloway, and a patrol officer, Marcus Feld, who witnesses (accounts with no password:
 /// never signed in to, like the demo investigators and the records clerk);</item>
 /// <item>the three items <see cref="DemoProperty"/> put on the seeded reports, taken in by the property detective, Dana
-/// Whitfield, each with its chain recorded by the person whose act it is, through the same commands and rules as anyone's: the
+/// Whitfield, each with its chain recorded by the person whose act it is, through the same commands as anyone's: the
 /// marijuana from Haggard Park submitted with a witness, witnessed, accepted into the drug vault, checked out to the crime
 /// laboratory and checked back in; the duffel bag from the burglary submitted, accepted onto general shelving and moved to bulk
 /// storage; the cash recovered from the 7-Eleven robbery (its recovered entry, not the stolen one) submitted with a witness,
 /// witnessed and accepted into the currency safe. Each act is dated when it would have happened, before the seeding, so it is
-/// an honest late entry with its reason (D8); nothing writes a recorded time by hand;</item>
+/// an honest late entry with its reason (D8); nothing writes a recorded time by hand. The seeder runs as the system (D19), as
+/// every seeding step does, so visibility narrows nothing it reads; permissions, the chain's rules and the save guard apply;</item>
 /// <item>the demo agency's Supervisor role, which visitors hold, given every evidence permission the demo lets a visitor use
 /// (<see cref="SupervisorGains"/>: custody too, in the demo only, the owner's answer to the spec's question 4), written to the
 /// role's row as <see cref="DemoRelease"/> writes its own, since that row no longer follows new defaults. The separation rules
 /// still stop a visitor approving what they touched.</item>
 /// </list>
 /// Runs until every item's chain is recorded; after that, nothing it seeded is touched again (an administrator's change to the
-/// role stays). While a chain is unfinished, a start also gives the Supervisor role its evidence permissions again, as
+/// role stays), and an item someone else took in is never taken further. While a chain is unfinished, a start also gives the
+/// Supervisor role its evidence permissions again, as
 /// <see cref="DemoRelease"/> does while its own seeding is unfinished. An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
 /// else has added to is left alone. The evidence module is off for visitors until its screens (PR 9, <see cref="DemoModules"/>),
 /// and switched off only after the seeding steps, so a fresh database gets its evidence; on a database that was not reset the
@@ -112,7 +114,8 @@ internal static class DemoEvidence
     {
         try
         {
-            var plans = await PlansAsync(db, agencyId);
+            var submitter = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(Submitter);
+            var plans = await PlansAsync(db, agencyId, submitter is null ? Guid.Empty : Guid.Parse(submitter.Id));
             if (plans.All(p => p.Next is null))
                 return;
             await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
@@ -243,7 +246,7 @@ internal static class DemoEvidence
     /// Each item's plan: its entry on the seeded report, its item (the agency's latest of that property item) and the next
     /// step its chain is at. A chain that is not the plan's so far is left alone; a missing entry has nothing to seed.
     /// </summary>
-    private static async Task<List<Plan>> PlansAsync(AppDbContext db, Guid agencyId)
+    private static async Task<List<Plan>> PlansAsync(AppDbContext db, Guid agencyId, Guid submitterId)
     {
         var plans = new List<Plan>();
         foreach (var (label, incidentNum, roleValue, descriptionCode, steps) in Chains())
@@ -276,7 +279,10 @@ internal static class DemoEvidence
                 ? []
                 : await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.EvidenceItemId == held.Id)
                     .OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
-            var ours = kinds.Count < steps.Length && kinds.SequenceEqual(steps.Take(kinds.Count).Select(s => s.Kind));
+            // Ours to finish: none yet, or one the seeded detective took in whose chain is the plan's so far (an item someone else
+            // took in is theirs, whatever its chain).
+            var ours = (held is null || held.SubmittedByUserId == submitterId)
+                       && kinds.Count < steps.Length && kinds.SequenceEqual(steps.Take(kinds.Count).Select(s => s.Kind));
             plans.Add(new Plan(label, entry, steps, held, ours ? kinds.Count : null));
         }
         return plans;

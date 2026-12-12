@@ -68,7 +68,7 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 26-83 | `Refusal` (61) | Who may give a role. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 387-494 | `For` (387) | The only map from permissions to flags. Digest. |
-| `Common/Extensions/AgencyScopeExtensions.cs` | 664-703 | `ReadToDecide` (664) | And `WhereVisibleTo`. Digest. |
+| `Common/Extensions/AgencyScopeExtensions.cs` | 676-715 | `ReadToDecide` (676) | And `WhereVisibleTo`. Digest. |
 
 Under `Shared.Infrastructure/`:
 

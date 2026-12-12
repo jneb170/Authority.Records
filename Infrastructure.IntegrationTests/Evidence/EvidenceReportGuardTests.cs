@@ -27,7 +27,8 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// Roadmap 1.11 PR 3c, D26: while the agency holds a property item in evidence, its entry is unlinked from none of the agency's
 /// reports (the one it was taken in from or any other, of any type), and no report recording it is deleted (an incident, an arrest,
 /// a citation; the incident's offered actions say so too); voiding stays allowed. The refusal names no item, and decides past the
-/// caller's own sight of the evidence; another agency's custody of the shared property item stops nothing. (Allowed again once
+/// caller's own sight of the evidence; another agency's custody of the shared property item stops nothing; and an intake at the
+/// same moment as an unlink or a delete conflicts with it (both write the property item's token), so they cannot both pass. (Allowed again once
 /// the item is disposed of: PR 5a adds that case, since no item can be disposed of before it.) Each test has a database of its own.
 /// </summary>
 public sealed class EvidenceReportGuardTests : MasterIndexHarness, IDisposable
@@ -208,6 +209,51 @@ public sealed class EvidenceReportGuardTests : MasterIndexHarness, IDisposable
         await Send(new SoftDeleteIncidentCommand(mine));
         await using var db = CreateDb();
         Assert.True(await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == mine).Select(i => i.IsDeleted).SingleAsync());
+    }
+
+    [Fact]
+    public async Task An_intake_at_the_same_moment_as_an_unlink_or_a_delete_conflicts_with_it()
+    {
+        var dropLocker = await DropLockerAsync();
+
+        // An unlink whose guard passed before the intake (nothing held yet) is refused at its save: both wrote the property item's
+        // concurrency token, and the intake saved first.
+        AsAdmin();
+        var incident = await CreateIncidentAsync();
+        var property = await PropertyAsync();
+        var entry = await EntryAsync(InvolvementOwnerTypes.Incident, incident, property);
+        AsAdmin();
+        await using (var unlinking = CreateDb())
+        {
+            var read = await unlinking.PropertyInvolvements.SingleAsync(p => p.Id == entry);
+            await EvidenceReportGuard.EnsureEntryMayBeUnlinkedAsync(unlinking, AgencyA, property, CancellationToken.None);
+            await TakeInAsync(InvolvementOwnerTypes.Incident, incident, entry, dropLocker);
+            AsAdmin();
+            read.Unlink(UserA);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => unlinking.SaveChangesAsync());
+        }
+
+        // The delete of a draft whose guard passed before the intake of an item it records, from another report, is refused at
+        // its save too: the guard and the intake both wrote the item's token.
+        AsAdmin();
+        var draft = await CreateIncidentAsync(open: false);
+        var item = await PropertyAsync();
+        await EntryAsync(InvolvementOwnerTypes.Incident, draft, item);
+        var other = await CreateIncidentAsync();
+        var otherEntry = await EntryAsync(InvolvementOwnerTypes.Incident, other, item);
+        AsAdmin();
+        await using (var deleting = CreateDb())
+        {
+            var report = await deleting.Incidents.SingleAsync(i => i.Id == draft);
+            await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(deleting, AgencyA, InvolvementOwnerTypes.Incident, draft, CancellationToken.None);
+            await TakeInAsync(InvolvementOwnerTypes.Incident, other, otherEntry, dropLocker);
+            AsAdmin();
+            report.Delete(new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA), TimeSpan.FromMinutes(15));
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => deleting.SaveChangesAsync());
+        }
+        await using var check = CreateDb();
+        Assert.False(await check.Incidents.IgnoreQueryFilters().Where(i => i.Id == draft).Select(i => i.IsDeleted).SingleAsync());
+        Assert.Equal(1, await check.PropertyInvolvements.CountAsync(p => p.Id == entry));
     }
 
     [Fact]

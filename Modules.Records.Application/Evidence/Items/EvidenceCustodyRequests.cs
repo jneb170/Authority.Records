@@ -84,7 +84,8 @@ public sealed record ConfirmEvidenceActCommand(Guid ItemId, Guid EventId, DateTi
 /// A custodian sets an earlier event of the item aside, with the reason, and where it moved the item possibly where it really came
 /// from and went to (D6). Refused for what may not be corrected (a disposal, an acceptance's values, what a second person
 /// confirmed, a receipt or withdrawal, another person's hand-off) and unless the chain still replays with the correction in place;
-/// and when the item would be left in a location no longer in use.
+/// when the item would be left in a location no longer in use; and when it would leave the item waiting on someone who could not
+/// receive or accept it.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceCustody)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
@@ -552,9 +553,18 @@ public sealed class CorrectCustodyEventHandler(
         var to = request.To is null ? null : await EndpointAsync(agencyId, request.To, people, actor, asDestination: true, cancellationToken);
         var chain = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
         var before = item.LocationId;
+        var waitingBefore = item.PendingReceiverUserId;
 
         var e = item.Correct(chain, request.EventId, from, to,
             new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason));
+        // A correction of a hand-off still waiting (a submission to a custodian, a checkout or hand-over to someone) leaves the item
+        // waiting on whoever it names: they must be able to act on it, as the act itself asks (attack of 9 December 2026, D24).
+        if (item.PendingReceiverUserId is { } waiting && waiting != waitingBefore && waiting != actor.UserId)
+        {
+            var role = item.Status == EvidenceStatus.Submitted ? EvidenceNamedRole.Custodian : EvidenceNamedRole.Receiver;
+            await people.EnsureCanSeeAsync(await people.NamedAsync(waiting, role, actor.UserId, cancellationToken), role, item.OwnerId,
+                cancellationToken);
+        }
         db.EvidenceCustodyEvents.Add(e);
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, [(item, before)], cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

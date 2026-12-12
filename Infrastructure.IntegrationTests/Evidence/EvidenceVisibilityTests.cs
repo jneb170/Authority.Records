@@ -33,6 +33,7 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
     private readonly Guid _tech = Guid.NewGuid();
     private readonly Guid _tech2 = Guid.NewGuid();
     private readonly Guid _techB = Guid.NewGuid();
+    private readonly Guid _commander = Guid.NewGuid();
     private int _serials;
 
     public EvidenceVisibilityTests()
@@ -40,6 +41,7 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
         Directory.Add(_tech, AgencyA, "Tess Tech", RoleNames.EvidenceTechnician);
         Directory.Add(_tech2, AgencyA, "Theo Tech", RoleNames.EvidenceTechnician);
         Directory.Add(_techB, AgencyB, "Tara Tech", RoleNames.EvidenceTechnician);
+        Directory.Add(_commander, AgencyA, "Cora Command", RoleNames.Command);
     }
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -292,6 +294,35 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
         Assert.Equal([cash.Id], (await SeenAsync(cash)).Keys);
     }
 
+    [Fact]
+    public async Task A_hand_off_to_someone_who_no_longer_sees_the_item_is_withdrawn_by_its_giver()
+    {
+        var dropLocker = await SeedAsync();
+        await OfficersReadEvidenceAtAsync(PermissionScope.Own);
+        var item = await TakeInAsync(OfficerA2, RoleNames.Officer, dropLocker);
+        Guid shelf;
+        await using (var db = CreateDb())
+            shelf = await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA && l.Code == "MAIN-GEN").Select(l => l.Id).SingleAsync();
+        ActAs(_tech, AgencyA, RoleNames.EvidenceTechnician);
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Accepted, ItemIds: [item.Id], LocationId: shelf, SealIntact: true));
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, ItemIds: [item.Id], UserId: OfficerA, PurposeCode: "Court",
+            DueOn: new DateOnly(2099, 1, 15)));
+
+        // The report is restricted while the checkout waits on officer A, who neither qualifies for it nor holds custody (D24): the
+        // item is no longer theirs to see, so their receipt reads as an unknown item, and the item does not stay with no one to
+        // take it: the technician who gave it withdraws it, back to where it was.
+        await RestrictAsync((await ItemAsync(item.Id)).OwnerId, RecordRestrictions.Sensitive);
+        var waiting = (await ItemAsync(item.Id)).PendingHandOffEventId!.Value;
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Empty(await SeenAsync(item));
+        Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ConfirmEvidenceActCommand(item.Id, waiting)))).Message);
+        ActAs(_tech, AgencyA, RoleNames.EvidenceTechnician);
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Withdrawn, ItemIds: [item.Id]));
+        var after = await ItemAsync(item.Id);
+        Assert.Equal((EvidenceStatus.InStorage, (Guid?)shelf, (Guid?)null), (after.Status, after.LocationId, after.PendingReceiverUserId));
+    }
+
     // ---- Restricted and sealed reports ----
 
     [Fact]
@@ -325,6 +356,14 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
             await SeenAsync(all));
         Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateEvidenceNotesCommand(sealedItem.Id, "Seen?", sealedItem.Version)))).Message);
+
+        // Command holds every category a role can qualify for (juvenile, sensitive, internal), and no custody: no role qualifies
+        // for a sealed report (D11), so its item is not there for them either, though the report filters' short-cut until 1.20
+        // (RecordAccess.SeesEveryRestriction) would let them past the report itself.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Command, RolePermissions.For(RoleNames.Command).ToList());
+        ActAs(_commander, AgencyA, RoleNames.Command);
+        Assert.Equal(new Dictionary<Guid, Guid?> { [sensitive.Id] = sensitiveReport, [plain.Id] = (await ItemAsync(plain.Id)).OwnerId },
+            await SeenAsync(all));
 
         // Each author took part in their report, so qualifies for it: they see their item with its report, and not the other.
         ActAs(OfficerA2, AgencyA, RoleNames.Officer);
