@@ -15,7 +15,8 @@ namespace Modules.Records.Application.Evidence.Items;
 
 /// <summary>
 /// One evidence item (roadmap 1.11), or null when the caller may not see it (until PR 3c: <c>evidence.read</c> at agency scope,
-/// and no restriction on its report). The view names the item, and its report when it shows it.
+/// and no restriction on its report). The report is shown only to a reader who may see that report; the view names the item, and
+/// its report when it shows it.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
@@ -101,9 +102,33 @@ public sealed class FindEvidenceByTagValidator : AbstractValidator<FindEvidenceB
     }
 }
 
-/// <summary>Maps items to what the lists show, the report named only to a reader whose roles may read that kind of report.</summary>
+/// <summary>Maps items to what the lists show, the report named only to a reader who may see that report.</summary>
 internal static class EvidenceItemViews
 {
+    /// <summary>
+    /// The reports of <paramref name="items"/> the caller may see: of a kind their roles read, and the record itself seen through
+    /// the read filters (its scope, restrictions and deletion), so a report outside a narrowed read is not named by the evidence
+    /// taken in from it.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> VisibleReportsAsync(IApplicationDbContext db, IEnumerable<EvidenceItem> items,
+        CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var visible = new HashSet<Guid>();
+        foreach (var kind in items.GroupBy(i => i.OwnerType).Where(g => access.CanReadOwner(g.Key)))
+        {
+            var ids = kind.Select(i => i.OwnerId).Distinct().ToList();
+            visible.UnionWith(kind.Key switch
+            {
+                InvolvementOwnerTypes.Incident => await db.Incidents.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                InvolvementOwnerTypes.Arrest => await db.Arrests.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                InvolvementOwnerTypes.Citation => await db.Citations.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                _ => [],
+            });
+        }
+        return visible;
+    }
+
     public static IQueryable<EvidenceItem> Ordered(IQueryable<EvidenceItem> query, string sortField, bool descending) => sortField switch
     {
         EvidenceListSortFields.Tag => descending ? query.OrderByDescending(i => i.TagNumber) : query.OrderBy(i => i.TagNumber),
@@ -115,9 +140,9 @@ internal static class EvidenceItemViews
             : query.OrderBy(i => i.SubmittedAtUtc).ThenBy(i => i.TagNumber),
     };
 
-    public static EvidenceItemListItemDto ToListItem(EvidenceItem i, RecordAccess access)
+    public static EvidenceItemListItemDto ToListItem(EvidenceItem i, IReadOnlySet<Guid> visibleReports)
     {
-        var showsReport = access.CanReadOwner(i.OwnerType);
+        var showsReport = visibleReports.Contains(i.OwnerId);
         return new EvidenceItemListItemDto(i.Id, i.TagNumber, i.Status, i.CustodyReason, i.CategoryCode, i.RetentionClass,
             i.IntakeCopy.PropertyDescriptionCode, i.LocationId, i.LocationPath, i.HolderUserId, i.HolderUserName, i.HolderPartyCode,
             i.PendingReceiverUserId, i.PendingWitnessUserId, i.DueOn,
@@ -136,7 +161,7 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
         if (item is null)
             return null;
 
-        var showsReport = db.Access.CanReadOwner(item.OwnerType);
+        var showsReport = (await EvidenceItemViews.VisibleReportsAsync(db, [item], cancellationToken)).Contains(item.OwnerId);
         var copy = item.IntakeCopy;
         // Roadmap 1.9 D24: a copy taken from a vehicle record withholds the vehicle's identifiers from a reader of no vehicles.
         var withheld = copy.TakenFromVehicle && !currentUser.HasPermission(Permissions.VehicleRead);
@@ -246,8 +271,8 @@ public sealed class GetEvidenceItemsPageHandler(
 
         var (rows, totalCount, page) = await EvidenceItemViews.Ordered(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        var access = db.Access;
-        return new PagedResult<EvidenceItemListItemDto>(rows.Select(i => EvidenceItemViews.ToListItem(i, access)).ToList(), totalCount, page,
+        var reports = await EvidenceItemViews.VisibleReportsAsync(db, rows, cancellationToken);
+        return new PagedResult<EvidenceItemListItemDto>(rows.Select(i => EvidenceItemViews.ToListItem(i, reports)).ToList(), totalCount, page,
             request.PageSize);
     }
 }
@@ -262,7 +287,7 @@ public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantPr
             return [];
         var item = await EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking()
             .FirstOrDefaultAsync(i => i.TagNumber == tag, cancellationToken);
-        return item is null ? [] : [EvidenceItemViews.ToListItem(item, db.Access)];
+        return item is null ? [] : [EvidenceItemViews.ToListItem(item, await EvidenceItemViews.VisibleReportsAsync(db, [item], cancellationToken))];
     }
 }
 
@@ -273,10 +298,12 @@ public sealed class GetMyEvidenceHandler(IApplicationDbContext db, ITenantProvid
     {
         var me = tenant.GetUserId();
         var visible = EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking();
-        var access = db.Access;
-        async Task<IReadOnlyList<EvidenceItemListItemDto>> Read(IQueryable<EvidenceItem> query) =>
-            (await query.OrderBy(i => i.TagNumber).Take(ListPaging.MaxPageSize).ToListAsync(cancellationToken))
-            .Select(i => EvidenceItemViews.ToListItem(i, access)).ToList();
+        async Task<IReadOnlyList<EvidenceItemListItemDto>> Read(IQueryable<EvidenceItem> query)
+        {
+            var items = await query.OrderBy(i => i.TagNumber).Take(ListPaging.MaxPageSize).ToListAsync(cancellationToken);
+            var reports = await EvidenceItemViews.VisibleReportsAsync(db, items, cancellationToken);
+            return items.Select(i => EvidenceItemViews.ToListItem(i, reports)).ToList();
+        }
 
         return new MyEvidenceDto(
             await Read(visible.Where(i => i.HolderUserId == me)),

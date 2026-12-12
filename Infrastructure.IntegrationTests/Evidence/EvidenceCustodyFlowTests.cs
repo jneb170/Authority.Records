@@ -348,6 +348,30 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
+    public async Task A_rejection_is_refused_when_its_submitter_could_not_take_the_item_back()
+    {
+        var locations = await SeedAsync();
+        var (incident, entry) = await IncidentItemAsync();
+        // The officer sees no item until PR 3c applies scopes, so could not resubmit one sent back: the rejection is refused, not
+        // left waiting on them, and the custodian accepts it (correcting its values where they are wrong).
+        var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Officer);
+        var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Tech, On(EvidenceCustodyKind.Rejected, taken.Id) with { Reason = "Seal not on the bag" }));
+        Assert.Equal("evidence.person.cannot-act", Assert.Single(refused.Refusals).Code);
+        Assert.Equal((EvidenceStatus.Submitted, 1), ((await ItemOfAsync(taken.Id)).Status, (await ItemOfAsync(taken.Id)).LastSequence));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with
+        {
+            LocationId = locations["MAIN-GEN"], SealIntact = true, Values = new EvidenceValuesInput(1, "PaperBag", "S-101"),
+        });
+
+        // An investigator's submission, which they can take back, is rejected.
+        var (incident2, entry2) = await IncidentItemAsync();
+        var theirs = await TakeInAsync(Intake(incident2, entry2, locations["MAIN-DROP"]), Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Rejected, theirs.Id) with { Reason = "Seal not on the bag" });
+        Assert.Equal((Guid?)Investigator, (await ItemOfAsync(theirs.Id)).HolderUserId);
+    }
+
+    [Fact]
     public async Task A_hand_off_is_received_only_by_its_receiver_and_withdrawn_only_by_its_giver()
     {
         var locations = await SeedAsync();
@@ -610,6 +634,21 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         var after = await ItemOfAsync(item);
         Assert.Equal((EvidenceRetentionClasses.Currency, EvidenceCategories.Currency, (decimal?)75.50m), (after.RetentionClass, after.CategoryCode, after.CurrencyAmount));
 
+        // A class named in a request is raised by the item's own facts, as a category's is: a firearm stays a firearm.
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        var (gunIncident, gunEntry) = await IncidentItemAsync(EvidenceRetentionClasses.FirearmDescriptionCode);
+        var gun = await TakeInAsync(Intake(gunIncident, gunEntry, locations["MAIN-DROP"], EvidenceCategories.Firearm), Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, gun.Id) with { LocationId = locations["MAIN-GUN"], SealIntact = true });
+        As(Tech);
+        Assert.Equal("evidence.reclassify.same", (await Assert.ThrowsAsync<DomainException>(() => Send(new RequestReclassificationCommand(
+            gun.Id, EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, "Not a firearm", RetentionClass: EvidenceRetentionClasses.General)))).Code);
+        var asGeneral = await Send(new RequestReclassificationCommand(gun.Id, EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence,
+            "Recategorize", RetentionClass: EvidenceRetentionClasses.General));
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(gun.Id, asGeneral.EventId, Confirm: true));
+        Assert.Equal((EvidenceCategories.GeneralEvidence, EvidenceRetentionClasses.Firearm),
+            ((await ItemOfAsync(gun.Id)).CategoryCode, (await ItemOfAsync(gun.Id)).RetentionClass));
+
         // A declined request changes nothing and needs the reason.
         As(Tech);
         var back = await Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Safekeeping, EvidenceCategories.Currency, "Owner's cash"));
@@ -682,7 +721,9 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         As(Investigator);
         var accepted = (await ItemOfAsync(taken.Id)).Version;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UpdateEvidenceNotesCommand(taken.Id, "Dried", accepted)));
-        As(Tech);
+        // A custodian's role need not hold evidence.intake to keep the notes.
+        ActAs(Tech, AgencyA);
+        ActWith(new HashSet<string>(StringComparer.Ordinal) { Permissions.EvidenceRead, Permissions.EvidenceCustody });
         await Send(new UpdateEvidenceNotesCommand(taken.Id, "Dried; kept in bulk", accepted));
         Assert.True(version > taken.Version);
         Assert.Equal("Dried; kept in bulk", (await ItemOfAsync(taken.Id)).Notes);
@@ -719,6 +760,20 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         Assert.Empty((await Send(new GetEvidenceItemsPageQuery())).Items);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new ConfirmEvidenceActCommand(taken.Id, taken.EventId)));
+
+        // A reader whose incident read is narrowed to their own records is not told which report the item came from.
+        ActAs(Tech, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        // (The incident restricted above is not seen at all; take in another one.)
+        var (open, openEntry) = await IncidentItemAsync();
+        var openItem = await TakeInAsync(Intake(open, openEntry, locations["MAIN-DROP"]), Investigator);
+        ActAs(Tech, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        var narrowed = (await Send(new GetEvidenceItemQuery(openItem.Id)))!;
+        Assert.Equal(((string?)null, (Guid?)null, (string?)null), (narrowed.OwnerType, narrowed.OwnerId, narrowed.IntakeCopy.Description));
+        Assert.Null(Assert.Single(await Send(new FindEvidenceByTagQuery(openItem.TagNumber))).OwnerId);
+        As(Tech);
+        Assert.Equal(open, (await Send(new GetEvidenceItemQuery(openItem.Id)))!.OwnerId);
 
         // Another agency sees nothing.
         ActAs(UserB, AgencyB);

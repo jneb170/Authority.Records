@@ -172,6 +172,11 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
             r => r.RequestName == "RecordCustodyEventsCommand" && r.Outcome == AuditOutcomes.Rejected);
         var named = (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet();
         Assert.Equal(new HashSet<Guid?> { stored, waiting }, named);
+        // It keeps each rule's code, never a tag or message.
+        Assert.Contains("evidence.move.status", row.Payload);
+        Assert.Contains("evidence.not-found", row.Payload);
+        Assert.DoesNotContain(waitingTag, row.Payload);
+        Assert.DoesNotContain("OTHER-0001", row.Payload);
 
         // Nothing was recorded.
         var after = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{stored}"));

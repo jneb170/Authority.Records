@@ -122,6 +122,15 @@ public sealed class EvidenceItemValidationTests
     }
 
     [Fact]
+    public void An_act_cannot_have_happened_in_the_future()
+    {
+        var future = new DateTime(2099, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        AssertRefused(new TakeEvidenceInValidator(), Intake() with { OccurredAtUtc = future }, "OccurredAtUtc");
+        AssertRefused(new RecordCustodyEventsValidator(), Batch(EvidenceCustodyKind.Moved) with { LocationId = Guid.NewGuid(), OccurredAtUtc = future },
+            "OccurredAtUtc");
+    }
+
+    [Fact]
     public void Notes_are_at_most_2000_characters() =>
         AssertRefused(new TakeEvidenceInValidator(), Intake() with { Notes = new string('n', EvidenceItem.NotesMaxLength + 1) },
             nameof(TakeEvidenceInCommand.Notes));

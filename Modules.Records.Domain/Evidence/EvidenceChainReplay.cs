@@ -5,7 +5,7 @@ namespace Modules.Records.Domain.Evidence;
 
 /// <summary>
 /// An evidence item's current state (D25): what the item's columns hold, and what replaying its chain gives. The two are compared
-/// by the domain tests after every event and by the maintenance check (PR 3b); they cannot differ, because the aggregate moves
+/// by the domain tests after every event and, once it is built, by D25's maintenance check; they cannot differ, because the aggregate moves
 /// its columns only through <see cref="EvidenceChainReplay.Apply"/>.
 /// </summary>
 public sealed record EvidenceCustodyState

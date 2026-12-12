@@ -16,6 +16,9 @@ internal enum EvidenceNamedRole
     /// <summary>The custodian an officer hands a submission to, who accepts or rejects it (D5).</summary>
     Custodian,
 
+    /// <summary>The submitter a rejection sends the item back to, who alone submits it again.</summary>
+    Submitter,
+
     /// <summary>A user a correction names as where the item really came from or went to: history, so any member of the agency.</summary>
     History,
 }
@@ -61,6 +64,7 @@ internal sealed class EvidencePeople(IUserDirectory directory, IAgencyRolePermis
         EvidenceNamedRole.Witness => "witness",
         EvidenceNamedRole.Receiver => "person it goes to",
         EvidenceNamedRole.Custodian => "custodian",
+        EvidenceNamedRole.Submitter => "officer who submitted it",
         _ => "person",
     };
 
@@ -68,6 +72,7 @@ internal sealed class EvidencePeople(IUserDirectory directory, IAgencyRolePermis
     {
         EvidenceNamedRole.Witness => "confirm as a witness",
         EvidenceNamedRole.Receiver => "receive it",
+        EvidenceNamedRole.Submitter => "take it back and submit it again",
         _ => "accept it",
     };
 }

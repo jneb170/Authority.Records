@@ -41,6 +41,13 @@ public static partial class RequestExceptionClassifier
             Error = exception.GetType().Name,
             Errors = validation.Errors.Select(e => new { e.PropertyName, e.ErrorCode }).Take(20).ToArray(),
         },
+        // A refused batch of custody acts (roadmap 1.11, D9): the batch's code and each rule's code, never a message or a tag.
+        Evidence.Items.EvidenceBatchRefusedException batch => new
+        {
+            Error = exception.GetType().Name,
+            batch.Code,
+            Codes = batch.Refusals.Select(r => r.Code).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
+        },
         DomainException domain => new { Error = exception.GetType().Name, domain.Code },
         _ => new { Error = exception.GetType().Name },
     };

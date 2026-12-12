@@ -89,12 +89,18 @@ public sealed class EvidenceValuesInputValidator : AbstractValidator<EvidenceVal
     }
 }
 
-/// <summary>The rules every act's time and reason share (D8): a reason of at most 500 characters, required for a late entry.</summary>
+/// <summary>
+/// The rules every act's time and reason share (D8): not in the future (beyond the clock skew allowed), a reason of at most 500
+/// characters, required for a late entry.
+/// </summary>
 internal static class EvidenceActRules
 {
     public static void AddActRules<T>(this AbstractValidator<T> validator, Func<T, DateTime?> occurred, Func<T, string?> reason)
     {
         validator.RuleFor(x => reason(x)).MaximumLength(EvidenceCustodyEvent.ReasonMaxLength).OverridePropertyName("Reason");
+        // Refused here, before an intake reserves a tag number, as the aggregate refuses it too.
+        validator.RuleFor(x => occurred(x)).Must(at => EvidenceItemRules.OccurredUtc(at) is not { } utc || utc <= DateTime.UtcNow + EvidenceItem.AllowedClockSkew)
+            .OverridePropertyName("OccurredAtUtc").WithMessage("It cannot have happened in the future.");
         validator.RuleFor(x => reason(x)).NotEmpty().OverridePropertyName("Reason")
             .When(x => EvidenceItemRules.OccurredUtc(occurred(x)) is { } at && DateTime.UtcNow - at > EvidenceItem.LateEntryAfter)
             .WithMessage("It is recorded more than 15 minutes after it happened: say why.");

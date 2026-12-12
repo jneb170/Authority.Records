@@ -116,8 +116,8 @@ public static class EvidenceApiEndpoints
                 await sender.Send(new GetEvidenceItemQuery(id), ct) is { } item ? Results.Ok(item) : ApiProblems.NotFound("evidence item"))
             .Produces<EvidenceItemDto>()
             .WithSummary("One evidence item: what it is, its values, where it is and what waits on it")
-            .WithDescription("ownerType, ownerId and reportItemNumber name the report it was taken in from only when your roles may read that kind "
-                + "of report, and the intake copy's description is shown only then, screened as the report's is. A copy taken from a vehicle "
+            .WithDescription("ownerType, ownerId and reportItemNumber name the report it was taken in from only when you may see that report, "
+                + "and the intake copy's description is shown only then, screened as the report's is. A copy taken from a vehicle "
                 + "record withholds the vehicle's identifiers without vehicle.read (vehicleDetailsWithheld). version is what PUT /notes sends back.");
         items.MapGet("/{id:guid}/chain", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceChainQuery(id), ct) is { } chain ? Results.Ok(chain) : ApiProblems.NotFound("evidence item"))
@@ -168,8 +168,9 @@ public static class EvidenceApiEndpoints
                 sender.Send(new RequestReclassificationCommand(id, Required(body.CustodyReason, "custodyReason"), body.CategoryCode ?? "",
                     body.Reason ?? "", body.RetentionClass, body.SeizureBasis, body.IsFromPawnshop, body.Values, body.OccurredAt?.UtcDateTime), ct))
             .WithSummary("Ask to change why the item is held, its category, class, seizure basis or pawnshop flag")
-            .WithDescription("Nothing changes until a holder of evidence.approve-disposition who did not ask confirms it. Without retentionClass "
-                + "the class is the one the agency maps the new category to, raised by the item's facts. A change of class carries the item's "
+            .WithDescription("Nothing changes until a holder of evidence.approve-disposition who did not ask confirms it. The class is retentionClass, "
+                + "or without it the one the agency maps the new category to, raised either way by the item's facts (a firearm or drugs stay at "
+                + "least that class). A change of class carries the item's "
                 + "values as the new class records them (values: a counted amount on becoming Currency, no weight on leaving Drugs); only the "
                 + "amount, weight and unit may differ from the item's.");
         items.MapPost("/{id:guid}/reclassification/confirm", (Guid id, ConfirmReclassificationRequest body, ISender sender, CancellationToken ct) =>

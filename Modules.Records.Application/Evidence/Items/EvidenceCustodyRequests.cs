@@ -99,8 +99,9 @@ public sealed record CorrectCustodyEventCommand(
 /// <summary>
 /// A custodian asks to change why the item is held, its category, class, seizure basis or pawnshop flag (D2), with the reason;
 /// nothing changes until a holder of <c>evidence.approve-disposition</c> who did not ask confirms it
-/// (<see cref="ConfirmReclassificationCommand"/>). Without <paramref name="RetentionClass"/> the class is the one the agency's
-/// <c>EvidenceCategoryClasses</c> gives the new category, raised by the item's facts (D12). A change of class carries the item's
+/// (<see cref="ConfirmReclassificationCommand"/>). The class is <paramref name="RetentionClass"/>, or without it the one the agency's
+/// <c>EvidenceCategoryClasses</c> gives the new category, raised either way by the item's facts (D12: its intake copy, and the drug
+/// lines its report records now), so a firearm or drugs stay at least that class. A change of class carries the item's
 /// values as the new class records them (<paramref name="Values"/>: a counted amount on becoming Currency, no weight on leaving
 /// Drugs; owner, 9 December 2026); without them the item's values must fit the new class.
 /// </summary>
@@ -128,10 +129,12 @@ public sealed record ConfirmReclassificationCommand(Guid ItemId, Guid RequestEve
     DateTime? OccurredAtUtc = null) : IRequest<EvidenceActRecorded>;
 
 /// <summary>
-/// Changes the item's notes (never in an event or an audit row, D4): a custodian, or its submitter while it waits to be accepted.
-/// <paramref name="ExpectedVersion"/> is the version the editor loaded; returns the new one.
+/// Changes the item's notes (never in an event or an audit row, D4): a holder of <c>evidence.custody</c>, or its submitter, holding
+/// <c>evidence.intake</c>, while it waits to be accepted (the spec's request table). Both are checked in the handler, so a role
+/// given custody without intake is not stopped by the request's own permission. <paramref name="ExpectedVersion"/> is the version
+/// the editor loaded; returns the new one.
 /// </summary>
-[RequiresPermission(Permissions.EvidenceIntake)]
+[RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
 public sealed record UpdateEvidenceNotesCommand(Guid ItemId, string? Notes, long ExpectedVersion) : IRequest<long>;
 
@@ -401,6 +404,10 @@ public sealed class RecordCustodyEventsHandler(
             var before = item.LocationId;
             try
             {
+                // A rejection sends the item back to its submitter, who alone can submit it again: refused when they cannot act on
+                // it (inactive, or unable to see it until PR 3c), rather than leaving it with no one to take it on.
+                if (request.Kind == EvidenceCustodyKind.Rejected && item.SubmittedByUserId != actor.UserId)
+                    await people.NamedAsync(item.SubmittedByUserId, EvidenceNamedRole.Submitter, actor.UserId, cancellationToken);
                 var e = request.Kind switch
                 {
                     EvidenceCustodyKind.Accepted => item.Accept(place!, values ?? item.Package, request.SealIntact!.Value, act),
@@ -577,7 +584,7 @@ public sealed class RequestReclassificationHandler(
         var category = await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceCategory, request.CategoryCode,
             "evidence.category", "Choose the item's category from the agency's evidence categories.", cancellationToken);
 
-        var retentionClass = EvidenceRetentionClasses.Find(request.RetentionClass) ?? await ClassOfAsync(item, settings, category, cancellationToken);
+        var retentionClass = await ClassOfAsync(item, settings, category, EvidenceRetentionClasses.Find(request.RetentionClass), cancellationToken);
         var stolenRoles = db.PicklistItems
             .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole && p.Value == NibrsCodes.LossStolen)
             .Select(p => p.Id);
@@ -594,14 +601,20 @@ public sealed class RequestReclassificationHandler(
         return new EvidenceActRecorded(item.Id, item.TagNumber, e.Id, e.Sequence, e.Kind, item.Version);
     }
 
-    /// <summary>The class the agency's mapping gives the category, raised by the item's facts as at intake (D12).</summary>
-    private async Task<string> ClassOfAsync(EvidenceItem item, AgencySettings settings, string category, CancellationToken cancellationToken)
+    /// <summary>
+    /// The class asked for (<paramref name="named"/>), or the one the agency's mapping gives the category, raised by the item's facts
+    /// either way (D12: classes follow the item's own facts, not only a category or class someone chose): its intake copy (a
+    /// firearm's code or fields, the drug code) and the drug lines the report records for it now. The approver sees the class
+    /// asked for and confirms it.
+    /// </summary>
+    private async Task<string> ClassOfAsync(EvidenceItem item, AgencySettings settings, string category, string? named,
+        CancellationToken cancellationToken)
     {
         var copy = item.IntakeCopy;
         var mapping = EvidenceCategoryClasses.FromSetting(settings.Effective(ConfigurationKeys.EvidenceCategoryClasses));
         var hasDrugLines = await db.PropertyInvolvements.AnyAsync(x => x.OwnerType == item.OwnerType && x.OwnerId == item.OwnerId
             && x.PropertyItemId == item.PropertyItemId && x.DrugLines.Any(), cancellationToken);
-        return EvidenceRetentionClasses.AtIntake(EvidenceCategoryClasses.ClassOf(mapping, category), copy.PropertyDescriptionCode,
+        return EvidenceRetentionClasses.AtIntake(named ?? EvidenceCategoryClasses.ClassOf(mapping, category), copy.PropertyDescriptionCode,
             hasFirearmFields: copy.GunTypeCode is not null || copy.GunMakeCode is not null || copy.Caliber is not null || copy.BarrelLength is not null,
             hasDrugLines);
     }
@@ -636,7 +649,8 @@ public sealed class UpdateEvidenceNotesHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
-        var submitterWaiting = item.SubmittedByUserId == tenant.GetUserId() && item.Status == EvidenceStatus.Submitted;
+        var submitterWaiting = item.SubmittedByUserId == tenant.GetUserId() && item.Status == EvidenceStatus.Submitted
+                               && currentUser.HasPermission(Permissions.EvidenceIntake);
         if (!currentUser.HasPermission(Permissions.EvidenceCustody) && !submitterWaiting)
             throw new UnauthorizedAccessException("A custodian changes an item's notes; its submitter only until it is accepted.");
         EvidenceItemRules.EnsureVersion(item, request.ExpectedVersion);

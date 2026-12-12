@@ -52,8 +52,8 @@ public sealed record EvidenceIntakeCopyDto(
 
 /// <summary>
 /// One evidence item (roadmap 1.11): what it is and why it is held (D1, D2, D12), its tag (D3), its copy and values (D4), who
-/// submitted it (D5) and where it is now (D25), with what waits on it. The report it came from is named only to a reader whose
-/// roles may read that kind of report; the item is named as the view's subject, and the report too when shown.
+/// submitted it (D5) and where it is now (D25), with what waits on it. The report it came from is named only to a reader who may
+/// see that report (its kind, scope and restrictions); the item is named as the view's subject, and the report too when shown.
 /// </summary>
 /// <param name="Version">The item's version: send it back to change the notes.</param>
 public sealed record EvidenceItemDto(
@@ -186,7 +186,7 @@ public sealed record EvidenceChainDto(Guid ItemId, string TagNumber, IReadOnlyLi
 
 /// <summary>
 /// One item on a list, the tag search or "my evidence": its tag, what it is, where it is and who has it. The report is named
-/// only to a reader whose roles may read that kind of report.
+/// only to a reader who may see that report.
 /// </summary>
 public sealed record EvidenceItemListItemDto(
     Guid Id,
