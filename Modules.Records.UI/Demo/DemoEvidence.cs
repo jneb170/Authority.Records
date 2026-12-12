@@ -1,0 +1,295 @@
+using MediatR;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Demo;
+
+/// <summary>
+/// Property and evidence custody on the demo (roadmap 1.11 PR 3c, <c>Documents/specs/1.11-evidence-custody.md</c>, "How the demo
+/// keeps working"), every person in it made up:
+/// <list type="bullet">
+/// <item>an evidence technician, Priya Holloway, and a patrol officer, Marcus Feld, who witnesses (accounts with no password:
+/// never signed in to, like the demo investigators and the records clerk);</item>
+/// <item>the three items <see cref="DemoProperty"/> put on the seeded reports, taken in by the property detective, Dana
+/// Whitfield, each with its chain recorded by the person whose act it is, through the same commands and rules as anyone's: the
+/// marijuana from Haggard Park submitted with a witness, witnessed, accepted into the drug vault, checked out to the crime
+/// laboratory and checked back in; the duffel bag from the burglary submitted, accepted onto general shelving and moved to bulk
+/// storage; the cash recovered from the 7-Eleven robbery (its recovered entry, not the stolen one) submitted with a witness,
+/// witnessed and accepted into the currency safe. Each act is dated when it would have happened, before the seeding, so it is
+/// an honest late entry with its reason (D8); nothing writes a recorded time by hand;</item>
+/// <item>the demo agency's Supervisor role, which visitors hold, given every evidence permission the demo lets a visitor use
+/// (<see cref="SupervisorGains"/>: custody too, in the demo only, the owner's answer to the spec's question 4), written to the
+/// role's row as <see cref="DemoRelease"/> writes its own, since that row no longer follows new defaults. The separation rules
+/// still stop a visitor approving what they touched.</item>
+/// </list>
+/// Runs until every item's chain is recorded; after that, nothing it seeded is touched again (an administrator's change to the
+/// role stays). An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
+/// else has added to is left alone. The evidence module is off for visitors until its screens (PR 9, <see cref="DemoModules"/>),
+/// and switched off only after the seeding steps, so a fresh database gets its evidence; on a database that was not reset the
+/// module is off already, so the grants are written and the evidence waits for the next reset (the nightly deploy is followed by
+/// one), with a warning.
+/// </summary>
+internal static class DemoEvidence
+{
+    internal sealed record Person(string Email, string FirstName, string LastName, string Role);
+
+    internal static readonly Person Technician = new("evidence.tech@demo.authorityrecords.dev", "Priya", "Holloway", RoleNames.EvidenceTechnician);
+    internal static readonly Person Witness = new("officer.feld@demo.authorityrecords.dev", "Marcus", "Feld", RoleNames.Officer);
+
+    /// <summary>The submitter: the property detective <see cref="DemoCases"/> creates.</summary>
+    private static string Submitter => DemoCases.PropertyDetective.Email;
+
+    /// <summary>The evidence permissions the demo agency's Supervisor role holds (spec, "The visitor's role").</summary>
+    internal static readonly string[] SupervisorGains =
+    [
+        Permissions.EvidenceRead, Permissions.EvidenceIntake, Permissions.EvidenceHold, Permissions.EvidenceApproveDisposition,
+        Permissions.EvidenceCustody,
+    ];
+
+    /// <summary>Why each seeded act is a late entry (D8).</summary>
+    internal const string LateEntryReason = "Demo data: recorded when the demo was set up.";
+
+    /// <summary>Creates the evidence technician and the witnessing officer, each in their role, with the demo agency (idempotent).</summary>
+    public static async Task EnsureStaffAsync(
+        UserManager<ApplicationUser> userMgr, RoleManager<IdentityRole> roleMgr, AuthDbContext authDb, Guid jurisdictionId, Guid agencyId)
+    {
+        foreach (var person in new[] { Technician, Witness })
+        {
+            if (!await roleMgr.RoleExistsAsync(person.Role))
+                await roleMgr.CreateAsync(new IdentityRole(person.Role));
+
+            var user = await userMgr.FindByEmailAsync(person.Email);
+            if (user is null)
+            {
+                user = new ApplicationUser
+                {
+                    UserName = person.Email,
+                    Email = person.Email,
+                    EmailConfirmed = true,
+                    FirstName = person.FirstName,
+                    LastName = person.LastName,
+                    IsActive = true,
+                    JurisdictionId = jurisdictionId,
+                    AgencyId = agencyId,
+                };
+                var created = await userMgr.CreateAsync(user); // no password: never signed in to
+                if (!created.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not create '{person.Email}': {string.Join("; ", created.Errors.Select(e => e.Description))}");
+                user = (await userMgr.FindByEmailAsync(person.Email))!;
+                await userMgr.AddToRoleAsync(user, person.Role);
+            }
+
+            if (!await authDb.UserAgencies.AnyAsync(ua => ua.UserId == user.Id && ua.AgencyId == agencyId))
+            {
+                authDb.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, agencyId));
+                await authDb.SaveChangesAsync();
+            }
+        }
+    }
+
+    public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
+    {
+        try
+        {
+            var plans = await PlansAsync(db, agencyId);
+            if (plans.All(p => p.Next is null))
+                return;
+            await DemoRelease.GrantSupervisorAsync(sp, db, jurisdictionId, agencyId, SupervisorGains);
+            if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
+            {
+                logger.LogWarning(
+                    "Demo dataset: the evidence module is switched off on this database, so the seeded evidence waits for the next reset.");
+                return;
+            }
+
+            await AsAsync(sp, Technician.Email, scope => scope.GetRequiredService<ISender>().Send(new SeedEvidenceDefaultsCommand()));
+            var locations = await db.EvidenceStorageLocations.AsNoTracking()
+                .Where(l => l.AgencyId == agencyId)
+                .ToDictionaryAsync(l => l.Code, l => l.Id);
+            var zone = sp.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId);
+            var settings = await AgencySettings.ReadAsync(db, agencyId, CancellationToken.None);
+            var witness = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(Witness.Email)
+                ?? throw new InvalidOperationException("The demo's witnessing officer is missing.");
+            var facts = new Facts(locations, zone, settings.State, Guid.Parse(witness.Id));
+            foreach (var plan in plans)
+                await RecordAsync(sp, db, agencyId, plan, facts, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not add the seeded evidence.");
+        }
+    }
+
+    // ---- The three items and their chains ----
+
+    /// <summary>What every act needs: the agency's storage locations by code, its time zone and state, and the witness's id.</summary>
+    private sealed record Facts(IReadOnlyDictionary<string, Guid> Locations, TimeZoneInfo Zone, StateProfile State, Guid WitnessId);
+
+    /// <summary>
+    /// One act of a chain: its kind, the seeded person whose act it is, how long before the seeding it happened, and the request
+    /// that records it (given the item, null before intake; its occurred time; and the agency's facts).
+    /// </summary>
+    private sealed record Step(EvidenceCustodyKind Kind, string By, TimeSpan Ago, Func<StepInput, IBaseRequest> Request);
+
+    private sealed record StepInput(EvidenceItem? Item, Entry Entry, DateTime OccurredAtUtc, Facts Facts);
+
+    /// <summary>A seeded report's property entry: the report, the entry and its property item.</summary>
+    private sealed record Entry(Guid IncidentId, Guid EntryId, Guid PropertyItemId);
+
+    /// <summary>An item to seed: its entry, its chain, and the step its item is at (null: done, or not ours to finish).</summary>
+    private sealed record Plan(string Label, Entry Entry, IReadOnlyList<Step> Steps, EvidenceItem? Item, int? Next);
+
+    private static TimeSpan Days(double d) => TimeSpan.FromDays(d);
+    private static TimeSpan Hours(double h) => TimeSpan.FromHours(h);
+
+    /// <summary>
+    /// The three items, as <see cref="DemoProperty"/> seeds them on their incidents (<see cref="DemoDataset"/>: the park 20 days and
+    /// 6 hours before the seeding, the burglary 6 days and 3 hours, the robbery 7 hours), each act after the last.
+    /// </summary>
+    private static IEnumerable<(string Label, string IncidentNum, string RoleValue, string DescriptionCode, Step[] Steps)> Chains() =>
+    [
+        ("the marijuana", "26-004102", "6", "10",
+        [
+            new(EvidenceCustodyKind.Submitted, Submitter, Days(20) + Hours(4), s => Intake(s, EvidenceCategories.Drugs,
+                new EvidenceValuesInput(1, "TamperEvidentBag", "S-041021", GrossWeight: 18.4m, WeightUnit: "g"), witness: true)),
+            new(EvidenceCustodyKind.WitnessConfirmed, Witness.Email, Days(20) + Hours(3.9), Confirm),
+            new(EvidenceCustodyKind.Accepted, Technician.Email, Days(19) + Hours(14), s => Act(s, EvidenceCustodyKind.Accepted) with
+            {
+                LocationId = s.Facts.Locations["MAIN-DRUG"], SealIntact = true,
+            }),
+            new(EvidenceCustodyKind.CheckedOut, Technician.Email, Days(15) + Hours(13), s => Act(s, EvidenceCustodyKind.CheckedOut) with
+            {
+                Party = new EvidenceOutsidePartyInput("CrimeLaboratory", "T. Brennan, analyst"),
+                PurposeCode = "LaboratoryAnalysis",
+                DueOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(s.OccurredAtUtc, s.Facts.Zone)).AddDays(30),
+                ExternalReference = "LAB-26-0193",
+            }),
+            new(EvidenceCustodyKind.CheckedIn, Technician.Email, Days(3) + Hours(15), s => Act(s, EvidenceCustodyKind.CheckedIn) with
+            {
+                LocationId = s.Facts.Locations["MAIN-DRUG"], SealIntact = true,
+            }),
+        ]),
+        ("the duffel bag", "26-004512", "EVIDENCE", "25",
+        [
+            new(EvidenceCustodyKind.Submitted, Submitter, Days(4) + Hours(22), s => Intake(s, EvidenceCategories.GeneralEvidence,
+                new EvidenceValuesInput(1, "TaggedLooseItem"), witness: false)),
+            new(EvidenceCustodyKind.Accepted, Technician.Email, Days(4) + Hours(6), s => Act(s, EvidenceCustodyKind.Accepted) with
+            {
+                LocationId = s.Facts.Locations["MAIN-GEN"], SealIntact = true,
+            }),
+            new(EvidenceCustodyKind.Moved, Technician.Email, Days(1) + Hours(17), s => Act(s, EvidenceCustodyKind.Moved) with
+            {
+                LocationId = s.Facts.Locations["MAIN-BULK"],
+            }),
+        ]),
+        ("the robbery cash", "26-004588", "5", "20",
+        [
+            new(EvidenceCustodyKind.Submitted, Submitter, Hours(5), s => Intake(s, EvidenceCategories.Currency,
+                new EvidenceValuesInput(1, "TamperEvidentBag", "S-041907", CurrencyAmount: 180.00m), witness: true)),
+            new(EvidenceCustodyKind.WitnessConfirmed, Witness.Email, Hours(4.9), Confirm),
+            new(EvidenceCustodyKind.Accepted, Technician.Email, Hours(2), s => Act(s, EvidenceCustodyKind.Accepted) with
+            {
+                LocationId = s.Facts.Locations["MAIN-CASH"], SealIntact = true,
+            }),
+        ]),
+    ];
+
+    private static TakeEvidenceInCommand Intake(StepInput s, string category, EvidenceValuesInput values, bool witness) =>
+        new(InvolvementOwnerTypes.Incident, s.Entry.IncidentId, s.Entry.EntryId, EvidenceCustodyReason.Evidence, category, values,
+            DropOffLocationId: s.Facts.Locations["MAIN-DROP"],
+            WitnessUserId: witness ? s.Facts.WitnessId : null,
+            // The cash is recorded stolen on the robbery report: a state that records it (Texas) asks whether it came from a pawnshop.
+            IsFromPawnshop: s.Facts.State.RecordsEvidencePawnshopFlag && category == EvidenceCategories.Currency ? false : null,
+            OccurredAtUtc: s.OccurredAtUtc, Reason: LateEntryReason);
+
+    private static IBaseRequest Confirm(StepInput s) =>
+        new ConfirmEvidenceActCommand(s.Item!.Id, s.Item.PendingWitnessEventId ?? Guid.Empty, s.OccurredAtUtc, LateEntryReason);
+
+    private static RecordCustodyEventsCommand Act(StepInput s, EvidenceCustodyKind kind) =>
+        new(kind, ItemIds: [s.Item!.Id], OccurredAtUtc: s.OccurredAtUtc, Reason: LateEntryReason);
+
+    /// <summary>
+    /// Each item's plan: its entry on the seeded report, its item (the agency's active one of that property item) and the next
+    /// step its chain is at. A chain that is not the plan's so far is left alone; a missing entry has nothing to seed.
+    /// </summary>
+    private static async Task<List<Plan>> PlansAsync(AppDbContext db, Guid agencyId)
+    {
+        var plans = new List<Plan>();
+        foreach (var (label, incidentNum, roleValue, descriptionCode, steps) in Chains())
+        {
+            var entry = await (
+                    from incident in db.Incidents.AsNoTracking()
+                    where incident.AgencyId == agencyId && incident.IncidentNum == incidentNum
+                    join p in db.PropertyInvolvements.AsNoTracking() on incident.Id equals p.OwnerId
+                    where p.OwnerType == InvolvementOwnerTypes.Incident
+                    join role in db.PicklistItems.AsNoTracking() on p.RoleId equals role.Id
+                    where role.Value == roleValue
+                    join item in db.PropertyItems.AsNoTracking() on p.PropertyItemId equals item.Id
+                    where item.PropertyDescriptionCode == descriptionCode
+                    orderby p.ItemNumber
+                    select new Entry(incident.Id, p.Id, p.PropertyItemId))
+                .FirstOrDefaultAsync();
+            if (entry is null)
+            {
+                plans.Add(new Plan(label, new Entry(Guid.Empty, Guid.Empty, Guid.Empty), steps, null, null));
+                continue;
+            }
+
+            var held = await db.EvidenceItems.AsNoTracking()
+                .Where(i => i.AgencyId == agencyId && i.PropertyItemId == entry.PropertyItemId && i.Status != EvidenceStatus.Disposed)
+                .FirstOrDefaultAsync();
+            var kinds = held is null
+                ? []
+                : await db.EvidenceCustodyEvents.AsNoTracking().Where(e => e.EvidenceItemId == held.Id)
+                    .OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
+            var ours = kinds.Count < steps.Length && kinds.SequenceEqual(steps.Take(kinds.Count).Select(s => s.Kind));
+            plans.Add(new Plan(label, entry, steps, held, ours ? kinds.Count : null));
+        }
+        return plans;
+    }
+
+    /// <summary>Records the plan's remaining steps, each as its person, reading the item back after each.</summary>
+    private static async Task RecordAsync(IServiceProvider sp, AppDbContext db, Guid agencyId, Plan plan, Facts facts, ILogger logger)
+    {
+        if (plan.Next is not { } next)
+            return;
+        var item = plan.Item;
+        var now = DateTime.UtcNow;
+        for (var i = next; i < plan.Steps.Count; i++)
+        {
+            var step = plan.Steps[i];
+            var input = new StepInput(item, plan.Entry, now - step.Ago, facts);
+            await AsAsync(sp, step.By, scope => scope.GetRequiredService<ISender>().Send(step.Request(input)));
+            item = await db.EvidenceItems.AsNoTracking()
+                .Where(x => x.AgencyId == agencyId && x.PropertyItemId == plan.Entry.PropertyItemId && x.Status != EvidenceStatus.Disposed)
+                .SingleAsync();
+        }
+        logger.LogInformation("Demo dataset: recorded the chain of custody of {Item} ({Tag}).", plan.Label, item!.TagNumber);
+    }
+
+    /// <summary>Runs <paramref name="work"/> in a scope signed in as the seeded account <paramref name="email"/>.</summary>
+    private static async Task AsAsync(IServiceProvider sp, string email, Func<IServiceProvider, Task> work)
+    {
+        var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userMgr.FindByEmailAsync(email)
+            ?? throw new InvalidOperationException($"The demo account {email} is missing.");
+        await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+        if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
+            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
+        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        await work(scope.ServiceProvider);
+    }
+}
