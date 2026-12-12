@@ -550,11 +550,36 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 | Weekly | Skim app logs for errors; check disk free (`df -h`, `docker system df`); confirm the latest snapshot exists |
 | Monthly | Reboot for kernel updates (unattended upgrades install them; containers restart by themselves); review Dependabot pull requests; restore drill if real data is held |
 | On .NET or base-image security releases | Rebuild and redeploy; the image is only patched when rebuilt |
+| Quarterly (January, April, July, October) | [Refresh the banned password list](#refresh-the-banned-password-list) |
 | Certificate renewal | Automatic through Caddy; nothing to do unless logs show failures |
 
 Disk fills from database growth, mugshots, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
+
+### Refresh the banned password list
+
+The password rules (roadmap 1.5 PR 6a, D13; CJIS IA-5(1)(a)(1), (10) to (13)) refuse any password on the list bundled
+in the image, `Shared.Infrastructure/Identity/BannedPasswords/` (`passwords.txt.gz`, with its source, licence and date in
+`version.txt`). The policy asks for the list to be refreshed and compared again every quarter. In a pull request:
+
+1. In an empty directory of its own, download the two source files from SecLists (MIT,
+   `https://github.com/danielmiessler/SecLists`), and note the commit they came from
+   (`git ls-remote https://github.com/danielmiessler/SecLists refs/heads/master`):
+   `Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt` and
+   `Passwords/Common-Credentials/xato-net-10-million-passwords-100000.txt`, both from
+   `https://raw.githubusercontent.com/danielmiessler/SecLists/<commit>/`. If SecLists has moved or retired either file,
+   or its licence is no longer permissive, stop and ask the owner which list replaces it.
+2. Run `python3 -I scripts/refresh-banned-passwords.py --commit <commit> --date <today, YYYY-MM-DD> <NCSC file> <xato file>`
+   from the repository root. It rewrites `passwords.txt.gz` and the `Version`, `Entries` and `Source` lines of
+   `version.txt`, and refuses a list of fewer than 100,000 entries.
+3. Set `ConfigurationKeys.BannedPasswordListVersion` (`Modules.Records.Domain/Common/ConfigurationKeys.cs`) to the same
+   date: the settings page shows it beside "Minimum password length", and `BannedPasswordListTests` fails until they agree.
+4. Run `PasswordLiteralsTests` (a test or default password the new list refuses is replaced, as PR 6a did) and the
+   identity tests, then merge; the next deploy ships it.
+
+The list applies to passwords set from then on: a change, a reset or a new account. Passwords already set are compared
+again at their next sign-in once roadmap 1.5 PR 6b ships (D14's `Listed`); until then a refresh does not reach them.
 
 ### Restore an agency's role to its default (not yet exercised)
 

@@ -60,7 +60,7 @@ Files:
 |---|---|---|---|
 | `Modules.Records.Application/Abstractions/IMugshotStorageService.cs` | 3-21 | `SaveAsync`, `OpenReadAsync`, `DeleteAsync` | The only file abstraction today; takes a `byte[]`. 1.8 PR 2 adds the stream-based one 1.6I implements on S3. |
 | `Shared.Infrastructure/Mugshots/LocalMugshotStorageService.cs` | 18-117 | `SaveAsync` (36), `OpenReadAsync` (61), `DeleteAsync` (71), `ResolveUnderRoot` (102) | Disk, under `Mugshots:StoragePath`, keys that leave the root refused. |
-| `Shared.Infrastructure/DependencyInjection.cs` | 283-287 | `MugshotStorageOptions` (285), `LocalMugshotStorageService` (286) | Where a store is registered. |
+| `Shared.Infrastructure/DependencyInjection.cs` | 285-289 | `MugshotStorageOptions` (287), `LocalMugshotStorageService` (288) | Where a store is registered. |
 | `Modules.Records.UI/Endpoints/MugshotEndpoints.cs` | 18-68 | `MapMugshotEndpoints` (18) | Images are served only through this authorized endpoint. |
 
 State that assumes one process (1.6I PR 8):

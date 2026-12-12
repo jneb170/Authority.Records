@@ -27,7 +27,7 @@ namespace Infrastructure.IntegrationTests.Identity;
 /// </summary>
 public sealed class SessionIdleLockTests : IDisposable
 {
-    private const string Password = "Passw0rd!";
+    private const string Password = "Amber-Harbor-Lantern-7";
     private static readonly DateTimeOffset Start = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
 
     private readonly SqliteConnection _connection;

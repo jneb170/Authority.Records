@@ -386,7 +386,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
             LastName = "Super",
             IsActive = true,
         };
-        await userMgr.CreateAsync(superUser, "Super@1234");
+        await userMgr.CreateAsync(superUser, "Birch-Harbor-Compass-6");
         superUser = await userMgr.FindByEmailAsync(superEmail);
     }
     if (superUser is not null && !await userMgr.IsInRoleAsync(superUser, RoleNames.Super))
@@ -409,7 +409,7 @@ static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
             AgencyId = new Guid("22222222-2222-2222-2222-222222222222"),
         };
 
-        await userMgr.CreateAsync(user, "Test@1234");
+        await userMgr.CreateAsync(user, "Maple-Quarry-Beacon-9");
         existing = await userMgr.FindByEmailAsync(email);
     }
 

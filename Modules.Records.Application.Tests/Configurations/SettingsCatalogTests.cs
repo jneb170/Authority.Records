@@ -328,6 +328,9 @@ public sealed class SettingsCatalogTests
         // Roadmap 1.5 PR 3a: never past the CJIS 30 minutes.
         { ConfigurationKeys.SessionIdleLockMinutes, null }, { ConfigurationKeys.SessionIdleLockMinutes, " 015 " },
         { ConfigurationKeys.SessionIdleLockMinutes, "31" }, { ConfigurationKeys.SessionIdleLockMinutes, "4" }, { ConfigurationKeys.SessionIdleLockMinutes, "x" },
+        // Roadmap 1.5 PR 6a: never below the CJIS 8 characters.
+        { ConfigurationKeys.PasswordMinimumLength, null }, { ConfigurationKeys.PasswordMinimumLength, " 016 " },
+        { ConfigurationKeys.PasswordMinimumLength, "7" }, { ConfigurationKeys.PasswordMinimumLength, "65" }, { ConfigurationKeys.PasswordMinimumLength, "x" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -530,8 +533,10 @@ public sealed class SettingsCatalogTests
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
-                // Shared.Infrastructure's AgencySessionLimits resolves each agency's row through AgencySettings, as here; its
-                // read across agencies is tested in Infrastructure.IntegrationTests (AgencySessionLimitsTests).
+            case ConfigurationKeys.PasswordMinimumLength:
+                // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
+                // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
+                // (AgencySessionLimitsTests, PasswordRulesTests).
                 return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
@@ -746,6 +751,26 @@ public sealed class SettingsCatalogTests
         // A value stored outside the bounds is not used: the default is.
         Assert.Equal("30", idle.Resolve("60", StateProfile.Texas));
         Assert.Equal("10", idle.Resolve("10", StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_minimum_password_length_is_bounded_by_the_cjis_floor_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 6a (D8, D9, D13): IA-5(1)(a)(5) fixes the floor of 8, the owner chose 12 by default, and the bundled
+        // banned list's version is shown with it.
+        var minimum = SettingsCatalog.Get(ConfigurationKeys.PasswordMinimumLength);
+        Assert.Equal(SettingAreas.SignInAndSessions, minimum.Area);
+        Assert.Equal((8, 64, "12"), (minimum.MinimumFor(StateProfile.Texas), minimum.Maximum, minimum.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, minimum.Permission);
+        Assert.Contains("IA-5(1)(a)(5)", minimum.LegalBasis(StateProfile.Texas));
+        Assert.Contains($"version {ConfigurationKeys.BannedPasswordListVersion}", minimum.Description);
+        Assert.Null(minimum.Validate("8"));
+        Assert.Null(minimum.Validate("64"));
+        Assert.NotNull(minimum.Validate("7"));
+        Assert.NotNull(minimum.Validate("65"));
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("12", minimum.Resolve("6", StateProfile.Texas));
+        Assert.Equal("16", minimum.Resolve("16", StateProfile.Texas));
     }
 
     [Theory]

@@ -960,6 +960,37 @@ public static class ConfigurationKeys
     /// password may extend a session only within 30 minutes). Fixed by the policy, not an agency's choice.
     /// </summary>
     public const int SessionUnlockSecondFactorMinutes = 30;
+
+    /// <summary>
+    /// The fewest characters (Unicode code points) a password may have (roadmap 1.5 PR 6a, D13; CJIS Security Policy
+    /// IA-5(1)(a)(5)): <see cref="MinPasswordMinimumLength"/> to <see cref="MaxPasswordMinimumLength"/>, default
+    /// <see cref="DefaultPasswordMinimumLength"/>. A rule about the account, so the account's primary agency's value
+    /// applies, not a member agency's (D8); an account in no agency (Super) gets the default.
+    /// </summary>
+    public const string PasswordMinimumLength = "PasswordMinimumLength";
+
+    /// <summary>The owner's choice of 6 December 2026 (spec 1.5, "Owner decisions", 7).</summary>
+    public const int DefaultPasswordMinimumLength = 12;
+
+    /// <summary>CJIS IA-5(1)(a)(5): at least 8 characters. No agency may set less.</summary>
+    public const int MinPasswordMinimumLength = 8;
+
+    /// <summary>A quarter of <see cref="MaxPasswordLength"/>, so every allowed password length stays open to a passphrase.</summary>
+    public const int MaxPasswordMinimumLength = 64;
+
+    /// <summary>
+    /// The most characters a password may have (D13; IA-5(1)(a)(7): long passphrases allowed, never truncated). Fixed, not an
+    /// agency's choice.
+    /// </summary>
+    public const int MaxPasswordLength = 256;
+
+    /// <summary>
+    /// The version of the banned password list bundled with the application (its download date), shown on the settings
+    /// page beside <see cref="PasswordMinimumLength"/>. Repeats the <c>Version</c> line of
+    /// <c>Shared.Infrastructure/Identity/BannedPasswords/version.txt</c>; <c>BannedPasswordListTests</c> fails when they
+    /// differ, so the quarterly refresh updates both.
+    /// </summary>
+    public const string BannedPasswordListVersion = "2026-12-12";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

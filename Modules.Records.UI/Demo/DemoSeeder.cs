@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Identity.BannedPasswords;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Demo;
@@ -48,7 +49,7 @@ public static class DemoSeeder
             // or when it has no role at all (older builds seeded it role-less, which
             // left visitors on an empty screen). Any role an admin has since chosen
             // in /admin/users is left alone.
-            var demoUser = await EnsureUserAsync(
+            var (demoUser, _) = await EnsureUserAsync(
                 userMgr,
                 email: DemoUserDefaults.Email,
                 password: DemoUserDefaults.Password,
@@ -57,33 +58,62 @@ public static class DemoSeeder
                 role: DemoUserDefaults.Role,
                 roleOnlyIfNone: true,
                 jurisdictionId: jurisdiction.Id,
-                agencyId: agency.Id);
+                agencyId: agency.Id,
+                // The published password passes only while this is the configured shared demo account (D16). When
+                // Demo:LoginEmail names another account this one is ordinary, so a refusal must not stop the seeding.
+                onRefusedPassword: codes => logger.LogWarning(
+                    "The demo account {Email} is not the configured Demo:LoginEmail, so its published password does not meet " +
+                    "the password rules ({Codes}); it was created with a generated password nobody knows.",
+                    DemoUserDefaults.Email, codes));
             await EnsureUserAgencyAsync(authDb, demoUser.Id, agency.Id);
             await EnsureCaseRoleAsync(userMgr, authDb, demoUser);
 
             // The shared demo account's password is published, so lockout protects nothing and would
             // only let a stranger break the documented sign-in for everyone else. Real accounts,
-            // including the demo admin, keep lockout.
-            if (await userMgr.GetLockoutEnabledAsync(demoUser))
-                await userMgr.SetLockoutEnabledAsync(demoUser, false);
+            // including the demo admin, keep lockout. When Demo:LoginEmail names another account this one
+            // is an ordinary account (no demo exemption, D16): it keeps lockout, and a published password it
+            // still has is replaced (roadmap 1.5 PR 6a).
+            var sharedDemoEmail = Modules.Records.Application.Common.DemoUserMatching.ResolveDemoEmail(
+                configuration[Modules.Records.Application.Common.DemoUserMatching.LoginEmailConfigKey]);
+            if (Modules.Records.Application.Common.DemoUserMatching.IsDemoEmail(DemoUserDefaults.Email, sharedDemoEmail))
+            {
+                if (await userMgr.GetLockoutEnabledAsync(demoUser))
+                    await userMgr.SetLockoutEnabledAsync(demoUser, false);
+            }
+            else
+            {
+                if (!await userMgr.GetLockoutEnabledAsync(demoUser))
+                    await userMgr.SetLockoutEnabledAsync(demoUser, true);
+                if (await userMgr.CheckPasswordAsync(demoUser, DemoUserDefaults.Password)
+                    && await ReplacePasswordAsync(userMgr, demoUser, await GenerateAcceptedPasswordAsync(userMgr, demoUser), logger))
+                    logger.LogWarning(
+                        "The demo account {Email} is not the configured Demo:LoginEmail, so it is an ordinary account: its published " +
+                        "password was replaced with a generated one nobody knows, and it keeps lockout.", DemoUserDefaults.Email);
+            }
 
+            // The demo admin is a real account (roadmap 1.5, D16): its configured password must pass the password rules. One
+            // they refuse is not used; the account gets a generated one instead, with a warning, so the demo data is still
+            // seeded rather than skipped.
             var configuredAdminPassword = configuration[DemoUserDefaults.AdminPasswordConfigKey];
-            var adminPassword = string.IsNullOrWhiteSpace(configuredAdminPassword)
-                ? GenerateUnguessablePassword()
-                : configuredAdminPassword;
 
-            var adminUser = await EnsureUserAsync(
+            var (adminUser, generatedForRefusal) = await EnsureUserAsync(
                 userMgr,
                 email: DemoUserDefaults.AdminEmail,
-                password: adminPassword,
+                password: string.IsNullOrWhiteSpace(configuredAdminPassword) ? null : configuredAdminPassword,
                 firstName: DemoUserDefaults.AdminFirstName,
                 lastName: DemoUserDefaults.AdminLastName,
                 role: RoleNames.Admin,
                 roleOnlyIfNone: false,
                 jurisdictionId: jurisdiction.Id,
-                agencyId: agency.Id);
+                agencyId: agency.Id,
+                onRefusedPassword: codes => logger.LogWarning(
+                    "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin {Email} was created with a " +
+                    "generated password nobody knows. Set Demo__AdminPassword to a password the rules accept to sign in as it.",
+                    codes, DemoUserDefaults.AdminEmail));
             await EnsureUserAgencyAsync(authDb, adminUser.Id, agency.Id);
-            await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
+            // Just made with a generated password because the configured one was refused: already said so once.
+            if (!generatedForRefusal)
+                await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
 
             try
             {
@@ -261,16 +291,26 @@ public static class DemoSeeder
         return agency;
     }
 
-    private static async Task<ApplicationUser> EnsureUserAsync(
+    /// <param name="password">
+    /// The new account's password; null for a generated one (<see cref="GenerateAcceptedPasswordAsync"/>).
+    /// </param>
+    /// <param name="onRefusedPassword">
+    /// When given, a password the rules refuse is replaced by a generated one and this is told the refusal's codes, instead
+    /// of the creation failing (roadmap 1.5 PR 6a): the demo admin, and the shared demo account when Demo:LoginEmail names
+    /// another account, so the demo exemption (D16) does not cover it. Without it a refusal throws.
+    /// </param>
+    /// <returns>The account, and whether it was just made with a generated password because the given one was refused.</returns>
+    private static async Task<(ApplicationUser User, bool GeneratedForRefusal)> EnsureUserAsync(
         UserManager<ApplicationUser> userMgr,
         string email,
-        string password,
+        string? password,
         string firstName,
         string lastName,
         string? role,
         bool roleOnlyIfNone,
         Guid jurisdictionId,
-        Guid agencyId)
+        Guid agencyId,
+        Action<string>? onRefusedPassword = null)
     {
         var existing = await userMgr.FindByEmailAsync(email);
         if (existing is not null)
@@ -292,7 +332,7 @@ public static class DemoSeeder
                 if (!roleOnlyIfNone || !hasAnyRole)
                     await userMgr.AddToRoleAsync(existing, role);
             }
-            return existing;
+            return (existing, false);
         }
 
         var user = new ApplicationUser
@@ -307,6 +347,15 @@ public static class DemoSeeder
             AgencyId = agencyId,
         };
 
+        var generatedForRefusal = false;
+        if (password is not null && onRefusedPassword is not null && await RefusalAsync(userMgr, user, password) is { } refusal)
+        {
+            generatedForRefusal = true;
+            onRefusedPassword(refusal);
+            password = null;
+        }
+
+        password ??= await GenerateAcceptedPasswordAsync(userMgr, user);
         var create = await userMgr.CreateAsync(user, password);
         if (!create.Succeeded)
             throw new InvalidOperationException(
@@ -314,7 +363,7 @@ public static class DemoSeeder
 
         if (role is not null)
             await userMgr.AddToRoleAsync(user, role);
-        return (await userMgr.FindByEmailAsync(email))!;
+        return ((await userMgr.FindByEmailAsync(email))!, generatedForRefusal);
     }
 
     private static async Task EnsureUserAgencyAsync(AuthDbContext authDb, string userId, Guid agencyId)
@@ -327,11 +376,17 @@ public static class DemoSeeder
     }
 
     /// <summary>
-    /// Keeps the demo admin's password out of source control. When
-    /// <c>Demo:AdminPassword</c> is configured, the account's password follows
-    /// it (checked on every start). When it is not, any account still using the
-    /// old, publicly known default gets a random password instead, so the
-    /// account can only be used after an operator sets the config value.
+    /// Keeps the demo admin's password out of source control and inside the password rules (roadmap 1.5 PR 6a). Checked on
+    /// every start:
+    /// <list type="bullet">
+    /// <item>A <c>Demo:AdminPassword</c> the rules accept: the account's password follows it.</item>
+    /// <item>One they refuse is never the working password: if the account has it (set before the rules), or a password this
+    /// repository published (<see cref="BannedPasswordList.PublishedHere"/>, the legacy default among them), the account
+    /// gets a generated password; otherwise its password is left as it is. A warning either way, on every start.</item>
+    /// <item>None configured: an account still on a published password gets a generated one, so the account can only be
+    /// used after an operator sets the config value.</item>
+    /// </list>
+    /// Never throws: the demo data is seeded whatever happens here.
     /// </summary>
     private static async Task SyncAdminPasswordAsync(
         UserManager<ApplicationUser> userMgr,
@@ -339,44 +394,104 @@ public static class DemoSeeder
         string? configuredPassword,
         ILogger logger)
     {
-        string? target = null;
-        if (!string.IsNullOrWhiteSpace(configuredPassword))
+        var configured = string.IsNullOrWhiteSpace(configuredPassword) ? null : configuredPassword;
+        if (configured is not null)
         {
-            if (!await userMgr.CheckPasswordAsync(admin, configuredPassword))
-                target = configuredPassword;
-        }
-        else if (await userMgr.CheckPasswordAsync(admin, DemoUserDefaults.LegacyAdminPassword))
-        {
-            target = GenerateUnguessablePassword();
-        }
-
-        if (target is null) return;
-
-        // Validate first so a bad configured password can't strip the existing one.
-        foreach (var validator in userMgr.PasswordValidators)
-        {
-            var check = await validator.ValidateAsync(userMgr, admin, target);
-            if (!check.Succeeded)
+            if (await RefusalAsync(userMgr, admin, configured) is not { } refusal)
             {
-                logger.LogWarning(
-                    "Demo:AdminPassword does not meet the password rules ({Errors}); the demo admin password was not changed.",
-                    string.Join("; ", check.Errors.Select(e => e.Description)));
+                if (!await userMgr.CheckPasswordAsync(admin, configured)
+                    && await ReplacePasswordAsync(userMgr, admin, configured, logger))
+                    logger.LogInformation("Demo admin password for {Email} updated from Demo:AdminPassword.", admin.Email);
                 return;
             }
+
+            if (await HasPublishedPasswordAsync(userMgr, admin, configured))
+            {
+                if (await ReplacePasswordAsync(userMgr, admin, await GenerateAcceptedPasswordAsync(userMgr, admin), logger))
+                    logger.LogWarning(
+                        "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin {Email} had it, or another " +
+                        "published password, and was given a generated password nobody knows. Set Demo__AdminPassword to a " +
+                        "password the rules accept to sign in as it.", refusal, admin.Email);
+                return;
+            }
+
+            logger.LogWarning(
+                "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin password was not changed.", refusal);
+            return;
         }
 
-        await userMgr.RemovePasswordAsync(admin);
-        var result = await userMgr.AddPasswordAsync(admin, target);
-        if (!result.Succeeded)
-            throw new InvalidOperationException(
-                "Could not set the demo admin password: " + string.Join("; ", result.Errors.Select(e => e.Description)));
-
-        logger.LogInformation(string.IsNullOrWhiteSpace(configuredPassword)
-            ? "Replaced the demo admin's legacy default password with a random one. Set Demo__AdminPassword to sign in as {Email}."
-            : "Demo admin password for {Email} updated from Demo:AdminPassword.", admin.Email);
+        if (await HasPublishedPasswordAsync(userMgr, admin, null)
+            && await ReplacePasswordAsync(userMgr, admin, await GenerateAcceptedPasswordAsync(userMgr, admin), logger))
+            logger.LogInformation(
+                "Replaced the demo admin's published password with a random one. Set Demo__AdminPassword to sign in as {Email}.",
+                admin.Email);
     }
 
-    /// <summary>Random password that satisfies the Identity password rules.</summary>
+    /// <summary>
+    /// Whether <paramref name="user"/>'s password is <paramref name="refused"/> (a configured password the rules refuse) or
+    /// one this repository published, which anyone can read.
+    /// </summary>
+    private static async Task<bool> HasPublishedPasswordAsync(UserManager<ApplicationUser> userMgr, ApplicationUser user, string? refused)
+    {
+        IEnumerable<string> candidates = [.. BannedPasswordList.PublishedHere, DemoUserDefaults.LegacyAdminPassword];
+        if (refused is not null)
+            candidates = candidates.Prepend(refused);
+        foreach (var candidate in candidates.Distinct(StringComparer.Ordinal))
+            if (await userMgr.CheckPasswordAsync(user, candidate))
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Sets <paramref name="user"/>'s password in one save (a reset validates before it writes), so a refusal leaves the old
+    /// one in place rather than none; false, with a warning, when it is refused.
+    /// </summary>
+    private static async Task<bool> ReplacePasswordAsync(
+        UserManager<ApplicationUser> userMgr, ApplicationUser user, string password, ILogger logger)
+    {
+        var token = await userMgr.GeneratePasswordResetTokenAsync(user);
+        var result = await userMgr.ResetPasswordAsync(user, token, password);
+        if (result.Succeeded)
+            return true;
+        logger.LogWarning("The password of {Email} could not be set ({Codes}); it was not changed.",
+            user.Email, string.Join(", ", result.Errors.Select(e => e.Code)));
+        return false;
+    }
+
+    /// <summary>
+    /// The codes of every password rule that refuses <paramref name="password"/> for <paramref name="user"/>, joined; null
+    /// when every rule accepts it. Codes only: a description could tell more about the password than a log should.
+    /// </summary>
+    private static async Task<string?> RefusalAsync(UserManager<ApplicationUser> userMgr, ApplicationUser user, string password)
+    {
+        var codes = new List<string>();
+        foreach (var validator in userMgr.PasswordValidators)
+        {
+            var check = await validator.ValidateAsync(userMgr, user, password);
+            if (!check.Succeeded)
+                codes.AddRange(check.Errors.Select(e => e.Code));
+        }
+
+        return codes.Count == 0 ? null : string.Join(", ", codes.Distinct());
+    }
+
+    /// <summary>
+    /// A random password the rules accept for <paramref name="user"/>: 64 characters, the longest minimum any agency may set
+    /// (<see cref="ConfigurationKeys.MaxPasswordMinimumLength"/>), drawn again in the rare case that one happens to contain a
+    /// context word such as "demo".
+    /// </summary>
+    private static async Task<string> GenerateAcceptedPasswordAsync(UserManager<ApplicationUser> userMgr, ApplicationUser user)
+    {
+        const int attempts = 20;
+        for (var attempt = 1; ; attempt++)
+        {
+            var candidate = GenerateUnguessablePassword();
+            if (attempt == attempts || await RefusalAsync(userMgr, user, candidate) is null)
+                return candidate;
+        }
+    }
+
+    /// <summary>A random password of <see cref="ConfigurationKeys.MaxPasswordMinimumLength"/> characters.</summary>
     private static string GenerateUnguessablePassword()
-        => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)) + "aA1!";
+        => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(ConfigurationKeys.MaxPasswordMinimumLength * 3 / 4));
 }

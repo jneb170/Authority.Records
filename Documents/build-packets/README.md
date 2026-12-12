@@ -377,7 +377,6 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 |---|---|---|---|---|---|
 | [1.5-pr4](1.5-pr4.md) | the logon notice | M | Opus `xhigh` |  | nothing unmerged |
 | [1.5-pr5](1.5-pr5.md) | the second factor | L | Opus `xhigh` | proposed | nothing unmerged |
-| [1.5-pr6a](1.5-pr6a.md) | password rules and the banned list | M | Opus `xhigh` |  | nothing unmerged |
 | [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
 | [1.5-pr7a](1.5-pr7a.md) | sign-in throttling and host settings | M | Opus `xhigh` |  | nothing unmerged (best after 3a and 6b) |
 | [1.5-pr7b](1.5-pr7b.md) | re-authentication for privileged functions | M | Opus `xhigh` |  | 1.5 PR 3a (the Users prompt: the plan's B1) |

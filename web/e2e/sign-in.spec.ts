@@ -25,7 +25,7 @@ test('an account that must enrol a second factor is sent to set it up, with no s
   // The local admin has no authenticator on a fresh database (scripts/run-local-demo.sh --fresh).
   await page.goto('/app/sign-in');
   await page.getByRole('textbox', { name: /Email/ }).fill('admin@demo.authorityrecords.dev');
-  await page.getByLabel(/Password/).fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!');
+  await page.getByLabel(/Password/).fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
   await page.getByRole('button', { name: 'Sign in' }).click();
   const setUp = page.getByRole('link', { name: 'Set up two-step sign-in' });
   // An admin who already enrolled (a reused database) gets the code step instead; both are correct.

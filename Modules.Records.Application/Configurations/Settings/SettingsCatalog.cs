@@ -1731,6 +1731,28 @@ public static class SettingsCatalog
             LegalBasisFor = _ => "CJIS Security Policy IA-5 j (11) and AC-11: a session locks after at most 30 minutes of inactivity.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
+        new()
+        {
+            Key = ConfigurationKeys.PasswordMinimumLength,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Minimum password length",
+            Description = "The fewest characters a password may have, spaces included. There are no other composition rules: a long " +
+                          $"passphrase of ordinary words is welcome, up to {ConfigurationKeys.MaxPasswordLength} characters. Applies to " +
+                          "accounts whose own agency is this one, when a password is set or changed, not to passwords already set. " +
+                          "Every password is also refused when it is on the list of common passwords bundled with the application " +
+                          $"(version {ConfigurationKeys.BannedPasswordListVersion}), or contains the person's name, user name or e-mail " +
+                          "name, the agency's name or code, or \"Authority Records\".",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinPasswordMinimumLength,
+            Maximum = ConfigurationKeys.MaxPasswordMinimumLength,
+            DefaultFor = _ => ConfigurationKeys.DefaultPasswordMinimumLength.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPasswordMinimumLength, ConfigurationKeys.MaxPasswordMinimumLength,
+                $"PasswordMinimumLength must be a whole number of characters from {ConfigurationKeys.MinPasswordMinimumLength} " +
+                $"to {ConfigurationKeys.MaxPasswordMinimumLength}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5(1)(a)(5): a password has at least 8 characters.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
         new()

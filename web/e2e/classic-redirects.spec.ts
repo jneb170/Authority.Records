@@ -199,7 +199,7 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   // An Auditor of the demo agency, made by its administrator on the classic Users page (no API makes users).
   await signInAsAdmin(page);
   const email = `auditor-${Date.now()}@e2e.authorityrecords.dev`;
-  const password = 'Local-Auditor-1!';
+  const password = 'Juniper-Canyon-Ledger-8';
   await page.goto('/admin/users');
   const form = page.locator('#users-email');
   await expect(async () => {
