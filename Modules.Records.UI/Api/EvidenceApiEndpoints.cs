@@ -93,8 +93,9 @@ public static class EvidenceApiEndpoints
             .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
                 + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, "
                 + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
-                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Until visibility by scope arrives, "
-                + "only a holder of evidence.read at agency scope sees items, and none taken in from a restricted report.");
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. It lists what your "
+                + "evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only "
+                + "if you qualify for that report or hold evidence.custody, which shows the item without its report.");
         items.MapPost("/", async (TakeEvidenceInRequest body, ISender sender, CancellationToken ct) =>
             {
                 var taken = await sender.Send(new TakeEvidenceInCommand(
