@@ -151,6 +151,7 @@ public sealed class RecordsPasswordValidatorTests : IDisposable
     [InlineData("ILOVEMYFAMILY")]
     [InlineData("ｉｌｏｖｅｍｙｆａｍｉｌｙ")]     // full-width letters, one NFKC step from the listed entry
     [InlineData("  ilovemyfamily  ")]           // surrounding spaces
+    [InlineData("ilovemyfamily\u200B")]         // an invisible zero-width space
     public async Task A_listed_password_is_refused_whatever_its_case_or_unicode_form(string password)
     {
         var error = Assert.Single((await ValidateAsync(Officer(), password)).Errors);

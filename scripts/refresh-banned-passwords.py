@@ -6,8 +6,9 @@ password list") downloads the two source lists from SecLists into an empty direc
 
     python3 -I scripts/refresh-banned-passwords.py --commit <SecLists commit> --date <YYYY-MM-DD> NCSC_FILE XATO_FILE
 
-It writes Shared.Infrastructure/Identity/BannedPasswords/passwords.txt.gz (each entry NFKC-normalised, lower-cased and
-trimmed, as BannedPasswordList compares a password; empty entries and entries holding a control character dropped;
+It writes Shared.Infrastructure/Identity/BannedPasswords/passwords.txt.gz (each entry NFKC-normalised, without format
+characters, lower-cased and trimmed, as BannedPasswordList compares a password; empty entries and entries holding any
+other control, surrogate, private-use or unassigned character dropped;
 duplicates removed; sorted; gzip with no timestamp, so the same input gives the same bytes) and rewrites the Version,
 Entries and Source lines of version.txt. ConfigurationKeys.BannedPasswordListVersion is then set to the new date by hand;
 BannedPasswordListTests fails until it is.
@@ -24,8 +25,18 @@ TARGET = ROOT / "Shared.Infrastructure" / "Identity" / "BannedPasswords"
 MINIMUM_ENTRIES = 100_000
 
 
+def lower(character: str) -> str:
+    """One character's simple lower-case mapping, as .NET's ToLowerInvariant gives it (str.lower() on a whole string
+    applies Unicode's full and context-sensitive mappings instead: the final sigma, and U+0130 as two characters)."""
+    lowered = character.lower()
+    return lowered if len(lowered) == 1 else ("i" if character == "\u0130" else character)
+
+
 def normalise(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).lower().strip()
+    """As BannedPasswordList.Normalise compares a password: NFKC, no format characters, lower case, trimmed."""
+    composed = unicodedata.normalize("NFKC", text)
+    visible = "".join(c for c in composed if unicodedata.category(c) != "Cf")
+    return "".join(lower(c) for c in visible).strip()
 
 
 def entries(paths):

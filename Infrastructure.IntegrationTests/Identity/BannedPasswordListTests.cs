@@ -41,6 +41,8 @@ public sealed class BannedPasswordListTests
     [InlineData("PASSWORDPASSWORD")]
     [InlineData("ｐａｓｓｗｏｒｄｐａｓｓｗｏｒｄ")]
     [InlineData(" passwordpassword ")]
+    [InlineData("password\u200Bpassword")] // an invisible zero-width space does not hide it
+    [InlineData("\uFEFFpasswordpassword\u2060")]
     public void A_listed_password_is_found_in_any_case_or_unicode_form(string password)
     {
         Assert.True(BannedPasswordList.Instance.Contains(password));

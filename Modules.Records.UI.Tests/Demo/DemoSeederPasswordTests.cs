@@ -65,8 +65,27 @@ public sealed class DemoSeederPasswordTests
                                                       || w.Contains("Demo sample record seeding failed", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task With_another_configured_demo_account_the_seeded_one_gets_a_generated_password_and_the_demo_data_is_seeded()
+    {
+        await using var host = new Host(LocalDefaultPassword, loginEmail: "public@demo.example");
+        await host.InitializeAsync();
+
+        // Not the configured shared account, so not exempt (D16): its published password is refused, not used.
+        Assert.False(await host.CheckPasswordAsync(DemoUserDefaults.Email, DemoUserDefaults.Password));
+        Assert.True(await host.HasPasswordAsync(DemoUserDefaults.Email));
+        Assert.True(await host.CheckPasswordAsync(DemoUserDefaults.AdminEmail, LocalDefaultPassword));
+        Assert.True(await host.DemoIncidentsAsync() > 0);
+
+        var warning = Assert.Single(host.Logs.Warnings, w => w.Contains("is not the configured Demo:LoginEmail", StringComparison.Ordinal));
+        Assert.Contains(RecordsPasswordValidator.Codes.TooShort, warning);
+        Assert.DoesNotContain(DemoUserDefaults.Password, warning);
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("Demo seeding failed", StringComparison.Ordinal)
+                                                      || w.Contains("Demo sample record seeding failed", StringComparison.Ordinal));
+    }
+
     /// <summary>The real host with the demo on and <c>Demo:AdminPassword</c> set, capturing warnings.</summary>
-    private sealed class Host(string adminPassword) : ApiTestHost
+    private sealed class Host(string adminPassword, string? loginEmail = null) : ApiTestHost
     {
         public DemoDatasetSeedTests.CapturingLoggerProvider Logs { get; } = new();
 
@@ -75,6 +94,8 @@ public sealed class DemoSeederPasswordTests
             base.ConfigureWebHost(builder);
             builder.UseSetting("Demo:Enabled", "true");
             builder.UseSetting("Demo:AdminPassword", adminPassword);
+            if (loginEmail is not null)
+                builder.UseSetting("Demo:LoginEmail", loginEmail);
             builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         }
 

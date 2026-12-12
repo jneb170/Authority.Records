@@ -42,8 +42,10 @@ public sealed class BannedPasswordList
 
     /// <summary>
     /// The form both a password and an entry are compared in: Unicode compatibility composition (NFKC, so a full-width or
-    /// ligature spelling matches the plain one), lower case and no surrounding white space. The caller has checked that the
-    /// text is well-formed (<see cref="RecordsPasswordValidator"/>); text that is not is compared as it is.
+    /// ligature spelling matches the plain one), without invisible format characters (a zero-width space added to a listed
+    /// password does not hide it), lower case (each character's simple mapping, as <c>scripts/refresh-banned-passwords.py</c>
+    /// builds the entries) and no surrounding white space. The caller has checked that the text is well-formed
+    /// (<see cref="RecordsPasswordValidator"/>); text that is not is compared as it is.
     /// </summary>
     public static string Normalise(string text)
     {
@@ -57,7 +59,11 @@ public sealed class BannedPasswordList
             composed = text;
         }
 
-        return composed.ToLowerInvariant().Trim();
+        var visible = new StringBuilder(composed.Length);
+        foreach (var character in composed)
+            if (char.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.Format)
+                visible.Append(character);
+        return visible.ToString().ToLowerInvariant().Trim();
     }
 
     private static BannedPasswordList Load()

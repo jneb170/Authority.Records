@@ -57,7 +57,13 @@ public static class DemoSeeder
                 role: DemoUserDefaults.Role,
                 roleOnlyIfNone: true,
                 jurisdictionId: jurisdiction.Id,
-                agencyId: agency.Id);
+                agencyId: agency.Id,
+                // The published password passes only while this is the configured shared demo account (D16). When
+                // Demo:LoginEmail names another account this one is ordinary, so a refusal must not stop the seeding.
+                onRefusedPassword: codes => logger.LogWarning(
+                    "The demo account {Email} is not the configured Demo:LoginEmail, so its published password does not meet " +
+                    "the password rules ({Codes}); it was created with a generated password nobody knows.",
+                    DemoUserDefaults.Email, codes));
             await EnsureUserAgencyAsync(authDb, demoUser.Id, agency.Id);
             await EnsureCaseRoleAsync(userMgr, authDb, demoUser);
 
@@ -82,7 +88,10 @@ public static class DemoSeeder
                 roleOnlyIfNone: false,
                 jurisdictionId: jurisdiction.Id,
                 agencyId: agency.Id,
-                refusedPasswordLogger: logger);
+                onRefusedPassword: codes => logger.LogWarning(
+                    "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin {Email} was created with a " +
+                    "generated password nobody knows. Set Demo__AdminPassword to a password the rules accept to sign in as it.",
+                    codes, DemoUserDefaults.AdminEmail));
             await EnsureUserAgencyAsync(authDb, adminUser.Id, agency.Id);
             // Just made with a generated password because the configured one was refused: already said so once.
             if (!generatedForRefusal)
@@ -267,10 +276,10 @@ public static class DemoSeeder
     /// <param name="password">
     /// The new account's password; null for a generated one (<see cref="GenerateAcceptedPasswordAsync"/>).
     /// </param>
-    /// <param name="refusedPasswordLogger">
-    /// Given for the demo admin: a password the rules refuse is replaced by a generated one, with a warning, instead of the
-    /// creation failing (roadmap 1.5 PR 6a). Without it a refusal throws, as for the shared demo account, whose published
-    /// password the demo exemption lets through (D16).
+    /// <param name="onRefusedPassword">
+    /// When given, a password the rules refuse is replaced by a generated one and this is told the refusal's codes, instead
+    /// of the creation failing (roadmap 1.5 PR 6a): the demo admin, and the shared demo account when Demo:LoginEmail names
+    /// another account, so the demo exemption (D16) does not cover it. Without it a refusal throws.
     /// </param>
     /// <returns>The account, and whether it was just made with a generated password because the given one was refused.</returns>
     private static async Task<(ApplicationUser User, bool GeneratedForRefusal)> EnsureUserAsync(
@@ -283,7 +292,7 @@ public static class DemoSeeder
         bool roleOnlyIfNone,
         Guid jurisdictionId,
         Guid agencyId,
-        ILogger? refusedPasswordLogger = null)
+        Action<string>? onRefusedPassword = null)
     {
         var existing = await userMgr.FindByEmailAsync(email);
         if (existing is not null)
@@ -321,13 +330,10 @@ public static class DemoSeeder
         };
 
         var generatedForRefusal = false;
-        if (password is not null && refusedPasswordLogger is not null && await RefusalAsync(userMgr, user, password) is { } refusal)
+        if (password is not null && onRefusedPassword is not null && await RefusalAsync(userMgr, user, password) is { } refusal)
         {
             generatedForRefusal = true;
-            refusedPasswordLogger.LogWarning(
-                "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin {Email} was created with a " +
-                "generated password nobody knows. Set Demo__AdminPassword to a password the rules accept to sign in as it.",
-                refusal, email);
+            onRefusedPassword(refusal);
             password = null;
         }
 
