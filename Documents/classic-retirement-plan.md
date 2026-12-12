@@ -165,7 +165,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | Packet | Classic part today | To become React-only it needs |
 |---|---|---|
 | 1.3R-pr6 (roles screens) | Deletes `Roles.razor`, repoints NavMenu link | Drop the NavMenu line; add `/admin/roles` redirect; keep the delete |
-| 1.3-pr7, 1.3R-pr8a | Edit `Users.razor` (`SaveUserAsync`, role toggles) | Re-aim at the React Users screen (port B2); until then they would edit a page that is about to go |
+| 1.3-pr7, 1.3R-pr8a | Edit `Users.razor` (`SaveUserAsync`, role toggles) | Re-aim at the React Users screen (port B1); until then they would edit a page that is about to go |
 | 1.3R-pr8b | `MainLayout.razor` role label | Drop the classic header edit; the React shell shows roles |
 | 1.3R-pr9 | `Agencies.razor` calls `SetUpAgencyCommand` | Drop the page mention; the new parameters go last anyway |
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
@@ -202,7 +202,7 @@ bUnit test covered.
 | PR | Content | Packets unblocked | Size | Model / effort |
 |---|---|---|---|---|
 | ~~B0~~ | ~~The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency)~~ Built: #652 and #660 (B0a), #665 (B0b, the React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
-| B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users` | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
+| B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users`. Packeted as B1a (the requests and `/api/v1/users`, `Documents/build-packets/classic-B1a.md`) and B1b (the screen and the removal, `classic-B1b.md`), after 1.5 PR 6b-1 (`Documents/rulings/1.5.md`) | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |
 | B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |
