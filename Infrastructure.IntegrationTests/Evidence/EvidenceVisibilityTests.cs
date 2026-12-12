@@ -49,6 +49,9 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
         services.AddSingleton(_keys.Ring);
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // the property item command asks it
         services.AddScoped<IUserRecordAccess>(sp => new DirectoryRecordAccess(Directory, sp.GetRequiredService<IAgencyRolePermissions>()));
+        // The officers' agency, for the access list's check that it names the agency's own users.
+        services.AddScoped<IUserLookupService>(_ => new Infrastructure.IntegrationTests.TestInfrastructure.TestUserNames(
+            new Dictionary<Guid, string>(), new Dictionary<Guid, Guid> { [OfficerA] = AgencyA, [OfficerA2] = AgencyA, [OfficerA3] = AgencyA }));
     }
 
     void IDisposable.Dispose()
@@ -321,6 +324,51 @@ public sealed class EvidenceVisibilityTests : OrganizationHarness, IDisposable
         await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Withdrawn, ItemIds: [item.Id]));
         var after = await ItemAsync(item.Id);
         Assert.Equal((EvidenceStatus.InStorage, (Guid?)shelf, (Guid?)null), (after.Status, after.LocationId, after.PendingReceiverUserId));
+    }
+
+    [Fact]
+    public async Task A_hand_off_between_officers_who_lose_sight_of_the_item_waits_until_one_is_given_the_report()
+    {
+        var dropLocker = await SeedAsync();
+        await OfficersReadEvidenceAtAsync(PermissionScope.Own);
+        await SupervisorsAsByDefaultAsync();
+        // Officer A2 wrote the report and took the item in; the technician accepts it and checks it out to officer A, who
+        // receives it and hands it over to officer A3.
+        var item = await TakeInAsync(OfficerA2, RoleNames.Officer, dropLocker);
+        Guid shelf;
+        await using (var db = CreateDb())
+            shelf = await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA && l.Code == "MAIN-GEN").Select(l => l.Id).SingleAsync();
+        ActAs(_tech, AgencyA, RoleNames.EvidenceTechnician);
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Accepted, ItemIds: [item.Id], LocationId: shelf, SealIntact: true));
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, ItemIds: [item.Id], UserId: OfficerA, PurposeCode: "Court",
+            DueOn: new DateOnly(2099, 1, 15)));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new ConfirmEvidenceActCommand(item.Id, (await ItemAsync(item.Id)).PendingHandOffEventId!.Value));
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.HandedOver, ItemIds: [item.Id], UserId: OfficerA3));
+
+        // The supervisor marks the report Sensitive. Neither officer qualifies for it nor holds custody (D24), so neither sees the
+        // item: the giver cannot withdraw it, nor the receiver receive it; the technician, who sees it, did not give it.
+        var report = (await ItemAsync(item.Id)).OwnerId;
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new Modules.Records.Application.Restrictions.RestrictRecordCommand(RestrictableRecordTypes.Incident, report,
+            Modules.Records.Application.Restrictions.RestrictionCategories.Sensitive, "Officer-involved"));
+        var waiting = (await ItemAsync(item.Id)).PendingHandOffEventId!.Value;
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal(EvidenceItemRules.NotFoundCode, Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Withdrawn, ItemIds: [item.Id])))).Refusals).Code);
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ConfirmEvidenceActCommand(item.Id, waiting)))).Message);
+        ActAs(_tech, AgencyA, RoleNames.EvidenceTechnician);
+        Assert.Equal("evidence.withdraw.giver", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Withdrawn, ItemIds: [item.Id])))).Refusals).Code);
+
+        // The supervisor puts the receiver on the report's access list: they now qualify, see the item and receive it.
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new Modules.Records.Application.Restrictions.SetRecordAccessListCommand(RestrictableRecordTypes.Incident, report, [OfficerA3], []));
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        await Send(new ConfirmEvidenceActCommand(item.Id, waiting));
+        Assert.Equal((EvidenceStatus.CheckedOut, (Guid?)OfficerA3), ((await ItemAsync(item.Id)).Status, (await ItemAsync(item.Id)).HolderUserId));
     }
 
     // ---- Restricted and sealed reports ----

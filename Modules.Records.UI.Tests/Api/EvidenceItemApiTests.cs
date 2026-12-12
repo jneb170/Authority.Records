@@ -196,6 +196,36 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task A_restricted_reports_intake_refuses_a_witness_who_would_not_see_the_item_in_the_words_of_one_who_cannot_act()
+    {
+        using var agency = await NewAgencyAsync();
+        var (incident, entry) = await EntryAsync(agency);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency.Id);
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency.Id);
+        await host.SendAsAsync(supervisor, new RestrictRecordCommand(RestrictableRecordTypes.Incident, incident, RestrictionCategories.Sensitive,
+            "Officer-involved"));
+
+        // The officer takes evidence in but neither qualifies for the report nor holds custody, so would never see the item
+        // (D24): refused as a dispatcher, who holds no evidence permission, is refused, in the same words.
+        var refusedOfficer = await Problem.ReadAsync(await agency.Investigator.PostAsync("/api/v1/evidence",
+            new { ownerId = incident, entryId = entry, custodyReason = "Evidence", categoryCode = "GeneralEvidence", values = new { quantity = 1 },
+                  dropOffLocationId = agency.DropLocker, witnessUserId = officer.UserId }), (HttpStatusCode)422);
+        var refusedDispatcher = await Problem.ReadAsync(await agency.Investigator.PostAsync("/api/v1/evidence",
+            new { ownerId = incident, entryId = entry, custodyReason = "Evidence", categoryCode = "GeneralEvidence", values = new { quantity = 1 },
+                  dropOffLocationId = agency.DropLocker, witnessUserId = dispatcher.UserId }), (HttpStatusCode)422);
+        Assert.Equal(("evidence.person.cannot-act", "evidence.person.cannot-act"), (Problem.Code(refusedOfficer), Problem.Code(refusedDispatcher)));
+        string Words(JsonElement problem) => problem.GetProperty("detail").GetString()!.Split(':', 2)[1];
+        Assert.Equal(Words(refusedDispatcher), Words(refusedOfficer));
+
+        // The technician holds custody, so sees the item without the report: they witness it, and it is the agency's first item.
+        var taken = await JsonAsync(await agency.Investigator.PostAsync("/api/v1/evidence",
+            new { ownerId = incident, entryId = entry, custodyReason = "Evidence", categoryCode = "GeneralEvidence", values = new { quantity = 1 },
+                  dropOffLocationId = agency.DropLocker, witnessUserId = agency.TechAccount.UserId }), HttpStatusCode.Created);
+        Assert.Matches(@"^EV-\d{4}-000001$", taken.GetProperty("tagNumber").GetString());
+    }
+
+    [Fact]
     public async Task Each_access_row_names_the_item_and_the_report_only_where_the_reader_was_shown_it()
     {
         using var agency = await NewAgencyAsync();

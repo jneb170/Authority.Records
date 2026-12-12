@@ -63,8 +63,7 @@ internal sealed class EvidencePeople(
                      && roles.IsGranted(agencyId, userId, Permissions.EvidenceRead, IsInRole)
                      && (role != EvidenceNamedRole.Custodian || roles.IsGranted(agencyId, userId, Permissions.EvidenceCustody, IsInRole));
         if (!canAct)
-            throw new DomainException("evidence.person.cannot-act",
-                $"{person.Name} cannot {Act(role)}: their roles do not give them what that needs in the evidence module.");
+            throw new DomainException("evidence.person.cannot-act", CannotActMessage(person, role));
         return person;
     }
 
@@ -73,7 +72,8 @@ internal sealed class EvidencePeople(
     /// (juvenile, sensitive, internal or sealed), they see the item only if they hold <c>evidence.custody</c> or qualify for the
     /// report (the categories they hold, their part in it, its access list), so one who does neither is refused here rather than
     /// named to an item they would never see. Read past the actor's own visibility: it decides, and answers only with the rule's
-    /// code. Not for a person a correction names (history) or the actor.
+    /// code, in the words of any refusal of a person who cannot act. For the people an act names, and the person a correction
+    /// leaves a hand-off waiting on; not for a correction's history or the actor.
     /// </summary>
     public async Task EnsureCanSeeAsync(EvidencePerson person, EvidenceNamedRole role, Guid reportId, CancellationToken cancellationToken)
     {
@@ -81,7 +81,7 @@ internal sealed class EvidencePeople(
             _sees[(person.UserId, reportId)] = sees = await SeesAsync(person.UserId, reportId, cancellationToken);
         if (sees)
             return;
-        throw new DomainException("evidence.person.cannot-act", $"{person.Name} cannot {Act(role)}: they may not see this item.");
+        throw new DomainException("evidence.person.cannot-act", CannotActMessage(person, role));
     }
 
     private async Task<bool> SeesAsync(Guid userId, Guid reportId, CancellationToken cancellationToken)
@@ -94,6 +94,13 @@ internal sealed class EvidencePeople(
         return await db.RestrictedRecords.Where(r => r.RecordId == reportId).WhereEvidenceReportAllows(access, r => r.RecordId)
             .AnyAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// One wording for every reason a named person cannot act (their roles, or a restricted report they may not see), so a refusal
+    /// does not tell a custodian who may not see the report that it is restricted.
+    /// </summary>
+    private static string CannotActMessage(EvidencePerson person, EvidenceNamedRole role) =>
+        $"{person.Name} cannot {Act(role)}: they may not do that with this item in the evidence module.";
 
     private static string Describe(EvidenceNamedRole role) => role switch
     {
