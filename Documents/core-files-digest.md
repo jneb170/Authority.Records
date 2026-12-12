@@ -90,6 +90,6 @@ it). It reads past every query filter (it decides, it never shows).
 
 ## Also read before changing one of these
 
-`ARCHITECTURE.md` sections "Cross-Cutting Patterns" (tenancy, locks, soft delete, record restrictions) and
-"Shared.Infrastructure" (Persistence); the `agency-structure-and-permissions` skill for who may see what; the
+`ARCHITECTURE.md` section "Cross-Cutting Patterns" (tenancy, locks, soft delete), `Documents/architecture/record-restrictions.md` and
+`Documents/architecture/infrastructure.md` (Persistence); the `agency-structure-and-permissions` skill for who may see what; the
 1.3 specification (`Documents/specs/1.3-permissions-remaining.md`) by heading, not whole (see its `## ` lines).

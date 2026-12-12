@@ -60,7 +60,9 @@ Since several merges can deploy together, every migration must still let the pre
 
 ## Architecture overview
 
-Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes: only the sections the work needs, found through the index at its top.
+Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes. It is a map (about 30 KB): the overview, solution structure, runtime diagram and cross-cutting patterns, and an index naming the file that holds each project's or area's detail (`Documents/architecture/*.md`, or the `http-api-conventions` and `frontend-conventions` skills' `references/as-built.md`); read only the ones the work needs.
+
+**`ARCHITECTURE.md` stays a map.** A feature's detail goes in its specification's "As built" section (add one if the spec has none) and the relevant area map (`Documents/area-maps/`), not in `ARCHITECTURE.md`. `ARCHITECTURE.md` changes only when a project, a cross-cutting pattern, the runtime picture or its index changes; a heading moved out of it keeps a one-line "Moved to <path>#<anchor>" pointer, because documents cite its sections by name. New detail is not added to the `Documents/architecture/` files and the API and front-end skills' `references/as-built.md` either: when a change makes their text untrue, correct it there.
 
 **Projects:**
 - `Modules.Records.UI` — Blazor Server main host and the HTTP API (`/api/v1`); registers `AddApplication()` and `AddInfrastructure(...)`, overrides `ITenantProvider` and `ICurrentUserContext` with the Blazor-aware implementations for pages and circuits (and the HTTP ones for `/api`, which read the signed-in session's agency), uses scoped UI services as thin wrappers over MediatR.
@@ -85,7 +87,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
 - **`AuthDbContext` is scoped.** For pages and the Blazor circuit the UI host replaces `HttpTenantProvider` with `BlazorTenantProvider`, because SignalR-driven Blazor interactions cannot rely on `HttpContext`. Requests under `/api` keep `HttpTenantProvider` (chosen per request scope in `RecordsApi`), which reads the agency the signed-in session works in (classic B0), never a claim or the request.
 - **Application requests are `record` types** implementing `IRequest<T>`. Handlers and validators are `sealed` and co-located with their request inside the aggregate feature folders.
-- **Audit is in the pipeline.** Every request carries `[Audited(AuditKind.…)]` beside `[RequiresPermission]`; `AuditBehavior`, outermost in the pipeline, records it (refusals included), and `RequestAuditCoverageTests` fails without it. Views, prints and changes name their record (`Subject`/`SubjectKey` or `IAuditSubjectSource`, from the request alone; a change about no record is listed in `ChangesNamingNoRecord` with why), searches, lists and exports return items implementing `IAuditSubject`, a property holding an identifier or a secret carries `[AuditRedact]`, and each text property of a search or list carries `[AuditRedact(AuditMask.FreeText)]` (typed text) or `[AuditKeep]` (a code or sort field). See "Access audit" in `ARCHITECTURE.md`.
+- **Audit is in the pipeline.** Every request carries `[Audited(AuditKind.…)]` beside `[RequiresPermission]`; `AuditBehavior`, outermost in the pipeline, records it (refusals included), and `RequestAuditCoverageTests` fails without it. Views, prints and changes name their record (`Subject`/`SubjectKey` or `IAuditSubjectSource`, from the request alone; a change about no record is listed in `ChangesNamingNoRecord` with why), searches, lists and exports return items implementing `IAuditSubject`, a property holding an identifier or a secret carries `[AuditRedact]`, and each text property of a search or list carries `[AuditRedact(AuditMask.FreeText)]` (typed text) or `[AuditKeep]` (a code or sort field). See "Access audit" in `Documents/architecture/audit.md`.
 - **Validation** is centralized through `Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs`. Add FluentValidation validators rather than duplicating validation in handlers or UI services.
 - **Aggregate creation** goes through domain factories (`IncidentFactory`, `ArrestFactory`, etc.). Constructors are intentionally restricted; private parameterless constructors are reserved for EF materialization.
 - **`AppDbContext.SaveChangesAsync`** persists domain events into the outbox and dispatches them in-process so projections update immediately. Read-model handlers must be idempotent because rebuild/replay paths exist.
@@ -102,7 +104,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Important files to read before deeper changes
 
-- `ARCHITECTURE.md` (the sections you need, through its index)
+- `ARCHITECTURE.md` (the map; its index names the detail file you need)
 - `.github/workflows/deploy.yml`
 - `Dockerfile` and `deploy/aws/docker-compose.yml`
 - `Modules.Records.UI/Program.cs`
@@ -115,7 +117,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 Every character a session reads is billed again on each later turn, and review rounds read the most. So:
 
-- **Read by range.** Use the Read tool with `offset` and `limit` (or `sed -n 'A,Bp'`), or `grep -n` first, instead of `cat` on a file over about 300 lines. A long file's headings (`grep -n '^#'`) say where to start. This holds for specifications, skills, `ARCHITECTURE.md` and the core files above.
+- **Read by range.** Use the Read tool with `offset` and `limit` (or `sed -n 'A,Bp'`), or `grep -n` first, instead of `cat` on a file over about 300 lines. A long file's headings (`grep -n '^#'`) say where to start. This holds for specifications, skills, `ARCHITECTURE.md`, the `Documents/architecture/` files and the core files above.
 - **Read the diff once.** Save `git diff origin/master...HEAD` to a file and read that, rather than running it again; a reviewer is given the saved path (`ship` skill, `references/independent-review.md`).
 - **Never read a saved tool result back whole.** When the harness says it saved a large output to a file, `grep` it or read a range.
 - **Filter what a command prints** (`| head`, `--stat`, `grep`), and skip files already in your context (`CLAUDE.md` is).

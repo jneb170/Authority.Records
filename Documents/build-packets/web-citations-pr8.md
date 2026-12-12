@@ -34,7 +34,7 @@
 - `web/src/features/citations/CitationScreen.tsx:486-494` (`NarrativesSection`), `:569-580` (`readOnlyNarratives`, removed), `:224-238` (`actions`: Print); the header comment and the classic-view note.
 - `web/src/features/incidents/LinkedRecordsSections.tsx:214-228` (`Add citation`): a router `Link` to `/citations/new` with `incident`.
 - If PR 7 left it: `web/src/features/locations/api.ts:76-84` (`unlessDeleted`), `web/src/api/deletedRecords.ts:1-12` (`unlessDeleted`), and the location screen's use.
-- The spec's Progress lines (PR 8, "Item finished"); `ARCHITECTURE.md` (the React citations line) if a pattern changed.
+- The spec's Progress lines (PR 8, "Item finished"); `.claude/skills/frontend-conventions/references/as-built.md` (the React citations line) if a pattern changed.
 
 ## Owner rulings
 - Print links to the classic print page, which gates on the state and logs the print once ([Decisions taken](../specs/web-citations.md#decisions-taken), "Print"); state-specific parts only where the API says the state has them ("State-specific fields").
