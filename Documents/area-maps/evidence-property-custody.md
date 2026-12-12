@@ -77,7 +77,7 @@ Under `Modules.Records.UI/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Api/EvidenceApiEndpoints.cs` | 1-188 | `MapEvidenceApi`, `AddJsonConverters`, `MapItems` | Every evidence route; the item's enumerations as strings. |
+| `Api/EvidenceApiEndpoints.cs` | 1-189 | `MapEvidenceApi`, `AddJsonConverters`, `MapItems` | Every evidence route; the item's enumerations as strings. |
 | `Api/ApiContracts.cs` | 533-546 | `CreateEvidenceLocationRequest` (533), `UpdateEvidenceLocationRequest` (541), `MoveEvidenceLocationRequest` (546) | Bodies. |
 | `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | The demo's module is off until PR 9. |
 | `Demo/DemoEvidence.cs` | 17-323 | `Technician`, `Witness`, `SupervisorGains` (57), `EnsureStaffAsync` (67), `EnsureSafelyAsync` (113), `Chains` (183), `PlansAsync` (249) | PR 3c: the three seeded items' chains through the real commands, each act by its person, as honest late entries; the visitor's evidence grants. Called last in both seeding orders of `DemoDataset.SeedAsync`, before the modules are switched off. |
@@ -85,7 +85,7 @@ Under `Modules.Records.UI/`:
 ## Entry points
 
 - **MediatR.** The seven location requests (`Modules.Records.Application/Evidence/Locations/`) and the item requests of PR 3b (`Modules.Records.Application/Evidence/Items/`). 1.10: `Modules.Records.Application/PropertyItems/`, `GetReportPropertyQuery`.
-- **HTTP.** `Modules.Records.UI/Api/EvidenceApiEndpoints.cs:30-188` (`MapEvidenceApi`, `MapItems`), mapped at `Modules.Records.UI/Api/RecordsApi.cs:236`: `GET` and `POST /api/v1/evidence-locations`, `PUT /api/v1/evidence-locations/{id}`, `POST` on its `/move`, `/deactivate` and `/reactivate`, `POST /api/v1/evidence-defaults`; PR 3b's `/api/v1/evidence` (list and intake, `/{id}`, `/{id}/chain`, `/by-tag/{tag}`, `/mine`, `/{id}/notes`, `/custody-events`, `/confirmations`, `/{id}/custody-events/{eventId}/correction`, `/{id}/reclassification`, `/{id}/reclassification/confirm`). 1.10: `Modules.Records.UI/Api/PropertyApiEndpoints.cs:45-141` (`MapPropertyApi`): `/api/v1/property`, `/api/v1/incidents/{id}/property`.
+- **HTTP.** `Modules.Records.UI/Api/EvidenceApiEndpoints.cs:30-189` (`MapEvidenceApi`, `MapItems`), mapped at `Modules.Records.UI/Api/RecordsApi.cs:236`: `GET` and `POST /api/v1/evidence-locations`, `PUT /api/v1/evidence-locations/{id}`, `POST` on its `/move`, `/deactivate` and `/reactivate`, `POST /api/v1/evidence-defaults`; PR 3b's `/api/v1/evidence` (list and intake, `/{id}`, `/{id}/chain`, `/by-tag/{tag}`, `/mine`, `/{id}/notes`, `/custody-events`, `/confirmations`, `/{id}/custody-events/{eventId}/correction`, `/{id}/reclassification`, `/{id}/reclassification/confirm`). 1.10: `Modules.Records.UI/Api/PropertyApiEndpoints.cs:45-141` (`MapPropertyApi`): `/api/v1/property`, `/api/v1/incidents/{id}/property`.
 - **Blazor pages.** None of its own: the settings, picklists (`Modules.Records.UI/Helpers/PicklistAdminMetadata.cs:98-101`) and permissions show on the admin pages.
 - **React.** None (PR 9 creates the folder). 1.10: `web/src/features/property/`; `IncidentPropertySection.tsx` is the incident editor's Property card.
 
