@@ -14,9 +14,10 @@ using Modules.Records.Domain.Evidence;
 namespace Modules.Records.Application.Evidence.Items;
 
 /// <summary>
-/// One evidence item (roadmap 1.11), or null when the caller may not see it (until PR 3c: <c>evidence.read</c> at agency scope,
-/// and no restriction on its report). The report is shown only to a reader who may see that report; the view names the item, and
-/// its report when it shows it.
+/// One evidence item (roadmap 1.11), or null when the caller may not see it (D24: <c>evidence.read</c>'s scope, and for an item
+/// from a restricted report a custodian within it or a user who qualifies for the report). The report is shown only to a reader
+/// who may see that report, so a custodian who does not qualify sees the item without it; the view names the item, and its report
+/// when it shows it.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
@@ -158,7 +159,7 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
 {
     public async Task<EvidenceItemDto?> Handle(GetEvidenceItemQuery request, CancellationToken cancellationToken)
     {
-        var item = await EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking()
+        var item = await EvidenceItemRules.Visible(db, tenant.GetAgencyId()).AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == request.ItemId, cancellationToken);
         if (item is null)
             return null;
@@ -198,13 +199,13 @@ public sealed class GetEvidenceItemHandler(IApplicationDbContext db, ITenantProv
     }
 }
 
-public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetEvidenceChainQuery, EvidenceChainDto?>
 {
     public async Task<EvidenceChainDto?> Handle(GetEvidenceChainQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenant.GetAgencyId();
-        var item = await EvidenceItemRules.Visible(db, currentUser, agencyId).AsNoTracking()
+        var item = await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
             .Where(i => i.Id == request.ItemId)
             .Select(i => new { i.Id, i.TagNumber })
             .FirstOrDefaultAsync(cancellationToken);
@@ -229,13 +230,12 @@ public sealed class GetEvidenceChainHandler(IApplicationDbContext db, ITenantPro
 public sealed class GetEvidenceItemsPageHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    ICurrentUserContext currentUser,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<GetEvidenceItemsPageQuery, PagedResult<EvidenceItemListItemDto>>
 {
     public async Task<PagedResult<EvidenceItemListItemDto>> Handle(GetEvidenceItemsPageQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenant.GetAgencyId();
-        var query = EvidenceItemRules.Visible(db, currentUser, agencyId).AsNoTracking();
+        var query = EvidenceItemRules.Visible(db, agencyId).AsNoTracking();
         if (request.Status is { } status)
             query = query.Where(i => i.Status == status);
         if (request.LocationId is { } locationId)
@@ -290,7 +290,7 @@ public sealed class GetEvidenceItemsPageHandler(
         };
 }
 
-public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<FindEvidenceByTagQuery, IReadOnlyList<EvidenceItemListItemDto>>
 {
     public async Task<IReadOnlyList<EvidenceItemListItemDto>> Handle(FindEvidenceByTagQuery request, CancellationToken cancellationToken)
@@ -298,19 +298,19 @@ public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantPr
         var tag = EvidenceTags.NormalizePrePrinted(request.Tag);
         if (tag is null)
             return [];
-        var item = await EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking()
+        var item = await EvidenceItemRules.Visible(db, tenant.GetAgencyId()).AsNoTracking()
             .FirstOrDefaultAsync(i => i.TagNumber == tag, cancellationToken);
         return item is null ? [] : [EvidenceItemViews.ToListItem(item, await EvidenceItemViews.VisibleReportsAsync(db, [item], cancellationToken))];
     }
 }
 
-public sealed class GetMyEvidenceHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetMyEvidenceHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetMyEvidenceQuery, MyEvidenceDto>
 {
     public async Task<MyEvidenceDto> Handle(GetMyEvidenceQuery request, CancellationToken cancellationToken)
     {
         var me = tenant.GetUserId();
-        var visible = EvidenceItemRules.Visible(db, currentUser, tenant.GetAgencyId()).AsNoTracking();
+        var visible = EvidenceItemRules.Visible(db, tenant.GetAgencyId()).AsNoTracking();
         async Task<IReadOnlyList<EvidenceItemListItemDto>> Read(IQueryable<EvidenceItem> query)
         {
             var items = await query.OrderBy(i => i.TagNumber).Take(ListPaging.MaxPageSize).ToListAsync(cancellationToken);

@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -25,14 +27,21 @@ internal enum EvidenceNamedRole
 
 /// <summary>
 /// The agency users an act names (roadmap 1.11 PR 3b, the attack of 9 December 2026: "a named person must be able to act"). A
-/// witness or receiver is an active member of the agency who holds <c>evidence.intake</c> with the module on, may see the item
-/// once named (until PR 3c, by the fail-closed rule: <c>evidence.read</c> at agency scope), and is not the person recording; a
-/// named custodian holds <c>evidence.custody</c> as well. Otherwise the act is refused, not left waiting for a confirmation that
-/// cannot come. Each is kept with the name their account has now; accounts carry no badge or staff number yet.
+/// witness or receiver is an active member of the agency who holds <c>evidence.intake</c> and <c>evidence.read</c> with the module
+/// on, and is not the person recording; a named custodian holds <c>evidence.custody</c> as well. Being named puts the item within
+/// their <c>evidence.read</c> at any scope (D23: own covers what waits on them, and a submitter's own items), so their scope is not
+/// asked (PR 3c lifts PR 3b's agency scope); an item taken in from a restricted report needs more (D24), which
+/// <see cref="EnsureCanSeeAsync"/> checks item by item. Otherwise the act is refused, not left waiting for a confirmation that
+/// cannot come. Each is kept with the name their account has now; accounts carry no badge or staff number yet (owner, 12
+/// December 2026).
 /// </summary>
-internal sealed class EvidencePeople(IUserDirectory directory, IAgencyRolePermissions roles, Guid agencyId)
+internal sealed class EvidencePeople(
+    IApplicationDbContext db, IUserDirectory directory, IAgencyRolePermissions roles, IUserRecordAccess userAccess, Guid agencyId)
 {
     private IReadOnlyDictionary<Guid, AgencyUserDto>? _users;
+
+    // Each person's answer for each report, once per request: a batch names one person for up to 200 items.
+    private readonly Dictionary<(Guid UserId, Guid ReportId), bool> _sees = new();
 
     public async Task<EvidencePerson> NamedAsync(Guid userId, EvidenceNamedRole role, Guid actorId, CancellationToken cancellationToken)
     {
@@ -51,12 +60,39 @@ internal sealed class EvidencePeople(IUserDirectory directory, IAgencyRolePermis
             throw new DomainException("evidence.person.self", $"The {Describe(role)} is a second person, not you.");
         bool IsInRole(string r) => user.Roles.Contains(r, StringComparer.Ordinal);
         var canAct = roles.IsGranted(agencyId, userId, Permissions.EvidenceIntake, IsInRole)
-                     && roles.ScopeOf(agencyId, userId, Permissions.EvidenceRead, IsInRole) == PermissionScope.Agency
+                     && roles.IsGranted(agencyId, userId, Permissions.EvidenceRead, IsInRole)
                      && (role != EvidenceNamedRole.Custodian || roles.IsGranted(agencyId, userId, Permissions.EvidenceCustody, IsInRole));
         if (!canAct)
             throw new DomainException("evidence.person.cannot-act",
                 $"{person.Name} cannot {Act(role)}: their roles do not give them what that needs in the evidence module.");
         return person;
+    }
+
+    /// <summary>
+    /// D24 for a person an act names on an item taken in from <paramref name="reportId"/>: when the report carries a restriction
+    /// (juvenile, sensitive, internal or sealed), they see the item only if they hold <c>evidence.custody</c> or qualify for the
+    /// report (the categories they hold, their part in it, its access list), so one who does neither is refused here rather than
+    /// named to an item they would never see. Read past the actor's own visibility: it decides, and answers only with the rule's
+    /// code. Not for a person a correction names (history) or the actor.
+    /// </summary>
+    public async Task EnsureCanSeeAsync(EvidencePerson person, EvidenceNamedRole role, Guid reportId, CancellationToken cancellationToken)
+    {
+        if (!_sees.TryGetValue((person.UserId, reportId), out var sees))
+            _sees[(person.UserId, reportId)] = sees = await SeesAsync(person.UserId, reportId, cancellationToken);
+        if (sees)
+            return;
+        throw new DomainException("evidence.person.cannot-act", $"{person.Name} cannot {Act(role)}: they may not see this item.");
+    }
+
+    private async Task<bool> SeesAsync(Guid userId, Guid reportId, CancellationToken cancellationToken)
+    {
+        if (!await db.RestrictedRecords.AnyAsync(r => r.RecordId == reportId && r.Restrictions != 0, cancellationToken))
+            return true;
+        var access = (await userAccess.ForAsync(agencyId, userId, cancellationToken))
+            .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
+                recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
+        return await db.RestrictedRecords.Where(r => r.RecordId == reportId).WhereEvidenceReportAllows(access, r => r.RecordId)
+            .AnyAsync(cancellationToken);
     }
 
     private static string Describe(EvidenceNamedRole role) => role switch

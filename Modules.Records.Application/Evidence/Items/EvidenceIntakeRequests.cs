@@ -134,6 +134,7 @@ public sealed class TakeEvidenceInHandler(
     IUserLookupService userNames,
     IUserDirectory directory,
     IAgencyRolePermissions roles,
+    IUserRecordAccess userAccess,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<TakeEvidenceInCommand, EvidenceTakenIn>
 {
     public async Task<EvidenceTakenIn> Handle(TakeEvidenceInCommand request, CancellationToken cancellationToken)
@@ -172,7 +173,7 @@ public sealed class TakeEvidenceInHandler(
                     "evidence.packaging", "Choose the packaging from the agency's list.", cancellationToken),
             };
 
-        var people = new EvidencePeople(directory, roles, agencyId);
+        var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
         EvidenceStorageLocation? dropLocker = null;
         EvidenceDropOff dropOff;
         if (request.DropOffLocationId is { } lockerId)
@@ -181,7 +182,11 @@ public sealed class TakeEvidenceInHandler(
             dropOff = EvidenceDropOff.IntoLocation(place);
         }
         else
-            dropOff = EvidenceDropOff.ToCustodian(await people.NamedAsync(request.CustodianUserId!.Value, EvidenceNamedRole.Custodian, actor.UserId, cancellationToken));
+        {
+            var custodian = await people.NamedAsync(request.CustodianUserId!.Value, EvidenceNamedRole.Custodian, actor.UserId, cancellationToken);
+            await people.EnsureCanSeeAsync(custodian, EvidenceNamedRole.Custodian, request.OwnerId, cancellationToken);
+            dropOff = EvidenceDropOff.ToCustodian(custodian);
+        }
 
         var witnessClasses = EvidenceIntakeWitness.FromSetting(settings.Effective(ConfigurationKeys.EvidenceIntakeWitness));
         if (request.WitnessUserId is null && witnessClasses.Contains(retentionClass))
@@ -190,6 +195,8 @@ public sealed class TakeEvidenceInHandler(
         var witness = request.WitnessUserId is { } witnessId
             ? await people.NamedAsync(witnessId, EvidenceNamedRole.Witness, actor.UserId, cancellationToken)
             : null;
+        if (witness is not null)
+            await people.EnsureCanSeeAsync(witness, EvidenceNamedRole.Witness, request.OwnerId, cancellationToken);
 
         var now = DateTime.UtcNow;
         var act = new EvidenceAct(actor, now, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
@@ -238,8 +245,9 @@ public sealed class TakeEvidenceInHandler(
     }
 
     /// <summary>
-    /// The report: one the caller may read (its type and the visibility filters), of the agency, not voided (D2). Until PR 3c an
-    /// item on a restricted report would be seen by nobody (the fail-closed rule), so such a report takes none in yet.
+    /// The report: one the caller may read (its type and the visibility filters, restrictions included), of the agency, not voided
+    /// (D2). A restricted report takes items in like any other (PR 3c): its items are seen by those who qualify for it and by
+    /// custodians, the submitter among the first (D24).
     /// </summary>
     private async Task EnsureReportAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
     {
@@ -259,9 +267,6 @@ public sealed class TakeEvidenceInHandler(
             throw new InvalidOperationException($"{ownerType} record not found.");
         if (status == RecordStatus.Voided)
             throw new DomainException("evidence.report.voided", "The report is voided: it takes no item into evidence.");
-        if (await db.RestrictedRecords.AnyAsync(r => r.RecordId == ownerId && r.Restrictions != 0, cancellationToken))
-            throw new DomainException("evidence.report.restricted",
-                "The report is restricted: items on a restricted report are taken into evidence once the evidence module applies restrictions.");
     }
 
     /// <summary>The item as it is now, for a report entry that keeps no copy of its own.</summary>

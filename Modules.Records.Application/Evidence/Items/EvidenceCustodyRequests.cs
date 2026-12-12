@@ -352,6 +352,7 @@ public sealed class RecordCustodyEventsHandler(
     IUserLookupService userNames,
     IUserDirectory directory,
     IAgencyRolePermissions roles,
+    IUserRecordAccess userAccess,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<RecordCustodyEventsCommand, EvidenceBatchRecorded>
 {
     public async Task<EvidenceBatchRecorded> Handle(RecordCustodyEventsCommand request, CancellationToken cancellationToken)
@@ -367,7 +368,7 @@ public sealed class RecordCustodyEventsHandler(
         var (named, refusals) = await ItemsAsync(agencyId, request, cancellationToken);
 
         // What every item's act shares, checked once: a refusal here is the request's, not an item's.
-        var people = new EvidencePeople(directory, roles, agencyId);
+        var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
         EvidencePlace? place = null;
         if (request.LocationId is { } locationId)
             (_, place) = await EvidenceItemRules.PlaceAsync(db, agencyId, locationId, cancellationToken);
@@ -405,9 +406,19 @@ public sealed class RecordCustodyEventsHandler(
             try
             {
                 // A rejection sends the item back to its submitter, who alone can submit it again: refused when they cannot act on
-                // it (inactive, or unable to see it until PR 3c), rather than leaving it with no one to take it on.
+                // it (inactive, without the permissions, or unable to see an item from a restricted report), rather than leaving it
+                // with no one to take it on.
                 if (request.Kind == EvidenceCustodyKind.Rejected && item.SubmittedByUserId != actor.UserId)
-                    await people.NamedAsync(item.SubmittedByUserId, EvidenceNamedRole.Submitter, actor.UserId, cancellationToken);
+                    await people.EnsureCanSeeAsync(
+                        await people.NamedAsync(item.SubmittedByUserId, EvidenceNamedRole.Submitter, actor.UserId, cancellationToken),
+                        EvidenceNamedRole.Submitter, item.OwnerId, cancellationToken);
+                // A person the act names (the receiver, the custodian a resubmission goes to, a witness) sees this item (D24).
+                if (user is not null && user.UserId != actor.UserId)
+                    await people.EnsureCanSeeAsync(user,
+                        request.Kind == EvidenceCustodyKind.Resubmitted ? EvidenceNamedRole.Custodian : EvidenceNamedRole.Receiver,
+                        item.OwnerId, cancellationToken);
+                if (witness is not null)
+                    await people.EnsureCanSeeAsync(witness, EvidenceNamedRole.Witness, item.OwnerId, cancellationToken);
                 var e = request.Kind switch
                 {
                     EvidenceCustodyKind.Accepted => item.Accept(place!, values ?? item.Package, request.SealIntact!.Value, act),
@@ -469,7 +480,7 @@ public sealed class RecordCustodyEventsHandler(
     {
         var ids = (request.ItemIds ?? []).ToList();
         var tags = (request.Tags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t) ?? t.Trim()).ToList();
-        var visible = EvidenceItemRules.Visible(db, currentUser, agencyId);
+        var visible = EvidenceItemRules.Visible(db, agencyId);
         var found = await visible.Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
         var byId = found.ToDictionary(i => i.Id);
         var byTag = found.ToDictionary(i => i.TagNumber, StringComparer.Ordinal);
@@ -501,13 +512,12 @@ public sealed class RecordCustodyEventsHandler(
 public sealed class ConfirmEvidenceActHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    ICurrentUserContext currentUser,
     IUserLookupService userNames) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(ConfirmEvidenceActCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
-        var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
+        var item = await EvidenceItemRules.FindAsync(db, agencyId, request.ItemId, cancellationToken);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var before = item.LocationId;
@@ -527,17 +537,17 @@ public sealed class ConfirmEvidenceActHandler(
 public sealed class CorrectCustodyEventHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IUserDirectory directory,
-    IAgencyRolePermissions roles) : IRequestHandler<CorrectCustodyEventCommand, EvidenceActRecorded>
+    IAgencyRolePermissions roles,
+    IUserRecordAccess userAccess) : IRequestHandler<CorrectCustodyEventCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(CorrectCustodyEventCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
-        var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
+        var item = await EvidenceItemRules.FindAsync(db, agencyId, request.ItemId, cancellationToken);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var people = new EvidencePeople(directory, roles, agencyId);
+        var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
         var from = request.From is null ? null : await EndpointAsync(agencyId, request.From, people, actor, asDestination: false, cancellationToken);
         var to = request.To is null ? null : await EndpointAsync(agencyId, request.To, people, actor, asDestination: true, cancellationToken);
         var chain = await EvidenceItemRules.ChainAsync(db, agencyId, item.Id, cancellationToken);
@@ -572,13 +582,12 @@ public sealed class CorrectCustodyEventHandler(
 public sealed class RequestReclassificationHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    ICurrentUserContext currentUser,
     IUserLookupService userNames) : IRequestHandler<RequestReclassificationCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(RequestReclassificationCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
-        var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
+        var item = await EvidenceItemRules.FindAsync(db, agencyId, request.ItemId, cancellationToken);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var category = await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceCategory, request.CategoryCode,
@@ -623,13 +632,12 @@ public sealed class RequestReclassificationHandler(
 public sealed class ConfirmReclassificationHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    ICurrentUserContext currentUser,
     IUserLookupService userNames) : IRequestHandler<ConfirmReclassificationCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(ConfirmReclassificationCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
-        var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
+        var item = await EvidenceItemRules.FindAsync(db, agencyId, request.ItemId, cancellationToken);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var pending = await EvidenceItemRules.EventAsync(db, item, request.RequestEventId, cancellationToken);
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
@@ -648,7 +656,7 @@ public sealed class UpdateEvidenceNotesHandler(
     public async Task<long> Handle(UpdateEvidenceNotesCommand request, CancellationToken cancellationToken)
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
-        var item = await EvidenceItemRules.FindAsync(db, currentUser, agencyId, request.ItemId, cancellationToken);
+        var item = await EvidenceItemRules.FindAsync(db, agencyId, request.ItemId, cancellationToken);
         var submitterWaiting = item.SubmittedByUserId == tenant.GetUserId() && item.Status == EvidenceStatus.Submitted
                                && currentUser.HasPermission(Permissions.EvidenceIntake);
         if (!currentUser.HasPermission(Permissions.EvidenceCustody) && !submitterWaiting)

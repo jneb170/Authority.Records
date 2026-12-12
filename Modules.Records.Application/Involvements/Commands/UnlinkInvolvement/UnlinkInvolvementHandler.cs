@@ -32,7 +32,7 @@ public sealed class UnlinkInvolvementHandler : IRequestHandler<UnlinkInvolvement
             var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, property.AgencyId, property.RoleId, cancellationToken);
             await PropertyReportRules.EnsureReportMayChangeAsync(
                 _dbContext, property.OwnerType, property.OwnerId, roleValue, refreshingCopy: false, cancellationToken,
-                removingEntry: true);
+                removingItemId: property.PropertyItemId);
         }
         else if (involvement is VehicleInvolvement vehicle)
         {

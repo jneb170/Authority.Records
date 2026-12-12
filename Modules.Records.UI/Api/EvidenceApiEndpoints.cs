@@ -21,7 +21,7 @@ namespace Modules.Records.UI.Api;
 /// <para>The items (PR 3b): intake, the batch of custody acts (422 <c>evidence.batch.refused</c> naming each item refused, nothing
 /// recorded), confirmations in the confirmer's own session, corrections, reclassification, notes, and the item, chain, list, tag
 /// and "my evidence" reads. An item the caller may not see is not found (404), and in a batch refused as one that does not exist;
-/// until PR 3c only a holder of <c>evidence.read</c> at agency scope sees items, and none on a restricted report. Two acts on one
+/// what the caller sees is <c>evidence.read</c>'s scope and, for an item from a restricted report, custody or the report (PR 3c, D24). Two acts on one
 /// item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
 /// they reach the API first here. Later parts of 1.11 add holds, dispositions and audits.</para>
 /// </remarks>
