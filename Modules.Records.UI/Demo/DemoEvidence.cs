@@ -34,7 +34,8 @@ namespace Modules.Records.UI.Demo;
 /// still stop a visitor approving what they touched.</item>
 /// </list>
 /// Runs until every item's chain is recorded; after that, nothing it seeded is touched again (an administrator's change to the
-/// role stays). An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
+/// role stays). While a chain is unfinished, a start also gives the Supervisor role its evidence permissions again, as
+/// <see cref="DemoRelease"/> does while its own seeding is unfinished. An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
 /// else has added to is left alone. The evidence module is off for visitors until its screens (PR 9, <see cref="DemoModules"/>),
 /// and switched off only after the seeding steps, so a fresh database gets its evidence; on a database that was not reset the
 /// module is off already, so the grants are written and the evidence waits for the next reset (the nightly deploy is followed by
@@ -88,7 +89,15 @@ internal static class DemoEvidence
                     throw new InvalidOperationException(
                         $"Could not create '{person.Email}': {string.Join("; ", created.Errors.Select(e => e.Description))}");
                 user = (await userMgr.FindByEmailAsync(person.Email))!;
-                await userMgr.AddToRoleAsync(user, person.Role);
+            }
+
+            // Checked on every start, so an account whose role was not added (a start that failed part way) gets it.
+            if (!await userMgr.IsInRoleAsync(user, person.Role))
+            {
+                var added = await userMgr.AddToRoleAsync(user, person.Role);
+                if (!added.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not put '{person.Email}' in {person.Role}: {string.Join("; ", added.Errors.Select(e => e.Description))}");
             }
 
             if (!await authDb.UserAgencies.AnyAsync(ua => ua.UserId == user.Id && ua.AgencyId == agencyId))
@@ -123,8 +132,18 @@ internal static class DemoEvidence
             var witness = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(Witness.Email)
                 ?? throw new InvalidOperationException("The demo's witnessing officer is missing.");
             var facts = new Facts(locations, zone, settings.State, Guid.Parse(witness.Id));
+            // Each item on its own: one chain that fails (left a step short for the next start) does not stop the others.
             foreach (var plan in plans)
-                await RecordAsync(sp, db, agencyId, plan, facts, logger);
+            {
+                try
+                {
+                    await RecordAsync(sp, db, agencyId, plan, facts, logger);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Demo dataset: could not add the seeded evidence for {Item}.", plan.Label);
+                }
+            }
         }
         catch (Exception ex)
         {
