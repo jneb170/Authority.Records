@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -13,11 +14,11 @@ namespace Modules.Records.Application.Evidence.Items;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Visibility fails closed until PR 3c</b> (the packet's ruling): <c>evidence.read</c>'s scope and the restricted-report
-/// rule (D24) come with PR 3c, so until then an item is seen only by a caller who holds <c>evidence.read</c> at agency scope, and
-/// only when the report it was taken in from carries no restriction (juvenile, sealed, sensitive, internal). Every read and
-/// every command that names an item goes through <see cref="Visible"/>, so an item the caller may not see is refused in the
-/// words of one that does not exist (<see cref="NotFoundMessage"/>), in a batch too.
+/// <b>Visibility</b> (roadmap 1.11 PR 3c, D23 and D24): every read and every command that names an item goes through
+/// <see cref="Visible"/>, the agency's items as <c>WhereVisibleTo</c> shows them to the caller (<c>evidence.read</c>'s scope, and
+/// for an item taken in from a restricted report a custodian within that scope or a user who qualifies for the report), so an
+/// item the caller may not see is refused in the words of one that does not exist (<see cref="NotFoundMessage"/>), in a batch
+/// too. A rule's own check (an item already held, the item's pending acts) reads past it and answers only with the rule's code.
 /// </para>
 /// </remarks>
 internal static class EvidenceItemRules
@@ -36,26 +37,18 @@ internal static class EvidenceItemRules
         return agencyId;
     }
 
-    /// <summary>Whether the caller sees evidence items at all until PR 3c: <c>evidence.read</c> held at agency scope.</summary>
-    public static bool SeesItems(ICurrentUserContext currentUser) => currentUser.ScopeOf(Permissions.EvidenceRead) == PermissionScope.Agency;
-
     /// <summary>
-    /// The agency's items the caller sees (fail closed until PR 3c): none without <c>evidence.read</c> at agency scope, and none
-    /// taken in from a report that carries a restriction. Tracked: callers that only read add <c>AsNoTracking</c>.
+    /// The agency's items the caller sees (D24, <c>WhereVisibleTo</c>): none outside the active agency. Tracked: callers that only
+    /// read add <c>AsNoTracking</c>.
     /// </summary>
-    public static IQueryable<EvidenceItem> Visible(IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId)
-    {
-        if (agencyId == Guid.Empty || !SeesItems(currentUser))
-            return db.EvidenceItems.Where(_ => false);
-        var restricted = db.RestrictedRecords;
-        return db.EvidenceItems.Where(i => i.AgencyId == agencyId
-            && !restricted.Any(r => r.RecordId == i.OwnerId && r.Restrictions != 0));
-    }
+    public static IQueryable<EvidenceItem> Visible(IApplicationDbContext db, Guid agencyId) =>
+        agencyId == Guid.Empty
+            ? db.EvidenceItems.Where(_ => false)
+            : db.EvidenceItems.WhereVisibleTo(db.Access).Where(i => i.AgencyId == agencyId);
 
     /// <summary>The caller's visible item, tracked, or "Evidence item record not found."</summary>
-    public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId, Guid itemId,
-        CancellationToken cancellationToken)
-        => await Visible(db, currentUser, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
+    public static async Task<EvidenceItem> FindAsync(IApplicationDbContext db, Guid agencyId, Guid itemId, CancellationToken cancellationToken)
+        => await Visible(db, agencyId).FirstOrDefaultAsync(i => i.Id == itemId, cancellationToken)
            ?? throw new InvalidOperationException(NotFoundMessage);
 
     /// <summary>The item's whole chain, in sequence (for a correction's replay, or the chain read).</summary>

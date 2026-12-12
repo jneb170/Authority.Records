@@ -1,4 +1,6 @@
 using MediatR;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Microsoft.EntityFrameworkCore;
@@ -34,6 +36,8 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, citation.AgencyId, cancellationToken);
         RecordLockRules.EnsureNotBeingEditedByAnother(citation, _tenantProvider.GetUserId(), lockTimeout, "citation", "deleted");
 
+        // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
+        await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
         citation.SoftDelete(_tenantProvider.GetUserId());
 
         await _dbContext.SaveChangesAsync(cancellationToken);

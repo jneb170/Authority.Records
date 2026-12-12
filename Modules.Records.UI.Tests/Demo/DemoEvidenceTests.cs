@@ -1,0 +1,161 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
+using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+using Modules.Records.UI.Demo;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Demo;
+
+/// <summary>
+/// The demo's evidence (roadmap 1.11 PR 3c, <see cref="DemoEvidence"/>) through the real host: a fresh database gets the three
+/// items 1.10 seeded taken in, each chain recorded by the seeded person whose act it is (submitted, witnessed where its class
+/// needs it, accepted; one checked out to the laboratory and back, one moved), every act an honest late entry; the visitor's
+/// Supervisor role holds every evidence permission the demo gives it; the module is off for visitors afterwards; a second start
+/// adds nothing; and a database seeded before evidence, whose Supervisor row was already written, gains the grants at once and
+/// the evidence once the module is on (the next reset, where the module is on while the seeding steps run). Its own seeded host.
+/// </summary>
+public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
+{
+    /// <summary>Each item's chain as the seeder records it, by the code of the location it ends in.</summary>
+    private static readonly Dictionary<string, EvidenceCustodyKind[]> Chains = new()
+    {
+        ["MAIN-DRUG"] =
+        [
+            EvidenceCustodyKind.Submitted, EvidenceCustodyKind.WitnessConfirmed, EvidenceCustodyKind.Accepted, EvidenceCustodyKind.CheckedOut,
+            EvidenceCustodyKind.CheckedIn,
+        ],
+        ["MAIN-BULK"] = [EvidenceCustodyKind.Submitted, EvidenceCustodyKind.Accepted, EvidenceCustodyKind.Moved],
+        ["MAIN-CASH"] = [EvidenceCustodyKind.Submitted, EvidenceCustodyKind.WitnessConfirmed, EvidenceCustodyKind.Accepted],
+    };
+
+    [Fact]
+    public async Task A_fresh_database_gets_the_items_and_their_chains_and_a_database_seeded_before_gains_the_grants_then_the_items()
+    {
+        var agencyId = await DemoAgencyAsync();
+
+        // A fresh database: three items, each in its storage location, each chain as recorded by the people whose acts they are.
+        await AssertSeededAsync(agencyId);
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("seeded evidence", StringComparison.Ordinal)
+                                                        || w.Contains("evidence technician", StringComparison.Ordinal));
+        Assert.Superset(DemoEvidence.SupervisorGains.ToHashSet(), (await SupervisorPermissionsAsync(agencyId)).ToHashSet());
+        // The module is off for visitors until its screens (PR 9), after the seeding.
+        Assert.False(await ModuleOnAsync(agencyId));
+
+        // A second start adds nothing.
+        var events = await InScopeAsync(db => db.EvidenceCustodyEvents.IgnoreQueryFilters().CountAsync(e => e.AgencyId == agencyId));
+        await StartAgainAsync();
+        Assert.Equal(events, await InScopeAsync(db => db.EvidenceCustodyEvents.IgnoreQueryFilters().CountAsync(e => e.AgencyId == agencyId)));
+        Assert.Equal(3, await InScopeAsync(db => db.EvidenceItems.IgnoreQueryFilters().CountAsync(i => i.AgencyId == agencyId)));
+
+        // A database seeded before evidence: no item, and a Supervisor row DemoRelease wrote without the evidence permissions.
+        await InScopeAsync(async db =>
+        {
+            await db.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.AgencyId == agencyId).ExecuteDeleteAsync();
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.AgencyId == agencyId).ExecuteDeleteAsync();
+            var withoutEvidence = string.Join(AgencyRole.Separator, (await SupervisorPermissionsAsync(agencyId))
+                .Where(p => !p.StartsWith("evidence.", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+            return await db.AgencyRoles.IgnoreQueryFilters()
+                .Where(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor)
+                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Permissions, withoutEvidence));
+        });
+        using (var scope = host.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+        Assert.DoesNotContain(Permissions.EvidenceRead, await SupervisorPermissionsAsync(agencyId));
+
+        // Its next start (a deploy, not a reset): the evidence module is off already, so the grants are written and the evidence
+        // waits, with a warning.
+        await StartAgainAsync();
+        Assert.Superset(DemoEvidence.SupervisorGains.ToHashSet(), (await SupervisorPermissionsAsync(agencyId)).ToHashSet());
+        Assert.Equal(0, await InScopeAsync(db => db.EvidenceItems.IgnoreQueryFilters().CountAsync(i => i.AgencyId == agencyId)));
+        Assert.Contains(host.Logs.Warnings, w => w.Contains("evidence module is switched off", StringComparison.Ordinal));
+
+        // With the module on while the seeding steps run (as after a reset), the next start takes the items in.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: await JurisdictionAsync());
+        var evidence = (await host.SendAsAsync(admin, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
+        await host.SendAsAsync(admin, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, evidence.Version));
+        await StartAgainAsync();
+        await AssertSeededAsync(agencyId);
+        Assert.False(await ModuleOnAsync(agencyId));
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not add the seeded evidence", StringComparison.Ordinal));
+    }
+
+    private async Task AssertSeededAsync(Guid agencyId)
+    {
+        var (items, events, codes) = await InScopeAsync(async db =>
+        {
+            var items = await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking().Where(i => i.AgencyId == agencyId).ToListAsync();
+            var ids = items.Select(i => i.Id).ToList();
+            var events = await db.EvidenceCustodyEvents.IgnoreQueryFilters().AsNoTracking()
+                .Where(e => ids.Contains(e.EvidenceItemId)).ToListAsync();
+            var codes = await db.EvidenceStorageLocations.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.AgencyId == agencyId).ToDictionaryAsync(l => l.Id, l => l.Code);
+            return (items, events, codes);
+        });
+        Assert.Equal(3, items.Count);
+        Assert.All(items, i => Assert.Equal(EvidenceStatus.InStorage, i.Status));
+        Assert.Equal(Chains.Keys.Order(StringComparer.Ordinal), items.Select(i => codes[i.LocationId!.Value]).Order(StringComparer.Ordinal));
+
+        foreach (var item in items)
+        {
+            var chain = events.Where(e => e.EvidenceItemId == item.Id).OrderBy(e => e.Sequence).ToList();
+            Assert.Equal(Chains[codes[item.LocationId!.Value]], chain.Select(e => e.Kind));
+            // Each act by the person whose act it is: the detective submits, the officer witnesses, the technician does the rest.
+            Assert.Contains("Whitfield", chain[0].RecordedByName, StringComparison.Ordinal);
+            Assert.All(chain.Where(e => e.Kind == EvidenceCustodyKind.WitnessConfirmed), e => Assert.Contains("Feld", e.RecordedByName, StringComparison.Ordinal));
+            Assert.All(chain.Where(e => e.Kind is not (EvidenceCustodyKind.Submitted or EvidenceCustodyKind.WitnessConfirmed)),
+                e => Assert.Contains("Holloway", e.RecordedByName, StringComparison.Ordinal));
+            // Dated when it happened, before the seeding: an honest late entry with its reason (D8), in order.
+            Assert.All(chain, e => Assert.True(e.IsLateEntry));
+            Assert.All(chain, e => Assert.Equal(DemoEvidence.LateEntryReason, e.Reason));
+            Assert.Equal(chain.Select(e => e.OccurredAtUtc).Order(), chain.Select(e => e.OccurredAtUtc));
+        }
+
+        // The witnessed items were witnessed by the officer named at submission; the laboratory trip came back.
+        var cash = items.Single(i => codes[i.LocationId!.Value] == "MAIN-CASH");
+        Assert.Equal((180.00m, EvidenceRetentionClasses.Currency), (cash.CurrencyAmount, cash.RetentionClass));
+        var drugs = items.Single(i => codes[i.LocationId!.Value] == "MAIN-DRUG");
+        Assert.Equal(EvidenceRetentionClasses.Drugs, drugs.RetentionClass);
+        Assert.NotNull(drugs.IntakeWitnessConfirmedAtUtc);
+        Assert.Null(drugs.HolderPartyCode);
+    }
+
+    private Task StartAgainAsync() =>
+        DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoEvidenceTests)));
+
+    private Task<IReadOnlySet<string>> SupervisorPermissionsAsync(Guid agencyId) => InScopeAsync(async db =>
+        (await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor))
+        .EffectivePermissions(RolePermissions.For(RoleNames.Supervisor).ToArray()));
+
+    private Task<bool> ModuleOnAsync(Guid agencyId) => InScopeAsync(async db =>
+        await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.AgencyId == agencyId && m.ModuleKey == ModuleCatalog.Evidence)
+            .Select(m => (bool?)m.IsEnabled).SingleOrDefaultAsync() ?? true);
+
+    private async Task<Guid> DemoAgencyAsync()
+    {
+        using var scope = host.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var jurisdiction = await JurisdictionAsync();
+        return (await auth.Agencies.IgnoreQueryFilters()
+            .SingleAsync(a => a.JurisdictionId == jurisdiction && a.Code == DemoUserDefaults.AgencyCode)).Id;
+    }
+
+    private async Task<Guid> JurisdictionAsync()
+    {
+        using var scope = host.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        return (await auth.Jurisdictions.IgnoreQueryFilters().SingleAsync(j => j.Code == DemoUserDefaults.JurisdictionCode)).Id;
+    }
+
+    private async Task<T> InScopeAsync<T>(Func<AppDbContext, Task<T>> work)
+    {
+        using var scope = host.Services.CreateScope();
+        return await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+}

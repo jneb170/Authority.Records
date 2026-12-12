@@ -208,6 +208,10 @@ internal static partial class DemoDataset
             await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
+            // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after
+            // the property, before the modules are switched off. On a database that was not reset the evidence module is off
+            // already, so only the grants are written and the evidence waits for the next reset.
+            await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
@@ -248,6 +252,9 @@ internal static partial class DemoDataset
             await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
+            // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after the
+            // property and the reports' approval, before the hidden modules are switched off below.
+            await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",

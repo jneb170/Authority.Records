@@ -1,0 +1,206 @@
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// Roadmap 1.11 PR 3c (D23, D24) on PostgreSQL, which production runs and the pipeline tests do not: the evidence items'
+/// visibility rule as SQL, <c>evidence.read</c>'s scope (the item's people as parameters, the user's units as an array, the
+/// case grants as a correlated <c>EXISTS</c>) and the restricted-report rule (the report's restriction as a correlated
+/// <c>EXISTS</c>, lifted for a holder of <c>evidence.custody</c> or a user who qualifies), against items of another agency.
+/// </summary>
+public sealed class PostgresEvidenceVisibilityTests : IDisposable
+{
+    private readonly PostgresTestDatabase? _database;
+    private readonly TestCustodyKeys _keys = new();
+    private int _tags;
+
+    public PostgresEvidenceVisibilityTests()
+    {
+        if (!PostgresTestServer.IsConfigured)
+            return;
+
+        _database = new PostgresTestDatabase();
+        try
+        {
+            using var app = _database.CreateAppContext();
+            app.Database.EnsureCreated();
+        }
+        catch
+        {
+            _database.Dispose();
+            throw;
+        }
+    }
+
+    private PostgresTestDatabase Database => _database!;
+
+    public void Dispose()
+    {
+        _database?.Dispose();
+        _keys.Dispose();
+    }
+
+    private static readonly Guid North = Guid.NewGuid();
+    private static readonly Guid South = Guid.NewGuid();
+    private static readonly Guid Vice = Guid.NewGuid();
+    private static readonly EvidencePerson Officer = new(Guid.NewGuid(), "Officer Quill", null);
+    private static readonly EvidencePerson Other = new(Guid.NewGuid(), "Officer Marsh", null);
+
+    private AppDbContext Writer(Guid agencyId) => new(
+        new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+        new TestTenantProvider(Database.TenantId, agencyId),
+        new TestDomainEventDispatcher(),
+        custodyKeys: _keys.Ring);
+
+    /// <summary>The agency's drop locker.</summary>
+    private async Task<EvidenceStorageLocation> LockerAsync(Guid agencyId)
+    {
+        await using var db = Writer(agencyId);
+        var tenant = new TestTenantProvider(Database.TenantId, agencyId);
+        var id = await new CreateEvidenceLocationHandler(db, tenant).Handle(
+            new CreateEvidenceLocationCommand("DROP", "Drop locker", EvidenceLocationKind.Locker, true, null, 0, null), CancellationToken.None);
+        return await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == id);
+    }
+
+    /// <summary>An item <paramref name="by"/> submitted into the locker from report <paramref name="report"/>, owned by <paramref name="unit"/>.</summary>
+    private async Task<Guid> ItemAsync(Guid agencyId, EvidenceStorageLocation locker, EvidencePerson by, Guid? unit, Guid report)
+    {
+        await using var db = Writer(agencyId);
+        var property = new PropertyItem(Database.TenantId, agencyId, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "07",
+            SerialNumberState = PropertySerialStates.None,
+        });
+        db.PropertyItems.Add(property);
+        await db.SaveChangesAsync();
+
+        var intake = new EvidenceIntake(Database.TenantId, agencyId, $"EV-2026-{++_tags:D6}", property.Id, InvolvementOwnerTypes.Incident, report, 1,
+            ReportPropertySnapshot.Of(property, by.UserId),
+            new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, EvidenceRetentionClasses.General, null, null),
+            new EvidenceStateRules([], false, false),
+            new EvidencePackage(1, null, null, null, null, null),
+            null);
+        var place = new EvidencePlace(locker.Id, "DROP Drop locker", locker.IsTemporary, locker.IsActive);
+        var (item, submitted) = EvidenceItem.TakeIn(intake, EvidenceDropOff.IntoLocation(place), null, new EvidenceAct(by, DateTime.UtcNow));
+        if (unit is { } owning)
+            ((IUnitOwned)item).StampOwningUnit(owning);
+        db.EvidenceItems.Add(item);
+        db.EvidenceCustodyEvents.Add(submitted);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
+
+    /// <summary>
+    /// A context for the officer, who holds <c>evidence.read</c> at <paramref name="scope"/> and <paramref name="others"/>, works
+    /// North, in a division that holds North and South.
+    /// </summary>
+    private AppDbContext Reader(PermissionScope scope, params string[] others)
+    {
+        string[] held = [Permissions.EvidenceRead, .. others];
+        return new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId),
+            new TestDomainEventDispatcher(),
+            recordAccess: new FixedAccess(RecordAccess.For(
+                Database.AgencyId, Officer.UserId, held.Contains, null,
+                p => !held.Contains(p) ? null : p == Permissions.EvidenceRead ? scope : PermissionScope.Agency,
+                () => new ScopeUnits(true, [North], [North, South]))));
+    }
+
+    [PostgresFact]
+    public async Task The_evidence_rule_narrows_by_scope_and_the_reports_restriction_and_never_shows_another_agencys_item_on_postgres()
+    {
+        var locker = await LockerAsync(Database.AgencyId);
+        var mine = await ItemAsync(Database.AgencyId, locker, Officer, North, Guid.NewGuid());
+        var inSouth = await ItemAsync(Database.AgencyId, locker, Other, South, Guid.NewGuid());
+        var inVice = await ItemAsync(Database.AgencyId, locker, Other, Vice, Guid.NewGuid());
+        var unowned = await ItemAsync(Database.AgencyId, locker, Other, null, Guid.NewGuid());
+        var assignedReport = Guid.NewGuid();
+        var assigned = await ItemAsync(Database.AgencyId, locker, Other, Vice, assignedReport);
+        var restrictedReport = Guid.NewGuid();
+        var restricted = await ItemAsync(Database.AgencyId, locker, Other, North, restrictedReport);
+        // Another agency's item, owned by the officer's own unit and submitted by them: still never seen.
+        var otherAgency = Guid.NewGuid();
+        var theirs = await ItemAsync(otherAgency, await LockerAsync(otherAgency), Officer, North, Guid.NewGuid());
+
+        await using (var app = Writer(Database.AgencyId))
+        {
+            // The officer investigates the case on one report; another report is sensitive.
+            app.Set<RecordAccessGrant>().Add(new RecordAccessGrant(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident,
+                assignedReport, Officer.UserId, RecordAccessReason.Investigator, DateTime.UtcNow));
+            app.Set<RestrictedRecord>().Add(new RestrictedRecord(restrictedReport, Database.TenantId, Database.AgencyId,
+                RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await app.SaveChangesAsync();
+        }
+
+        Guid[] all = [mine, inSouth, inVice, unowned, assigned, restricted, theirs];
+        var expected = new Dictionary<PermissionScope, Guid[]>
+        {
+            [PermissionScope.Own] = [mine],
+            [PermissionScope.Assigned] = [mine, assigned],
+            [PermissionScope.Unit] = [mine, assigned, unowned],
+            [PermissionScope.Division] = [mine, assigned, unowned, inSouth],
+            [PermissionScope.Agency] = [mine, assigned, unowned, inSouth, inVice],
+        };
+        foreach (var (scope, seen) in expected)
+        {
+            await using var officer = Reader(scope);
+            Assert.Equal(seen.Order(), (await officer.EvidenceItems.WhereVisibleTo(officer.Access).Where(i => all.Contains(i.Id))
+                .Select(i => i.Id).ToListAsync()).Order());
+            Assert.Equal(seen.Length, await officer.EvidenceItems.WhereVisibleTo(officer.Access).CountAsync(i => all.Contains(i.Id)));
+
+            // A custodian sees the restricted report's item within their scope; so does a user who qualifies for the report.
+            var withRestricted = scope is PermissionScope.Unit or PermissionScope.Division or PermissionScope.Agency ? [.. seen, restricted] : seen;
+            await using var custodian = Reader(scope, Permissions.EvidenceCustody);
+            Assert.Equal(withRestricted.Order(), (await custodian.EvidenceItems.WhereVisibleTo(custodian.Access).Where(i => all.Contains(i.Id))
+                .Select(i => i.Id).ToListAsync()).Order());
+            await using var qualified = Reader(scope, Permissions.RestrictedSensitive);
+            Assert.Equal(withRestricted.Order(), (await qualified.EvidenceItems.WhereVisibleTo(qualified.Access).Where(i => all.Contains(i.Id))
+                .Select(i => i.Id).ToListAsync()).Order());
+        }
+
+        // A sealed report's item: no role qualifies for it (D11), so a reader who holds every other category does not see it
+        // (closing for evidence RecordAccess.SeesEveryRestriction's short-cut until 1.20); a custodian does.
+        var sealedReport = Guid.NewGuid();
+        var sealedItem = await ItemAsync(Database.AgencyId, locker, Other, North, sealedReport);
+        await using (var app = Writer(Database.AgencyId))
+        {
+            app.Set<RestrictedRecord>().Add(new RestrictedRecord(sealedReport, Database.TenantId, Database.AgencyId,
+                RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await app.SaveChangesAsync();
+        }
+        await using (var everyCategory = Reader(PermissionScope.Agency,
+                         Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal))
+        {
+            var seen = await everyCategory.EvidenceItems.WhereVisibleTo(everyCategory.Access).Where(i => i.Id == sealedItem || i.Id == restricted)
+                .Select(i => i.Id).ToListAsync();
+            Assert.Equal([restricted], seen);
+        }
+        await using (var custodian = Reader(PermissionScope.Agency, Permissions.EvidenceCustody))
+            Assert.True(await custodian.EvidenceItems.WhereVisibleTo(custodian.Access).AnyAsync(i => i.Id == sealedItem));
+
+        // Without evidence.read, nothing.
+        await using var none = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId),
+            new TestDomainEventDispatcher(),
+            recordAccess: new FixedAccess(RecordAccess.For(Database.AgencyId, Officer.UserId, p => p == Permissions.EvidenceCustody)));
+        Assert.Equal(0, await none.EvidenceItems.WhereVisibleTo(none.Access).CountAsync());
+    }
+
+    private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext
+    {
+        public RecordAccess Current => access;
+    }
+}

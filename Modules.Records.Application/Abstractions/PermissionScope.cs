@@ -67,8 +67,8 @@ public static class PermissionScopes
     /// The permissions a narrower scope reaches through the visibility rule rather than request by request: reading incidents,
     /// arrests, citations and cases (PR 5, first part), whose scope joins the <c>Visibility</c> filter and
     /// <c>WhereVisibleTo</c>, the restricted-access permissions (<see cref="RestrictedByUnit"/>, second part), and reading
-    /// evidence (roadmap 1.11, D24), whose scope joins the evidence queries' visibility rule over items (from its PR 3c). The
-    /// storage location tree holds no item and is the same at every scope.
+    /// evidence (roadmap 1.11, D24), whose scope joins the evidence queries' visibility rule over items (<c>WhereVisibleTo</c> on
+    /// evidence items, its PR 3c). The storage location tree holds no item and is the same at every scope.
     /// </summary>
     public static readonly IReadOnlySet<string> AppliedByVisibility = new HashSet<string>(StringComparer.Ordinal)
     {

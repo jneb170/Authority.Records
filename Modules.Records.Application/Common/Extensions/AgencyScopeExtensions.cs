@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Common.Extensions;
 
@@ -310,6 +311,86 @@ internal static class AgencyScopeExtensions
             : query.Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
+    /// The active agency's evidence items the user sees (roadmap 1.11, D23 and D24): none without <c>evidence.read</c> (its
+    /// module on); those its scope covers (<see cref="EvidenceInScope"/>); and of those taken in from a report that carries a
+    /// restriction (juvenile, sensitive, internal or sealed), only what a holder of <c>evidence.custody</c> sees within that scope,
+    /// or a user who qualifies for the report (<see cref="WhereEvidenceReportAllows{T}"/>: the categories they hold, their part in
+    /// it, or its access list; never a role for a sealed one). A custodian who does not qualify sees the
+    /// item and its chain, never the report: whether a read may name the report is the report's own read
+    /// (<c>EvidenceItemViews.VisibleReportsAsync</c>: its type, scope, restrictions and deletion). Another agency's item is
+    /// never seen, whatever the property item it holds. Every read, count and list of items, and every command's lookup of the
+    /// items it names, goes through this, so an item the user may not see reads as one that does not exist.
+    /// </summary>
+    public static IQueryable<EvidenceItem> WhereVisibleTo(this IQueryable<EvidenceItem> query, RecordAccess access)
+    {
+        if (access.AgencyId == Guid.Empty || access.ScopeFor(Permissions.EvidenceRead) is not { } scope)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        query = query.Where(i => i.AgencyId == agencyId);
+        if (!SystemAccess.IsActive && EvidenceInScope(access, scope) is { } inScope)
+            query = query.Where(inScope);
+        return query.WhereEvidenceReportAllows(access, i => i.OwnerId);
+    }
+
+    /// <summary>
+    /// The items <c>evidence.read</c> at <paramref name="scope"/> (as it applies in the agency, D8) covers (D23); null at agency
+    /// scope, which lets every item through:
+    /// <list type="bullet">
+    /// <item><b>Own:</b> the user submitted it, holds it, or must receive it or confirm it as a witness (a submission handed to
+    /// a custodian waits for them as its receiver).</item>
+    /// <item><b>Assigned:</b> own, or the report it was taken in from is one whose case is assigned to them: they hold its
+    /// investigator or open task assignee grant (roadmap 1.3, which writes those on the incident and the arrests and citations
+    /// linked to it).</item>
+    /// <item><b>Unit, division:</b> assigned, or the item is owned by a unit in their unit (or division) subtree, or by no unit
+    /// (1.3, D9). An item's owning unit is its submitter's unit at intake.</item>
+    /// </list>
+    /// </summary>
+    private static Expression<Func<EvidenceItem, bool>>? EvidenceInScope(RecordAccess access, PermissionScope scope)
+    {
+        if (scope == PermissionScope.Agency)
+            return null;
+        var me = access.UserId;
+        Expression<Func<EvidenceItem, bool>> own = i =>
+            i.SubmittedByUserId == me || i.HolderUserId == me || i.PendingReceiverUserId == me || i.PendingWitnessUserId == me;
+        if (scope == PermissionScope.Own)
+            return own;
+
+        // A context without grants, or no user, covers their own items alone: it fails closed.
+        var assigned = own;
+        if (access.Grants is { } grants && me != Guid.Empty)
+            assigned = i => i.SubmittedByUserId == me || i.HolderUserId == me || i.PendingReceiverUserId == me || i.PendingWitnessUserId == me
+                            || grants.Any(g => g.RecordId == i.OwnerId && g.UserId == me
+                                               && (g.Reason == RecordAccessReason.Investigator || g.Reason == RecordAccessReason.TaskAssignee));
+        if (scope == PermissionScope.Assigned)
+            return assigned;
+
+        var units = (scope == PermissionScope.Unit ? access.UnitSubtree : access.DivisionSubtree).ToList();
+        Expression<Func<EvidenceItem, bool>> owned = i => i.OwningUnitId == null || units.Contains(i.OwningUnitId.Value);
+        var item = assigned.Parameters[0];
+        return Expression.Lambda<Func<EvidenceItem, bool>>(
+            Expression.OrElse(assigned.Body, new ReplaceParameter(owned.Parameters[0], item).Visit(owned.Body)), item);
+    }
+
+    /// <summary>
+    /// Keeps the rows whose report (<paramref name="recordId"/>), the one an evidence item was taken in from, lets
+    /// <paramref name="access"/>'s user see the item (D24): every row for a holder of <c>evidence.custody</c>; otherwise a report
+    /// that carries no restriction they do not qualify for, or one they took part in or are listed on, as
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> tests it, except that a
+    /// sealed report is never qualified for by a role (D11): <see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut, which
+    /// lets a user who holds every other category past a sealed record until roadmap 1.20 closes it, is not taken here, so the
+    /// evidence of a sealed report fails closed. What <see cref="WhereVisibleTo(IQueryable{EvidenceItem}, RecordAccess)"/> applies,
+    /// and, for a decision about another user (one an act names), on their access carrying this context's restriction tables.
+    /// </summary>
+    internal static IQueryable<T> WhereEvidenceReportAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
+    {
+        if (access.ScopeFor(Permissions.EvidenceCustody) is not null
+            || RecordAllows(access, UnitOf.LookedUp, sealedByNoRole: true) is not { } allows)
+            return query;
+        var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
+
+    /// <summary>
     /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)
     /// the user may see (roadmap 1.3, D11 to D21): one that carries no restriction the user does not qualify for, or one
     /// they took part in. The same test as the aggregates' Visibility filter, in SQL as correlated <c>EXISTS</c>. A category
@@ -383,11 +464,15 @@ internal static class AgencyScopeExtensions
 
     /// <summary>
     /// The records' test on a record id and a unit the second parameter holds, read as <paramref name="unitOf"/> says; null
-    /// when it lets every record through.
+    /// when it lets every record through. With <paramref name="sealedByNoRole"/>, a user who qualifies for every category a role
+    /// can qualify for is still tested for Sealed, which no role qualifies for (D11), instead of being let through
+    /// (<see cref="RecordAccess.SeesEveryRestriction"/>'s short-cut until roadmap 1.20).
     /// </summary>
-    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf)
+    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, UnitOf unitOf, bool sealedByNoRole = false)
     {
-        if (access.SeesEveryRestriction || SystemAccess.IsActive)
+        if (SystemAccess.IsActive || access.RestrictedRecords is null || access.Grants is null)
+            return null;
+        if (access.SeesEveryRestriction && !(sealedByNoRole && access.UnqualifiedRestrictions != 0))
             return null;
         var restricted = access.RestrictedRecords!;
         var grants = access.Grants!;

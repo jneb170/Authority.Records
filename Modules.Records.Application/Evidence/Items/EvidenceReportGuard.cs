@@ -1,0 +1,76 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
+
+namespace Modules.Records.Application.Evidence.Items;
+
+/// <summary>
+/// The report guards of roadmap 1.11, D26: while the agency holds a property item in evidence (an evidence item of the agency
+/// not disposed of), the item stays on every one of the agency's reports that records it, and none of those reports is
+/// deleted, so the evidence always leads back to the report that explains it and no report correction quietly ends a hold
+/// (D11: each report holds it). Voiding such a report stays allowed (it holds the item, <c>ReportVoided</c>, PR 4).
+/// </summary>
+/// <remarks>
+/// <para>
+/// A check and the intake it races are made to conflict, so they cannot both pass: each first writes, in its own save, the
+/// concurrency token of the shared property item it concerns (<see cref="HoldPropertyItemsAsync"/>), then checks. An unlink holds
+/// its entry's item, a delete the items of the report's property entries, an intake its item before it checks again that the
+/// entry and the report are still there. Whichever of two at once saves second meets a changed row and is a concurrency conflict
+/// ("read it again and retry"); one that read the token after the other saved finds the item held, or the entry gone. The token
+/// is the property item's, not the report's or the entry's, so the write changes nothing a report says or who took part in it.
+/// </para>
+/// Both read the agency's evidence past the caller's own <c>evidence.read</c> (an officer who may delete a draft may see none of
+/// its evidence, or not hold the module at all): they decide, and answer only with <see cref="Code"/>, never naming the item, its
+/// tag or its state. The agency is the report's own (the caller reached the report through the active agency's filter).
+/// </remarks>
+internal static class EvidenceReportGuard
+{
+    /// <summary>The refusal's code: the report holds property the agency keeps in evidence.</summary>
+    public const string Code = "evidence.report.held";
+
+    /// <summary>Refuses unlinking an entry of <paramref name="propertyItemId"/> from any of the agency's reports while it is held.</summary>
+    public static async Task EnsureEntryMayBeUnlinkedAsync(IApplicationDbContext db, Guid agencyId, Guid propertyItemId,
+        CancellationToken cancellationToken)
+    {
+        await HoldPropertyItemsAsync(db, [propertyItemId], cancellationToken);
+        if (await HeldAsync(db, agencyId, [propertyItemId], cancellationToken))
+            throw new DomainException(Code,
+                "The agency holds this item in evidence, so it stays on the report: the evidence must lead back to every report that records it.");
+    }
+
+    /// <summary>Refuses deleting a report of the agency that records property the agency holds in evidence.</summary>
+    public static async Task EnsureReportMayBeDeletedAsync(IApplicationDbContext db, Guid agencyId, string ownerType, Guid ownerId,
+        CancellationToken cancellationToken)
+    {
+        // The entries on the report now (an unlinked entry is soft deleted, and the filter leaves it out), of any role.
+        var items = await db.PropertyInvolvements.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.OwnerType == ownerType && p.OwnerId == ownerId)
+            .Select(p => p.PropertyItemId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (items.Count == 0)
+            return;
+        await HoldPropertyItemsAsync(db, items, cancellationToken);
+        if (await HeldAsync(db, agencyId, items, cancellationToken))
+            throw new DomainException(Code,
+                "Property on this report is held in evidence, so the report cannot be deleted. Void it instead.");
+    }
+
+    /// <summary>
+    /// Writes, in the caller's save, the concurrency token of each property item of <paramref name="propertyItemIds"/>, so two of
+    /// an intake, an unlink and a delete concerning one item at the same moment conflict (see the remarks). Read before the check
+    /// it guards.
+    /// </summary>
+    public static async Task HoldPropertyItemsAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> propertyItemIds,
+        CancellationToken cancellationToken)
+    {
+        foreach (var item in await db.PropertyItems.Where(p => propertyItemIds.Contains(p.Id)).ToListAsync(cancellationToken))
+            db.TouchConcurrencyToken(item);
+    }
+
+    private static Task<bool> HeldAsync(IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> propertyItemIds,
+        CancellationToken cancellationToken)
+        => db.EvidenceItems.AsNoTracking().AnyAsync(
+            i => i.AgencyId == agencyId && propertyItemIds.Contains(i.PropertyItemId) && i.Status != EvidenceStatus.Disposed, cancellationToken);
+}

@@ -103,6 +103,15 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "The demo records clerk could not be created; the seeded records requests are left out.");
             }
 
+            try
+            {
+                await DemoEvidence.EnsureStaffAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "The demo evidence technician or witness could not be created; the seeded evidence is left out.");
+            }
+
             // Sample data is best-effort and isolated from identity setup —
             // failures here must not block sign-in.
             try

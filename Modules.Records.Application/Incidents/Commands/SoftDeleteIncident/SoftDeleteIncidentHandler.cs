@@ -1,5 +1,7 @@
 using Modules.Records.Application.Common.Actions;
 using MediatR;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -42,6 +44,8 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(
             _dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
         incident.Delete(_modificationContext, lockTimeout);
+        // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
+        await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, incident.AgencyId, InvolvementOwnerTypes.Incident, incident.Id, cancellationToken);
 
         if (!save)
             return;

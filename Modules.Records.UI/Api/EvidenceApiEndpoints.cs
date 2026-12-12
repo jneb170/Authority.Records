@@ -21,8 +21,8 @@ namespace Modules.Records.UI.Api;
 /// <para>The items (PR 3b): intake, the batch of custody acts (422 <c>evidence.batch.refused</c> naming each item refused, nothing
 /// recorded), confirmations in the confirmer's own session, corrections, reclassification, notes, and the item, chain, list, tag
 /// and "my evidence" reads. An item the caller may not see is not found (404), and in a batch refused as one that does not exist;
-/// until PR 3c only a holder of <c>evidence.read</c> at agency scope sees items, and none on a restricted report. Two acts on one
-/// item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
+/// what the caller sees is <c>evidence.read</c>'s scope and, for an item from a restricted report, custody or the report (PR 3c,
+/// D24). Two acts on one item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
 /// they reach the API first here. Later parts of 1.11 add holds, dispositions and audits.</para>
 /// </remarks>
 public static class EvidenceApiEndpoints
@@ -93,8 +93,9 @@ public static class EvidenceApiEndpoints
             .WithDescription("Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, "
                 + "heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, "
                 + "Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. "
-                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Until visibility by scope arrives, "
-                + "only a holder of evidence.read at agency scope sees items, and none taken in from a restricted report.");
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. It lists what your "
+                + "evidence.read scope covers (own, assigned, unit, division or agency), and an item taken in from a restricted report only "
+                + "if you qualify for that report or hold evidence.custody, which shows the item without its report.");
         items.MapPost("/", async (TakeEvidenceInRequest body, ISender sender, CancellationToken ct) =>
             {
                 var taken = await sender.Send(new TakeEvidenceInCommand(

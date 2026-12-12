@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Common;
@@ -53,8 +54,9 @@ internal static class PropertyReportRules
     /// Whether the report may take this change: <paramref name="refreshingCopy"/> for replacing the
     /// copy of the item, otherwise a link, a change of what the report says, a role move (from
     /// <paramref name="fromRoleValue"/> to <paramref name="roleValue"/>) or, with
-    /// <paramref name="removingEntry"/>, an unlink. An archived incident keeps what it records: it
-    /// takes a new recovery and changes to a recovery, never a removal.
+    /// <paramref name="removingItemId"/>, an unlink of that property item's entry. An archived incident keeps
+    /// what it records: it takes a new recovery and changes to a recovery, never a removal. An item the
+    /// agency holds in evidence stays on every report of any type (roadmap 1.11, D26).
     /// </summary>
     public static async Task EnsureReportMayChangeAsync(
         IApplicationDbContext db,
@@ -64,9 +66,12 @@ internal static class PropertyReportRules
         bool refreshingCopy,
         CancellationToken cancellationToken,
         string? fromRoleValue = null,
-        bool removingEntry = false)
+        Guid? removingItemId = null)
     {
-        await InvolvementRules.ResolveWritableOwnerAgencyAsync(db, ownerType, ownerId, cancellationToken);
+        var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(db, ownerType, ownerId, cancellationToken);
+        var removingEntry = removingItemId is not null;
+        if (removingItemId is { } itemId)
+            await EvidenceReportGuard.EnsureEntryMayBeUnlinkedAsync(db, agencyId, itemId, cancellationToken);
         if (ownerType != InvolvementOwnerTypes.Incident)
             return;
 
