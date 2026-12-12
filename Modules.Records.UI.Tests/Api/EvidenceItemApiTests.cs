@@ -13,7 +13,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// Evidence items through the HTTP API (roadmap 1.11 PR 3b) over the real host: intake answering 201 with the id and tag, the
 /// reads with the item's enumerations as strings, the batch of custody acts and its 422 naming each item refused, confirmations,
 /// corrections, reclassification and notes; every route's 401, 403 and 400 without the antiforgery token; another agency's item
-/// not found, and another agency's tag, an unseen tag and an unknown tag refused alike; each access row naming the item, and the report only where it was shown; a stale version's 409; and every route
+/// not found, and so an item outside the caller's scope or on a restricted report they may not see (PR 3c), and another agency's
+/// tag, an unseen tag and an unknown tag refused alike; each access row naming the item, and the report only where it was shown; a stale version's 409; and every route
 /// refused with the evidence module switched off. Each test uses an agency of its own, because the tests of a class share one
 /// database.
 /// </summary>
@@ -128,12 +129,16 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var stored = await AcceptedAsync(agency);
         var (waiting, waitingTag, _) = await TakeInAsync(agency);
 
-        // An item on a report restricted since it was taken in is seen by nobody until PR 3c.
+        // An item on a report restricted since it was taken in (D24). A second investigator neither qualifies for the report (the
+        // first wrote it, so took part in it) nor holds custody, so for them it does not exist.
         var (hidden, hiddenTag, _) = await TakeInAsync(agency);
+        var colleagueAccount = await host.CreateUserAsync(RoleNames.Investigator, agency.Id);
+        using var colleague = await host.SignedInAsync(colleagueAccount);
         var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency.Id);
         var hiddenReport = (await JsonAsync(await agency.Investigator.GetAsync($"/api/v1/evidence/{hidden}"))).GetProperty("ownerId").GetGuid();
         await host.SendAsAsync(supervisor, new RestrictRecordCommand(RestrictableRecordTypes.Incident, hiddenReport, RestrictionCategories.Sensitive,
             "Officer-involved"));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await colleague.GetAsync($"/api/v1/evidence/{hidden}"), HttpStatusCode.NotFound)));
 
         // Another agency's item: its tag is pre-printed, so agency A has no item with it.
         using var other = await NewAgencyAsync();
@@ -144,12 +149,13 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
                   values = new { quantity = 1 }, dropOffLocationId = other.DropLocker, prePrintedTag = "OTHER-0001" }), HttpStatusCode.Created);
 
         var before = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{stored}"));
-        var response = await agency.Tech.PostAsync("/api/v1/evidence/custody-events", new
+        // The colleague hands over what they do not have: the two they see are refused by the rule, the rest as unknown.
+        var response = await colleague.PostAsync("/api/v1/evidence/custody-events", new
         {
-            kind = "Moved",
+            kind = "HandedOver",
             itemIds = new[] { stored },
             tags = new[] { waitingTag, hiddenTag, "OTHER-0001", "EV-1999-999999" },
-            locationId = agency.Shelving,
+            userId = agency.TechAccount.UserId,
         });
         var problem = await Problem.ReadAsync(response, (HttpStatusCode)422);
         Assert.Equal("evidence.batch.refused", Problem.Code(problem));
@@ -159,24 +165,29 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal([(hiddenTag, "evidence.not-found"), ("OTHER-0001", "evidence.not-found"), ("EV-1999-999999", "evidence.not-found")],
             refusals.Where(r => r.Code == "evidence.not-found").Select(r => (r.Item, r.Code)));
         Assert.Single(refusals.Where(r => r.Code == "evidence.not-found").Select(r => r.Message).Distinct());
-        // The two the technician sees are refused by their rules: the shelved one is already there, the waiting one is not in
-        // storage yet.
-        Assert.Contains(refusals, r => r.Item == waitingTag && r.Code == "evidence.move.status");
-        Assert.Contains(refusals, r => r.Item != waitingTag && r.Code == "evidence.move.same");
+        // The two the colleague sees are refused by their rule: neither is checked out to anyone.
+        Assert.Contains(refusals, r => r.Item == waitingTag && r.Code == "evidence.handover.status");
+        Assert.Contains(refusals, r => r.Item != waitingTag && r.Item != hiddenTag && r.Code == "evidence.handover.status");
         Assert.Equal(5, refusals.Count);
         Assert.DoesNotContain(waiting.ToString(), problem.GetRawText());
+        Assert.DoesNotContain(hidden.ToString(), problem.GetRawText());
 
-        // The refusal told the technician the state of the two items they see, so its access row names those two, and not the
+        // The refusal told the colleague the state of the two items they see, so its access row names those two, and not the
         // unseen one, whatever ids or tags the batch named them by.
-        var row = Assert.Single(await host.AuditRowsForAsync(agency.TechAccount.UserId),
+        var row = Assert.Single(await host.AuditRowsForAsync(colleagueAccount.UserId),
             r => r.RequestName == "RecordCustodyEventsCommand" && r.Outcome == AuditOutcomes.Rejected);
         var named = (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet();
         Assert.Equal(new HashSet<Guid?> { stored, waiting }, named);
         // It keeps each rule's code, never a tag or message.
-        Assert.Contains("evidence.move.status", row.Payload);
+        Assert.Contains("evidence.handover.status", row.Payload);
         Assert.Contains("evidence.not-found", row.Payload);
         Assert.DoesNotContain(waitingTag, row.Payload);
+        Assert.DoesNotContain(hiddenTag, row.Payload);
         Assert.DoesNotContain("OTHER-0001", row.Payload);
+
+        // The custodian, within their scope, sees the restricted report's item without the report.
+        var custodians = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{hidden}"));
+        Assert.True(!custodians.TryGetProperty("ownerId", out var custodiansOwner) || custodiansOwner.ValueKind == JsonValueKind.Null);
 
         // Nothing was recorded.
         var after = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{stored}"));
@@ -320,7 +331,7 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
-    public async Task An_act_needs_its_own_permission_and_an_officer_sees_no_item_until_scope_arrives()
+    public async Task An_act_needs_its_own_permission_and_an_officer_sees_what_they_took_in_and_no_more()
     {
         using var agency = await NewAgencyAsync();
         var (id, tag, _) = await TakeInAsync(agency);
@@ -334,14 +345,61 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
                 await agency.Investigator.PostAsync("/api/v1/evidence/custody-events", body), HttpStatusCode.Forbidden)));
 
-        // The officer holds evidence.read at their own scope: until PR 3c applies scopes, no item is shown to them.
+        // The officer holds evidence.read at their own scope (D23): what they take in is theirs to see, the investigator's is not.
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency.Id));
+        var (incident, entry) = await EntryAsync(agency);
+        var theirs = (await JsonAsync(await officer.PostAsync("/api/v1/evidence", IntakeBody(incident, entry, agency.DropLocker)), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        Assert.Equal(theirs, (await JsonAsync(await officer.GetAsync($"/api/v1/evidence/{theirs}"))).GetProperty("id").GetGuid());
+        Assert.Equal([theirs], (await JsonAsync(await officer.GetAsync("/api/v1/evidence"))).GetProperty("items").EnumerateArray()
+            .Select(i => i.GetProperty("id").GetGuid()));
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.GetAsync($"/api/v1/evidence/{id}"), HttpStatusCode.NotFound)));
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.GetAsync($"/api/v1/evidence/by-tag/{tag}"), HttpStatusCode.NotFound)));
-        Assert.Empty((await JsonAsync(await officer.GetAsync("/api/v1/evidence"))).GetProperty("items").EnumerateArray());
-        // They still take an item in (intake names a report, not an item).
-        var (incident, entry) = await EntryAsync(agency);
-        await JsonAsync(await officer.PostAsync("/api/v1/evidence", IntakeBody(incident, entry, agency.DropLocker)), HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task An_item_outside_the_callers_scope_is_not_found_on_every_route_as_another_agencys_is()
+    {
+        using var agency = await NewAgencyAsync();
+        var (id, tag, eventId) = await TakeInAsync(agency);
+
+        // A supervisor whose evidence.read the agency narrowed to their own items, holding every act's permission: the
+        // investigator's item is outside their scope, so it does not exist for them on any route, read or command (D23).
+        await host.SetAgencyRolePermissionsAsync(agency.Id, RoleNames.Supervisor,
+        [
+            .. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.EvidenceRead),
+            PermissionScopes.Grant(Permissions.EvidenceRead, PermissionScope.Own), Permissions.EvidenceCustody,
+        ]);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency.Id));
+        foreach (var response in new[]
+                 {
+                     await supervisor.GetAsync($"/api/v1/evidence/{id}"),
+                     await supervisor.GetAsync($"/api/v1/evidence/{id}/chain"),
+                     await supervisor.GetAsync($"/api/v1/evidence/by-tag/{tag}"),
+                     await supervisor.PutAsync($"/api/v1/evidence/{id}/notes", new { notes = "Mine", expectedVersion = 1 }),
+                     await supervisor.PostAsync("/api/v1/evidence/confirmations", new { itemId = id, eventId }),
+                     await supervisor.PostAsync($"/api/v1/evidence/{id}/custody-events/{eventId}/correction", new { reason = "Wrong" }),
+                     await supervisor.PostAsync($"/api/v1/evidence/{id}/reclassification",
+                         new { custodyReason = "Safekeeping", categoryCode = "GeneralEvidence", reason = "Owner's" }),
+                     await supervisor.PostAsync($"/api/v1/evidence/{id}/reclassification/confirm",
+                         new { requestEventId = eventId, confirm = true }),
+                 })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
+            Assert.Equal("not-found", Problem.Code(problem));
+            Assert.DoesNotContain(tag, problem.GetRawText());
+        }
+        Assert.Empty((await JsonAsync(await supervisor.GetAsync("/api/v1/evidence"))).GetProperty("items").EnumerateArray());
+
+        // A batch naming it by tag says no more of it than of a tag no item has: the same code and words, and no id.
+        var batch = await Problem.ReadAsync(await supervisor.PostAsync("/api/v1/evidence/custody-events",
+            new { kind = "Moved", tags = new[] { tag, "EV-1999-999999" }, locationId = agency.Shelving }), (HttpStatusCode)422);
+        var refusals = batch.GetProperty("refusals").EnumerateArray()
+            .Select(r => (Item: r.GetProperty("item").GetString(), Code: r.GetProperty("code").GetString(), Message: r.GetProperty("message").GetString()))
+            .ToList();
+        Assert.Equal([(tag, "evidence.not-found"), ("EV-1999-999999", "evidence.not-found")], refusals.Select(r => (r.Item, r.Code)));
+        Assert.Single(refusals.Select(r => r.Message).Distinct());
+        Assert.DoesNotContain(id.ToString(), batch.GetRawText());
     }
 
     [Fact]
