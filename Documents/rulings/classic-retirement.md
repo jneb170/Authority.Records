@@ -157,3 +157,14 @@ Source: #682
   `LinkToIncidentAsync`/`UnlinkFromIncidentAsync`, charge `UnlinkFrom*Async`, `GetDeletedAsync`, `SetCenterAsync`) go
   with Group C's final deletion; `GetInvolvementsByOwnerQuery` and `LinkLocationInvolvementCommand` are kept. Carried
   out: no code change; Group C's final deletion PR removes them.
+
+## Owner decisions (12 December, about 13:16 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #690
+
+- **Q1, the route clash.** B1a keeps `GET /users` for the manageable list; 1.3 PR 7a's read for pickers moves to `GET /users/directory`. Carried out in: `Documents/build-packets/1.3-pr7.md` (rewritten), `classic-B1a.md`.
+- **Q2, demo accounts.** B1a refuses reset, deactivate and delete of the shared demo sign-in account and of demo visitors' accounts (problem code `DemoAccount`), with tests. Carried out in: `Documents/build-packets/classic-B1a.md`.
+- **Q3, order.** B1a waits for 1.5 PR 6b-1: no admin-typed password over the API, per the [1.5 ruling](1.5.md). Carried out in: `Documents/build-packets/classic-B1a.md`.
+- **Q4, roles on the B1b screen.** Editable checkboxes (parity) until 1.3R PR 8a makes them read-only. Carried out in: `Documents/build-packets/classic-B1b.md`, `1.3R-pr8a.md`.
+- **Q5, the last administrator.** The rule is not in B1; the screen shows the server's refusal once 1.3 PR 7b adds it. Carried out in: `Documents/build-packets/classic-B1b.md`, `1.3-pr7.md`.
