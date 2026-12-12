@@ -148,3 +148,10 @@ Source: #689
 - **Q1, how core progress is reported.** Two numbers: all core (tiers 0, 1 and 1G) and buildable core (excluding 1G). Carried out in: `Documents/core-wrapup-2026-12.md`, "Core progress".
 - **Q2, #211.** Parked (S), it stays in the denominator at 0%. Carried out in: `Documents/core-wrapup-2026-12.md`, "Core progress".
 - **Q3, web-citations.** It counts as core. Carried out in: `Documents/core-wrapup-2026-12.md`, "Core progress".
+
+## Owner decisions (12 December, about 13:38 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #692
+
+- **Q3, stale references.** A docs follow-up fixes the stale references #692's review found. Carried out in: this PR (`1.5-pr8.md`, `1.3R-pr10.md`, `1.3R-pr5b.md`, the 1.3 specification's route table, the pointers in the rulings).
