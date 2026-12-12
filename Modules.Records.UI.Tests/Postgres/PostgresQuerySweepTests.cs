@@ -214,17 +214,26 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         using var client = await SignedInAsync(DemoEmail);
         var runs = 0;
 
-        // The deleted list (1.25 PR 8) reads the arrests themselves, not the read model: each sort and filter both ways too.
+        // The deleted list (1.25 PR 8) reads the arrests themselves, not the read model: each sort and filter both ways
+        // too, over two deleted drafts of the officer's (the seed deletes none), deleted by the demo supervisor.
+        using (var officer = await SignedInAsync(OfficerEmail))
+        {
+            foreach (var arrestedAt in new[] { "2026-11-01T10:00:00", "2026-11-02T09:00:00" })
+            {
+                var created = await ReadOkAsync(await officer.PostAsync("/api/v1/arrests",
+                    new { nameId = await CreateNameAsync(officer, "Deletedsweep"), arrestedAt }), "arrest to delete", HttpStatusCode.Created);
+                Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/arrests/{created.GetProperty("id").GetGuid()}")).StatusCode);
+            }
+        }
+
         foreach (var route in new[] { "/api/v1/arrests", "/api/v1/arrests/deleted" })
         {
-            var current = route == "/api/v1/arrests";
             foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
             {
                 foreach (var descending in BothWays)
                 {
                     var items = PageItems(await GetOkAsync(client, $"{route}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
-                    if (current)
-                        Assert.NotEmpty(items);
+                    Assert.NotEmpty(items);
                     if (ArrestSortKeys.TryGetValue(sort, out var key))
                         AssertOrdered(items.Select(key), descending, $"{route} sorted by {sort}");
                     runs++;
@@ -233,15 +242,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
             foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
             {
-                var count = PageItems(await GetOkAsync(client, $"{route}?{query}")).Count;
-                if (current)
-                    AssertRows(count, expectRows, $"{route} {label}");
+                AssertRows(PageItems(await GetOkAsync(client, $"{route}?{query}")).Count, expectRows, $"{route} {label}");
                 runs++;
             }
-
-            await GetOkAsync(client, $"{route}?suspectContains=Ab&status=Dr");
-            runs++;
         }
+
+        // The deleted list's text filters lower-case both sides too, and its status is matched by its name.
+        Assert.NotEmpty(PageItems(await GetOkAsync(client, "/api/v1/arrests/deleted?suspectContains=dELETEDSWEEP&status=dRAF")));
+        runs++;
 
         var sample = PageItems(await GetOkAsync(client, "/api/v1/arrests")).First(a => a.TryGetProperty("suspectName", out var s) && s.ValueKind == JsonValueKind.String);
         var suspect = sample.GetProperty("suspectName").GetString()!.Split(',')[0].Trim();

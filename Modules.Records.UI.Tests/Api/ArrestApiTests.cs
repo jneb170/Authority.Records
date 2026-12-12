@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
 using System.Net;
+using Authority.Records.Testing;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
@@ -960,7 +961,8 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("Draft", row.GetProperty("status").GetString());
         Assert.Equal(supervisorAccount.UserId, row.GetProperty("modifiedBy").GetGuid());
         Assert.Equal("***-**-5937", row.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
-        Assert.DoesNotContain("468-21-5937", deleted.GetRawText());
+        // Not a bare DoesNotContain: the answer holds random ids and timestamps. The last four are the mask's, so not looked for.
+        IdentifierLeakAssert.NotInJson(deleted.GetRawText(), "468-21-5937", "468215937");
         var current = await JsonAsync(await supervisor.GetAsync("/api/v1/arrests?pageSize=200"));
         Assert.Equal([kept], current.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
 
