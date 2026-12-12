@@ -48,6 +48,62 @@
 > - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 
+## Core progress (as of 12 December 2026, after #688)
+
+**Weighted core progress: about 40%** (all of tiers 0, 1 and 1G). Without 1G, which waits on outside parties, about 54%.
+Range 37 to 54%; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
+
+**Method.** Core is tiers 0, 1 and 1G of the roadmap. Each item has a **size weight** (S=1, M=2, L=4, XL=8; the sizes are
+the roadmap's, doubling because an L carries about twice an M's build PRs in practice) and a **fraction built**: build PRs
+merged over build PRs in total, where total = built + the packets still in `Documents/build-packets/` (a packet file
+stays until its PR merges; the spec PR, owner steps and reports are not counted). An item the roadmap marks done or
+built is 100%; an item with no spec and no packets is 0%. Weighted % = sum(weight x fraction) / sum(weight).
+Out of the denominator: **1.22** (held until a pilot agency commits) and **1.24** (skipped). Excluded as not core:
+classic-page retirement and tiers 2 and up.
+
+| Item | Size | Wt | Built/total | Done |
+|---|---|---|---|---|
+| 0.x #134 step 5 / #211 (parked) | S, S | 1, 1 | 4/5 steps; 0/1 | 80%; 0% |
+| 0.1 always-on demo | M | 2 | 4/7 scope bullets | 57% |
+| 1.1, 1.4, 1.6D, 1.7, 1.18 | M | 2 each | done | 100% |
+| 1.2, 1.10, 1.15, 1.16, 1.19, 1.21, 1.26, 1.27, 1.28 | L | 4 each | done | 100% |
+| 1.3 permissions | L | 4 | 15/16 (PR 7) | 94% |
+| 1.9 vehicles | L | 4 | 6/7 (PR 7) | 86% |
+| 1.25 HTTP API | L | 4 | 14/18 (PR 8, 13, 14, cleanup B) | 78% |
+| React citations (`web-citations`) | M | 2 | 5/8 | 62% |
+| 1.5 session and passwords | M | 2 | 3/11 | 27% |
+| 1.20 sealing and expunction | L | 4 | 3/12 | 25% |
+| 1.11 evidence custody | XL | 8 | 3/13 | 23% |
+| 1.3R roles and units | L | 4 | 1/14 | 7% |
+| 1.6 production readiness | L | 4 | 0/12 | 0% |
+| 1.6I AWS platform | L | 4 | 0/7 | 0% |
+| 1.8 attachments | L | 4 | 0/8 | 0% |
+| 1.12 location index | L | 4 | 0/10 | 0% |
+| 1.13 organization index | L | 4 | 0/6 | 0% |
+| 1.14 search across indices | L | 4 | 0/6 | 0% |
+| 1.17 field interviews | L | 4 | 0/9 | 0% |
+| 1.20R retention | L | 4 | 0/8 | 0% |
+| 1.23 field-usable layout | M | 2 | 0/8 | 0% |
+| 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
+| 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
+| **Total** | | 156 | | **40.5%** (54.4% without 1G, weight 116) |
+
+**Update rule (one minute per merge).** When a build PR merges: add 1 to that item's "built" (the packet is deleted
+in the same PR, so `ls Documents/build-packets/<item>-pr*.md` gives the remaining count; total stays the same unless a
+PR is split or added). Raise the total by `weight x 1 / total` (that item's weight over its total, as percent of 156)
+and change the date and the figure. For example 1.11 PR 3c: 8 / 13 / 156 = +0.4 point; a 1.12 PR: 4 / 10 / 156 = +0.26.
+When an item finishes it becomes 100%; when a split or new PR changes a total, redo that row. Recount the packet
+files against the table every ten merges or so.
+
+**Assumptions that move the figure most.**
+- 1G at 0% (40 of 156 weight): the largest swing. A "port and fake" credit of 10% for 1G would give 43%; leaving 1G out gives 54%.
+- Size weights: S/M/L/XL = 1/2/3/5 gives 43%; weighting by PR count instead of size gives 37%.
+- A built PR is one unit whatever its size: an early 1.11 PR (picklists) counts the same as a late one (disposition).
+  Packets are not equal; 1.11 PR 3b was larger than most. This tends to overstate early progress by a few points.
+- Splits: 1.3R, 1.5, 1.11 and 1.23 are counted by packet, not by the spec's own item count; 1.5 and 1.23 are M but carry 11 and 8 PRs.
+- `web-citations` is not a roadmap ID (a React screens item the conductor tracks); without it the figure is 40.2%.
+- Not counted as progress: owner steps (1.6, 1.6I), the AWS bill report, and anything with no spec yet.
+
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
 
