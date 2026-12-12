@@ -221,7 +221,7 @@ internal static class DemoEvidence
         new(kind, ItemIds: [s.Item!.Id], OccurredAtUtc: s.OccurredAtUtc, Reason: LateEntryReason);
 
     /// <summary>
-    /// Each item's plan: its entry on the seeded report, its item (the agency's active one of that property item) and the next
+    /// Each item's plan: its entry on the seeded report, its item (the agency's latest of that property item) and the next
     /// step its chain is at. A chain that is not the plan's so far is left alone; a missing entry has nothing to seed.
     /// </summary>
     private static async Task<List<Plan>> PlansAsync(AppDbContext db, Guid agencyId)
@@ -247,8 +247,11 @@ internal static class DemoEvidence
                 continue;
             }
 
+            // Its latest item, disposed of or not: one a later step took further (a seeded return, PR 5b) is left as it is, never
+            // taken in again.
             var held = await db.EvidenceItems.AsNoTracking()
-                .Where(i => i.AgencyId == agencyId && i.PropertyItemId == entry.PropertyItemId && i.Status != EvidenceStatus.Disposed)
+                .Where(i => i.AgencyId == agencyId && i.PropertyItemId == entry.PropertyItemId)
+                .OrderByDescending(i => i.SubmittedAtUtc).ThenByDescending(i => i.TagNumber)
                 .FirstOrDefaultAsync();
             var kinds = held is null
                 ? []
@@ -274,7 +277,7 @@ internal static class DemoEvidence
             await AsAsync(sp, step.By, scope => scope.GetRequiredService<ISender>().Send(step.Request(input)));
             item = await db.EvidenceItems.AsNoTracking()
                 .Where(x => x.AgencyId == agencyId && x.PropertyItemId == plan.Entry.PropertyItemId && x.Status != EvidenceStatus.Disposed)
-                .SingleAsync();
+                .SingleAsync(); // the one active item of the property item (a filtered unique index)
         }
         logger.LogInformation("Demo dataset: recorded the chain of custody of {Item} ({Tag}).", plan.Label, item!.TagNumber);
     }
