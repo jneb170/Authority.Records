@@ -30,8 +30,8 @@ spec if the file is new. Never append to `Documents/core-wrapup-2026-12.md`: it 
 used to make open PRs conflict.
 
 1. `CLAUDE.md` is already in your context: do not read it again. For cross-cutting work read
-   the `ARCHITECTURE.md` sections the work touches, found through the index at its top (never
-   the whole file). Load a domain skill in `.claude/skills/` only when its description matches
+   the architecture files the work touches, found through the index at the top of `ARCHITECTURE.md`
+   (a map; read a detail file by its headings, never whole). Load a domain skill in `.claude/skills/` only when its description matches
    the feature (for example `rms-data-entry` for a new form field,
    `agency-structure-and-permissions` for anything that decides who can see or do something,
    `nibrs-ucr-reporting` for coded fields), and then read the headings or references the change
@@ -46,7 +46,10 @@ used to make open PRs conflict.
 4. Implement following the repo conventions (MediatR records, sealed handlers and
    validators, domain factories, per-agency settings with defaults, `StateProfile` for
    state-specific logic). Add or update xUnit tests alongside the change.
-5. When the change makes them untrue, update in the same PR: `ARCHITECTURE.md`, the matching
+5. Write the feature's detail in the spec's "As built" section (add one if it has none) and the area map
+   (`ARCHITECTURE.md` only for a new project, pattern or index row: `CLAUDE.md`, "Architecture overview").
+   When the change makes them untrue, update in the same PR: the `Documents/architecture/` file or the
+   skill's `references/as-built.md` that describes it (correct it, add no new detail), the matching
    skill's current-state reference (`authority-records-today.md`,
    `authority-records-design.md` or `authority-records-mapping.md` under
    `.claude/skills/*/references/`), and the item's Status line in

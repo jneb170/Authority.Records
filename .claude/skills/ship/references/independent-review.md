@@ -28,10 +28,15 @@ reviewer):
 
 ```bash
 d=${TMPDIR:-/tmp}/review-$(git rev-parse --short HEAD).diff    # or your scratchpad directory
-git diff origin/master...HEAD > "$d"; git diff --stat origin/master...HEAD | tail -n 40
+git diff origin/master...HEAD -- . ':!web/openapi/v1.json' ':!**/*ModelSnapshot.cs' > "$d"; git diff --stat origin/master...HEAD | tail -n 40
 ```
 
-Every round saves its own file from its own head: for three-round work (every round reads the whole diff) it is again `origin/master...HEAD`; for a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way.
+The saved diff leaves out the generated files (`web/openapi/v1.json` and the EF `*ModelSnapshot.cs` files): they are
+large, a tool wrote them, and the code that produced them is in the rest of the diff. **Include them** (drop the two
+`:!` pathspecs) when the review covers an API contract change (a route, a parameter or a contract in `ApiContracts.cs`)
+or a migration, because there the generated file is what a reviewer checks. The `--stat` still lists them.
+
+Every round saves its own file from its own head: for three-round work (every round reads the whole diff) it is again `origin/master...HEAD`; for a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way, with the same `:!` pathspecs.
 Put the path, the head SHA it was taken at and the `--stat` summary in the brief. The file holds
 nothing but the diff, so it does not tell the reviewer what the author believes. A reviewer that
 cannot open the file runs `git diff` once and saves the result itself.
@@ -41,7 +46,7 @@ cannot open the file runs `git diff` once and saves the result itself.
 - give the branch, the base (`origin/master`), the local head commit SHA (and PR number if
   one is already open), and the user's request as they gave it;
 - point it at `CLAUDE.md` / `AGENTS.md` (a Claude Code subagent already has it in context, and the brief says so; in Antigravity name the file), and name
-  the sections to read, not whole files: the `ARCHITECTURE.md` sections the diff touches (its
+  the sections to read, not whole files: the architecture files the diff touches (`ARCHITECTURE.md`'s
   index at the top says which), the domain skills in `.claude/skills/` that match the change
   (their headings, not their references wholesale), and `Documents/core-files-digest.md` when
   the diff touches `AppDbContext`, `AgencyScopeExtensions`, `RecordAccess` or

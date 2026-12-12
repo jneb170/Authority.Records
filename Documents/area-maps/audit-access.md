@@ -4,7 +4,7 @@
 
 ## What it covers
 
-- **Audit** (roadmap 1.4, done): `Documents/specs/1.4-complete-audit.md`; "Access audit" in `ARCHITECTURE.md`.
+- **Audit** (roadmap 1.4, done): `Documents/specs/1.4-complete-audit.md`; "Access audit" in `Documents/architecture/audit.md`.
 - **Access** (1.3, PR 7 not built): `Documents/specs/1.3-permissions-remaining.md`. Of **1.3R** (`Documents/specs/1.3R-role-editor-and-units.md`) only the specification is merged: roles, units and restrictions have routes and one Blazor page, no React screen.
 - `AppDbContext`, `AgencyScopeExtensions`, `RecordAccess` and `RecordRestrictionStamper` are tabled in `Documents/core-files-digest.md` ("the digest"; its ranges are older than this page's): read that, not the files.
 

@@ -233,7 +233,7 @@ Design points:
   the status and a history of submissions on the incident. Where the agency's
   `ReportApprovalRequired` names incidents, a draft is opened only by a reviewer's approval;
   a returned report keeps the reviewer's comments; a pending report is frozen. See
-  `Documents/specs/1.1-report-approval.md` and the Incident section of `ARCHITECTURE.md`.
+  `Documents/specs/1.1-report-approval.md` and the `Incident` section of `Documents/architecture/incidents-arrests-citations.md`.
 
 ## Report status, case status and clearance
 
