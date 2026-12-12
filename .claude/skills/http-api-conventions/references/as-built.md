@@ -1,6 +1,6 @@
 # HTTP API as built
 
-Detail moved unchanged from `ARCHITECTURE.md` on 12 December 2026: the HTTP API (`Modules.Records.UI/Api/`, roadmap 1.25) as built; the conventions are in this skill's `SKILL.md`. `ARCHITECTURE.md` is the map; it keeps every heading below with a pointer to it here. A feature's own detail goes in its specification's "As built" section and the area map (`Documents/area-maps/`); this file records the parts below as they stand.
+Detail moved from `ARCHITECTURE.md` on 12 December 2026, its text unchanged except that a "see … above/below" now names the file it points to: the HTTP API (`Modules.Records.UI/Api/`, roadmap 1.25) as built; the conventions are in this skill's `SKILL.md`. `ARCHITECTURE.md` is the map; it keeps every heading below with a pointer to it here. A feature's own detail goes in its specification's "As built" section and the area map (`Documents/area-maps/`); this file records the parts below as they stand.
 
 ## HTTP API (`Api/`, roadmap 1.25)
 

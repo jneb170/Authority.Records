@@ -1,6 +1,6 @@
 # NIBRS submission
 
-Detail moved unchanged from `ARCHITECTURE.md` on 12 December 2026: the `NibrsSubmission` aggregate (roadmap 1.15). `ARCHITECTURE.md` is the map; it keeps every heading below with a pointer to it here. A feature's own detail goes in its specification's "As built" section and the area map (`Documents/area-maps/`); this file records the parts below as they stand.
+Detail moved from `ARCHITECTURE.md` on 12 December 2026, its text unchanged except that a "see … above/below" now names the file it points to: the `NibrsSubmission` aggregate (roadmap 1.15). `ARCHITECTURE.md` is the map; it keeps every heading below with a pointer to it here. A feature's own detail goes in its specification's "As built" section and the area map (`Documents/area-maps/`); this file records the parts below as they stand.
 
 ## `NibrsSubmission` (roadmap 1.15)
 
