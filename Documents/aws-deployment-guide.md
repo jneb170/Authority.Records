@@ -208,12 +208,16 @@ docker compose up -d
 docker compose logs app | grep -i bootstrap
 ```
 
-The password must be at least 8 characters with an uppercase letter, a lowercase letter, a
-digit and a symbol (ASP.NET Identity's rules). Keep the single quotes: they make Compose
-take the value literally, so a `$` in the password isn't treated as a variable. The
-password itself can't contain a `'`. If the log shows `Super user bootstrap failed: …`, it
-names the rule that wasn't met; fix the value with `nano app.env` and run
-`docker compose up -d` again.
+The password follows the password rules (roadmap 1.5, CJIS IA-5(1)(a)): at least 12
+characters (the default minimum; a Super user belongs to no agency, so no agency's setting
+changes it), at most 256, and no composition rules, so a passphrase of a few unrelated words
+is best. It is refused when it is on the list of common passwords bundled with the
+application, or contains the account's name, user name or the part of its e-mail address
+before the `@` (so not `super`), its agency's name or code, or "Authority Records". Keep the
+single quotes: they make Compose take the value literally, so a `$` in the password isn't
+treated as a variable. The password itself can't contain a `'`. If the log shows
+`Super user bootstrap failed: …`, it names the rule that wasn't met; fix the value with
+`nano app.env` and run `docker compose up -d` again.
 
 On startup the app creates the standard roles (Super, Admin, Supervisor, Officer,
 Dispatcher, Records) and the Super user. It logs `Bootstrapped Super user …`. Sign in, then
@@ -363,7 +367,18 @@ On first start the app seeds the **Demo Police Department**: a demo admin
 The dataset is seeded once and skipped once any Name exists in the demo jurisdiction.
 
 - **Demo admin password:** set `Demo__AdminPassword` in `app.env`. It is re-applied on
-  every start. Without it, the account has a random password and can't be used.
+  every start. Without it, the account has a random password and can't be used. It must
+  pass the password rules above, and since the account is `admin@demo…` (Demo Admin, of the
+  Demo Police Department) it may not contain `admin` or `demo`. A value the rules refuse is
+  not used and the log says so (`Demo:AdminPassword does not meet the password rules`): a
+  new account gets a random password, an existing one keeps the password it has. Before the
+  first deploy after roadmap 1.5 PR 6a, check that the host's `Demo__AdminPassword` and any
+  `Bootstrap__SuperUserPassword` pass; the demo still seeds either way.
+- **Breached-password check (optional):** `Authentication__PasswordRangeCheck=PwnedPasswords`
+  also asks the Pwned Passwords range API (`api.pwnedpasswords.com`) about each new password,
+  sending only the first five hex characters of its SHA-1. Off by default: an agency turns it
+  on once its CJIS Systems Agency allows the call. If the API cannot be reached, the bundled
+  list alone decides and a warning is logged.
 - **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
   and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
