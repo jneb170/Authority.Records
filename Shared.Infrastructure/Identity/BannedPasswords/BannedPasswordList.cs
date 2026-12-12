@@ -37,8 +37,29 @@ public sealed class BannedPasswordList
 
     public int Count => _entries.Count;
 
-    /// <summary>True when <paramref name="password"/>, compared as <see cref="Normalise"/> gives it, is on the list.</summary>
-    public bool Contains(string password) => _entries.Contains(Normalise(password));
+    /// <summary>
+    /// Passwords this repository has published as a default or an example (configuration examples, the local demo's and
+    /// the development seed's defaults, test passwords that were defaults), retired or current-for-the-demo: anyone can read
+    /// them, so no account may have one. Refused as if listed. The shared demo account's <c>Demo@1234</c> is among them; the
+    /// demo exemption (D16) lets that account keep it while the demo runs.
+    /// </summary>
+    public static readonly IReadOnlyList<string> PublishedHere =
+    [
+        "Demo@1234", "DemoAdmin@1234", "Change-Me-1!", "Local-Admin-1!", "Local-Super-1!", "Local-Auditor-1!",
+        "Super@1234", "Test@1234", "Passw0rd!",
+    ];
+
+    private static readonly HashSet<string> Published = PublishedHere.Select(Normalise).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// True when <paramref name="password"/>, compared as <see cref="Normalise"/> gives it, is on the list or is one of
+    /// <see cref="PublishedHere"/>.
+    /// </summary>
+    public bool Contains(string password)
+    {
+        var normalised = Normalise(password);
+        return _entries.Contains(normalised) || Published.Contains(normalised);
+    }
 
     /// <summary>
     /// The form both a password and an entry are compared in: Unicode compatibility composition (NFKC, so a full-width or

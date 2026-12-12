@@ -28,6 +28,7 @@ public sealed partial class PasswordLiteralsTests : IDisposable
         ["passwordpassword"] = "a listed password the password tests refuse",
         ["ILoveMyFamily"] = "a listed password the password tests refuse",
         ["Local-Admin-1!"] = "the old local demo default, which DemoSeederPasswordTests shows the seeder refuses",
+        ["Change-Me-1!"] = "the old configuration example, which DemoSeederPasswordTests shows the seeder replaces",
     };
 
     /// <summary>Literals the scan must find, so a pattern that stops matching fails here rather than checking nothing.</summary>

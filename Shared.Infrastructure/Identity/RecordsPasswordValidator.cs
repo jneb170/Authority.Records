@@ -33,7 +33,7 @@ namespace Shared.Infrastructure.Identity;
 /// <para>No message names the word that matched or echoes the password: the refusal's codes are written to the account's
 /// audit row (<see cref="AuditingUserManager"/>).</para>
 /// </remarks>
-public sealed class RecordsPasswordValidator(
+public sealed partial class RecordsPasswordValidator(
     IAccountRules rules,
     BannedPasswordList bannedList,
     PwnedPasswordsRangeCheck rangeCheck,
@@ -48,6 +48,7 @@ public sealed class RecordsPasswordValidator(
         public const string TooShort = "PasswordTooShort";
         public const string TooLong = "PasswordTooLong";
         public const string ControlCharacter = "PasswordControlCharacter";
+        public const string OnlySpaces = "PasswordOnlySpaces";
         public const string Listed = "PasswordListed";
         public const string ContainsName = "PasswordContainsName";
         public const string ContainsUserName = "PasswordContainsUserName";
@@ -74,6 +75,8 @@ public sealed class RecordsPasswordValidator(
         if (!wellFormed || control)
             errors.Add(Error(Codes.ControlCharacter,
                 "The password can't contain control characters, such as a tab or a line break, or broken characters."));
+        if (length > 0 && string.IsNullOrWhiteSpace(password))
+            errors.Add(Error(Codes.OnlySpaces, "The password can't be only spaces."));
         if (length > ConfigurationKeys.MaxPasswordLength)
             errors.Add(Error(Codes.TooLong,
                 $"Use at most {ConfigurationKeys.MaxPasswordLength} characters."));
@@ -108,7 +111,9 @@ public sealed class RecordsPasswordValidator(
     /// The words a password must not contain (D13): the user name, the e-mail address's name part (before the @, of the
     /// address and of a user name that is one), the first and last names, the primary agency's name and code, and
     /// <see cref="ProductName"/>, each in <see cref="ContextForm"/>, with those shorter than <see cref="ShortestContextWord"/>
-    /// left out. Each is grouped with the code its refusal carries.
+    /// left out. A person's name and an e-mail name count whole and by their parts ("Blake-Hughes" gives "blakehughes",
+    /// "blake" and "hughes"; "jordan.blake" gives "jordanblake", "jordan" and "blake"); the agency's name counts whole only,
+    /// since its parts are mostly words such as "police" or "county". Each is grouped with the code its refusal carries.
     /// </summary>
     public static IReadOnlyList<(string Code, string Word)> ContextWords(ApplicationUser user, string? agencyName, string? agencyCode)
     {
@@ -122,11 +127,20 @@ public sealed class RecordsPasswordValidator(
                 words.Add((code, form));
         }
 
+        void AddWithParts(string code, string? text)
+        {
+            Add(code, text);
+            if (text is null)
+                return;
+            foreach (var part in NamePart().Split(text))
+                Add(code, part);
+        }
+
         Add(Codes.ContainsUserName, user.UserName);
-        Add(Codes.ContainsUserName, LocalPart(user.UserName));
-        Add(Codes.ContainsUserName, LocalPart(user.Email));
-        Add(Codes.ContainsName, user.FirstName);
-        Add(Codes.ContainsName, user.LastName);
+        AddWithParts(Codes.ContainsUserName, LocalPart(user.UserName));
+        AddWithParts(Codes.ContainsUserName, LocalPart(user.Email));
+        AddWithParts(Codes.ContainsName, user.FirstName);
+        AddWithParts(Codes.ContainsName, user.LastName);
         Add(Codes.ContainsAgency, agencyName);
         Add(Codes.ContainsAgency, agencyCode);
         Add(Codes.ContainsProductName, ProductName);
@@ -214,6 +228,10 @@ public sealed class RecordsPasswordValidator(
 
         return (length, true, control);
     }
+
+    /// <summary>What separates the parts of a name: anything that is not a letter, a digit or a combining mark.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"[^\p{L}\p{Nd}\p{M}]+")]
+    private static partial System.Text.RegularExpressions.Regex NamePart();
 
     private static string? LocalPart(string? address)
     {

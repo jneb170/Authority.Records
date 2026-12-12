@@ -181,6 +181,51 @@ public sealed class RecordsPasswordValidatorTests : IDisposable
         Assert.All(errors, e => Assert.DoesNotContain("rvpd", e.Description, StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("Mary Ann", "Blake-Hughes", "mary had a lamb 1")]        // a part of a first name with a space
+    [InlineData("Jordan", "Smith-Jones", "smith family 2024")]          // a part of a hyphenated last name
+    [InlineData("Jordan", "De La Cruz", "cruz control 1999")]           // the last part of a last name in three
+    public async Task A_part_of_a_compound_name_is_a_context_word(string first, string last, string password)
+    {
+        var user = Officer();
+        user.FirstName = first;
+        user.LastName = last;
+        Assert.Contains((await ValidateAsync(user, password)).Errors, e => e.Code == Codes.ContainsName);
+    }
+
+    [Fact]
+    public async Task A_part_of_the_e_mail_name_is_a_context_word_and_the_agency_name_counts_whole()
+    {
+        // "jordan.blake": "blake" alone is refused as part of the e-mail name (and of the last name).
+        Assert.Contains((await ValidateAsync(Officer(), "harbor blake 77")).Errors, e => e.Code == Codes.ContainsUserName);
+
+        // The agency's name counts whole: its words ("police", "department") are not context words.
+        Assert.True((await ValidateAsync(Officer(), "police department 7")).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("            ")]   // twelve spaces
+    [InlineData("\u00A0\u2003\u3000\u00A0\u2003\u3000\u00A0\u2003\u3000\u00A0\u2003\u3000")] // other spaces
+    public async Task A_password_of_only_spaces_is_refused(string password)
+    {
+        Assert.Contains((await ValidateAsync(Officer(), password)).Errors, e => e.Code == Codes.OnlySpaces);
+    }
+
+    [Theory]
+    [InlineData("Change-Me-1!")]
+    [InlineData("DemoAdmin@1234")]
+    [InlineData("Local-Super-1!")]
+    [InlineData("Local-Auditor-1!")]
+    public async Task A_password_this_repository_published_is_refused_for_every_account(string password)
+    {
+        // Public in the repository's history (a configuration example or an old default), though not in the bundled list.
+        var nameless = Officer();
+        nameless.FirstName = nameless.LastName = string.Empty;
+        nameless.UserName = nameless.Email = "x@example.com";
+        nameless.AgencyId = Guid.Empty;
+        Assert.Equal(Codes.Listed, Assert.Single((await ValidateAsync(nameless, password)).Errors).Code);
+    }
+
     [Fact]
     public async Task A_word_shorter_than_four_characters_is_not_a_context_word()
     {

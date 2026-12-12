@@ -28,6 +28,9 @@ public sealed class PwnedPasswordsRangeCheck(
     /// <summary>A padded answer holds about a thousand lines of 40 bytes; anything far larger is not the API's.</summary>
     public const long MaxResponseBytes = 1024 * 1024;
 
+    private static readonly System.Buffers.SearchValues<char> HexDigits =
+        System.Buffers.SearchValues.Create("0123456789ABCDEFabcdef");
+
     private int _warnedUnknownSetting;
 
     /// <summary>Whether the host turned the check on. An unrecognised value leaves it off, with one warning.</summary>
@@ -76,17 +79,34 @@ public sealed class PwnedPasswordsRangeCheck(
             }
 
             var body = await response.Content.ReadAsStringAsync();
-            foreach (var line in body.Split('\n'))
+            var rangeLines = 0;
+            bool? breached = null;
+            foreach (var raw in body.Split('\n'))
             {
+                var line = raw.Trim();
                 var separator = line.IndexOf(':');
-                if (separator != suffix.Length
-                    || !line.AsSpan(0, separator).Equals(suffix, StringComparison.OrdinalIgnoreCase))
+                if (separator != suffix.Length || !IsHex(line.AsSpan(0, separator))
+                    || !long.TryParse(line.AsSpan(separator + 1), out var count))
                     continue;
+                rangeLines++;
                 // A padding line has a count of 0: not a breached password.
-                return long.TryParse(line.AsSpan(separator + 1).Trim(), out var count) && count > 0;
+                if (line.AsSpan(0, separator).Equals(suffix, StringComparison.OrdinalIgnoreCase))
+                    breached = count > 0;
             }
 
-            return false;
+            // A real answer is padded to hundreds of lines; a success with none (a proxy's or portal's page, an empty body)
+            // is not the API's, so it says nothing about the password.
+            if (rangeLines == 0)
+            {
+                logger.LogWarning(
+                    "The Pwned Passwords range check answered with something that is not a range answer; only the bundled banned " +
+                    "password list was checked.");
+                return null;
+            }
+
+            return breached ?? false;
+
+            static bool IsHex(ReadOnlySpan<char> text) => !text.ContainsAnyExcept(HexDigits);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or OperationCanceledException
                                               or InvalidOperationException)

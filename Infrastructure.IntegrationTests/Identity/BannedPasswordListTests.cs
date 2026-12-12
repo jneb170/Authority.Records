@@ -48,6 +48,14 @@ public sealed class BannedPasswordListTests
         Assert.True(BannedPasswordList.Instance.Contains(password));
     }
 
+    [Fact]
+    public void Every_password_this_repository_published_is_refused()
+    {
+        Assert.All(BannedPasswordList.PublishedHere, p => Assert.True(BannedPasswordList.Instance.Contains(p), p));
+        // The configuration example's old value, which neither the bundled list nor the context words would catch.
+        Assert.Contains("Change-Me-1!", BannedPasswordList.PublishedHere);
+    }
+
     [Theory]
     [InlineData("quiet harbor lantern")]
     [InlineData("password password")] // an entry's words with a space between are a different password

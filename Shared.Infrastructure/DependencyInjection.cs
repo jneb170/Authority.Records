@@ -394,7 +394,9 @@ public static class DependencyInjection
                 client.Timeout = PwnedPasswordsRangeCheck.Timeout;
                 client.MaxResponseContentBufferSize = PwnedPasswordsRangeCheck.MaxResponseBytes;
             })
-            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false })
+            // The request's address holds five hex characters of a new password's SHA-1: not written to the log.
+            .RemoveAllLoggers();
 
         // Roadmap 1.4: every sign-in outcome is an audit row. The writer and origin come from AddApplication and the host.
         services.AddScoped<SignInAuditRecorder>();

@@ -369,11 +369,14 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Demo admin password:** set `Demo__AdminPassword` in `app.env`. It is re-applied on
   every start. Without it, the account has a random password and can't be used. It must
   pass the password rules above, and since the account is `admin@demo…` (Demo Admin, of the
-  Demo Police Department) it may not contain `admin` or `demo`. A value the rules refuse is
-  not used and the log says so (`Demo:AdminPassword does not meet the password rules`): a
-  new account gets a random password, an existing one keeps the password it has. Before the
-  first deploy after roadmap 1.5 PR 6a, check that the host's `Demo__AdminPassword` and any
-  `Bootstrap__SuperUserPassword` pass; the demo still seeds either way.
+  Demo Police Department) it may not contain `admin` or `demo`, and no password this
+  repository has published (`Change-Me-1!` and the old local defaults) is accepted. A value
+  the rules refuse is never the working password, and the log says so on every start
+  (`Demo:AdminPassword does not meet the password rules`): an account that has it, or another
+  published password, gets a random password; one with a password of its own keeps it.
+  Before the first deploy after roadmap 1.5 PR 6a, check that the host's
+  `Demo__AdminPassword` and any `Bootstrap__SuperUserPassword` pass; the demo still seeds
+  either way.
 - **Breached-password check (optional):** `Authentication__PasswordRangeCheck=PwnedPasswords`
   also asks the Pwned Passwords range API (`api.pwnedpasswords.com`) about each new password,
   sending only the first five hex characters of its SHA-1. Off by default: an agency turns it

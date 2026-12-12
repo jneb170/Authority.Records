@@ -129,14 +129,18 @@ public sealed class PasswordRulesTests : IDisposable
         await SetMinimumAsync(_agencyA, "16");
         await SetMinimumAsync(_agencyB, "8");
 
-        // Primary agency A, also a member of B: A's 16.
-        var a = await CreateAsync("primary-a@example.com", _agencyA, "harbor lantern 9", memberOf: _agencyB); // 16 characters
-        Assert.True(a.Succeeded);
-        var shortForA = await CreateAsync("primary-a2@example.com", _agencyA, "harbor lantern", memberOf: _agencyB); // 14
-        Assert.Contains("at least 16 characters", Assert.Single(shortForA.Errors, e => e.Code == Codes.TooShort).Description);
+        // Each account holds both agencies before its password is reset, so the strictest or the loosest of the account's
+        // agencies would decide differently from its primary agency's.
+        var primaryA = await CreateWithAgenciesAsync("primary-a@example.com", _agencyA, _agencyB);
+        var primaryB = await CreateWithAgenciesAsync("primary-b@example.com", _agencyB, _agencyA);
 
-        // Primary agency B, also a member of A: B's 8.
-        Assert.True((await CreateAsync("primary-b@example.com", _agencyB, "quietbay9", memberOf: _agencyA)).Succeeded);
+        // Primary agency A: A's 16, not B's 8.
+        var shortForA = await ResetAsync(primaryA, "harbor lantern"); // 14
+        Assert.Contains("at least 16 characters", Assert.Single(shortForA.Errors, e => e.Code == Codes.TooShort).Description);
+        Assert.True((await ResetAsync(primaryA, "harbor lantern 9")).Succeeded); // 16
+
+        // Primary agency B: B's 8, not A's 16.
+        Assert.True((await ResetAsync(primaryB, "quietbay9")).Succeeded);
 
         // An account in no agency (Super) gets the default of 12.
         var super = await CreateAsync("someone@example.com", Guid.Empty, "quiet bay 9"); // 11
@@ -204,6 +208,44 @@ public sealed class PasswordRulesTests : IDisposable
         Assert.Empty(host._api.Requests);
     }
 
+    [Theory]
+    [InlineData("<html><body>Blocked by the proxy</body></html>")]
+    [InlineData("")]
+    public async Task A_success_that_is_not_a_range_answer_is_an_outage_not_a_clean_password(string body)
+    {
+        using var host = new PasswordRulesTests(SignInSecurityOptions.PwnedPasswordsRangeCheckName);
+        host._api.Answer = _ => Ok(body);
+
+        Assert.True((await host.CreateAsync("officer@example.com", host._agencyA, Good)).Succeeded);
+        Assert.Contains(host._warnings.Messages, m => m.Contains("not a range answer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_range_client_follows_no_redirect_waits_three_seconds_reads_a_megabyte_and_logs_no_address()
+    {
+        // The host's own registration, without the fake API: the handler chain AddRecordsIdentity builds.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRecordsIdentity();
+        await using var provider = services.BuildServiceProvider();
+
+        HttpMessageHandler handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(PwnedPasswordsRangeCheck.ClientName);
+        var chain = new List<string>();
+        while (handler is DelegatingHandler delegating)
+        {
+            chain.Add(delegating.GetType().Name);
+            handler = delegating.InnerHandler!;
+        }
+
+        Assert.False(Assert.IsType<SocketsHttpHandler>(handler).AllowAutoRedirect);
+        // The address holds five hex characters of a new password's SHA-1: no logging handler writes it.
+        Assert.DoesNotContain(chain, name => name.Contains("Logging", StringComparison.Ordinal));
+
+        var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(PwnedPasswordsRangeCheck.ClientName);
+        Assert.Equal(TimeSpan.FromSeconds(3), client.Timeout);
+        Assert.Equal(1024 * 1024, client.MaxResponseContentBufferSize);
+    }
+
     public static TheoryData<string> Outages => ["unreachable", "timeout", "503", "oversized"];
 
     [Theory]
@@ -241,37 +283,48 @@ public sealed class PasswordRulesTests : IDisposable
 
     // ---------------------------------------------------------------------------------------------
 
-    private async Task<IdentityResult> CreateAsync(string email, Guid agencyId, string password, Guid? memberOf = null)
+    private async Task<IdentityResult> CreateAsync(string email, Guid agencyId, string password)
+    {
+        IdentityResult result = IdentityResult.Success;
+        await WithUsersAsync(async users => result = await users.CreateAsync(NewUser(email, agencyId), password));
+        return result;
+    }
+
+    /// <summary>An account with <paramref name="primary"/> as its own agency and memberships of both, with a password that passes.</summary>
+    private async Task<string> CreateWithAgenciesAsync(string email, Guid primary, Guid member)
+    {
+        Assert.True((await CreateAsync(email, primary, Good)).Succeeded);
+        using var scope = _provider.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var id = (await auth.Users.SingleAsync(u => u.Email == email)).Id;
+        auth.UserAgencies.Add(ApplicationUserAgency.Create(id, primary));
+        auth.UserAgencies.Add(ApplicationUserAgency.Create(id, member));
+        await auth.SaveChangesAsync();
+        return id;
+    }
+
+    private async Task<IdentityResult> ResetAsync(string userId, string password)
     {
         IdentityResult result = IdentityResult.Success;
         await WithUsersAsync(async users =>
         {
-            var user = new ApplicationUser
-            {
-                UserName = email,
-                Email = email,
-                EmailConfirmed = true,
-                FirstName = "Jordan",
-                LastName = "Blake",
-                IsActive = true,
-                JurisdictionId = Jurisdiction,
-                AgencyId = agencyId,
-            };
-            result = await users.CreateAsync(user, password);
+            var user = (await users.FindByIdAsync(userId))!;
+            result = await users.ResetPasswordAsync(user, await users.GeneratePasswordResetTokenAsync(user), password);
         });
-
-        if (result.Succeeded && memberOf is { } membership)
-        {
-            using var scope = _provider.CreateScope();
-            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            var id = (await auth.Users.SingleAsync(u => u.Email == email)).Id;
-            auth.UserAgencies.Add(ApplicationUserAgency.Create(id, agencyId));
-            auth.UserAgencies.Add(ApplicationUserAgency.Create(id, membership));
-            await auth.SaveChangesAsync();
-        }
-
         return result;
     }
+
+    private static ApplicationUser NewUser(string email, Guid agencyId) => new()
+    {
+        UserName = email,
+        Email = email,
+        EmailConfirmed = true,
+        FirstName = "Jordan",
+        LastName = "Blake",
+        IsActive = true,
+        JurisdictionId = Jurisdiction,
+        AgencyId = agencyId,
+    };
 
     private async Task WithUsersAsync(Func<UserManager<ApplicationUser>, Task> act)
     {

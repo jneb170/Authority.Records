@@ -84,6 +84,44 @@ public sealed class DemoSeederPasswordTests
                                                       || w.Contains("Demo sample record seeding failed", StringComparison.Ordinal));
     }
 
+    /// <summary>The configuration example's value before PR 6a: it passes the length and context rules, but it is public.</summary>
+    private const string PublishedExamplePassword = "Change-Me-1!";
+
+    [Fact]
+    public async Task On_a_later_start_a_refused_or_published_password_the_accounts_still_have_is_replaced()
+    {
+        await using var host = new Host(LocalDefaultPassword);
+        await host.InitializeAsync();
+        var configuration = host.Services.GetRequiredService<IConfiguration>();
+
+        // The admin was given the example's password before the rules, and the host still configures it: it is not kept.
+        await host.SetPasswordBeforeTheRulesAsync(DemoUserDefaults.AdminEmail, PublishedExamplePassword);
+        configuration[DemoUserDefaults.AdminPasswordConfigKey] = PublishedExamplePassword;
+        await host.SeedAgainAsync();
+        Assert.False(await host.CheckPasswordAsync(DemoUserDefaults.AdminEmail, PublishedExamplePassword));
+        Assert.True(await host.HasPasswordAsync(DemoUserDefaults.AdminEmail));
+        var replaced = Assert.Single(host.Logs.Warnings, w => w.Contains("was given a generated password", StringComparison.Ordinal));
+        Assert.Contains(RecordsPasswordValidator.Codes.Listed, replaced);
+        Assert.DoesNotContain(PublishedExamplePassword, replaced);
+
+        // With no password configured, a published one the admin still has is replaced too (the legacy default always was).
+        await host.SetPasswordBeforeTheRulesAsync(DemoUserDefaults.AdminEmail, RefusedPassword);
+        configuration[DemoUserDefaults.AdminPasswordConfigKey] = string.Empty;
+        await host.SeedAgainAsync();
+        Assert.False(await host.CheckPasswordAsync(DemoUserDefaults.AdminEmail, RefusedPassword));
+        Assert.True(await host.HasPasswordAsync(DemoUserDefaults.AdminEmail));
+
+        // The seeded shared account, once Demo:LoginEmail names another: an ordinary account, so its published password is
+        // replaced and it keeps lockout.
+        Assert.True(await host.CheckPasswordAsync(DemoUserDefaults.Email, DemoUserDefaults.Password));
+        configuration["Demo:LoginEmail"] = "public@demo.example";
+        await host.SeedAgainAsync();
+        Assert.False(await host.CheckPasswordAsync(DemoUserDefaults.Email, DemoUserDefaults.Password));
+        Assert.True(await host.LockoutEnabledAsync(DemoUserDefaults.Email));
+        Assert.Contains(host.Logs.Warnings, w => w.Contains("is not the configured Demo:LoginEmail, so it is an ordinary account", StringComparison.Ordinal));
+        Assert.True(await host.DemoIncidentsAsync() > 0);
+    }
+
     /// <summary>The real host with the demo on and <c>Demo:AdminPassword</c> set, capturing warnings.</summary>
     private sealed class Host(string adminPassword, string? loginEmail = null) : ApiTestHost
     {
@@ -106,6 +144,27 @@ public sealed class DemoSeederPasswordTests
             var user = await users.FindByEmailAsync(email);
             Assert.NotNull(user);
             return await users.CheckPasswordAsync(user, password);
+        }
+
+        public Task SeedAgainAsync() =>
+            DemoSeeder.SeedAsync(Services, Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoSeederPasswordTests)));
+
+        /// <summary>Test arrangement only: a password set before the rules (roadmap 1.5 PR 6a), written as its hash.</summary>
+        public async Task SetPasswordBeforeTheRulesAsync(string email, string password)
+        {
+            using var scope = Services.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByEmailAsync(email))!;
+            user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<ApplicationUser>>().HashPassword(user, password);
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+            Assert.True(await users.CheckPasswordAsync(user, password));
+        }
+
+        public async Task<bool> LockoutEnabledAsync(string email)
+        {
+            using var scope = Services.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            return await users.GetLockoutEnabledAsync((await users.FindByEmailAsync(email))!);
         }
 
         public async Task<bool> HasPasswordAsync(string email)
