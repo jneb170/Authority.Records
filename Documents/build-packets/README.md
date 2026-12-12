@@ -116,7 +116,7 @@ No unbuilt dependency at `b3c335b`:
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a.
+  (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
 - **First build PR of an item:** 1.3R PR 2, PR 3a and PR 10, 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
@@ -444,7 +444,6 @@ Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 an
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.11-pr3c](1.11-pr3c.md) | visibility, report guards and the demo | M | Opus `xhigh` |  | 1.11 PR 3b |
 | [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |
 | [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4 |
 | [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |

@@ -46,7 +46,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 353-404 | `LocationRequest` (353), `UpdateLocationRequest` (382), `ToCommand` (369) | The bodies. |
-| `Demo/DemoDataset.cs` | 446-537 | `Places` (446), `RelocateLegacyPlacesAsync` (518) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (958). |
+| `Demo/DemoDataset.cs` | 453-544 | `Places` (453), `RelocateLegacyPlacesAsync` (525) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (965). |
 
 `GoogleMapsPlacesClient.cs`: the server's only call to Google, for test data.
 

@@ -115,6 +115,10 @@ public sealed class RecordVisibilityCoverageTests
     [
         "IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "InvolvementReadModels",
         "IncidentArrestLinkReadModels", "IncidentCitationLinkReadModels", "CaseTasks", "CaseActivities", "CaseFilings",
+        // Roadmap 1.11 PR 3c (D24): the evidence items carry only the Agency filter; a reader's scope and a restricted report
+        // are applied by WhereVisibleTo, so a read that does not apply it decides (a rule's check, answering with a code) or
+        // is listed below.
+        "EvidenceItems",
     ];
 
     /// <summary>A use of one of the sets; not the constants class of the same name (<c>Domain.Common.CaseFilings.Draft</c>).</summary>
@@ -180,6 +184,19 @@ public sealed class RecordVisibilityCoverageTests
         // A command's scope check (roadmap 1.3, PR 5) reads the case id of a task, activity or filing it names, then reads the
         // case through the Visibility filter: a case the user cannot see is "not found", whatever the part.
         ["Common/Scopes/RecordScopeCheck.cs"] = 3,
+        // Evidence (roadmap 1.11 PR 3c, D24: "hold checks, eligibility and the separation rules read past visibility, and answer
+        // only with a rule's code"). Intake's one active item per property item (before the save and after a race), and the new
+        // item's Add; a tag naming one item for ever (D3); D26's report guard; whether a location holds an item (D10).
+        ["Evidence/Items/EvidenceIntakeRequests.cs"] = 3,
+        ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
+        ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
+        ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
+        // The incident, arrest and citation read models handed to another user's access as the sources its restriction test looks
+        // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
+        // item (D24), and nothing of those rows is shown.
+        ["Evidence/Items/EvidencePeople.cs"] = 3,
+        // The demo quota counts the user's own creates of evidence items; nothing is shown.
+        ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
