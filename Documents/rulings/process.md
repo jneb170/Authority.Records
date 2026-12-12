@@ -164,4 +164,4 @@ Source: owner in chat (no PR)
 - **Generated files.** `web/openapi/v1.json` and the two EF model snapshots are marked `linguist-generated` without `-diff`, so reviewers still see API contract and migration snapshot changes. Carried out in: `.gitattributes`.
 - **Review diff.** The review instructions leave the generated files out of the saved diff unless the review covers an API contract or a migration. Carried out in: `.claude/skills/ship/references/independent-review.md`.
 - **`v1.json` conflicts** are fixed by rerunning `scripts/regen-snapshots.sh`, never by hand. Carried out in: `scripts/regen-snapshots.sh`, `CLAUDE.md` ("Key conventions").
-- ARCHITECTURE.md becomes a map of about 25 KB with a pointer under every moved heading and a reviewer check that nothing is lost. Carried out in: the architecture-map PR.
+- **ARCHITECTURE.md as a map.** It becomes a map of about 25 KB with a pointer under every moved heading and a reviewer check that nothing is lost. Carried out in: the architecture-map PR.
