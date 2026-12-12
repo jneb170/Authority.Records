@@ -938,9 +938,10 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
         using var supervisor = await host.SignedInAsync(supervisorAccount);
         var last = $"Gone{Guid.NewGuid():N}"[..20];
+        // An SSN no other test here gives a name: the duplicate-name check is the jurisdiction's, not the agency's.
         var named = await JsonAsync(await officer.PostAsync("/api/v1/names", new
         {
-            nameType = "Person", lastOrBusinessName = last, firstName = "Pat", socialSecurityNumber = "512-66-7393",
+            nameType = "Person", lastOrBusinessName = last, firstName = "Pat", socialSecurityNumber = "468-21-5937",
         }), HttpStatusCode.Created);
         var nameId = named.GetProperty("name").GetProperty("id").GetGuid();
         var id = await CreateArrestAsync(officer, nameId);
@@ -958,8 +959,8 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("2026-11-20T14:30:00", row.GetProperty("arrestedAt").GetString());
         Assert.Equal("Draft", row.GetProperty("status").GetString());
         Assert.Equal(supervisorAccount.UserId, row.GetProperty("modifiedBy").GetGuid());
-        Assert.Equal("***-**-7393", row.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
-        Assert.DoesNotContain("512-66-7393", deleted.GetRawText());
+        Assert.Equal("***-**-5937", row.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
+        Assert.DoesNotContain("468-21-5937", deleted.GetRawText());
         var current = await JsonAsync(await supervisor.GetAsync("/api/v1/arrests?pageSize=200"));
         Assert.Equal([kept], current.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
 
@@ -992,7 +993,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var last = $"Typed{Guid.NewGuid():N}"[..22];
         var id = await CreateArrestAsync(supervisor, await CreatePersonAsync(supervisor, last));
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
-        const string ssn = "512-66-7393";
+        const string ssn = "471-38-2619";
         Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
 
         Assert.Equal(id, await OnlyIdAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last })));
@@ -1007,7 +1008,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Contains(last, criteria);
         Assert.Contains(criteria, c => c!.StartsWith("[SSN", StringComparison.Ordinal));
         Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
-        Assert.Equal(0, await host.AuditRowsContainingAsync("512667393"));
+        Assert.Equal(0, await host.AuditRowsContainingAsync("471382619"));
     }
 
     /// <summary>
