@@ -24,8 +24,9 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// citation, refused on a stolen or lost entry, a voided report and a restricted one; submit, witness, accept, reject and resubmit;
 /// a hand-off received only by its receiver and withdrawn only by its giver; an outside party out and back; a batch with one item
 /// refused records nothing; generated and pre-printed tags never collide; the Texas fields both ways at intake and on reclassification; a named person who
-/// cannot act is refused; reclassification with its values, missing and found, corrections, notes; and reads that fail closed
-/// until PR 3c. Each test has a database of its own.
+/// cannot act is refused (PR 3c: an officer at own scope can act, a person who may not see an item from a restricted report cannot);
+/// reclassification with its values, missing and found, corrections, notes. What each scope and restriction sees is
+/// <see cref="EvidenceVisibilityTests"/>'s. Each test has a database of its own.
 /// </summary>
 public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
 {
@@ -40,6 +41,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     private static readonly Guid Tech2 = Guid.NewGuid();
     private static readonly Guid Sergeant = Guid.NewGuid();
     private static readonly Guid Retired = Guid.NewGuid();
+    private static readonly Guid Dispatcher = Guid.NewGuid();
 
     private static readonly DateOnly DueOn = new(2099, 1, 15);
 
@@ -54,6 +56,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         Person(Tech2, "Tech Diaz", RoleNames.EvidenceTechnician);
         Person(Sergeant, "Sgt. Price", RoleNames.Supervisor);
         Person(Retired, "Det. Gone", RoleNames.Investigator, active: false);
+        Person(Dispatcher, "Disp. Kerr", RoleNames.Dispatcher);
     }
 
     void IDisposable.Dispose()
@@ -73,6 +76,9 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         _users[id] = new AgencyUserDto(id, name, null, active, [role]);
         UserNames[id] = name;
         UserAgencies[id] = AgencyA;
+        // What they may see of a restricted report, for an act that names them (D24).
+        if (active)
+            UserRoles[id] = role;
     }
 
     /// <summary>Acts as <paramref name="user"/> in their role, each permission at the scope the default role holds it.</summary>
@@ -238,7 +244,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
-    public async Task Intake_is_refused_on_a_stolen_or_lost_entry_a_voided_report_and_a_restricted_one()
+    public async Task Intake_is_refused_on_a_stolen_or_lost_entry_a_voided_report_and_one_the_submitter_may_not_read()
     {
         var locations = await SeedAsync();
         var (stolenIncident, stolenEntry) = await IncidentItemAsync(roleValue: NibrsCodes.LossStolen);
@@ -258,14 +264,15 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         Assert.Equal("evidence.report.voided", (await Assert.ThrowsAsync<DomainException>(() =>
             TakeInAsync(Intake(voided, voidedEntry, locations["MAIN-DROP"]), Officer))).Code);
 
-        // Until visibility by restriction arrives (PR 3c), an item on a restricted report would be seen by nobody.
+        // A restricted report takes an item in from someone who may read it (PR 3c: its items are seen by those who qualify for it
+        // and by custodians). The investigator may not read the sensitive report, so for them it is not there at all.
         var (restricted, restrictedEntry) = await IncidentItemAsync();
         await RestrictAsync(restricted);
-        // The sergeant may read the sensitive report; the investigator may not, so for them it is not there at all.
-        Assert.Equal("evidence.report.restricted", (await Assert.ThrowsAsync<DomainException>(() =>
-            TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Sergeant))).Code);
         Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Investigator))).Message);
+        var fromRestricted = await TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Sergeant);
+        As(Sergeant);
+        Assert.Equal(restricted, (await Send(new GetEvidenceItemQuery(fromRestricted.Id)))!.OwnerId);
 
         // A report of another agency, or an entry not on the report, is not found.
         var (mine, entry) = await IncidentItemAsync();
@@ -281,7 +288,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
             TakeInAsync(Intake(mine, entry, locations["MAIN-DROP"]), Officer))).Code);
 
         await using var check = CreateDb();
-        Assert.Equal(1, await check.EvidenceItems.CountAsync());
+        Assert.Equal(2, await check.EvidenceItems.CountAsync());
     }
 
     private async Task RestrictAsync(Guid incident)
@@ -348,27 +355,45 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
-    public async Task A_rejection_is_refused_when_its_submitter_could_not_take_the_item_back()
+    public async Task A_rejection_goes_back_to_an_officer_who_resubmits_and_is_refused_when_its_submitter_could_not_take_it_back()
     {
         var locations = await SeedAsync();
+        // An officer (evidence.read at their own scope) sees what they submitted, so takes back what a custodian rejects and
+        // submits it again (PR 3c lifts PR 3b's refusal: the owner's answer of 12 December 2026).
         var (incident, entry) = await IncidentItemAsync();
-        // The officer sees no item until PR 3c applies scopes, so could not resubmit one sent back: the rejection is refused, not
-        // left waiting on them, and the custodian accepts it (correcting its values where they are wrong).
         var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Officer);
-        var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
-            ActAsync(Tech, On(EvidenceCustodyKind.Rejected, taken.Id) with { Reason = "Seal not on the bag" }));
-        Assert.Equal("evidence.person.cannot-act", Assert.Single(refused.Refusals).Code);
-        Assert.Equal((EvidenceStatus.Submitted, 1), ((await ItemOfAsync(taken.Id)).Status, (await ItemOfAsync(taken.Id)).LastSequence));
-        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with
+        await ActAsync(Tech, On(EvidenceCustodyKind.Rejected, taken.Id) with { Reason = "Seal not on the bag" });
+        Assert.Equal((EvidenceStatus.Submitted, (Guid?)Officer), ((await ItemOfAsync(taken.Id)).Status, (await ItemOfAsync(taken.Id)).HolderUserId));
+        As(Officer);
+        Assert.Equal(taken.Id, Assert.Single((await Send(new GetMyEvidenceQuery())).Holding).Id);
+        await ActAsync(Officer, On(EvidenceCustodyKind.Resubmitted, taken.Id) with
         {
-            LocationId = locations["MAIN-GEN"], SealIntact = true, Values = new EvidenceValuesInput(1, "PaperBag", "S-101"),
+            LocationId = locations["MAIN-DROP"], Values = new EvidenceValuesInput(1, "PaperBag", "S-101"),
+        });
+        Assert.Equal((EvidenceCustodyKind.Resubmitted, (Guid?)locations["MAIN-DROP"]),
+            ((await Send(new GetEvidenceChainQuery(taken.Id)))!.Events[^1].Kind, (await ItemOfAsync(taken.Id)).LocationId));
+
+        // The report restricted since intake, and the officer neither qualifies for it nor holds custody: once rejected the item
+        // would be back with someone who may not see it (D24), so the rejection is refused, and the custodian, who sees it,
+        // accepts it with its values corrected.
+        var (restricted, restrictedEntry) = await IncidentItemAsync();
+        var hidden = await TakeInAsync(Intake(restricted, restrictedEntry, locations["MAIN-DROP"]), Officer);
+        await RestrictAsync(restricted);
+        var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Tech, On(EvidenceCustodyKind.Rejected, hidden.Id) with { Reason = "Seal not on the bag" }));
+        Assert.Equal("evidence.person.cannot-act", Assert.Single(refused.Refusals).Code);
+        Assert.Equal((EvidenceStatus.Submitted, 1), ((await ItemOfAsync(hidden.Id)).Status, (await ItemOfAsync(hidden.Id)).LastSequence));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, hidden.Id) with
+        {
+            LocationId = locations["MAIN-GEN"], SealIntact = true, Values = new EvidenceValuesInput(1, "PaperBag", "S-102"),
         });
 
-        // An investigator's submission, which they can take back, is rejected.
-        var (incident2, entry2) = await IncidentItemAsync();
-        var theirs = await TakeInAsync(Intake(incident2, entry2, locations["MAIN-DROP"]), Investigator);
-        await ActAsync(Tech, On(EvidenceCustodyKind.Rejected, theirs.Id) with { Reason = "Seal not on the bag" });
-        Assert.Equal((Guid?)Investigator, (await ItemOfAsync(theirs.Id)).HolderUserId);
+        // A submitter no longer active cannot take one back either.
+        var (incident3, entry3) = await IncidentItemAsync();
+        var theirs = await TakeInAsync(Intake(incident3, entry3, locations["MAIN-DROP"]), Detective);
+        Person(Detective, "Det. Moss", RoleNames.Investigator, active: false);
+        Assert.Equal("evidence.person.inactive", Assert.Single((await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            ActAsync(Tech, On(EvidenceCustodyKind.Rejected, theirs.Id) with { Reason = "Seal not on the bag" }))).Refusals).Code);
     }
 
     [Fact]
@@ -457,22 +482,26 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         var waiting = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Investigator);
         var before = new[] { await ItemOfAsync(first), await ItemOfAsync(second), await ItemOfAsync(waiting.Id) };
 
-        // An item of the agency on a report restricted since it was taken in, and another agency's item: neither is seen.
-        var hidden = await InStorageAsync(locations);
-        await RestrictAsync((await ItemOfAsync(hidden)).OwnerId);
+        // Another agency's item, and (for a custodian whose evidence.read is narrowed to their own items) one out of scope: neither
+        // is seen.
+        var outOfScopeTag = (await ItemOfAsync(await InStorageAsync(locations))).TagNumber;
         var otherAgencyTag = await OtherAgencyItemTagAsync();
+        ActAs(Tech2, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.EvidenceRead] = PermissionScope.Own });
+        var narrowed = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved,
+            Tags: [outOfScopeTag, "EV-1999-999999"], LocationId: locations["MAIN-BULK"])));
+        Assert.Equal([(outOfScopeTag, "evidence.not-found"), ("EV-1999-999999", "evidence.not-found")], narrowed.Refusals.Select(r => (r.Item, r.Code)));
+        Assert.Single(narrowed.Refusals.Select(r => r.Message).Distinct());
 
         As(Tech);
-        var hiddenTag = (await ItemOfAsync(hidden)).TagNumber;
         var move = new RecordCustodyEventsCommand(EvidenceCustodyKind.Moved, ItemIds: [first, second],
-            Tags: [waiting.TagNumber.ToLowerInvariant(), hiddenTag, otherAgencyTag, "EV-1999-999999"], LocationId: locations["MAIN-BULK"]);
+            Tags: [waiting.TagNumber.ToLowerInvariant(), otherAgencyTag, "EV-1999-999999"], LocationId: locations["MAIN-BULK"]);
         var refused = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => Send(move));
         Assert.Equal(EvidenceBatchRefusedException.RefusedCode, refused.Code);
-        // The restricted item, another agency's and an unknown tag are refused alike, each as the caller named it; the item seen
-        // is refused with its rule's code.
+        // Another agency's item and an unknown tag are refused alike, each as the caller named it; the item seen is refused with
+        // its rule's code.
         Assert.Equal(
-            [(hiddenTag, "evidence.not-found"), (otherAgencyTag, "evidence.not-found"), ("EV-1999-999999", "evidence.not-found"),
-             (waiting.TagNumber, "evidence.move.status")],
+            [(otherAgencyTag, "evidence.not-found"), ("EV-1999-999999", "evidence.not-found"), (waiting.TagNumber, "evidence.move.status")],
             refused.Refusals.Select(r => (r.Item, r.Code)));
         Assert.Single(refused.Refusals.Where(r => r.Code == "evidence.not-found").Select(r => r.Message).Distinct());
 
@@ -580,14 +609,44 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         var (incident, entry) = await IncidentItemAsync();
         var cash = Intake(incident, entry, locations["MAIN-DROP"], EvidenceCategories.Currency, values: new EvidenceValuesInput(1, CurrencyAmount: 20m));
 
-        // An officer sees no item until scope arrives (PR 3c), so cannot confirm; nor can you witness your own act, an inactive
-        // user, or someone the agency does not have.
+        // A dispatcher holds no evidence permission, so cannot confirm; nor can you witness your own act, an inactive user, or
+        // someone the agency does not have.
         foreach (var (witness, code) in new[]
                  {
-                     (Officer, "evidence.person.cannot-act"), (Investigator, "evidence.person.self"), (Retired, "evidence.person.inactive"),
+                     (Dispatcher, "evidence.person.cannot-act"), (Investigator, "evidence.person.self"), (Retired, "evidence.person.inactive"),
                      (Guid.NewGuid(), "evidence.person.unknown"),
                  })
             Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(cash with { WitnessUserId = witness }, Investigator))).Code);
+
+        // An officer, whose evidence.read is at their own scope, sees what waits on them (PR 3c), so confirms as a witness.
+        var (officersIncident, officersEntry) = await IncidentItemAsync();
+        var witnessed = await TakeInAsync(Intake(officersIncident, officersEntry, locations["MAIN-DROP"], EvidenceCategories.Currency,
+            values: new EvidenceValuesInput(1, CurrencyAmount: 20m)) with { WitnessUserId = Officer }, Investigator);
+        As(Officer);
+        Assert.Equal(EvidenceCustodyKind.WitnessConfirmed, (await Send(new ConfirmEvidenceActCommand(witnessed.Id, witnessed.EventId))).Kind);
+        // Witnessed, it no longer waits on them, and they no longer see it.
+        Assert.Null(await Send(new GetEvidenceItemQuery(witnessed.Id)));
+
+        // On a restricted report (D24), a person named must see the item: hold custody, or qualify for the report. The officer
+        // does neither; the technician holds custody, and the sergeant may read the sensitive report.
+        var (restricted, restrictedEntry) = await IncidentItemAsync();
+        await RestrictAsync(restricted);
+        var onRestricted = Intake(restricted, restrictedEntry, locations["MAIN-DROP"], EvidenceCategories.Currency,
+            values: new EvidenceValuesInput(1, CurrencyAmount: 30m));
+        Assert.Equal("evidence.person.cannot-act", (await Assert.ThrowsAsync<DomainException>(() =>
+            TakeInAsync(onRestricted with { WitnessUserId = Officer }, Sergeant))).Code);
+        var restrictedItem = await TakeInAsync(onRestricted with { WitnessUserId = Tech2 }, Sergeant);
+        As(Tech2);
+        await Send(new ConfirmEvidenceActCommand(restrictedItem.Id, restrictedItem.EventId));
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, restrictedItem.Id) with { LocationId = locations["MAIN-CASH"], SealIntact = true });
+        // Checked out to the officer it is refused, item by item; to the sergeant it waits for their receipt.
+        var toOfficer = await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, restrictedItem.Id) with
+        {
+            UserId = Officer, PurposeCode = "Court", DueOn = DueOn,
+        }));
+        Assert.Equal((restrictedItem.TagNumber, "evidence.person.cannot-act"), (Assert.Single(toOfficer.Refusals).Item, toOfficer.Refusals[0].Code));
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, restrictedItem.Id) with { UserId = Sergeant, PurposeCode = "Court", DueOn = DueOn });
+        Assert.Equal((Guid?)Sergeant, (await ItemOfAsync(restrictedItem.Id)).PendingReceiverUserId);
 
         // A custodian named at submission holds evidence.custody.
         var toPerson = Intake(incident, entry, Guid.Empty) with { DropOffLocationId = null, CustodianUserId = Detective };
@@ -604,7 +663,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         // A receiver of a checkout must be able to receive it.
         Assert.Equal("evidence.person.cannot-act", (await Assert.ThrowsAsync<DomainException>(() => ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, handed.Id) with
         {
-            UserId = Officer, PurposeCode = "Court", DueOn = DueOn,
+            UserId = Dispatcher, PurposeCode = "Court", DueOn = DueOn,
         }))).Code);
         // A custodian checking it out to themselves has it at once.
         await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, handed.Id) with { UserId = Tech, PurposeCode = "Photography", DueOn = DueOn });
@@ -766,50 +825,53 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
     }
 
     [Fact]
-    public async Task Reads_and_commands_fail_closed_until_scope_and_restrictions_arrive()
+    public async Task Reads_and_commands_follow_the_callers_scope_and_the_reports_restrictions()
     {
         var locations = await SeedAsync();
         var (incident, entry) = await IncidentItemAsync();
         var taken = await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Officer);
+        var (other, otherEntry) = await IncidentItemAsync();
+        var investigators = await TakeInAsync(Intake(other, otherEntry, locations["MAIN-DROP"]), Investigator);
 
-        // The officer who took it in holds evidence.read at their own scope only: nothing is shown or acted on until PR 3c.
+        // The officer who took it in holds evidence.read at their own scope (D23): their item is shown and acted on, the
+        // investigator's is not there at all.
         As(Officer);
-        Assert.Null(await Send(new GetEvidenceItemQuery(taken.Id)));
-        Assert.Null(await Send(new GetEvidenceChainQuery(taken.Id)));
-        Assert.Empty((await Send(new GetEvidenceItemsPageQuery())).Items);
-        Assert.Empty(await Send(new FindEvidenceByTagQuery(taken.TagNumber)));
-        Assert.Empty((await Send(new GetMyEvidenceQuery())).Submitted);
+        Assert.NotNull(await Send(new GetEvidenceItemQuery(taken.Id)));
+        Assert.NotNull(await Send(new GetEvidenceChainQuery(taken.Id)));
+        Assert.Equal([taken.Id], (await Send(new GetEvidenceItemsPageQuery())).Items.Select(i => i.Id));
+        Assert.Equal(taken.Id, Assert.Single(await Send(new FindEvidenceByTagQuery(taken.TagNumber))).Id);
+        Assert.Equal(taken.Id, Assert.Single((await Send(new GetMyEvidenceQuery())).Submitted).Id);
+        await Send(new UpdateEvidenceNotesCommand(taken.Id, "Mine", taken.Version));
+        Assert.Null(await Send(new GetEvidenceItemQuery(investigators.Id)));
+        Assert.Empty(await Send(new FindEvidenceByTagQuery(investigators.TagNumber)));
         Assert.Equal("Evidence item record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new UpdateEvidenceNotesCommand(taken.Id, "Mine", taken.Version)))).Message);
+            Send(new UpdateEvidenceNotesCommand(investigators.Id, "Mine", investigators.Version)))).Message);
 
-        // The investigator, at agency scope, sees it, finds it by tag in any case, and lists it by report.
+        // The investigator, at agency scope, sees both, finds one by tag in any case, and lists it by report.
         As(Investigator);
         Assert.NotNull(await Send(new GetEvidenceItemQuery(taken.Id)));
         Assert.Equal(taken.Id, Assert.Single(await Send(new FindEvidenceByTagQuery(taken.TagNumber.ToLowerInvariant()))).Id);
         Assert.Equal(taken.Id, Assert.Single((await Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incident))).Items).Id);
 
-        // Restricted after intake, it is seen by nobody until PR 3c applies the restriction rule.
+        // Restricted after intake (D24): the investigator neither qualifies for the report nor holds custody, so sees nothing; the
+        // technician sees the item and its chain without the report, and acts on it.
         await RestrictAsync(incident);
         As(Investigator);
         Assert.Null(await Send(new GetEvidenceItemQuery(taken.Id)));
         As(Tech);
-        Assert.Empty((await Send(new GetEvidenceItemsPageQuery())).Items);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new ConfirmEvidenceActCommand(taken.Id, taken.EventId)));
+        var custodians = (await Send(new GetEvidenceItemQuery(taken.Id)))!;
+        Assert.Equal(((string?)null, (Guid?)null, (string?)null), (custodians.OwnerType, custodians.OwnerId, custodians.IntakeCopy.Description));
+        Assert.Contains((await Send(new GetEvidenceItemsPageQuery())).Items, i => i.Id == taken.Id && i.OwnerId is null);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, taken.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
 
         // A reader whose incident read is narrowed to their own records is not told which report the item came from.
         ActAs(Tech, AgencyA);
         ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
-        // (The incident restricted above is not seen at all; take in another one.)
-        var (open, openEntry) = await IncidentItemAsync();
-        var openItem = await TakeInAsync(Intake(open, openEntry, locations["MAIN-DROP"]), Investigator);
-        ActAs(Tech, AgencyA);
-        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
-        var narrowed = (await Send(new GetEvidenceItemQuery(openItem.Id)))!;
+        var narrowed = (await Send(new GetEvidenceItemQuery(investigators.Id)))!;
         Assert.Equal(((string?)null, (Guid?)null, (string?)null), (narrowed.OwnerType, narrowed.OwnerId, narrowed.IntakeCopy.Description));
-        Assert.Null(Assert.Single(await Send(new FindEvidenceByTagQuery(openItem.TagNumber))).OwnerId);
+        Assert.Null(Assert.Single(await Send(new FindEvidenceByTagQuery(investigators.TagNumber))).OwnerId);
         As(Tech);
-        Assert.Equal(open, (await Send(new GetEvidenceItemQuery(openItem.Id)))!.OwnerId);
+        Assert.Equal(other, (await Send(new GetEvidenceItemQuery(investigators.Id)))!.OwnerId);
 
         // Another agency sees nothing.
         ActAs(UserB, AgencyB);
