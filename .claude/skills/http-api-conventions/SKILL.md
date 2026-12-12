@@ -72,8 +72,9 @@ One per line, so two PRs adding different areas merge cleanly:
    the UI read the same thing. The one change is what the pages also hide: a name's SSN
    is masked (see "Errors").
 5. Add tests in `Modules.Records.UI.Tests/Api/` against the real host (see "Testing").
-6. Update `references/as-built.md` ("HTTP API"), the 1.25 status line in
-   `Documents/rms-feature-roadmap.md`, and this skill if a convention changed.
+6. Write the endpoint's detail in its spec's "As built" section (the map rule in `CLAUDE.md`, "Architecture
+   overview"); correct `references/as-built.md` ("HTTP API") where the change makes it untrue; update the
+   1.25 status line in `Documents/rms-feature-roadmap.md`, and this skill if a convention changed.
 
 ## Where the rest is
 
@@ -90,6 +91,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   declares it returns, files, uploads and client settings: before adding any route or changing a contract) and **OpenAPI and TypeScript types** (the generated
   document, the committed snapshot and the TypeScript types: before adding a route or changing its shape).
 - `references/areas.md`: notes on particular areas (see "Notes on particular areas").
+- `references/as-built.md`: the API as built, area by area (the "HTTP API" section moved from `ARCHITECTURE.md`
+  on 12 December 2026): what each area's routes do today.
 
 ## Authentication
 

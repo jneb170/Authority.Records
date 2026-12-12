@@ -46,9 +46,10 @@ used to make open PRs conflict.
 4. Implement following the repo conventions (MediatR records, sealed handlers and
    validators, domain factories, per-agency settings with defaults, `StateProfile` for
    state-specific logic). Add or update xUnit tests alongside the change.
-5. When the change makes them untrue, update in the same PR: the spec's "As built" section and the area map
-   (a feature's detail; `ARCHITECTURE.md` only for a new project, pattern or index row), the
-   `Documents/architecture/` file that describes it, the matching
+5. Write the feature's detail in the spec's "As built" section (add one if it has none) and the area map
+   (`ARCHITECTURE.md` only for a new project, pattern or index row: `CLAUDE.md`, "Architecture overview").
+   When the change makes them untrue, update in the same PR: the `Documents/architecture/` file or the
+   skill's `references/as-built.md` that describes it (correct it, add no new detail), the matching
    skill's current-state reference (`authority-records-today.md`,
    `authority-records-design.md` or `authority-records-mapping.md` under
    `.claude/skills/*/references/`), and the item's Status line in

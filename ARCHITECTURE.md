@@ -9,7 +9,7 @@ relevant area map (`Documents/area-maps/`), not here. Read files by range: `grep
 | Working on | Read |
 |---|---|
 | Where a project or folder fits | Overview, Solution Structure, Runtime Architecture (below) |
-| Aggregates in general, events, policies, factories, value objects, `Name`, `Location`, `Charge` | `Documents/architecture/domain.md` |
+| Aggregates in general, domain events, policies, factories, value objects, `Name`, `Location`, `Narrative`, `Charge` | `Documents/architecture/domain.md` |
 | `Incident` (and supervisor report review), `Arrest`, `Citation` | `Documents/architecture/incidents-arrests-citations.md` |
 | `PropertyItem` and evidence custody | `Documents/architecture/property-and-evidence.md` (and `Documents/area-maps/evidence-property-custody.md`) |
 | `Vehicle` | `Documents/architecture/vehicles.md` |
@@ -19,10 +19,10 @@ relevant area map (`Documents/area-maps/`), not here. Read files by range: `grep
 | `Case`, its activity, tasks, screening, approvals | `Documents/architecture/cases.md` |
 | A command, query, validator, read model, projection or pipeline behavior | `Documents/architecture/application.md` |
 | An agency setting | `Documents/architecture/agency-settings.md` |
-| EF Core, the outbox, jurisdiction services, dependency injection | `Documents/architecture/infrastructure.md` |
+| EF Core, migrations, the outbox, domain event dispatching, jurisdiction services, dependency injection | `Documents/architecture/infrastructure.md` |
 | Audit of requests, access audit, the output log | `Documents/architecture/audit.md` (and `Documents/area-maps/audit-access.md`) |
 | Sign-in, sessions, roles, accounts, authorization | `Documents/architecture/identity-and-access.md` (and `Documents/area-maps/roles-assignments.md`) |
-| A UI service, the Blazor tenant provider, removed pages, components | `Documents/architecture/ui-host.md` |
+| A Blazor page, a UI service, the Blazor tenant provider, removed pages, components | `Documents/architecture/ui-host.md` |
 | An `/api/v1` endpoint | `.claude/skills/http-api-conventions/references/as-built.md` (and that skill) |
 | A React screen | `.claude/skills/frontend-conventions/references/as-built.md` (and that skill) |
 | Tenancy, locks, the outbox's dual dispatch, soft delete, concurrency | Cross-Cutting Patterns (below) |

@@ -125,6 +125,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 
 ## Where the rest is
 
+`references/as-built.md` is the React front end as built (the "React front end" section moved from
+`ARCHITECTURE.md` on 12 December 2026): what each area's screens do today.
+
 `references/forms-locks-shortcuts.md` holds three sections, headings unchanged (`grep -n '^## ' <file>`
 lists them). Read the one the screen needs before you build it:
 
