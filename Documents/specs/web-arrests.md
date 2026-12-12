@@ -79,8 +79,9 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
   - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
 - [ ] **Still to come from the API track:**
-  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here). Still
-    not served: `ArrestApiEndpoints.cs` has no deleted list (1.25 PR 8).
+  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here). Served
+    since 1.25 PR 8 (#697): `GET /arrests/deleted` and `POST /arrests/deleted/search` (`arrest.delete`, within its
+    scope; the list's parameters and rows). The screen's "show deleted" view is still to build.
   - API PR 9: the allowed lifecycle actions with refusal reasons are on `master` (#364, `GET /arrests/{id}/actions`),
     but `arrestActions` in `lifecycle.ts` still decides the screen's actions; switching it over is left.
   - Mugshot routes: on `master` with the names slice (#373); the arrest screen has no mugshots yet, they are still
@@ -480,7 +481,8 @@ lock is recorded (see "Decisions taken"):
   panel says why (`cannotReturnReason`, #499).
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
-(`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.
+(`POST /restore`, `arrest.delete`). This is the screen's only way back until it shows the deleted-arrests list, which
+the API serves since 1.25 PR 8 (`GET /arrests/deleted`).
 A deleted record of any type is visible only to holders of that type's delete permission (owner decision,
 2026-11-26), so the list of deleted arrests, when it comes, is shown for `arrest.delete` only.
 
@@ -586,7 +588,8 @@ classic page.
 8. **The lock's expiry on `ArrestDto`.** `isLocked` can stay true for up to a minute after a lock lapses
    (`LockCleanupOptions.CheckInterval`).
 9. **Mugshots for an arrest:** list, upload, make primary, remove.
-10. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
+10. ~~**A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.~~ On
+    `master` with 1.25 PR 8 (#697): `GET /arrests/deleted` and `POST /arrests/deleted/search`.
 11. **The related-records view** (1.25 slice F).
 12. ~~**An expected version on saves**~~: on `master` with #278; the screen sends it since PR 3b.
 13. **An incident search that keeps the term out of the URL** (a POST, as `/names/matches`). `GET /incidents/search?Q=`
