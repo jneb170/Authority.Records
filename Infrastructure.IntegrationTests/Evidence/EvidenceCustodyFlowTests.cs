@@ -23,7 +23,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// Evidence intake and custody acts through the real pipeline on SQLite (roadmap 1.11 PR 3b): intake from an incident, arrest and
 /// citation, refused on a stolen or lost entry, a voided report and a restricted one; submit, witness, accept, reject and resubmit;
 /// a hand-off received only by its receiver and withdrawn only by its giver; an outside party out and back; a batch with one item
-/// refused records nothing; generated and pre-printed tags never collide; the Texas intake fields both ways; a named person who
+/// refused records nothing; generated and pre-printed tags never collide; the Texas fields both ways at intake and on reclassification; a named person who
 /// cannot act is refused; reclassification with its values, missing and found, corrections, notes; and reads that fail closed
 /// until PR 3c. Each test has a database of its own.
 /// </summary>
@@ -655,6 +655,42 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         As(Sergeant);
         await Send(new ConfirmReclassificationCommand(item, back.EventId, Confirm: false, Reason: "Still evidence in the case"));
         Assert.Equal((EvidenceCustodyReason.Evidence, (Guid?)null), ((await ItemOfAsync(item)).CustodyReason, (await ItemOfAsync(item)).PendingReclassificationEventId));
+    }
+
+    [Fact]
+    public async Task A_reclassification_in_Texas_asks_a_new_firearm_for_its_seizure_basis_and_a_stolen_item_for_its_pawnshop_flag()
+    {
+        var locations = await SeedAsync();
+
+        // General evidence found to be a firearm: the request needs the basis it was seized on, and the confirmed class carries it.
+        var item = await InStorageAsync(locations);
+        As(Tech);
+        Assert.Equal("evidence.seizure-basis", (await Assert.ThrowsAsync<DomainException>(() => Send(new RequestReclassificationCommand(
+            item, EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, "It is a pistol")))).Code);
+        var asked = await Send(new RequestReclassificationCommand(item, EvidenceCustodyReason.Evidence, EvidenceCategories.Firearm, "It is a pistol",
+            SeizureBasis: EvidenceSeizureBasis.WeaponOffense));
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(item, asked.EventId, Confirm: true));
+        var gun = await ItemOfAsync(item);
+        Assert.Equal((EvidenceRetentionClasses.Firearm, (EvidenceSeizureBasis?)EvidenceSeizureBasis.WeaponOffense), (gun.RetentionClass, gun.SeizureBasis));
+
+        // An item the agency recorded as stolen keeps saying whether it came from a pawnshop: a request without the flag is refused.
+        var laptop = await ItemAsync();
+        AsAdmin();
+        await EntryAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), laptop, NibrsCodes.LossStolen);
+        var recoveredOn = await CreateIncidentAsync();
+        var recovered = await EntryAsync(InvolvementOwnerTypes.Incident, recoveredOn, laptop, NibrsCodes.LossRecovered);
+        var stolen = await TakeInAsync(Intake(recoveredOn, recovered, locations["MAIN-DROP"]) with { IsFromPawnshop = true }, Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, stolen.Id) with { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        As(Tech);
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => Send(new RequestReclassificationCommand(
+            stolen.Id, EvidenceCustodyReason.Safekeeping, EvidenceCategories.GeneralEvidence, "Owner identified")))).Code);
+        var kept = await Send(new RequestReclassificationCommand(stolen.Id, EvidenceCustodyReason.Safekeeping, EvidenceCategories.GeneralEvidence,
+            "Owner identified", IsFromPawnshop: true));
+        As(Sergeant);
+        await Send(new ConfirmReclassificationCommand(stolen.Id, kept.EventId, Confirm: true));
+        var returned = await ItemOfAsync(stolen.Id);
+        Assert.Equal((EvidenceCustodyReason.Safekeeping, (bool?)true), (returned.CustodyReason, returned.IsFromPawnshop));
     }
 
     [Fact]

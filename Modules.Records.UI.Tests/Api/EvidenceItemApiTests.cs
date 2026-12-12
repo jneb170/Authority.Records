@@ -13,7 +13,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// Evidence items through the HTTP API (roadmap 1.11 PR 3b) over the real host: intake answering 201 with the id and tag, the
 /// reads with the item's enumerations as strings, the batch of custody acts and its 422 naming each item refused, confirmations,
 /// corrections, reclassification and notes; every route's 401, 403 and 400 without the antiforgery token; another agency's item
-/// not found, and another agency's tag, an unseen tag and an unknown tag refused alike; a stale version's 409; and every route
+/// not found, and another agency's tag, an unseen tag and an unknown tag refused alike; each access row naming the item, and the report only where it was shown; a stale version's 409; and every route
 /// refused with the evidence module switched off. Each test uses an agency of its own, because the tests of a class share one
 /// database.
 /// </summary>
@@ -182,6 +182,46 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var after = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{stored}"));
         Assert.Equal(before.GetProperty("version").GetInt64(), after.GetProperty("version").GetInt64());
         Assert.Equal(agency.Shelving, after.GetProperty("locationId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Each_access_row_names_the_item_and_the_report_only_where_the_reader_was_shown_it()
+    {
+        using var agency = await NewAgencyAsync();
+        var (id, tag, _) = await TakeInAsync(agency);
+        var report = (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{id}"))).GetProperty("ownerId").GetGuid();
+
+        // Intake names the report the request named and the item it took in; the technician's view names both, the report
+        // being shown to them.
+        Assert.Equal(new HashSet<Guid?> { report, id }, await NamedAsync(agency.InvestigatorAccount, "TakeEvidenceInCommand"));
+        Assert.Equal(new HashSet<Guid?> { id, report }, await NamedAsync(agency.TechAccount, "GetEvidenceItemQuery"));
+
+        // A batch naming its items by tag alone names the items it recorded.
+        await JsonAsync(await agency.Tech.PostAsync("/api/v1/evidence/custody-events",
+            new { kind = "Accepted", tags = new[] { tag }, locationId = agency.Shelving, sealIntact = true }));
+        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(agency.TechAccount, "RecordCustodyEventsCommand"));
+
+        // A reader who may not read incidents sees the item without its report, and their view's row names the item alone.
+        await host.SetAgencyRolePermissionsAsync(agency.Id, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead).ToArray());
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency.Id);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        var seen = await JsonAsync(await supervisor.GetAsync($"/api/v1/evidence/{id}"));
+        Assert.Equal(id, seen.GetProperty("id").GetGuid());
+        Assert.True(!seen.TryGetProperty("ownerId", out var ownerId) || ownerId.ValueKind == JsonValueKind.Null);
+        Assert.Equal(new HashSet<Guid?> { id }, await NamedAsync(supervisorAccount, "GetEvidenceItemQuery"));
+    }
+
+    /// <summary>
+    /// The records the account's one successful <paramref name="request"/> access row names: a row naming one record keeps it in
+    /// its own columns, and lists records only when it names two or more.
+    /// </summary>
+    private async Task<HashSet<Guid?>> NamedAsync(TestAccount account, string request)
+    {
+        var row = Assert.Single(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == request && r.Outcome == AuditOutcomes.Succeeded && r.Category != AuditCategories.Change);
+        var listed = (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet();
+        return listed.Count > 0 ? listed : [row.AggregateId];
     }
 
     [Fact]
