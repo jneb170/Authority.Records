@@ -265,16 +265,22 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var next = await db.EvidenceItems.IgnoreQueryFilters().CountAsync() + 1;
         var officer = new EvidencePerson(userId, "Demo Visitor", null);
-        var copy = ReportPropertySnapshot.Of(new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
-        {
-            PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.None, Description = "Backpack",
-        }), userId);
-        var locker = new EvidencePlace(Guid.NewGuid(), "MAIN Main property room / DROP Drop locker", IsTemporary: true, IsActive: true);
+        // The drop locker and each property item are real rows: the item's foreign keys name them.
+        var drop = EvidenceStorageLocation.Create(_jurisdictionId, _agencyId, $"DROP-{next}", "Drop locker", EvidenceLocationKind.Locker,
+            isTemporary: true, address: null, sortOrder: 0, parent: null);
+        db.EvidenceStorageLocations.Add(drop);
+        var locker = new EvidencePlace(drop.Id, $"DROP-{next} Drop locker", IsTemporary: true, IsActive: true);
         var ids = new List<Guid>();
         for (var i = 0; i < count; i++)
         {
+            var property = new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.None, Description = "Backpack",
+            });
+            db.PropertyItems.Add(property);
+            var copy = ReportPropertySnapshot.Of(property, userId);
             var (item, submitted) = EvidenceItem.TakeIn(
-                new EvidenceIntake(_jurisdictionId, _agencyId, $"DEMO-{next + i:D4}", Guid.NewGuid(), InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+                new EvidenceIntake(_jurisdictionId, _agencyId, $"DEMO-{next + i:D4}", property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
                     copy, new EvidenceClassification(EvidenceCustodyReason.Evidence, "GeneralEvidence", EvidenceRetentionClasses.General, null, null),
                     new EvidenceStateRules([], RecordsPawnshop: false, RecordedStolen: false), new EvidencePackage(1, null, null, null, null, null), null),
                 EvidenceDropOff.IntoLocation(locker), null, new EvidenceAct(officer, DateTime.UtcNow));
