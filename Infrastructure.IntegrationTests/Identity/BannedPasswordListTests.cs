@@ -49,6 +49,14 @@ public sealed class BannedPasswordListTests
     }
 
     [Fact]
+    public void A_format_character_outside_the_basic_plane_does_not_hide_a_listed_password()
+    {
+        // A tag character is a surrogate pair: dropped by code point, not left behind as two halves.
+        Assert.True(BannedPasswordList.Instance.Contains("ilovemyfamily" + char.ConvertFromUtf32(0xE0020)));
+        Assert.True(BannedPasswordList.Instance.Contains(char.ConvertFromUtf32(0xE0041) + "ilovemyfamily" + char.ConvertFromUtf32(0xE007F)));
+    }
+
+    [Fact]
     public void Every_password_this_repository_published_is_refused()
     {
         Assert.All(BannedPasswordList.PublishedHere, p => Assert.True(BannedPasswordList.Instance.Contains(p), p));

@@ -258,7 +258,8 @@ public sealed class PasswordRulesTests : IDisposable
             "unreachable" => throw new HttpRequestException("No such host is known."),
             "timeout" => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."),
             "503" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-            _ => Ok(new string('A', (int)PwnedPasswordsRangeCheck.MaxResponseBytes + 1)),
+            // A well-formed answer that lists the password as breached, padded past the cap: only the cap makes it an outage.
+            _ => Ok(OversizedBreachedAnswer()),
         };
 
         Assert.True((await host.CreateAsync("officer@example.com", host._agencyA, Good)).Succeeded);
@@ -349,6 +350,15 @@ public sealed class PasswordRulesTests : IDisposable
     {
         var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(password)));
         return (hash[..5], hash[5..]);
+    }
+
+    private static string OversizedBreachedAnswer()
+    {
+        var (_, suffix) = Sha1(Good);
+        var answer = new StringBuilder($"{suffix}:42\r\n");
+        for (var n = 1; answer.Length <= PwnedPasswordsRangeCheck.MaxResponseBytes; n++)
+            answer.Append(Padding(n)).Append("\r\n");
+        return answer.ToString();
     }
 
     /// <summary>A padding line as the API sends it: a suffix no password has, with a count of 0.</summary>

@@ -38,10 +38,12 @@ public sealed class BannedPasswordList
     public int Count => _entries.Count;
 
     /// <summary>
-    /// Passwords this repository has published as a default or an example (configuration examples, the local demo's and
-    /// the development seed's defaults, test passwords that were defaults), retired or current-for-the-demo: anyone can read
-    /// them, so no account may have one. Refused as if listed. The shared demo account's <c>Demo@1234</c> is among them; the
-    /// demo exemption (D16) lets that account keep it while the demo runs.
+    /// Passwords this repository published as a default or an example before roadmap 1.5 PR 6a (the configuration example's
+    /// <c>Change-Me-1!</c>, the old local demo, development seed and test defaults) and the shared demo account's
+    /// <c>Demo@1234</c>: anyone can read them, so no account may have one. Refused as if listed; the demo exemption (D16)
+    /// lets the shared demo account keep <c>Demo@1234</c> while the demo runs. The current local demo and CI defaults
+    /// (<c>scripts/run-local-demo.sh</c>) are not here, since the local demo and CI sign in with them; the deployment guide
+    /// and <c>deploy/aws/app.env.example</c> say never to reuse them on a server.
     /// </summary>
     public static readonly IReadOnlyList<string> PublishedHere =
     [
@@ -80,10 +82,12 @@ public sealed class BannedPasswordList
             composed = text;
         }
 
+        // By code point, so a format character outside the Basic Multilingual Plane (a tag character) goes too; a broken
+        // surrogate is read as U+FFFD, which the caller has refused anyway.
         var visible = new StringBuilder(composed.Length);
-        foreach (var character in composed)
-            if (char.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.Format)
-                visible.Append(character);
+        foreach (var rune in composed.EnumerateRunes())
+            if (Rune.GetUnicodeCategory(rune) != System.Globalization.UnicodeCategory.Format)
+                visible.Append(rune.ToString());
         return visible.ToString().ToLowerInvariant().Trim();
     }
 

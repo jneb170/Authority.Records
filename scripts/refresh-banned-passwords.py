@@ -75,10 +75,17 @@ def main() -> int:
 
     version = TARGET / "version.txt"
     text = version.read_text(encoding="utf-8")
-    text = re.sub(r"(?m)^Version: .*$", f"Version: {args.date}", text, count=1)
-    text = re.sub(r"(?m)^Entries: .*$", f"Entries: {len(listed)}", text, count=1)
-    text = re.sub(r"(?m)^(Source: SecLists \([^)]*\)), commit [0-9a-f]+, downloaded [0-9-]+:$",
-                  rf"\1, commit {args.commit}, downloaded {args.date}:", text, count=1)
+    for pattern, replacement in [
+        (r"(?m)^Version: .*$", f"Version: {args.date}"),
+        (r"(?m)^Entries: .*$", f"Entries: {len(listed)}"),
+        (r"(?m)^(Source: SecLists \([^)]*\)), commit [0-9a-fA-F]+, downloaded [0-9-]+:$",
+         rf"\1, commit {args.commit}, downloaded {args.date}:"),
+    ]:
+        text, replaced = re.subn(pattern, replacement, text)
+        if replaced != 1:
+            # Nothing written yet but the list: a version.txt whose lines no longer match would keep a stale date or commit.
+            print(f"version.txt has {replaced} lines matching {pattern!r}, not one: update it by hand.", file=sys.stderr)
+            return 1
     version.write_text(text, encoding="utf-8")
     print(f"{len(listed)} entries, version {args.date}. Now set ConfigurationKeys.BannedPasswordListVersion to \"{args.date}\".")
     return 0

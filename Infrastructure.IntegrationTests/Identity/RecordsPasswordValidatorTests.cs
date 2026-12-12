@@ -211,6 +211,25 @@ public sealed class RecordsPasswordValidatorTests : IDisposable
         Assert.Contains((await ValidateAsync(Officer(), password)).Errors, e => e.Code == Codes.OnlySpaces);
     }
 
+    [Fact]
+    public async Task Invisible_characters_count_for_nothing()
+    {
+        // D13: any printable character and spaces. A zero-width space or a word joiner shows nothing, so it neither makes up
+        // the length nor turns a password of spaces into something else.
+        var twelveInvisible = new string('\u200B', 12);
+        Assert.Contains((await ValidateAsync(Officer(), twelveInvisible)).Errors, e => e.Code == Codes.TooShort);
+
+        var spacesBehindInvisible = new string('\u200B', 6) + new string(' ', 12);
+        Assert.Contains((await ValidateAsync(Officer(), spacesBehindInvisible)).Errors, e => e.Code == Codes.OnlySpaces);
+
+        var fourShowing = "gale" + new string('\u2060', 8) + char.ConvertFromUtf32(0xE0020);
+        var error = Assert.Single((await ValidateAsync(Officer(), fourShowing)).Errors, e => e.Code == Codes.TooShort);
+        Assert.Contains("at least 12 characters", error.Description);
+
+        // A character made of two UTF-16 units that shows counts once, and is accepted.
+        Assert.True((await ValidateAsync(Officer(), "quiet harbor " + char.ConvertFromUtf32(0x1F332))).Succeeded);
+    }
+
     [Theory]
     [InlineData("Change-Me-1!")]
     [InlineData("DemoAdmin@1234")]

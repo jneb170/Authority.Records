@@ -18,7 +18,7 @@ namespace Shared.Infrastructure.Identity;
 /// The password rules (roadmap 1.5 PR 6a, D13; CJIS Security Policy IA-5(1)(a)), checked wherever a password is set: an
 /// account's creation, an administrator's reset and the user's own change, each through <see cref="UserManager{TUser}"/>.
 /// No composition rules. A password has at least the primary agency's <see cref="ConfigurationKeys.PasswordMinimumLength"/>
-/// characters (Unicode code points, spaces included; never less than <see cref="PasswordOptions.RequiredLength"/>), at most
+/// characters (Unicode code points that show, spaces included; never less than <see cref="PasswordOptions.RequiredLength"/>), at most
 /// <see cref="ConfigurationKeys.MaxPasswordLength"/>, no control characters, and is never truncated. It is refused, with the
 /// reason, when it is on the bundled <see cref="BannedPasswordList"/>, when it contains one of the account's context words of
 /// four characters or more (<see cref="ContextWords"/>), or, when the host turned it on, when the Pwned Passwords range API
@@ -71,13 +71,13 @@ public sealed partial class RecordsPasswordValidator(
         var errors = new List<IdentityError>();
         var floor = Math.Max(1, identity.Value.Password.RequiredLength);
 
-        var (length, wellFormed, control) = Measure(password);
+        var (total, length, onlySpaces, wellFormed, control) = Measure(password);
         if (!wellFormed || control)
             errors.Add(Error(Codes.ControlCharacter,
                 "The password can't contain control characters, such as a tab or a line break, or broken characters."));
-        if (length > 0 && string.IsNullOrWhiteSpace(password))
+        if (onlySpaces)
             errors.Add(Error(Codes.OnlySpaces, "The password can't be only spaces."));
-        if (length > ConfigurationKeys.MaxPasswordLength)
+        if (total > ConfigurationKeys.MaxPasswordLength)
             errors.Add(Error(Codes.TooLong,
                 $"Use at most {ConfigurationKeys.MaxPasswordLength} characters."));
 
@@ -211,22 +211,39 @@ public sealed partial class RecordsPasswordValidator(
             .AnyAsync(c => c.UserId == user.Id && c.ClaimType == DemoUserMatching.DemoVisitorClaimType);
     }
 
-    /// <summary>The number of code points, whether every surrogate is paired, and whether any is a control character.</summary>
-    private static (int Length, bool WellFormed, bool Control) Measure(string password)
+    /// <summary>
+    /// The password's code points (<c>Total</c>, for the maximum), those that show (<c>Visible</c>, for the minimum: an invisible
+    /// format character such as a zero-width space or a word joiner counts for nothing), whether every one that shows is a
+    /// space, whether every surrogate is paired, and whether any is a control character.
+    /// </summary>
+    private static (int Total, int Visible, bool OnlySpaces, bool WellFormed, bool Control) Measure(string password)
     {
-        var length = 0;
+        int total = 0, visible = 0, spaces = 0;
         var control = false;
         var span = password.AsSpan();
         while (!span.IsEmpty)
         {
             if (Rune.DecodeFromUtf16(span, out var rune, out var used) != OperationStatus.Done)
-                return (length + span.Length, false, control);
-            control |= Rune.GetUnicodeCategory(rune) == UnicodeCategory.Control;
-            length++;
+                return (total + span.Length, visible + span.Length, false, false, control);
+            total++;
+            switch (Rune.GetUnicodeCategory(rune))
+            {
+                case UnicodeCategory.Control:
+                    control = true;
+                    break;
+                case UnicodeCategory.Format:
+                    break;
+                default:
+                    visible++;
+                    if (Rune.IsWhiteSpace(rune))
+                        spaces++;
+                    break;
+            }
+
             span = span[used..];
         }
 
-        return (length, true, control);
+        return (total, visible, visible > 0 && spaces == visible, true, control);
     }
 
     /// <summary>What separates the parts of a name: anything that is not a letter, a digit or a combining mark.</summary>

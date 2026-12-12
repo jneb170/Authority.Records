@@ -212,8 +212,11 @@ The password follows the password rules (roadmap 1.5, CJIS IA-5(1)(a)): at least
 characters (the default minimum; a Super user belongs to no agency, so no agency's setting
 changes it), at most 256, and no composition rules, so a passphrase of a few unrelated words
 is best. It is refused when it is on the list of common passwords bundled with the
-application, or contains the account's name, user name or the part of its e-mail address
-before the `@` (so not `super`), its agency's name or code, or "Authority Records". Keep the
+application, is a password this repository has published (the old `Change-Me-1!` example,
+the old local defaults; never reuse the local demo's defaults in `scripts/run-local-demo.sh`
+either), or contains the account's name (the bootstrapped account is named System Super, so
+not `system` or `super`), its user name or the part of its e-mail address before the `@`, or
+"Authority Records". Keep the
 single quotes: they make Compose take the value literally, so a `$` in the password isn't
 treated as a variable. The password itself can't contain a `'`. If the log shows
 `Super user bootstrap failed: …`, it names the rule that wasn't met; fix the value with

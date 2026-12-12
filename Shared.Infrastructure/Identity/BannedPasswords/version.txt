@@ -5,7 +5,12 @@ Source: SecLists (https://github.com/danielmiessler/SecLists), commit 91d7294579
     100,000 passwords most used in the breaches behind Have I Been Pwned's Pwned Passwords, published in 2019)
   Passwords/Common-Credentials/xato-net-10-million-passwords-100000.txt (the 100,000 most common of the ten million
     passwords from breached data that Mark Burnett published in 2015)
-Licence: MIT, the SecLists collection's licence, whose notice follows. The underlying data is as its publishers released it.
+Licence: MIT, the SecLists collection's licence, whose notice follows. The underlying data is as its publishers released it:
+  the NCSC list is UK public sector information, normally published under the Open Government Licence v3.0
+  ("Contains public sector information licensed under the Open Government Licence v3.0", National Cyber Security Centre),
+  drawn from Have I Been Pwned's Pwned Passwords by Troy Hunt (haveibeenpwned.com), published under CC BY 4.0; neither
+  upstream licence could be confirmed from the build environment on 2026-12-12, so the owner confirms both before the
+  list's first release (PR #696).
 Built by: scripts/refresh-banned-passwords.py (each entry NFKC-normalised, lower-cased and trimmed; empty entries and
   entries holding a control character dropped; duplicates removed; sorted, one per line, gzip). Refreshed each quarter:
   the runbook's "Refresh the banned password list" (.claude/skills/production-operations/references/runbook.md).
