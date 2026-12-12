@@ -34,7 +34,7 @@
 - `Modules.Records.UI/Api/UserApiEndpoints.cs:10-26` (`MapUserApi`): the nine routes; its "managing users is not in the API" summary.
 - `Modules.Records.UI/Services/UserManagementService.cs:112-124` (`GetCallerAgencyIdsAsync`), `:580-582` (`GetCallerIdAsync`) and `:263-300` (`AuditRestrictedAccessGivenAsync`): the one caller resolver; the constructor's `AuthenticationStateProvider` goes behind it, and the four test files that build the service (`UserSignInAdministrationTests:105`, `UserRoleAssignmentTests:492`, `AdminServiceAuditProxyTests:456`, `DemoPasswordChangeTests:63`) keep their fixed state through it.
 - `Modules.Records.UI.Tests/Account/UserRoleWriteCoverageTests.cs:17-27` (`Allowed`): only if a file that adds roles is added (it should not be).
-- `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`, `web/openapi/v1.json` (regenerate, never merge by hand), the `http-api-conventions` skill's "Areas so far", `ARCHITECTURE.md`'s accounts section.
+- `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`, `web/openapi/v1.json` (regenerate, never merge by hand), the `http-api-conventions` skill's "Areas so far", `Documents/architecture/identity-and-access.md` (accounts).
 
 ## Owner rulings
 - [classic retirement rulings](../rulings/classic-retirement.md), 12 December, about 13:16 UTC (#690; no reply in 15 minutes, taken as recommended): `GET /users` stays B1a's (1.3 PR 7a's picker read is `GET /users/directory`, its packet rewritten); the routes refuse reset, deactivate and delete of the shared demo sign-in account and of demo visitors' accounts (`IsDemoAccountAsync`, problem code `DemoAccount`), tested; B1a waits for 1.5 PR 6b-1.

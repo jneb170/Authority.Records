@@ -72,7 +72,7 @@ One per line, so two PRs adding different areas merge cleanly:
    the UI read the same thing. The one change is what the pages also hide: a name's SSN
    is masked (see "Errors").
 5. Add tests in `Modules.Records.UI.Tests/Api/` against the real host (see "Testing").
-6. Update `ARCHITECTURE.md` ("HTTP API"), the 1.25 status line in
+6. Update `references/as-built.md` ("HTTP API"), the 1.25 status line in
    `Documents/rms-feature-roadmap.md`, and this skill if a convention changed.
 
 ## Where the rest is

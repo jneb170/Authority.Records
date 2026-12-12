@@ -37,7 +37,7 @@ Browser ──(Blazor Server circuit)──▶ Modules.Records.UI
 - **Transactional outbox and read models.** `SaveChangesAsync` writes domain events to an outbox in the same transaction and dispatches them in-process, so projections update immediately. Background services retry failures and can rebuild projections from scratch.
 - **The Blazor UI calls MediatR directly, not an HTTP API.** An authenticated HTTP API under `/api/v1` (roadmap 1.25) sends the same MediatR requests for other clients. Each handler gets its own transient `DbContext` to stay safe across concurrent circuit events.
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) has the full component reference.
+[`ARCHITECTURE.md`](ARCHITECTURE.md) is the map of the components; it names the file under `Documents/architecture/` (or the skill reference) that holds each area's detail.
 
 ## Tech stack
 

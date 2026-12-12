@@ -85,7 +85,7 @@ investigations supervisor, not the patrol supervisor; a dispatcher reads the ind
 Internal on a sensitive record (the owner's decision of 8 December 2026), while Command sees Internal records and marks
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
 audit log only, and evidence audits since 1.11; the evidence technician is the evidence custodian (1.11 PR 2: `evidence.read`,
-`intake`, `custody`, `manage`; see "Evidence custody" in `ARCHITECTURE.md` for every role's evidence grants, the three
+`intake`, `custody`, `manage`; see "Evidence custody" in `Documents/architecture/property-and-evidence.md` for every role's evidence grants, the three
 restricted-access ones and the officer's `evidence.read@own`). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,

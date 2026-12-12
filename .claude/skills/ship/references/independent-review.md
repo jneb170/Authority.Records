@@ -41,7 +41,7 @@ cannot open the file runs `git diff` once and saves the result itself.
 - give the branch, the base (`origin/master`), the local head commit SHA (and PR number if
   one is already open), and the user's request as they gave it;
 - point it at `CLAUDE.md` / `AGENTS.md` (a Claude Code subagent already has it in context, and the brief says so; in Antigravity name the file), and name
-  the sections to read, not whole files: the `ARCHITECTURE.md` sections the diff touches (its
+  the sections to read, not whole files: the architecture files the diff touches (`ARCHITECTURE.md`'s
   index at the top says which), the domain skills in `.claude/skills/` that match the change
   (their headings, not their references wholesale), and `Documents/core-files-digest.md` when
   the diff touches `AppDbContext`, `AgencyScopeExtensions`, `RecordAccess` or
