@@ -51,7 +51,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the media blotter and public statistics, prepared and issued (1.21 PR 9: `/reports/public-outputs`, `/reports/issued`)
 - records release and victim pseudonyms (1.19 PR 4: `/release-requests`, `/release-copies`, `/release/calendar`, `/incidents/{id}/pseudonyms`, `/involvements/{involvementId}/pseudonym`, `/pseudonyms`)
 - record restrictions applied by a person and access lists (1.3 PR 4c: `/records/{type}/{id}/restrictions`, its `{category}/lift`, `/records/{type}/{id}/access-list`, and a unit's default, `/units/{unitId}/default-restriction`)
-- evidence custody (1.11 PR 2: the storage locations, `/evidence-locations` with its `move`, `deactivate` and `reactivate`, and `POST /evidence-defaults`; the items and their chains come with its later PRs)
+- evidence custody (1.11 PR 2: the storage locations, `/evidence-locations` with its `move`, `deactivate` and `reactivate`, and `POST /evidence-defaults`; PR 3b: the items, `/evidence` with intake, `/{id}`, `/{id}/chain`, `/by-tag/{tag}`, `/mine`, `/{id}/notes`, the batch `/custody-events`, `/confirmations`, a correction and the reclassification; holds, dispositions and audits come with its later PRs)
 - the audit log, its integrity and settings (1.4 PR 6a, 6b and 6b2: `/audit/entries/search` with its identifier lookup and message search, `/audit/status`, `/audit/verifications`, `/audit/alerts/{id}/acknowledgements`, `/audit/settings`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 
