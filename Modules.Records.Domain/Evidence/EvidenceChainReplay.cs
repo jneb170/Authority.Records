@@ -581,6 +581,15 @@ public static class EvidenceChainReplay
         if (values.Quantity != state.Package.Quantity || !values.SameSealAs(state.Package))
             throw new DomainException("evidence.reclassify.values",
                 "A reclassification changes only the amount or weight the new class records; record a recount or reseal for the rest.");
+        // The amount changes only on entering or leaving Currency, the weight only on entering or leaving Drugs: within the same
+        // class a count is changed by a witnessed recount, never by a reclassification.
+        var from = state.Classification.RetentionClass;
+        var amountChanges = values.CurrencyAmount != state.Package.CurrencyAmount;
+        var weightChanges = values.GrossWeight != state.Package.GrossWeight || values.WeightUnit != state.Package.WeightUnit;
+        if ((amountChanges && (from == EvidenceRetentionClasses.Currency) == (retentionClass == EvidenceRetentionClasses.Currency))
+            || (weightChanges && (from == EvidenceRetentionClasses.Drugs) == (retentionClass == EvidenceRetentionClasses.Drugs)))
+            throw new DomainException("evidence.reclassify.values",
+                "A reclassification changes the amount only on entering or leaving Currency, and the weight only on entering or leaving Drugs; record a recount for the rest.");
         RequireValuesFit(values, retentionClass);
     }
 

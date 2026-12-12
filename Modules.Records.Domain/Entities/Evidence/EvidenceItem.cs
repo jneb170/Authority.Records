@@ -679,6 +679,16 @@ public sealed class EvidenceItem : AggregateRoot, IMultiTenant, IUnitOwned
     /// <summary>Where the item is now, as the next event's from: its location, holder or party as recorded when it got there.</summary>
     private EvidenceEndpoint? Here() => State.Whereabouts;
 
+    /// <summary>
+    /// Refuses a drop-off a submission could not go to (an inactive or non-temporary location), so intake can check it before it
+    /// reserves a tag number.
+    /// </summary>
+    public static void CheckDropOff(EvidenceDropOff dropOff)
+    {
+        ArgumentNullException.ThrowIfNull(dropOff);
+        SubmitTarget(dropOff);
+    }
+
     private static EvidenceEndpoint SubmitTarget(EvidenceDropOff dropOff)
     {
         if (dropOff.Place is { } place)

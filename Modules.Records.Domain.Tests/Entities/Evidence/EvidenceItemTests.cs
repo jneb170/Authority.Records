@@ -649,6 +649,14 @@ public sealed class EvidenceItemTests
         h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash")));
         h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash"),
             i.Package with { CurrencyAmount = 10.005m }));
+
+        // Within the same class a count changes only by a witnessed recount: a new category keeps the amount and the weight.
+        var cash = new Harness(Intake(EvidenceRetentionClasses.Currency, new EvidencePackage(1, "BAG", "S-1", 500m, null, null))).Accepted();
+        cash.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules,
+            cash.By(Custodian, "Recategorize"), i.Package with { CurrencyAmount = 50m }));
+        var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs, new EvidencePackage(1, "BAG", "S-1", null, 12.5m, "g"))).Accepted();
+        drugs.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { CategoryCode = "Paraphernalia" },
+            NoStateRules, drugs.By(Custodian, "Recategorize"), i.Package with { GrossWeight = 1m }));
     }
 
     [Fact]

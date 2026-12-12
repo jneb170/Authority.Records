@@ -155,7 +155,8 @@ public static class EvidenceApiEndpoints
         items.MapPost("/confirmations", (ConfirmEvidenceActRequest body, ISender sender, CancellationToken ct) =>
                 sender.Send(new ConfirmEvidenceActCommand(body.ItemId, body.EventId, body.OccurredAt?.UtcDateTime, body.Reason), ct))
             .WithSummary("Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount or reseal")
-            .WithDescription("eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId.");
+            .WithDescription("eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId. A submission "
+                + "handed to you as its custodian is not received here: accept or reject it through /evidence/custody-events.");
         items.MapPost("/{id:guid}/custody-events/{eventId:guid}/correction", (Guid id, Guid eventId, CorrectCustodyEventRequest body,
                 ISender sender, CancellationToken ct) =>
                 sender.Send(new CorrectCustodyEventCommand(id, eventId, body.Reason ?? "", body.From, body.To, body.OccurredAt?.UtcDateTime), ct))

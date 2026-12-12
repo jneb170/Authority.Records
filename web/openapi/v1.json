@@ -43388,7 +43388,7 @@
     },
     "/api/v1/evidence/confirmations": {
       "post": {
-        "description": "eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId.",
+        "description": "eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId. A submission handed to you as its custodian is not received here: accept or reject it through /evidence/custody-events.",
         "requestBody": {
           "content": {
             "application/json": {

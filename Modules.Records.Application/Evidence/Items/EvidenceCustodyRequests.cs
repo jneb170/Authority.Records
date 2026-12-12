@@ -395,6 +395,7 @@ public sealed class RecordCustodyEventsHandler(
             : [];
 
         var recorded = new List<(EvidenceItem Item, Guid? LocationBefore, EvidenceCustodyEvent Event)>();
+        var seenRefused = new List<Guid>();
         foreach (var item in named)
         {
             var before = item.LocationId;
@@ -436,11 +437,12 @@ public sealed class RecordCustodyEventsHandler(
             catch (DomainException refusal)
             {
                 refusals.Add(new EvidenceBatchRefusal(item.TagNumber, refusal.Code, refusal.Message));
+                seenRefused.Add(item.Id);
             }
         }
 
         if (refusals.Count > 0)
-            throw new EvidenceBatchRefusedException(refusals);
+            throw new EvidenceBatchRefusedException(refusals, seenRefused);
 
         foreach (var (_, _, e) in recorded)
             db.EvidenceCustodyEvents.Add(e);

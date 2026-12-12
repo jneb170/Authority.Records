@@ -281,7 +281,7 @@ public static class ApiProblems
 
         // A batch of custody acts refused (roadmap 1.11, D9): nothing was recorded, and each item refused is named by its tag (or
         // the id sent, for an item not found) with its rule's code, so a scan station marks the bags to set aside.
-        EvidenceBatchRefusedException batch => Problem(StatusCodes.Status422UnprocessableEntity, batch.Code, "Refused", batch.Message,
+        Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException batch => Problem(StatusCodes.Status422UnprocessableEntity, batch.Code, "Refused", batch.Message,
             new Dictionary<string, object?> { ["refusals"] = batch.Refusals }),
 
         // The Texas DPS NIBRS addendum for an agency outside Texas (roadmap 1.2): no such segment exists for it, as the

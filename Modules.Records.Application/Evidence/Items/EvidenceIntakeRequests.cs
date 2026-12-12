@@ -190,6 +190,7 @@ public sealed class TakeEvidenceInHandler(
         // Checked before a tag number is reserved: a refusal then spends none.
         EvidenceClassification.Checked(classification, stateRules);
         EvidencePackage.Checked(values, retentionClass);
+        EvidenceItem.CheckDropOff(dropOff);
 
         var source = EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource));
         string tag;

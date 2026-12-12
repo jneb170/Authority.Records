@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -164,6 +165,13 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Contains(refusals, r => r.Item != waitingTag && r.Code == "evidence.move.same");
         Assert.Equal(5, refusals.Count);
         Assert.DoesNotContain(waiting.ToString(), problem.GetRawText());
+
+        // The refusal told the technician the state of the two items they see, so its access row names those two, and not the
+        // unseen one, whatever ids or tags the batch named them by.
+        var row = Assert.Single(await host.AuditRowsForAsync(agency.TechAccount.UserId),
+            r => r.RequestName == "RecordCustodyEventsCommand" && r.Outcome == AuditOutcomes.Rejected);
+        var named = (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet();
+        Assert.Equal(new HashSet<Guid?> { stored, waiting }, named);
 
         // Nothing was recorded.
         var after = await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{stored}"));
