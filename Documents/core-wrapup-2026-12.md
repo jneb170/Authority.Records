@@ -48,10 +48,10 @@
 > - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 
-## Core progress (as of 12 December 2026, after #688)
+## Core progress (as of 12 December 2026, after #691)
 
-**Weighted core progress: about 40%** (all of tiers 0, 1 and 1G). Without 1G, which waits on outside parties, about 54%.
-Range 37 to 54%; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
+**Weighted core progress: about 41%** (all of tiers 0, 1 and 1G). Without 1G, which waits on outside parties, about 55%.
+Range 37 to 55%; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
 
 **Method.** Core is tiers 0, 1 and 1G of the roadmap. Each item has a **size weight** (S=1, M=2, L=4, XL=8; the sizes are
 the roadmap's, doubling because an L carries about twice an M's build PRs in practice) and a **fraction built**: build PRs
@@ -73,7 +73,7 @@ classic-page retirement and tiers 2 and up.
 | React citations (`web-citations`) | M | 2 | 5/8 | 62% |
 | 1.5 session and passwords | M | 2 | 3/11 | 27% |
 | 1.20 sealing and expunction | L | 4 | 3/12 | 25% |
-| 1.11 evidence custody | XL | 8 | 3/13 | 23% |
+| 1.11 evidence custody | XL | 8 | 4/13 | 31% |
 | 1.3R roles and units | L | 4 | 1/14 | 7% |
 | 1.6 production readiness | L | 4 | 0/12 | 0% |
 | 1.6I AWS platform | L | 4 | 0/7 | 0% |
@@ -86,7 +86,7 @@ classic-page retirement and tiers 2 and up.
 | 1.23 field-usable layout | M | 2 | 0/8 | 0% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
 | 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
-| **Total** | | 156 | | **40.5%** (54.4% without 1G, weight 116) |
+| **Total** | | 156 | | **40.9%** (54.9% without 1G, weight 116) |
 
 **Update rule (one minute per merge).** When a build PR merges: add 1 to that item's "built" (the packet is deleted
 in the same PR, so `ls Documents/build-packets/<item>-pr*.md` gives the remaining count; total stays the same unless a
