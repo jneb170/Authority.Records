@@ -6035,6 +6035,109 @@
         ],
         "type": "object"
       },
+      "ConfirmEvidenceActRequest": {
+        "properties": {
+          "eventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "eventId"
+        ],
+        "type": "object"
+      },
+      "ConfirmReclassificationRequest": {
+        "properties": {
+          "confirm": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestEventId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestEventId",
+          "confirm"
+        ],
+        "type": "object"
+      },
+      "CorrectCustodyEventRequest": {
+        "properties": {
+          "from": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceEndpointInput"
+              }
+            ]
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceEndpointInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "CourtOrderCandidateBody": {
         "properties": {
           "recordId": {
@@ -8776,6 +8879,348 @@
         ],
         "type": "object"
       },
+      "EvidenceActRecorded": {
+        "properties": {
+          "eventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceCustodyKind"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tagNumber": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "eventId",
+          "sequence",
+          "kind",
+          "version"
+        ],
+        "type": "object"
+      },
+      "EvidenceBatchRecorded": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceActRecorded"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "EvidenceChainDto": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCustodyEventDto"
+            },
+            "type": "array"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "tagNumber",
+          "events"
+        ],
+        "type": "object"
+      },
+      "EvidenceClassificationDto": {
+        "properties": {
+          "categoryCode": {
+            "type": "string"
+          },
+          "custodyReason": {
+            "$ref": "#/components/schemas/EvidenceCustodyReason"
+          },
+          "isFromPawnshop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "retentionClass": {
+            "type": "string"
+          },
+          "seizureBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSeizureBasis"
+              }
+            ]
+          }
+        },
+        "required": [
+          "custodyReason",
+          "categoryCode",
+          "retentionClass",
+          "seizureBasis",
+          "isFromPawnshop"
+        ],
+        "type": "object"
+      },
+      "EvidenceCustodyEventDto": {
+        "properties": {
+          "correctedByEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correctsEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceEndpointDto"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isLateEntry": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceCustodyKind"
+          },
+          "newClassification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceClassificationDto"
+              }
+            ]
+          },
+          "newValues": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceValuesDto"
+              }
+            ]
+          },
+          "occurredAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "oldClassification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceClassificationDto"
+              }
+            ]
+          },
+          "oldValues": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceValuesDto"
+              }
+            ]
+          },
+          "purposeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "recordedByNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "refersToEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sealIntact": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceEndpointDto"
+              }
+            ]
+          },
+          "witnessName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "witnessNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "witnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "kind",
+          "occurredAtUtc",
+          "recordedAtUtc",
+          "isLateEntry",
+          "recordedByUserId",
+          "recordedByName",
+          "recordedByNumber",
+          "from",
+          "to",
+          "purposeCode",
+          "dueOn",
+          "externalReference",
+          "sealIntact",
+          "oldValues",
+          "newValues",
+          "oldClassification",
+          "newClassification",
+          "witnessUserId",
+          "witnessName",
+          "witnessNumber",
+          "refersToEventId",
+          "correctsEventId",
+          "correctedByEventId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "EvidenceCustodyKind": {
+        "enum": [
+          "Submitted",
+          "WitnessConfirmed",
+          "Accepted",
+          "Rejected",
+          "Resubmitted",
+          "Moved",
+          "CheckedOut",
+          "HandedOver",
+          "Received",
+          "Withdrawn",
+          "ReturnedFromParty",
+          "CheckedIn",
+          "CheckoutExtended",
+          "Recounted",
+          "Resealed",
+          "ReclassifyRequested",
+          "ReclassifyConfirmed",
+          "ReclassifyRefused",
+          "ReportedMissing",
+          "MissingConfirmed",
+          "Found",
+          "Corrected"
+        ]
+      },
+      "EvidenceCustodyReason": {
+        "enum": [
+          "Evidence",
+          "FoundProperty",
+          "Safekeeping",
+          "ForDestruction"
+        ]
+      },
       "EvidenceDefaultsSeeded": {
         "properties": {
           "locationsCreated": {
@@ -8792,6 +9237,645 @@
         "required": [
           "locationsCreated",
           "picklistsSeeded"
+        ],
+        "type": "object"
+      },
+      "EvidenceEndpointDto": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyPersonName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyPersonNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "locationId",
+          "locationPath",
+          "userId",
+          "userName",
+          "userNumber",
+          "partyCode",
+          "partyPersonName",
+          "partyPersonNumber"
+        ],
+        "type": "object"
+      },
+      "EvidenceEndpointInput": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "party": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceOutsidePartyInput"
+              }
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "EvidenceIntakeCopyDto": {
+        "properties": {
+          "articleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "barrelLength": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "caliber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "copiedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIdentifiable": {
+            "type": "boolean"
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAppliedNumberAsMarked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "serialNumberAsMarked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberState": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vehicleDetailsWithheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "propertyDescriptionCode",
+          "isIdentifiable",
+          "articleTypeCode",
+          "make",
+          "model",
+          "serialNumberState",
+          "serialNumberAsMarked",
+          "ownerAppliedNumberAsMarked",
+          "color",
+          "size",
+          "description",
+          "gunTypeCode",
+          "gunMakeCode",
+          "caliber",
+          "barrelLength",
+          "sourceRecordNumber",
+          "copiedAtUtc",
+          "vehicleDetailsWithheld"
+        ],
+        "type": "object"
+      },
+      "EvidenceItemDto": {
+        "properties": {
+          "categoryCode": {
+            "type": "string"
+          },
+          "currencyAmount": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "custodyReason": {
+            "$ref": "#/components/schemas/EvidenceCustodyReason"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grossWeight": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "holderPartyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderPartyPersonName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderPartyPersonNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderUserNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "intakeCopy": {
+            "$ref": "#/components/schemas/EvidenceIntakeCopyDto"
+          },
+          "intakeWitnessConfirmedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "intakeWitnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isFromPawnshop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "lastSequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "packagingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingHandOffEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingMissingEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingReceiverUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingReclassificationEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingWitnessEventId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingWitnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportItemNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "retentionClass": {
+            "type": "string"
+          },
+          "sealNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seizureBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSeizureBasis"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByName": {
+            "type": "string"
+          },
+          "submittedByNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "tagNumber",
+          "propertyItemId",
+          "ownerType",
+          "ownerId",
+          "reportItemNumber",
+          "custodyReason",
+          "categoryCode",
+          "retentionClass",
+          "seizureBasis",
+          "isFromPawnshop",
+          "intakeCopy",
+          "quantity",
+          "packagingCode",
+          "sealNumber",
+          "currencyAmount",
+          "grossWeight",
+          "weightUnit",
+          "notes",
+          "submittedByUserId",
+          "submittedByName",
+          "submittedByNumber",
+          "submittedAtUtc",
+          "intakeWitnessUserId",
+          "intakeWitnessConfirmedAtUtc",
+          "status",
+          "locationId",
+          "locationPath",
+          "holderUserId",
+          "holderUserName",
+          "holderUserNumber",
+          "holderPartyCode",
+          "holderPartyPersonName",
+          "holderPartyPersonNumber",
+          "pendingReceiverUserId",
+          "pendingHandOffEventId",
+          "dueOn",
+          "pendingWitnessUserId",
+          "pendingWitnessEventId",
+          "pendingMissingEventId",
+          "pendingReclassificationEventId",
+          "lastSequence",
+          "version"
+        ],
+        "type": "object"
+      },
+      "EvidenceItemListItemDto": {
+        "properties": {
+          "categoryCode": {
+            "type": "string"
+          },
+          "custodyReason": {
+            "$ref": "#/components/schemas/EvidenceCustodyReason"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderPartyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holderUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingReceiverUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingWitnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "reportItemNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "retentionClass": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tagNumber",
+          "status",
+          "custodyReason",
+          "categoryCode",
+          "retentionClass",
+          "propertyDescriptionCode",
+          "locationId",
+          "locationPath",
+          "holderUserId",
+          "holderUserName",
+          "holderPartyCode",
+          "pendingReceiverUserId",
+          "pendingWitnessUserId",
+          "dueOn",
+          "ownerType",
+          "ownerId",
+          "reportItemNumber",
+          "submittedByUserId",
+          "submittedAtUtc",
+          "version"
         ],
         "type": "object"
       },
@@ -8863,6 +9947,164 @@
       },
       "EvidenceLocationKind": {
         "type": "integer"
+      },
+      "EvidenceOutsidePartyInput": {
+        "properties": {
+          "partyCode": {
+            "type": "string"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "personNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "partyCode",
+          "personName"
+        ],
+        "type": "object"
+      },
+      "EvidenceSeizureBasis": {
+        "enum": [
+          "WeaponOffense",
+          "EmergencyDetention",
+          "Other",
+          null
+        ]
+      },
+      "EvidenceStatus": {
+        "enum": [
+          "Submitted",
+          "InStorage",
+          "InTransit",
+          "CheckedOut",
+          "Missing",
+          "Disposed"
+        ]
+      },
+      "EvidenceTakenIn": {
+        "properties": {
+          "eventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tagNumber": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tagNumber",
+          "eventId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "EvidenceValuesDto": {
+        "properties": {
+          "currencyAmount": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "grossWeight": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "packagingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sealNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "quantity",
+          "packagingCode",
+          "sealNumber",
+          "currencyAmount",
+          "grossWeight",
+          "weightUnit"
+        ],
+        "type": "object"
+      },
+      "EvidenceValuesInput": {
+        "properties": {
+          "currencyAmount": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "grossWeight": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "packagingCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sealNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "type": "object"
       },
       "ExportedPicklist": {
         "properties": {
@@ -13655,6 +14897,41 @@
         "required": [
           "mugshotId",
           "mugshots"
+        ],
+        "type": "object"
+      },
+      "MyEvidenceDto": {
+        "properties": {
+          "holding": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
+          "submitted": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
+          "toReceive": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
+          "toWitness": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "holding",
+          "toReceive",
+          "toWitness",
+          "submitted"
         ],
         "type": "object"
       },
@@ -19259,6 +20536,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfEvidenceItemListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfIncidentDto": {
         "properties": {
           "firstItemNumber": {
@@ -23806,6 +25124,122 @@
         ],
         "type": "object"
       },
+      "RecordCustodyEventsRequest": {
+        "properties": {
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceCustodyKind"
+              }
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "party": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceOutsidePartyInput"
+              }
+            ]
+          },
+          "purposeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sealIntact": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceValuesInput"
+              }
+            ]
+          },
+          "witnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "RecordFilingDecisionRequest": {
         "properties": {
           "acceptedCharges": {
@@ -27916,6 +29350,77 @@
         ],
         "type": "object"
       },
+      "RequestReclassificationRequest": {
+        "properties": {
+          "categoryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "custodyReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceCustodyReason"
+              }
+            ]
+          },
+          "isFromPawnshop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retentionClass": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seizureBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSeizureBasis"
+              }
+            ]
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceValuesInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "custodyReason",
+          "categoryCode",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ResetAgencyRoleRequest": {
         "properties": {
           "expectedVersion": {
@@ -29938,6 +31443,121 @@
         ],
         "type": "object"
       },
+      "TakeEvidenceInRequest": {
+        "properties": {
+          "categoryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "custodianUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "custodyReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceCustodyReason"
+              }
+            ]
+          },
+          "dropOffLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isFromPawnshop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prePrintedTag": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seizureBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSeizureBasis"
+              }
+            ]
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceValuesInput"
+              }
+            ]
+          },
+          "witnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "ownerType",
+          "ownerId",
+          "entryId",
+          "custodyReason",
+          "categoryCode",
+          "values"
+        ],
+        "type": "object"
+      },
       "TakeOverRequest": {
         "properties": {
           "expectedHolderUserId": {
@@ -30918,6 +32538,25 @@
           "isTemporary",
           "address",
           "sortOrder",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "UpdateEvidenceNotesRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "notes",
           "expectedVersion"
         ],
         "type": "object"
@@ -41362,6 +43001,146 @@
         ]
       }
     },
+    "/api/v1/evidence": {
+      "get": {
+        "description": "Every filter is optional: status, locationId (that location and every one beneath it), custodyReason, retentionClass, heldByMe (items you hold), overdue (out past their due date on the agency's calendar), and a report (ownerType Incident, Arrest or Citation, and ownerId). sort is intake (the default, newest first), tag or due; the tag breaks ties. pageSize defaults to 50; over 200 is a 400. Until visibility by scope arrives, only a holder of evidence.read at agency scope sees items, and none taken in from a restricted report.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "LocationId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "CustodyReason",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceCustodyReason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "RetentionClass",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "HeldByMe",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Overdue",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OwnerType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OwnerId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEvidenceItemListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's evidence items, filtered and sorted",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "post": {
+        "description": "entryId is the report's property entry: not a Stolen or Lost one, on a report that is not voided. Submitted into a temporary location (dropOffLocationId, a drop locker) or to a custodian (custodianUserId) who is not you, with the values (a counted amount only for Currency, a gross weight only for Drugs) and, where the agency has the class witnessed, a witness who confirms through /evidence/confirmations. The tag is generated, or under PrePrinted the number on the bag (prePrintedTag). seizureBasis (a firearm or weapon) and isFromPawnshop (an item the agency recorded as stolen) are taken only where the agency's state records them, and required there. occurredAt more than 15 minutes ago is a late entry and needs reason. Answers 201 with the item's id and tag.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeEvidenceInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceTakenIn"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Take an item on one of the agency's reports into evidence",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence-defaults": {
       "post": {
         "responses": {
@@ -41571,6 +43350,360 @@
           }
         },
         "summary": "Reactivate a storage location (refused while the location above it is inactive)",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/by-tag/{tag}": {
+      "get": {
+        "description": "A tag is 4 to 30 letters, digits and dashes, matched without regard to case.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceItemListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The evidence item with this tag, typed or scanned",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/confirmations": {
+      "post": {
+        "description": "eventId is the act waiting for you: the item's pendingHandOffEventId or pendingWitnessEventId.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEvidenceActRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceActRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, in your own session, the act that names you: receive a hand-off, or witness a submission, recount or reseal",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/custody-events": {
+      "post": {
+        "description": "Items by itemIds or tags. kind and what it takes: Accepted (locationId, sealIntact; values for one item to correct them), Rejected (reason), Resubmitted (locationId of a drop locker or userId of a custodian; values; witnessUserId where the class needs one), Moved (locationId), CheckedOut (userId, or party with partyCode, personName and personNumber; purposeCode, dueOn, externalReference for a party), HandedOver (userId, or a party with dueOn), Withdrawn, ReturnedFromParty, CheckedIn (locationId, sealIntact), CheckoutExtended (dueOn), Recounted and Resealed (one item, values, witnessUserId), ReportedMissing (reason), MissingConfirmed, Found (locationId). A field the act does not take is a 400. Accepting, rejecting, moving, checking out and in, extending, recounting, resealing, reporting missing and found need evidence.custody; resubmitting, handing over, withdrawing and returning from a party evidence.intake; confirming an item missing evidence.approve-disposition. Any item refused refuses the batch: 422 evidence.batch.refused with refusals, each the item's tag (or the id sent, for an item not found), the rule's code and message. Two acts on one item at once: 409.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCustodyEventsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceBatchRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record one custody act on up to 200 items, all or nothing",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/mine": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEvidenceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What waits on you: items you hold, hand-offs to receive, acts to witness, your submissions not yet accepted",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}": {
+      "get": {
+        "description": "ownerType, ownerId and reportItemNumber name the report it was taken in from only when your roles may read that kind of report, and the intake copy's description is shown only then, screened as the report's is. A copy taken from a vehicle record withholds the vehicle's identifiers without vehicle.read (vehicleDetailsWithheld). version is what PUT /notes sends back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One evidence item: what it is, its values, where it is and what waits on it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/chain": {
+      "get": {
+        "description": "Each event as it was recorded: the locations' paths and the people's names as they were, late entries marked (isLateEntry), and an event set aside by a later correction naming it (correctedByEventId).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceChainDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "An evidence item's chain of custody, every event in sequence",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/custody-events/{eventId}/correction": {
+      "post": {
+        "description": "from and to each name one of locationId, userId or party. Refused for a disposal, an acceptance's values, what a second person confirmed, a receipt or withdrawal, another person's hand-off, an event already corrected, and unless the chain still holds with the correction in place.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectCustodyEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceActRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set an earlier event of the item aside, with the reason, and where the item really came from and went to",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/notes": {
+      "put": {
+        "description": "A custodian, or the submitter while the item waits to be accepted. Notes are never in a custody event or an audit row. Send the version the item was read at; an older one is a 409.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEvidenceNotesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change an evidence item's notes",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/reclassification": {
+      "post": {
+        "description": "Nothing changes until a holder of evidence.approve-disposition who did not ask confirms it. Without retentionClass the class is the one the agency maps the new category to, raised by the item's facts. A change of class carries the item's values as the new class records them (values: a counted amount on becoming Currency, no weight on leaving Drugs); only the amount, weight and unit may differ from the item's.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestReclassificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceActRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Ask to change why the item is held, its category, class, seizure basis or pawnshop flag",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/{id}/reclassification/confirm": {
+      "post": {
+        "description": "requestEventId is the item's pendingReclassificationEventId. Someone other than the person who asked answers.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmReclassificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceActRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Answer the item's pending reclassification: confirm it, or decline it with the reason",
         "tags": [
           "Evidence"
         ]
