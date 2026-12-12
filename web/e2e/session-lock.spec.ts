@@ -145,7 +145,7 @@ test('an account with a second factor unlocks with its password and code, and a 
   await expect(lock.getByRole('alert')).toContainText('That password or code was not accepted.');
   await expect(lock).toBeVisible();
 
-  await password.fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!');
+  await password.fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
   await code.fill(adminTwoStepCode());
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock).toBeHidden();

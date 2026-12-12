@@ -28,7 +28,7 @@ namespace Infrastructure.IntegrationTests.Identity;
 /// </summary>
 public sealed class AccountAuditTests : IDisposable
 {
-    private const string Password = "Passw0rd!";
+    private const string Password = "Amber-Harbor-Lantern-7";
 
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;

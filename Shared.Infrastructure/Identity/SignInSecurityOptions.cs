@@ -43,6 +43,18 @@ public sealed class SignInSecurityOptions
     /// </summary>
     public bool AllowInsecureCookies { get; set; }
 
+    /// <summary>
+    /// <see cref="PwnedPasswordsRangeCheckName"/> also asks the Pwned Passwords range API whether a new password has appeared
+    /// in a breach (roadmap 1.5 PR 6a, D13): only the first five hex characters of the password's SHA-1 are sent, and the
+    /// answer is padded. Off by default (spec 1.5, owner decision 5): an agency turns it on once its CJIS Systems Agency
+    /// allows the call. When the API cannot be reached the bundled list alone decides and a warning is logged. The bundled
+    /// list applies whatever this says.
+    /// </summary>
+    public string? PasswordRangeCheck { get; set; }
+
+    /// <summary>The value of <see cref="PasswordRangeCheck"/> that turns the range check on.</summary>
+    public const string PwnedPasswordsRangeCheckName = "PwnedPasswords";
+
     public TimeSpan LockoutDuration =>
         LockoutMinutes > 0 ? TimeSpan.FromMinutes(LockoutMinutes) : AdministratorReleaseLockout;
 

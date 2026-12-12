@@ -1,0 +1,37 @@
+Version: 2026-12-12
+Entries: 143741
+Source: SecLists (https://github.com/danielmiessler/SecLists), commit 91d72945791b7f544a88b0a2a96f702fcc9abe79, downloaded 2026-12-12:
+  Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt (the UK National Cyber Security Centre's list of the
+    100,000 passwords most used in the breaches behind Have I Been Pwned's Pwned Passwords, published in 2019)
+  Passwords/Common-Credentials/xato-net-10-million-passwords-100000.txt (the 100,000 most common of the ten million
+    passwords from breached data that Mark Burnett published in 2015)
+Licence: MIT, the SecLists collection's licence, whose notice follows. The underlying data is as its publishers released it.
+Built by: scripts/refresh-banned-passwords.py (each entry NFKC-normalised, lower-cased and trimmed; empty entries and
+  entries holding a control character dropped; duplicates removed; sorted, one per line, gzip). Refreshed each quarter:
+  the runbook's "Refresh the banned password list" (.claude/skills/production-operations/references/runbook.md).
+Used by: Shared.Infrastructure/Identity/BannedPasswords/BannedPasswordList.cs (roadmap 1.5 PR 6a, D13; CJIS IA-5(1)(a)(1)).
+  The Version line is the list's version; ConfigurationKeys.BannedPasswordListVersion repeats it for the settings page.
+
+---
+
+MIT License
+
+Copyright (c) 2018 Daniel Miessler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

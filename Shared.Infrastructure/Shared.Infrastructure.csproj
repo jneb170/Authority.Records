@@ -46,6 +46,12 @@
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
   </ItemGroup>
 
+  <!-- The banned password list (roadmap 1.5 PR 6a, D13) and its source, licence and date, read once by BannedPasswordList. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Identity\BannedPasswords\passwords.txt.gz" LogicalName="Shared.Infrastructure.Identity.BannedPasswords.passwords.txt.gz" />
+    <EmbeddedResource Include="Identity\BannedPasswords\version.txt" LogicalName="Shared.Infrastructure.Identity.BannedPasswords.version.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Modules.Records.Application\Modules.Records.Application.csproj" />
     <ProjectReference Include="..\Modules.Records.Domain\Modules.Records.Domain.csproj" />

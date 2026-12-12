@@ -116,7 +116,7 @@ export async function signInAsAdmin(page: Page) {
   await signInWithPassword(
     page,
     'admin@demo.authorityrecords.dev',
-    process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!',
+    process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3',
     adminKeyFile,
   );
 }
@@ -124,7 +124,7 @@ export async function signInAsAdmin(page: Page) {
 /** The local demo's Super user (scripts/run-local-demo.sh bootstraps it, with DEMO_SUPER_PASSWORD). */
 export const superAccount = {
   email: 'super@demo.authorityrecords.dev',
-  password: process.env.DEMO_SUPER_PASSWORD ?? 'Local-Super-1!',
+  password: process.env.DEMO_SUPER_PASSWORD ?? 'Granite-Meadow-Lantern-5',
 };
 
 /** Signs in as the local demo's Super user, as the admin. */

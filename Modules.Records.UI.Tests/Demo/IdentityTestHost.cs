@@ -17,7 +17,7 @@ namespace Modules.Records.UI.Tests.Demo;
 /// </summary>
 internal sealed class IdentityTestHost : IDisposable
 {
-    public const string Password = "Passw0rd!";
+    public const string Password = "Amber-Harbor-Lantern-7";
 
     private readonly SqliteConnection _connection;
 

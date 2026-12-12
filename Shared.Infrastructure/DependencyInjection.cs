@@ -261,6 +261,8 @@ public static class DependencyInjection
         services.AddRecordsIdentity();
         // A session's limit is the strictest of its account's agencies' settings (roadmap 1.5, D8).
         services.Replace(ServiceDescriptor.Singleton<ISessionLimits, AgencySessionLimits>());
+        // A password's minimum length is its account's primary agency's setting (roadmap 1.5 PR 6a, D8).
+        services.Replace(ServiceDescriptor.Singleton<IAccountRules, AgencyAccountRules>());
         services.Configure<SignInSecurityOptions>(configuration.GetSection(SignInSecurityOptions.SectionName));
 
         services.AddScoped<IModificationContext>(sp =>
@@ -352,8 +354,15 @@ public static class DependencyInjection
     {
         services.AddIdentityCore<ApplicationUser>(options =>
             {
-                options.Password.RequireDigit = true;
-                options.Password.RequiredLength = 8;
+                // Roadmap 1.5 PR 6a (D13; CJIS IA-5(1)(a)): no composition rules. RecordsPasswordValidator, which replaces
+                // Identity's validator below, applies the primary agency's minimum and takes RequiredLength as the floor
+                // no account goes below, a demo account included.
+                options.Password.RequiredLength = ConfigurationKeys.MinPasswordMinimumLength;
+                options.Password.RequireDigit = false;
+                options.Password.RequireLowercase = false;
+                options.Password.RequireUppercase = false;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequiredUniqueChars = 1;
 
                 // Routes sign-in through ActiveUserConfirmation so deactivated users
                 // (ApplicationUser.IsActive == false) are refused.
@@ -370,6 +379,22 @@ public static class DependencyInjection
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();
+
+        // Roadmap 1.5 PR 6a (D13): the password rules, the only password validator, so a refusal carries one reason per rule
+        // with the length that applies. The account rules are the catalog's defaults here; a host with a records database
+        // reads the agencies' settings instead (AddInfrastructure). The bundled list is read once per process.
+        services.RemoveAll<IPasswordValidator<ApplicationUser>>();
+        services.AddScoped<IPasswordValidator<ApplicationUser>, RecordsPasswordValidator>();
+        services.TryAddSingleton<IAccountRules, DefaultAccountRules>();
+        services.TryAddSingleton(_ => Identity.BannedPasswords.BannedPasswordList.Instance);
+        services.TryAddSingleton<PwnedPasswordsRangeCheck>();
+        services.AddOptions<Modules.Records.Application.Abstractions.DemoModeOptions>();
+        services.AddHttpClient(PwnedPasswordsRangeCheck.ClientName, client =>
+            {
+                client.Timeout = PwnedPasswordsRangeCheck.Timeout;
+                client.MaxResponseContentBufferSize = PwnedPasswordsRangeCheck.MaxResponseBytes;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
 
         // Roadmap 1.4: every sign-in outcome is an audit row. The writer and origin come from AddApplication and the host.
         services.AddScoped<SignInAuditRecorder>();

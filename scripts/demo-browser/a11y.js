@@ -8,7 +8,7 @@
 // 390x844 (phone), including the create forms and each record's edit form in Modify mode. Set
 // A11Y_VIEWPORTS=desktop or phone (comma-separated) to crawl a subset of viewports. Admin-only
 // pages are checked as admin@demo.authorityrecords.dev (password DEMO_ADMIN_PASSWORD, default
-// Local-Admin-1!); set A11Y_ADMIN=0 to skip them. When two-step sign-in is on, a fresh admin
+// Orchard-Signal-Basalt-3); set A11Y_ADMIN=0 to skip them. When two-step sign-in is on, a fresh admin
 // is enrolled with a TOTP key that is kept in $DEMO_WORK_DIR/a11y/admin-totp-key.txt for later runs.
 //
 // Writes $DEMO_WORK_DIR/a11y/report.json and report.txt (A11Y_REPORT_DIR overrides) and exits 1
@@ -272,7 +272,7 @@ function totp(base32) {
 }
 
 async function signInAdmin(viewport) {
-  const t = await start({ ...viewport, login: { email: 'admin@demo.authorityrecords.dev', password: process.env.DEMO_ADMIN_PASSWORD || 'Local-Admin-1!' } });
+  const t = await start({ ...viewport, login: { email: 'admin@demo.authorityrecords.dev', password: process.env.DEMO_ADMIN_PASSWORD || 'Orchard-Signal-Basalt-3' } });
   const keyFile = path.join(REPORT_DIR, 'admin-totp-key.txt');
   const at = () => new URL(t.page.url()).pathname.toLowerCase();
   if (at().startsWith('/account/mfa')) {
