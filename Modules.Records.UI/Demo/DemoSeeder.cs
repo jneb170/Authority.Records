@@ -48,7 +48,7 @@ public static class DemoSeeder
             // or when it has no role at all (older builds seeded it role-less, which
             // left visitors on an empty screen). Any role an admin has since chosen
             // in /admin/users is left alone.
-            var demoUser = await EnsureUserAsync(
+            var (demoUser, _) = await EnsureUserAsync(
                 userMgr,
                 email: DemoUserDefaults.Email,
                 password: DemoUserDefaults.Password,
@@ -72,7 +72,7 @@ public static class DemoSeeder
             // seeded rather than skipped.
             var configuredAdminPassword = configuration[DemoUserDefaults.AdminPasswordConfigKey];
 
-            var adminUser = await EnsureUserAsync(
+            var (adminUser, generatedForRefusal) = await EnsureUserAsync(
                 userMgr,
                 email: DemoUserDefaults.AdminEmail,
                 password: string.IsNullOrWhiteSpace(configuredAdminPassword) ? null : configuredAdminPassword,
@@ -84,7 +84,9 @@ public static class DemoSeeder
                 agencyId: agency.Id,
                 refusedPasswordLogger: logger);
             await EnsureUserAgencyAsync(authDb, adminUser.Id, agency.Id);
-            await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
+            // Just made with a generated password because the configured one was refused: already said so once.
+            if (!generatedForRefusal)
+                await SyncAdminPasswordAsync(userMgr, adminUser, configuredAdminPassword, logger);
 
             try
             {
@@ -270,7 +272,8 @@ public static class DemoSeeder
     /// creation failing (roadmap 1.5 PR 6a). Without it a refusal throws, as for the shared demo account, whose published
     /// password the demo exemption lets through (D16).
     /// </param>
-    private static async Task<ApplicationUser> EnsureUserAsync(
+    /// <returns>The account, and whether it was just made with a generated password because the given one was refused.</returns>
+    private static async Task<(ApplicationUser User, bool GeneratedForRefusal)> EnsureUserAsync(
         UserManager<ApplicationUser> userMgr,
         string email,
         string? password,
@@ -302,7 +305,7 @@ public static class DemoSeeder
                 if (!roleOnlyIfNone || !hasAnyRole)
                     await userMgr.AddToRoleAsync(existing, role);
             }
-            return existing;
+            return (existing, false);
         }
 
         var user = new ApplicationUser
@@ -317,8 +320,10 @@ public static class DemoSeeder
             AgencyId = agencyId,
         };
 
+        var generatedForRefusal = false;
         if (password is not null && refusedPasswordLogger is not null && await RefusalAsync(userMgr, user, password) is { } refusal)
         {
+            generatedForRefusal = true;
             refusedPasswordLogger.LogWarning(
                 "Demo:AdminPassword does not meet the password rules ({Codes}); the demo admin {Email} was created with a " +
                 "generated password nobody knows. Set Demo__AdminPassword to a password the rules accept to sign in as it.",
@@ -334,7 +339,7 @@ public static class DemoSeeder
 
         if (role is not null)
             await userMgr.AddToRoleAsync(user, role);
-        return (await userMgr.FindByEmailAsync(email))!;
+        return ((await userMgr.FindByEmailAsync(email))!, generatedForRefusal);
     }
 
     private static async Task EnsureUserAgencyAsync(AuthDbContext authDb, string userId, Guid agencyId)
