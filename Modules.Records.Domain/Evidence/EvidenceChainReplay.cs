@@ -725,7 +725,7 @@ public static class EvidenceChainReplay
                 throw new DomainException("evidence.correct.endpoints-only",
                     target.Kind == EvidenceCustodyKind.Submitted
                         ? "The submission that took the item in is corrected only in where it went."
-                        : "An acceptance is corrected only in its from and to; its values change only by a recount.");
+                        : "An acceptance is corrected only in its from and to; its values change only by a recount, or with a confirmed change of class.");
         }
 
         if (target.Kind == EvidenceCustodyKind.Submitted && correction.From is not null && !SamePlace(correction.From, target.From))

@@ -70,8 +70,9 @@ public static class EvidenceListSortFields
 public sealed record FindEvidenceByTagQuery([property: AuditKeep] string Tag) : IRequest<IReadOnlyList<EvidenceItemListItemDto>>;
 
 /// <summary>
-/// What waits on the signed-in user (D5, D7): the items they hold, hand-offs on their way to them, acts they are named to witness,
-/// and their submissions not yet accepted, each by tag, at most <see cref="ListPaging.MaxPageSize"/> of each.
+/// What waits on the signed-in user (D5, D7): the items they hold, hand-offs on their way to them, submissions handed to them as
+/// custodian to accept or reject, acts they are named to witness, and their submissions not yet accepted, each by tag, at most
+/// <see cref="ListPaging.MaxPageSize"/> of each.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.List)]
@@ -132,9 +133,10 @@ internal static class EvidenceItemViews
     public static IQueryable<EvidenceItem> Ordered(IQueryable<EvidenceItem> query, string sortField, bool descending) => sortField switch
     {
         EvidenceListSortFields.Tag => descending ? query.OrderByDescending(i => i.TagNumber) : query.OrderBy(i => i.TagNumber),
+        // Items with no due date last either way, on SQLite and PostgreSQL alike (which put nulls at opposite ends).
         EvidenceListSortFields.Due => descending
-            ? query.OrderByDescending(i => i.DueOn).ThenByDescending(i => i.TagNumber)
-            : query.OrderBy(i => i.DueOn).ThenBy(i => i.TagNumber),
+            ? query.OrderBy(i => i.DueOn == null).ThenByDescending(i => i.DueOn).ThenByDescending(i => i.TagNumber)
+            : query.OrderBy(i => i.DueOn == null).ThenBy(i => i.DueOn).ThenBy(i => i.TagNumber),
         _ => descending
             ? query.OrderByDescending(i => i.SubmittedAtUtc).ThenByDescending(i => i.TagNumber)
             : query.OrderBy(i => i.SubmittedAtUtc).ThenBy(i => i.TagNumber),
@@ -261,20 +263,31 @@ public sealed class GetEvidenceItemsPageHandler(
         }
         if (request.OwnerType is { } ownerType)
         {
-            // A report of a kind the caller may not read lists nothing: the list would tell them it holds evidence.
-            if (!db.Access.CanReadOwner(ownerType))
-                query = query.Where(_ => false);
-            query = query.Where(i => i.OwnerType == ownerType);
+            // Only the reports the caller may see (their kind, and the record itself through the read filters: scope,
+            // restrictions, deletion), as the items name them: a filter by a report they may not see would tie the items to it.
+            var reports = VisibleReportIds(ownerType);
+            query = query.Where(i => i.OwnerType == ownerType && reports.Contains(i.OwnerId));
             if (request.OwnerId is { } ownerId)
                 query = query.Where(i => i.OwnerId == ownerId);
         }
 
         var (rows, totalCount, page) = await EvidenceItemViews.Ordered(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        var reports = await EvidenceItemViews.VisibleReportsAsync(db, rows, cancellationToken);
-        return new PagedResult<EvidenceItemListItemDto>(rows.Select(i => EvidenceItemViews.ToListItem(i, reports)).ToList(), totalCount, page,
+        var shown = await EvidenceItemViews.VisibleReportsAsync(db, rows, cancellationToken);
+        return new PagedResult<EvidenceItemListItemDto>(rows.Select(i => EvidenceItemViews.ToListItem(i, shown)).ToList(), totalCount, page,
             request.PageSize);
     }
+
+    /// <summary>The ids of the reports of <paramref name="ownerType"/> the caller may see: none of a kind their roles do not read.</summary>
+    private IQueryable<Guid> VisibleReportIds(string ownerType) => !db.Access.CanReadOwner(ownerType)
+        ? db.Incidents.Where(_ => false).Select(x => x.Id)
+        : ownerType switch
+        {
+            InvolvementOwnerTypes.Incident => db.Incidents.Select(x => x.Id),
+            InvolvementOwnerTypes.Arrest => db.Arrests.Select(x => x.Id),
+            InvolvementOwnerTypes.Citation => db.Citations.Select(x => x.Id),
+            _ => db.Incidents.Where(_ => false).Select(x => x.Id),
+        };
 }
 
 public sealed class FindEvidenceByTagHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
@@ -305,10 +318,14 @@ public sealed class GetMyEvidenceHandler(IApplicationDbContext db, ITenantProvid
             return items.Select(i => EvidenceItemViews.ToListItem(i, reports)).ToList();
         }
 
+        // A submission waits for acceptance in a drop locker or handed to a custodian (pending); a rejected one is back with its
+        // submitter, who holds it to submit again.
+        var waiting = visible.Where(i => i.Status == EvidenceStatus.Submitted && (i.LocationId != null || i.PendingReceiverUserId != null));
         return new MyEvidenceDto(
-            await Read(visible.Where(i => i.HolderUserId == me)),
-            await Read(visible.Where(i => i.PendingReceiverUserId == me)),
+            await Read(visible.Where(i => i.HolderUserId == me && !(i.Status == EvidenceStatus.Submitted && i.PendingReceiverUserId != null))),
+            await Read(visible.Where(i => i.PendingReceiverUserId == me && i.Status != EvidenceStatus.Submitted)),
+            await Read(waiting.Where(i => i.PendingReceiverUserId == me)),
             await Read(visible.Where(i => i.PendingWitnessUserId == me)),
-            await Read(visible.Where(i => i.SubmittedByUserId == me && i.Status == EvidenceStatus.Submitted && i.HolderUserId != me)));
+            await Read(waiting.Where(i => i.SubmittedByUserId == me)));
     }
 }

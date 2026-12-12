@@ -807,5 +807,77 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         var byTag = await Send(new GetEvidenceItemsPageQuery(SortField: EvidenceListSortFields.Tag, SortDescending: false));
         Assert.Equal(byTag.Items.Select(i => i.TagNumber).Order(StringComparer.Ordinal), byTag.Items.Select(i => i.TagNumber));
         Assert.Equal(2, byTag.TotalCount);
+
+        // An item entered late, from a paper form: taken in, accepted and checked out by the technician to themselves on 1 November,
+        // due back the next day. It is overdue, and the technician holds it.
+        var (lateIncident, lateEntry) = await IncidentItemAsync();
+        var paper = "Entered from the paper property form";
+        var late = await TakeInAsync(Intake(lateIncident, lateEntry, locations["MAIN-DROP"]) with
+        {
+            OccurredAtUtc = new DateTime(2026, 11, 1, 15, 0, 0, DateTimeKind.Utc), Reason = paper,
+        }, Investigator);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Accepted, late.Id) with
+        {
+            LocationId = locations["MAIN-GEN"], SealIntact = true, OccurredAtUtc = new DateTime(2026, 11, 1, 16, 0, 0, DateTimeKind.Utc), Reason = paper,
+        });
+        await ActAsync(Tech, On(EvidenceCustodyKind.CheckedOut, late.Id) with
+        {
+            UserId = Tech, PurposeCode = "Photography", DueOn = new DateOnly(2026, 11, 2),
+            OccurredAtUtc = new DateTime(2026, 11, 1, 17, 0, 0, DateTimeKind.Utc), Reason = paper,
+        });
+        As(Tech);
+        Assert.Equal([late.Id], (await Send(new GetEvidenceItemsPageQuery(Overdue: true))).Items.Select(i => i.Id));
+        // The technician holds it, and still holds the item checked out to the detective until they receive it (D7).
+        Assert.Equal(new[] { stored, late.Id }.Order(), (await Send(new GetEvidenceItemsPageQuery(HeldByMe: true))).Items.Select(i => i.Id).Order());
+        // By due date, soonest first or last, and the item with none last either way.
+        Assert.Equal([late.Id, stored, witnessed.Id],
+            (await Send(new GetEvidenceItemsPageQuery(SortField: EvidenceListSortFields.Due, SortDescending: false))).Items.Select(i => i.Id));
+        Assert.Equal([stored, late.Id, witnessed.Id],
+            (await Send(new GetEvidenceItemsPageQuery(SortField: EvidenceListSortFields.Due, SortDescending: true))).Items.Select(i => i.Id));
+
+        // A submission handed to the technician waits for the investigator as theirs not yet accepted, and for the technician to accept.
+        var (handIncident, handEntry) = await IncidentItemAsync();
+        var handed = await TakeInAsync(Intake(handIncident, handEntry, Guid.Empty) with { DropOffLocationId = null, CustodianUserId = Tech }, Investigator);
+        As(Investigator);
+        var investigators = await Send(new GetMyEvidenceQuery());
+        Assert.Equal([witnessed.Id, handed.Id], investigators.Submitted.Select(i => i.Id).OrderBy(id => id == handed.Id));
+        Assert.DoesNotContain(investigators.Holding, i => i.Id == handed.Id);
+        As(Tech);
+        var techs = await Send(new GetMyEvidenceQuery());
+        Assert.Equal(handed.Id, Assert.Single(techs.ToAccept).Id);
+        Assert.Empty(techs.ToReceive);
+
+        // Listed by report only for a reader who may see that report.
+        Assert.Equal([witnessed.Id], (await Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incident))).Items.Select(i => i.Id));
+        ActAs(Tech, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.Empty((await Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incident))).Items);
+        Assert.Empty((await Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident))).Items);
+    }
+
+    [Fact]
+    public async Task An_act_that_puts_an_item_into_a_location_conflicts_with_a_change_of_that_location_read_before_it()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+
+        // An administrator reads the bulk store, empty, to deactivate it; meanwhile the item is moved into it.
+        await using var stale = CreateDb();
+        var bulk = await stale.EvidenceStorageLocations.SingleAsync(l => l.Id == locations["MAIN-BULK"]);
+        bulk.Deactivate(hasActiveChildren: false, holdsItems: false);
+        await ActAsync(Tech, On(EvidenceCustodyKind.Moved, item) with { LocationId = locations["MAIN-BULK"] });
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
+
+        // And intake into a drop locker read before it, likewise.
+        await using var staleDrop = CreateDb();
+        var drop = await staleDrop.EvidenceStorageLocations.SingleAsync(l => l.Id == locations["MAIN-DROP"]);
+        drop.Deactivate(hasActiveChildren: false, holdsItems: false);
+        var (incident, entry) = await IncidentItemAsync();
+        await TakeInAsync(Intake(incident, entry, locations["MAIN-DROP"]), Investigator);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleDrop.SaveChangesAsync());
+
+        await using var db = CreateDb();
+        Assert.True((await db.EvidenceStorageLocations.SingleAsync(l => l.Id == locations["MAIN-BULK"])).IsActive);
+        Assert.Equal(locations["MAIN-BULK"], (await ItemOfAsync(item)).LocationId);
     }
 }

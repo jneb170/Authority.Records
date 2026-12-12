@@ -14914,6 +14914,12 @@
             },
             "type": "array"
           },
+          "toAccept": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItemListItemDto"
+            },
+            "type": "array"
+          },
           "toReceive": {
             "items": {
               "$ref": "#/components/schemas/EvidenceItemListItemDto"
@@ -14930,6 +14936,7 @@
         "required": [
           "holding",
           "toReceive",
+          "toAccept",
           "toWitness",
           "submitted"
         ],
@@ -43450,6 +43457,7 @@
     },
     "/api/v1/evidence/mine": {
       "get": {
+        "description": "toReceive are received through /evidence/confirmations; toAccept, submissions handed to you as custodian, are accepted or rejected through /evidence/custody-events.",
         "responses": {
           "200": {
             "content": {
@@ -43462,7 +43470,7 @@
             "description": "OK"
           }
         },
-        "summary": "What waits on you: items you hold, hand-offs to receive, acts to witness, your submissions not yet accepted",
+        "summary": "What waits on you: items you hold, hand-offs to receive, submissions to accept, acts to witness, your submissions not yet accepted",
         "tags": [
           "Evidence"
         ]

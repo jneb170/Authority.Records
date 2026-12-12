@@ -215,15 +215,17 @@ public sealed record EvidenceItemListItemDto(
 }
 
 /// <summary>
-/// What waits on the signed-in user (D5, D7): the items they hold, the hand-offs on their way to them, the submissions and
-/// recounts they are named to witness, and their own submissions not yet accepted.
+/// What waits on the signed-in user (D5, D7): the items they hold, the hand-offs on their way to them (received through the
+/// confirmations), the submissions handed to them as custodian (accepted or rejected through the custody acts), the submissions
+/// and recounts they are named to witness, and their own submissions not yet accepted.
 /// </summary>
 public sealed record MyEvidenceDto(
     IReadOnlyList<EvidenceItemListItemDto> Holding,
     IReadOnlyList<EvidenceItemListItemDto> ToReceive,
+    IReadOnlyList<EvidenceItemListItemDto> ToAccept,
     IReadOnlyList<EvidenceItemListItemDto> ToWitness,
     IReadOnlyList<EvidenceItemListItemDto> Submitted) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        Holding.Concat(ToReceive).Concat(ToWitness).Concat(Submitted).Select(i => i.GetAuditSubject()).Distinct();
+        Holding.Concat(ToReceive).Concat(ToAccept).Concat(ToWitness).Concat(Submitted).Select(i => i.GetAuditSubject()).Distinct();
 }

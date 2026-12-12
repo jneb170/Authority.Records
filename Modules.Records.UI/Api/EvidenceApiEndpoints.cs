@@ -131,7 +131,9 @@ public static class EvidenceApiEndpoints
             .WithSummary("The evidence item with this tag, typed or scanned")
             .WithDescription("A tag is 4 to 30 letters, digits and dashes, matched without regard to case.");
         items.MapGet("/mine", (ISender sender, CancellationToken ct) => sender.Send(new GetMyEvidenceQuery(), ct))
-            .WithSummary("What waits on you: items you hold, hand-offs to receive, acts to witness, your submissions not yet accepted");
+            .WithSummary("What waits on you: items you hold, hand-offs to receive, submissions to accept, acts to witness, your submissions not yet accepted")
+            .WithDescription("toReceive are received through /evidence/confirmations; toAccept, submissions handed to you as custodian, are accepted or "
+                + "rejected through /evidence/custody-events.");
         items.MapPut("/{id:guid}/notes", async (Guid id, UpdateEvidenceNotesRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateEvidenceNotesCommand(id, body.Notes, body.ExpectedVersion), ct)))
             .WithSummary("Change an evidence item's notes")
