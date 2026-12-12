@@ -28,10 +28,15 @@ reviewer):
 
 ```bash
 d=${TMPDIR:-/tmp}/review-$(git rev-parse --short HEAD).diff    # or your scratchpad directory
-git diff origin/master...HEAD > "$d"; git diff --stat origin/master...HEAD | tail -n 40
+git diff origin/master...HEAD -- . ':!web/openapi/v1.json' ':!**/*ModelSnapshot.cs' > "$d"; git diff --stat origin/master...HEAD | tail -n 40
 ```
 
-Every round saves its own file from its own head: for three-round work (every round reads the whole diff) it is again `origin/master...HEAD`; for a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way.
+The saved diff leaves out the generated files (`web/openapi/v1.json` and the EF `*ModelSnapshot.cs` files): they are
+large, a tool wrote them, and the code that produced them is in the rest of the diff. **Include them** (drop the two
+`:!` pathspecs) when the review covers an API contract change (a route, a parameter or a contract in `ApiContracts.cs`)
+or a migration, because there the generated file is what a reviewer checks. The `--stat` still lists them.
+
+Every round saves its own file from its own head: for three-round work (every round reads the whole diff) it is again `origin/master...HEAD`; for a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way, with the same `:!` pathspecs.
 Put the path, the head SHA it was taken at and the `--stat` summary in the brief. The file holds
 nothing but the diff, so it does not tell the reviewer what the author believes. A reviewer that
 cannot open the file runs `git diff` once and saves the result itself.
