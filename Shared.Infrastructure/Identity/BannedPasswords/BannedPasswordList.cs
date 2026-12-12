@@ -37,6 +37,9 @@ public sealed class BannedPasswordList
 
     public int Count => _entries.Count;
 
+    /// <summary>The bundled entries, for the test that each is already in the form <see cref="Normalise"/> gives.</summary>
+    internal IEnumerable<string> Entries => _entries;
+
     /// <summary>
     /// Passwords this repository published as a default or an example before roadmap 1.5 PR 6a (the configuration example's
     /// <c>Change-Me-1!</c>, the old local demo, development seed and test defaults) and the shared demo account's

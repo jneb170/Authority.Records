@@ -36,6 +36,15 @@ public sealed class BannedPasswordListTests
         Assert.Contains("Licence: MIT", version);
     }
 
+    [Fact]
+    public void Every_entry_is_already_in_the_form_a_password_is_compared_in()
+    {
+        // scripts/refresh-banned-passwords.py builds the entries as Normalise compares a password; an entry it wrote in
+        // another form (a case mapping .NET does not make) could never match.
+        var drifted = BannedPasswordList.Instance.Entries.Where(e => BannedPasswordList.Normalise(e) != e).Take(5).ToList();
+        Assert.True(drifted.Count == 0, "Entries Normalise would change: " + string.Join(", ", drifted.Select(e => $"U+{string.Join(" U+", e.Select(c => ((int)c).ToString("X4")))}")));
+    }
+
     [Theory]
     [InlineData("passwordpassword")]
     [InlineData("PASSWORDPASSWORD")]

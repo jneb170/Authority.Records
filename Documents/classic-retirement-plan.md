@@ -31,7 +31,7 @@ Sizes S/M/L are for the port, not the removal.
 |---|---|---|---|---|---|
 | `Index` (`/`) | Classic home: counts, feed, map, area links | Full: `features/home` at `/app/`. Counts, feed, map dropped by decision (`e2e/home.spec.ts`) | policies per link, no page policy | A11Y, SMOKE, NAV brand, sign-in landing (`check-deploy.js` still tolerates it) | REMOVE, `/` redirects to `/app/` |
 | `NotFound` (`/Error/404`) | 404 page for unmatched routes | None needed | anonymous | SMOKE (`/does-not-exist` must 404) | KEEP-ON-SERVER: a status page the host serves for any path; rewrite as a static or Razor page, not a Blazor component |
-| `Account/ChangePassword` (`/account/change-password`) | Own password change | None | `[Authorize]` | A11Y, SMOKE, `Account/*` tests; packets 1.5-pr6a, 6b | KEEP-ON-SERVER: an authentication flow, with sign-in, 2FA and logout. Becomes the Razor Page `/account/set-password` that packet 1.5-pr6b already specifies (S) |
+| `Account/ChangePassword` (`/account/change-password`) | Own password change | None | `[Authorize]` | A11Y, SMOKE, `Account/*` tests; packet 1.5-pr6b (1.5 PR 6a built, the page left as it was) | KEEP-ON-SERVER: an authentication flow, with sign-in, 2FA and logout. Becomes the Razor Page `/account/set-password` that packet 1.5-pr6b already specifies (S) |
 
 ### Incidents, arrests, citations, cases
 
@@ -169,7 +169,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.3R-pr8b | `MainLayout.razor` role label | Drop the classic header edit; the React shell shows roles |
 | 1.3R-pr9 | `Agencies.razor` calls `SetUpAgencyCommand` | Drop the page mention; the new parameters go last anyway |
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
-| 1.5-pr6a, 6b | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
+| 1.5-pr6b (1.5-pr6a built; packet deleted, the hint left for 6b's page) | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
 | 1.5-pr7b, 1.5-pr8 | Blazor dialog on Users; Users table columns | React `ReauthenticatePrompt` only; React Users table |
 | 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |

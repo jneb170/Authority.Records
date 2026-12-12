@@ -26,10 +26,12 @@ MINIMUM_ENTRIES = 100_000
 
 
 def lower(character: str) -> str:
-    """One character's simple lower-case mapping, as .NET's ToLowerInvariant gives it (str.lower() on a whole string
-    applies Unicode's full and context-sensitive mappings instead: the final sigma, and U+0130 as two characters)."""
+    """One character in lower case as .NET's ToLowerInvariant gives it: its single-character mapping, or the character
+    itself where Unicode's mapping is longer (U+0130, which .NET leaves as it is). str.lower() on a whole string would
+    apply the full and context-sensitive mappings instead (the final sigma, U+0130 as two characters).
+    BannedPasswordListTests checks that every entry is already in the form BannedPasswordList.Normalise compares."""
     lowered = character.lower()
-    return lowered if len(lowered) == 1 else ("i" if character == "\u0130" else character)
+    return lowered if len(lowered) == 1 else character
 
 
 def normalise(text: str) -> str:
