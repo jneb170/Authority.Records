@@ -1,0 +1,58 @@
+# UI host (`Modules.Records.UI`)
+
+Detail moved unchanged from `ARCHITECTURE.md` on 12 December 2026: the UI host: its service layer, tenant provider, pages and components (the HTTP API and the React front end have their own files, named in `ARCHITECTURE.md`). `ARCHITECTURE.md` is the map; it keeps every heading below with a pointer to it here. A feature's own detail goes in its specification's "As built" section and the area map (`Documents/area-maps/`); this file records the parts below as they stand.
+
+## Project: `Modules.Records.UI`
+
+Server-hosted Blazor UI. `Program.cs` uses `AddRazorComponents().AddInteractiveServerComponents()` and maps the app with `MapRazorComponents<App>().AddInteractiveServerRenderMode()`.
+
+### Service Layer (`Services/`)
+
+Thin wrappers around MediatR `ISender`. Blazor components never reference MediatR or command/query types directly — they call through service interfaces.
+
+| Service | Key operations |
+|---|---|
+| `IncidentService` | GetById, GetByRecordNumber, Create, Open, Close, Archive, Reopen, Void, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `ArrestService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Open, Close, Finalize, Archive, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `CitationService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Issue, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+
+There is a service for each other area too (cases, names, locations, narratives, charges, mugshots, picklists, agency configuration, administration), under `Services/`.
+
+### Tenant Provider (`BlazorTenantProvider`)
+
+Overrides `HttpTenantProvider` for pages and interactive server circuits (requests under `/api` keep `HttpTenantProvider`; see `.claude/skills/http-api-conventions/references/as-built.md`). During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
+
+### Pages
+
+
+#### Removed pages and their addresses (`Endpoints/ClassicRedirects.cs`)
+
+The classic pages the React app replaced are removed (`Documents/classic-retirement-plan.md`; A1: the home page, and the incident, arrest and citation lists and create forms; A2: the location list and create form, the case list and the name create form; B17: the case page). Each removed route stays mapped as a GET and HEAD endpoint that answers 302 with `no-store` to its fixed `/app/…` screen, keeping the request's path base, writing a route value only as the number its `long` constraint admitted and passing on only the query parameters its row lists (`issued` on `/citations`, `queue` on `/cases`), and only as a short word. A row keeps the page's permission policies: a signed-out visitor is sent to sign in and returns through it, and a signed-in user the page refused is refused the same way by `PageRefusalResultHandler`, with a `Denied` row naming the row by method and route template (and the incident, for the nested create forms). The nested create forms (`/incidents/{n}/arrests/create`, `/incidents/{n}/citations/create`) go to the incident (`/app/incidents/by-number/{n}`), or to the plain create form for a caller without `incident.read`, chosen from the caller's permissions, never from a record. The case page (`/incidents/{n}/case`) goes to `/app/cases/by-incident/{n}`, which reads the incident and its case and replaces itself with the case's address; its row calls the number `IncidentRecordNumber`, so a refusal names the incident as the page's did. The site's root and the location list ask only for a signed-in user, as their pages did. The root, where every sign-in without a return address lands, sends a holder of `super.jurisdictions` (the Super role alone) to `/super/jurisdictions`, as the classic layout did, and everyone else to the React home. No lookup and no MediatR request; the owner keeps the table indefinitely. A navigation in code from a page that stays to an `/app/` address loads it from the server (`Helpers/ClassicNavigation.cs`), after the render that turns the page's leave prompt off (`LeaveAfterRender`), since the Blazor router shows "not found" in place for an address it has no page for. `ClassicRedirectTests` and `ClassicRedirectRolesBaseline.tsv` (in `PagePermissionBaselineTests`) pin the behaviour and the roles.
+
+#### `IncidentDetails.razor`
+
+Shows incident fields, status badge, lock badge, and linked arrest/citation lists. Supports:
+- **Modify mode** — clicking "Modify" calls `AcquireIncidentLock`, starts a countdown timer (the agency's `LockTimeoutSeconds` setting, default 600 seconds = 10 minutes), and enables editing actions
+- **Release** — calls `ReleaseIncidentLock`, stops the timer, exits modify mode
+- **Lock timer** — a `System.Threading.Timer` ticks every second; when it reaches zero it auto-releases the lock and navigates appropriately
+- `DisposeAsync` stops the timer only — does **not** release the lock (intentional: navigating away does not release the lock)
+
+#### Cases
+
+The case queues and the case file are React screens (`/app/cases`, `/app/cases/$caseId` and `/app/cases/by-incident/$recordNumber`, `web/src/features/cases/`; specification `Documents/specs/web-cases.md`): the classic list went in classic retirement A2 and the classic case page (`/incidents/{n}/case`, a redirect now) in B17, once the React Close step offered "Cleared by exceptional means" and the reopened case said the incident is still cleared. On the classic incident page, `CasePanel` shows the case and opens the React case file, loaded from the server.
+
+#### `ArrestDetails.razor` / `CitationDetails.razor`
+
+Same modify-mode pattern as `IncidentDetails`. Includes lifecycle action buttons (Open, Finalize, Close, Archive) visible only in modify mode.
+
+### Components (`Components/`)
+
+| Component | Responsibility |
+|---|---|
+| `StatusBadge` | Renders a Bootstrap badge colored by `RecordStatus` value |
+| `LockBadge` | Shows 🔒 with locked-by user info, or nothing when unlocked |
+| `ConfirmDialog` | Modal confirmation dialog with `OnConfirm` / `OnCancel` callbacks |
+| `NavMenu` (in `Shared/`) | Sidebar navigation in collapsible sections; each section and link is shown only if the user holds the permission it needs |
+| `RedirectToLogin` | Renders nothing; navigates to `/account/login` when the user is not authenticated |
+
+The folder holds many more components (record action bar, search modals, narratives, mugshots, name matching, audit viewer and others).
