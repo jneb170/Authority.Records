@@ -545,6 +545,105 @@ public sealed record UpdateEvidenceLocationRequest(
 /// <summary>Body of <c>POST /api/v1/evidence-locations/{id}/move</c>: the new parent (null: the top) and the version the list returned.</summary>
 public sealed record MoveEvidenceLocationRequest(Guid? ParentId, long ExpectedVersion);
 
+/// <summary>
+/// Query string of <c>GET /api/v1/evidence</c> (roadmap 1.11): every filter optional; <c>sort</c> is <c>tag</c>, <c>intake</c> (the
+/// default, newest first) or <c>due</c>.
+/// </summary>
+public sealed record EvidenceListParameters(
+    Modules.Records.Domain.Entities.Evidence.EvidenceStatus? Status = null,
+    Guid? LocationId = null,
+    Modules.Records.Domain.Entities.Evidence.EvidenceCustodyReason? CustodyReason = null,
+    string? RetentionClass = null,
+    bool? HeldByMe = null,
+    bool? Overdue = null,
+    string? OwnerType = null,
+    Guid? OwnerId = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null)
+{
+    public Modules.Records.Application.Evidence.Items.GetEvidenceItemsPageQuery ToQuery() => new(
+        Status, LocationId, CustodyReason, string.IsNullOrWhiteSpace(RetentionClass) ? null : RetentionClass.Trim(), HeldByMe ?? false,
+        Overdue ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
+        string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Items.EvidenceListSortFields.Intake : Sort.Trim(),
+        Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence</c>, intake (roadmap 1.11, D1 to D5): the report (<c>ownerType</c>, Incident when left out,
+/// Arrest or Citation; <c>ownerId</c>) and its property entry (<c>entryId</c>), why it is held and its category, the values, into a
+/// drop locker (<c>dropOffLocationId</c>) or to a custodian (<c>custodianUserId</c>), the witness where the class needs one, the
+/// Texas fields where the state records them, the tag on a pre-numbered bag, when it happened (<c>occurredAt</c>, with its offset;
+/// now when left out) with the reason for a late entry, and the notes.
+/// </summary>
+public sealed record TakeEvidenceInRequest(
+    string? OwnerType,
+    Guid OwnerId,
+    Guid EntryId,
+    Modules.Records.Domain.Entities.Evidence.EvidenceCustodyReason? CustodyReason,
+    string? CategoryCode,
+    Modules.Records.Application.Evidence.Items.EvidenceValuesInput? Values,
+    Guid? DropOffLocationId = null,
+    Guid? CustodianUserId = null,
+    Guid? WitnessUserId = null,
+    Modules.Records.Domain.Entities.Evidence.EvidenceSeizureBasis? SeizureBasis = null,
+    bool? IsFromPawnshop = null,
+    string? PrePrintedTag = null,
+    DateTimeOffset? OccurredAt = null,
+    string? Reason = null,
+    string? Notes = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence/custody-events</c>: one custody act (<c>kind</c>) on up to 200 items by id or tag, all or
+/// nothing (D9), with the fields that act takes (see the route's description).
+/// </summary>
+public sealed record RecordCustodyEventsRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind? Kind,
+    IReadOnlyList<Guid>? ItemIds = null,
+    IReadOnlyList<string>? Tags = null,
+    Guid? LocationId = null,
+    Guid? UserId = null,
+    Modules.Records.Application.Evidence.Items.EvidenceOutsidePartyInput? Party = null,
+    string? PurposeCode = null,
+    DateOnly? DueOn = null,
+    string? ExternalReference = null,
+    bool? SealIntact = null,
+    Modules.Records.Application.Evidence.Items.EvidenceValuesInput? Values = null,
+    Guid? WitnessUserId = null,
+    DateTimeOffset? OccurredAt = null,
+    string? Reason = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
+public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence/{id}/custody-events/{eventId}/correction</c>: why, and where the item really came from and went to.</summary>
+public sealed record CorrectCustodyEventRequest(
+    string? Reason,
+    Modules.Records.Application.Evidence.Items.EvidenceEndpointInput? From = null,
+    Modules.Records.Application.Evidence.Items.EvidenceEndpointInput? To = null,
+    DateTimeOffset? OccurredAt = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence/{id}/reclassification</c>: the new custody reason, category, class (the category's when left out),
+/// seizure basis and pawnshop flag, the item's values as the new class records them, and why.
+/// </summary>
+public sealed record RequestReclassificationRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceCustodyReason? CustodyReason,
+    string? CategoryCode,
+    string? Reason,
+    string? RetentionClass = null,
+    Modules.Records.Domain.Entities.Evidence.EvidenceSeizureBasis? SeizureBasis = null,
+    bool? IsFromPawnshop = null,
+    Modules.Records.Application.Evidence.Items.EvidenceValuesInput? Values = null,
+    DateTimeOffset? OccurredAt = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence/{id}/reclassification/confirm</c>: the request answered, confirmed or declined (with the reason).</summary>
+public sealed record ConfirmReclassificationRequest(Guid RequestEventId, bool? Confirm, string? Reason = null, DateTimeOffset? OccurredAt = null);
+
+/// <summary>Body of <c>PUT /api/v1/evidence/{id}/notes</c>: the notes (none clears them) and the version the item was read at.</summary>
+public sealed record UpdateEvidenceNotesRequest(string? Notes, long ExpectedVersion);
+
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);

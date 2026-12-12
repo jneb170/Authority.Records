@@ -600,6 +600,66 @@ public sealed class EvidenceItemTests
     }
 
     [Fact]
+    public void A_reclassification_carries_the_values_the_new_class_records_and_the_confirmation_applies_them()
+    {
+        // Becoming Currency: the request carries the counted amount; nothing changes until someone else confirms it.
+        var cash = new Harness().Accepted();
+        var before = cash.Item.Package;
+        var counted = before with { CurrencyAmount = 1250.50m };
+        var toCurrency = cash.Do(i => i.RequestReclassification(i.Classification with { CategoryCode = "Currency", RetentionClass = EvidenceRetentionClasses.Currency },
+            NoStateRules, cash.By(Custodian, "It is cash"), counted));
+        Assert.Equal((before, counted), (toCurrency.OldPackage, toCurrency.NewPackage));
+        Assert.Equal((EvidenceRetentionClasses.General, (decimal?)null), (cash.Item.RetentionClass, cash.Item.CurrencyAmount));
+        var confirmed = cash.Do(i => i.ConfirmReclassification(toCurrency, cash.By(Approver)));
+        Assert.Equal((before, counted), (confirmed.OldPackage, confirmed.NewPackage));
+        Assert.Equal((EvidenceRetentionClasses.Currency, (decimal?)1250.50m), (cash.Item.RetentionClass, cash.Item.CurrencyAmount));
+
+        // Leaving Drugs: the weight is dropped from the item and kept on the events.
+        var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs, new EvidencePackage(1, "BAG", "S-1", null, 12.5m, "g"))).Accepted();
+        var weighed = drugs.Item.Package;
+        var toGeneral = drugs.Do(i => i.RequestReclassification(i.Classification with { RetentionClass = EvidenceRetentionClasses.General },
+            NoStateRules, drugs.By(Custodian, "Not drugs"), weighed with { GrossWeight = null, WeightUnit = null }));
+        drugs.Do(i => i.ConfirmReclassification(toGeneral, drugs.By(Approver)));
+        Assert.Equal(((decimal?)null, (string?)null), (drugs.Item.GrossWeight, drugs.Item.WeightUnit));
+        Assert.Equal((12.5m, "g"), (toGeneral.OldPackage!.GrossWeight, toGeneral.OldPackage.WeightUnit));
+
+        // A refused request leaves the values; values the item already has are recorded as none.
+        var refused = new Harness().Accepted();
+        var unchanged = refused.Item.Package;
+        var request = refused.Do(i => i.RequestReclassification(i.Classification with { CategoryCode = "Currency", RetentionClass = EvidenceRetentionClasses.Currency },
+            NoStateRules, refused.By(Custodian, "It is cash"), unchanged with { CurrencyAmount = 20m }));
+        refused.Do(i => i.RefuseReclassification(request, refused.By(Approver, "It is a gift card")));
+        Assert.Equal(unchanged, refused.Item.Package);
+        var same = refused.Do(i => i.RequestReclassification(i.Classification with { Reason = EvidenceCustodyReason.Safekeeping },
+            NoStateRules, refused.By(Custodian, "Owner's"), i.Package));
+        Assert.Equal(((EvidencePackage?)null, (EvidencePackage?)null), (same.OldPackage, same.NewPackage));
+    }
+
+    [Fact]
+    public void A_reclassification_changes_no_value_but_what_the_class_records()
+    {
+        var h = new Harness().Accepted();
+        var toCurrency = h.Item.Classification with { CategoryCode = "Currency", RetentionClass = EvidenceRetentionClasses.Currency };
+        // The quantity, packaging and seal change only by a recount or reseal, witnessed.
+        h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash"),
+            i.Package with { Quantity = 3, CurrencyAmount = 10m }));
+        h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash"),
+            i.Package with { SealNumber = "NEW-SEAL", CurrencyAmount = 10m }));
+        // Values that do not fit the new class, given or kept, are refused.
+        h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash")));
+        h.Refused("evidence.reclassify.values", i => i.RequestReclassification(toCurrency, NoStateRules, h.By(Custodian, "Cash"),
+            i.Package with { CurrencyAmount = 10.005m }));
+
+        // Within the same class a count changes only by a witnessed recount: a new category keeps the amount and the weight.
+        var cash = new Harness(Intake(EvidenceRetentionClasses.Currency, new EvidencePackage(1, "BAG", "S-1", 500m, null, null))).Accepted();
+        cash.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { CategoryCode = "Other" }, NoStateRules,
+            cash.By(Custodian, "Recategorize"), i.Package with { CurrencyAmount = 50m }));
+        var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs, new EvidencePackage(1, "BAG", "S-1", null, 12.5m, "g"))).Accepted();
+        drugs.Refused("evidence.reclassify.values", i => i.RequestReclassification(i.Classification with { CategoryCode = "Paraphernalia" },
+            NoStateRules, drugs.By(Custodian, "Recategorize"), i.Package with { GrossWeight = 1m }));
+    }
+
+    [Fact]
     public void Values_are_counted_under_one_class_a_recount_and_a_reclassification_wait_for_each_other()
     {
         var drugs = new Harness(Intake(EvidenceRetentionClasses.Drugs)).Accepted();

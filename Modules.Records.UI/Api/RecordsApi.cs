@@ -73,6 +73,7 @@ public static class RecordsApi
             WarrantApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            EvidenceApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
 
         services.AddOpenApi(ApiRoutes.DocumentName, options =>

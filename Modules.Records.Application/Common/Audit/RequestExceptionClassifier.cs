@@ -41,11 +41,18 @@ public static partial class RequestExceptionClassifier
             Error = exception.GetType().Name,
             Errors = validation.Errors.Select(e => new { e.PropertyName, e.ErrorCode }).Take(20).ToArray(),
         },
+        // A refused batch of custody acts (roadmap 1.11, D9): the batch's code and each rule's code, never a message or a tag.
+        Evidence.Items.EvidenceBatchRefusedException batch => new
+        {
+            Error = exception.GetType().Name,
+            batch.Code,
+            Codes = batch.Refusals.Select(r => r.Code).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
+        },
         DomainException domain => new { Error = exception.GetType().Name, domain.Code },
         _ => new { Error = exception.GetType().Name },
     };
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", and "Evidence location record not found.": the record is gone or out of reach.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found." and "Evidence item record not found.": the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     public static bool IsNotFound(string message) => NotFoundMessage().IsMatch(message);
 
@@ -57,6 +64,6 @@ public static partial class RequestExceptionClassifier
     public static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
-    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
     private static partial Regex NotFoundMessage();
 }

@@ -13,11 +13,15 @@ using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
@@ -38,6 +42,9 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _demoUserId = Guid.NewGuid();
 
+    /// <summary>The custody key a context needs to save an evidence item's first event (roadmap 1.11, D21).</summary>
+    private readonly TestCustodyKeys _custodyKeys = new();
+
     public DemoRateLimitBehaviorTests()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -48,6 +55,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
         services.AddScoped<ITenantProvider>(_ => new TestTenantProvider(_jurisdictionId, _agencyId));
         services.AddScoped<IDomainEventDispatcher, TestDomainEventDispatcher>();
+        services.AddSingleton(_custodyKeys.Ring);
 
         _provider = services.BuildServiceProvider();
 
@@ -205,6 +213,85 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
             RunBehavior<PrepareNibrsSubmissionCommand, Guid>(prepare, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true));
         Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task An_evidence_intake_counts_against_the_create_cap_and_is_refused_at_it()
+    {
+        // Roadmap 1.11 PR 3b: taking an item into evidence creates a record, counted by the per-visitor create quota (the
+        // spec's request table).
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(TakeEvidenceInCommand)));
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 2, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = 0 };
+        var intake = new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, Guid.NewGuid(), Guid.NewGuid(), EvidenceCustodyReason.Evidence,
+            "GeneralEvidence", new EvidenceValuesInput(1), DropOffLocationId: Guid.NewGuid());
+        var taken = new EvidenceTakenIn(Guid.NewGuid(), "EV-2026-000001", Guid.NewGuid(), 2);
+
+        await SeedEvidenceItemsAsync(_demoUserId, count: 1);
+        var nextCalled = false;
+        await RunBehavior<TakeEvidenceInCommand, EvidenceTakenIn>(intake, taken, isDemo: true, options, () => nextCalled = true);
+        Assert.True(nextCalled);
+
+        await SeedEvidenceItemsAsync(_demoUserId, count: 1); // two items taken in within the window: the bucket is full
+        nextCalled = false;
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<TakeEvidenceInCommand, EvidenceTakenIn>(intake, taken, isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task Evidence_items_count_toward_the_cap_shared_by_every_visitor()
+    {
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 100, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = 2 };
+        var intake = new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, Guid.NewGuid(), Guid.NewGuid(), EvidenceCustodyReason.Evidence,
+            "GeneralEvidence", new EvidenceValuesInput(1), DropOffLocationId: Guid.NewGuid());
+        var taken = new EvidenceTakenIn(Guid.NewGuid(), "EV-2026-000001", Guid.NewGuid(), 2);
+        // Two other visitors each took one item in.
+        await SeedEvidenceItemsAsync(Guid.NewGuid(), count: 1);
+        await SeedEvidenceItemsAsync(Guid.NewGuid(), count: 1);
+
+        var nextCalled = false;
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<TakeEvidenceInCommand, EvidenceTakenIn>(intake, taken, isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+    }
+
+    /// <summary>
+    /// Items taken in by <paramref name="userId"/> now, through the aggregate (an item is saved only with its first event), their
+    /// creator stamped afterwards as the other seeds here do.
+    /// </summary>
+    private async Task SeedEvidenceItemsAsync(Guid userId, int count)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.EvidenceItems.IgnoreQueryFilters().CountAsync() + 1;
+        var officer = new EvidencePerson(userId, "Demo Visitor", null);
+        // The drop locker and each property item are real rows: the item's foreign keys name them.
+        var drop = EvidenceStorageLocation.Create(_jurisdictionId, _agencyId, $"DROP-{next}", "Drop locker", EvidenceLocationKind.Locker,
+            isTemporary: true, address: null, sortOrder: 0, parent: null);
+        db.EvidenceStorageLocations.Add(drop);
+        var locker = new EvidencePlace(drop.Id, $"DROP-{next} Drop locker", IsTemporary: true, IsActive: true);
+        var ids = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            var property = new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
+            {
+                PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.None, Description = "Backpack",
+            });
+            db.PropertyItems.Add(property);
+            var copy = ReportPropertySnapshot.Of(property, userId);
+            var (item, submitted) = EvidenceItem.TakeIn(
+                new EvidenceIntake(_jurisdictionId, _agencyId, $"DEMO-{next + i:D4}", property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+                    copy, new EvidenceClassification(EvidenceCustodyReason.Evidence, "GeneralEvidence", EvidenceRetentionClasses.General, null, null),
+                    new EvidenceStateRules([], RecordsPawnshop: false, RecordedStolen: false), new EvidencePackage(1, null, null, null, null, null), null),
+                EvidenceDropOff.IntoLocation(locker), null, new EvidenceAct(officer, DateTime.UtcNow));
+            db.EvidenceItems.Add(item);
+            db.EvidenceCustodyEvents.Add(submitted);
+            ids.Add(item.Id);
+        }
+        await db.SaveChangesAsync();
+        await db.EvidenceItems.IgnoreQueryFilters()
+            .Where(x => ids.Contains(x.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedBy, userId).SetProperty(x => x.CreatedAt, DateTime.UtcNow));
     }
 
     private async Task SeedSubmissionsAsync(Guid userId, int count)
@@ -408,6 +495,7 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
     {
         _provider.Dispose();
         _connection.Dispose();
+        _custodyKeys.Dispose();
     }
 
     private sealed class StubCurrentUser(bool isDemo) : ICurrentUserContext

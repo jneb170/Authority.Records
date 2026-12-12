@@ -71,7 +71,8 @@ namespace Modules.Records.UI.Api;
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
 /// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
 /// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
-/// <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
+/// <c>message</c>). A batch of evidence custody acts with any item refused is <c>evidence.batch.refused</c>, nothing
+/// recorded, with the <c>refusals</c> (each the <c>item</c>'s tag or the id sent, a <c>code</c> and a <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
 /// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
@@ -277,6 +278,11 @@ public static class ApiProblems
         CitationNotReadyToIssueException incomplete => Problem(StatusCodes.Status422UnprocessableEntity, incomplete.Code,
             "Citation not ready to issue", incomplete.Message,
             new Dictionary<string, object?> { ["problems"] = incomplete.Problems }),
+
+        // A batch of custody acts refused (roadmap 1.11, D9): nothing was recorded, and each item refused is named by its tag (or
+        // the id sent, for an item not found) with its rule's code, so a scan station marks the bags to set aside.
+        Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException batch => Problem(StatusCodes.Status422UnprocessableEntity, batch.Code, "Refused", batch.Message,
+            new Dictionary<string, object?> { ["refusals"] = batch.Refusals }),
 
         // The Texas DPS NIBRS addendum for an agency outside Texas (roadmap 1.2): no such segment exists for it, as the
         // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.

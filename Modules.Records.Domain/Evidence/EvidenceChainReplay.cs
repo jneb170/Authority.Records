@@ -5,7 +5,7 @@ namespace Modules.Records.Domain.Evidence;
 
 /// <summary>
 /// An evidence item's current state (D25): what the item's columns hold, and what replaying its chain gives. The two are compared
-/// by the domain tests after every event and by the maintenance check (PR 3b); they cannot differ, because the aggregate moves
+/// by the domain tests after every event and, once it is built, by D25's maintenance check; they cannot differ, because the aggregate moves
 /// its columns only through <see cref="EvidenceChainReplay.Apply"/>.
 /// </summary>
 public sealed record EvidenceCustodyState
@@ -557,8 +557,40 @@ public static class EvidenceChainReplay
             throw new DomainException("evidence.reclassify.stale", "The item was reclassified meanwhile. Read it again.");
         if (e.NewClassification is not { } after || after == state.Classification)
             throw new DomainException("evidence.reclassify.same", "Nothing would change.");
-        RequireValuesFit(state.Package, after.RetentionClass);
+        RequireReclassifiedValues(state, e.OldPackage, e.NewPackage, after.RetentionClass);
         return state with { PendingReclassificationEventId = e.Id };
+    }
+
+    /// <summary>
+    /// The values a reclassification leaves the item with fit its new class (owner, 9 December 2026, on #648): the item's own, or
+    /// those the request carries, which differ from the item's only in what the class decides (a counted amount on becoming
+    /// <c>Currency</c>, a weight dropped on leaving <c>Drugs</c>); the quantity, packaging and seal change only by a recount or
+    /// reseal. A request that carries values names the item's values it was made against, so a change meanwhile is refused.
+    /// </summary>
+    private static void RequireReclassifiedValues(EvidenceCustodyState state, EvidencePackage? before, EvidencePackage? values,
+        string retentionClass)
+    {
+        if (values is null)
+        {
+            if (before is not null)
+                throw new DomainException("evidence.reclassify.values", "Old values are recorded only with new ones.");
+            RequireValuesFit(state.Package, retentionClass);
+            return;
+        }
+        RequireOld(state.Package, before);
+        if (values.Quantity != state.Package.Quantity || !values.SameSealAs(state.Package))
+            throw new DomainException("evidence.reclassify.values",
+                "A reclassification changes only the amount or weight the new class records; record a recount or reseal for the rest.");
+        // The amount changes only on entering or leaving Currency, the weight only on entering or leaving Drugs: within the same
+        // class a count is changed by a witnessed recount, never by a reclassification.
+        var from = state.Classification.RetentionClass;
+        var amountChanges = values.CurrencyAmount != state.Package.CurrencyAmount;
+        var weightChanges = values.GrossWeight != state.Package.GrossWeight || values.WeightUnit != state.Package.WeightUnit;
+        if ((amountChanges && (from == EvidenceRetentionClasses.Currency) == (retentionClass == EvidenceRetentionClasses.Currency))
+            || (weightChanges && (from == EvidenceRetentionClasses.Drugs) == (retentionClass == EvidenceRetentionClasses.Drugs)))
+            throw new DomainException("evidence.reclassify.values",
+                "A reclassification changes the amount only on entering or leaving Currency, and the weight only on entering or leaving Drugs; record a recount for the rest.");
+        RequireValuesFit(values, retentionClass);
     }
 
     private static EvidenceCustodyState AnswerReclassification(EvidenceCustodyState state, EvidenceCustodyEvent e, Func<Guid, EvidenceCustodyEvent?> find)
@@ -581,10 +613,11 @@ public static class EvidenceChainReplay
         }
 
         if (e.OldClassification != state.Classification || e.OldClassification != request.OldClassification
-            || e.NewClassification is null || e.NewClassification != request.NewClassification)
+            || e.NewClassification is null || e.NewClassification != request.NewClassification
+            || e.OldPackage != request.OldPackage || e.NewPackage != request.NewPackage)
             throw new DomainException("evidence.reclassify.mismatch", "The confirmation must make the change that was asked for.");
-        RequireValuesFit(state.Package, e.NewClassification.RetentionClass);
-        return next with { Classification = e.NewClassification };
+        RequireReclassifiedValues(state, e.OldPackage, e.NewPackage, e.NewClassification.RetentionClass);
+        return next with { Classification = e.NewClassification, Package = e.NewPackage ?? state.Package };
     }
 
     // ------------------------------------------------------------------
@@ -692,7 +725,7 @@ public static class EvidenceChainReplay
                 throw new DomainException("evidence.correct.endpoints-only",
                     target.Kind == EvidenceCustodyKind.Submitted
                         ? "The submission that took the item in is corrected only in where it went."
-                        : "An acceptance is corrected only in its from and to; its values change only by a recount.");
+                        : "An acceptance is corrected only in its from and to; its values change only by a recount, or with a confirmed change of class.");
         }
 
         if (target.Kind == EvidenceCustodyKind.Submitted && correction.From is not null && !SamePlace(correction.From, target.From))
@@ -778,8 +811,8 @@ public static class EvidenceChainReplay
 
     /// <summary>
     /// The item's values fit <paramref name="retentionClass"/> (an amount only for currency and required there, a weight only for
-    /// drugs). A reclassification that would leave them not fitting is refused: how the values change with the class is not
-    /// decided yet (an owner question of 1.11 PR 3a-1), so it fails closed rather than leave an item no recount could correct.
+    /// drugs). A reclassification whose values would not fit is refused; the request carries the values the new class needs
+    /// (<see cref="RequireReclassifiedValues"/>).
     /// </summary>
     private static void RequireValuesFit(EvidencePackage values, string retentionClass)
     {

@@ -28,4 +28,13 @@ public static class PropertyInvolvementRoles
     public static bool IsRecovered(string? roleValue) => roleValue == NibrsCodes.LossRecovered;
 
     public static bool IsStolen(string? roleValue) => roleValue == NibrsCodes.LossStolen;
+
+    /// <summary>The value of the default local role "Lost" (not a NIBRS loss type).</summary>
+    public const string Lost = "LOST";
+
+    /// <summary>
+    /// A stolen or lost entry describes an item the agency does not have, so it is never taken into evidence (roadmap 1.11, D2):
+    /// the item is taken in through the entry that recovered, seized or found it.
+    /// </summary>
+    public static bool DescribesItemNotHeld(string? roleValue) => IsStolen(roleValue) || roleValue == Lost;
 }

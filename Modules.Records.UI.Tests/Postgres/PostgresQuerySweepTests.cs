@@ -58,6 +58,7 @@ using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
@@ -656,6 +657,91 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         }
 
         output.WriteLine($"Property, review, name-index and unpaged lists: {runs} queries.");
+    }
+
+    /// <summary>An evidence technician in the demo agency (roadmap 1.11): accepts and checks out the item the evidence sweep takes in.</summary>
+    private const string TechEmail = "sweep.tech@query-sweep.example";
+
+    /// <summary>
+    /// Evidence items (roadmap 1.11 PR 3b): an item taken in on a draft of the test's own, accepted and checked out to a laboratory
+    /// through the API, then the list with every sort both ways and each filter, the tag search, "my evidence", the item and its
+    /// chain. The demo agency has the evidence module off until its screens (<see cref="DemoModules"/>), so it is switched on for
+    /// this test and back after it; the item stays, as evidence is never deleted.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheEvidenceQueries_RunEverySortBothWays_AndEachFilter_OnAnItemTakenInAndCheckedOut()
+    {
+        var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
+        if (!module.IsSwitchedOn)
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version));
+        try
+        {
+            await SendAsync(AdminEmail, new Modules.Records.Application.Evidence.Locations.SeedEvidenceDefaultsCommand());
+            using var writer = await SignedInAsync(OfficerEmail);
+            var key = await EnsureAccountAsync(TechEmail, RoleNames.EvidenceTechnician, enrolMfa: true);
+            using var tech = host.NewClient();
+            Assert.Equal(HttpStatusCode.OK, (await tech.SignInAsync(new TestAccount(Guid.Empty, TechEmail, TechEmail, key), ApiTestHost.Password)).StatusCode);
+            var locations = Elements(await GetOkAsync(tech, "/api/v1/evidence-locations"))
+                .ToDictionary(l => l.GetProperty("code").GetString()!, l => l.GetProperty("id").GetGuid());
+
+            var incident = (await ReadOkAsync(await writer.PostAsync("/api/v1/incidents", new { description = "Evidence sweep" }),
+                "incident for evidence", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+            var property = (await ReadOkAsync(await writer.PostAsync("/api/v1/property", new
+            {
+                details = new { propertyDescriptionCode = "07", isIdentifiable = true, serialNumberState = "None", description = "Evidence sweep laptop" },
+            }), "property for evidence", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+            var seized = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.PropertyInvolvementRole))).First(r => r.Value == NibrsCodes.LossSeized).Id;
+            var entry = (await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/property", new { propertyItemId = property, roleId = seized }),
+                "property on the incident", HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+            var taken = await ReadOkAsync(await writer.PostAsync("/api/v1/evidence", new
+            {
+                ownerId = incident, entryId = entry, custodyReason = "Evidence", categoryCode = "GeneralEvidence",
+                values = new { quantity = 1, packagingCode = "PaperBag" }, dropOffLocationId = locations["MAIN-DROP"],
+            }), "POST /api/v1/evidence", HttpStatusCode.Created);
+            var id = taken.GetProperty("id").GetGuid();
+            var tag = taken.GetProperty("tagNumber").GetString()!;
+            await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events",
+                new { kind = "Accepted", itemIds = new[] { id }, locationId = locations["MAIN-GEN"], sealIntact = true }), "Accepted");
+            await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events", new
+            {
+                kind = "CheckedOut", tags = new[] { tag }, party = new { partyCode = "CrimeLaboratory", personName = "Analyst Sweep" },
+                purposeCode = "LaboratoryAnalysis", dueOn = new DateOnly(2099, 1, 15), externalReference = "LAB-SWEEP",
+            }), "CheckedOut");
+
+            var runs = 0;
+            foreach (var sort in ConstantsOf(typeof(EvidenceListSortFields)))
+            {
+                foreach (var descending in BothWays)
+                {
+                    var items = PageItems(await GetOkAsync(tech, $"/api/v1/evidence?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                    Assert.Contains(items, i => i.GetProperty("id").GetGuid() == id);
+                    runs++;
+                }
+            }
+            foreach (var (filter, listed) in new[]
+                     {
+                         ("status=CheckedOut", true), ("status=InStorage", false), ($"locationId={locations["MAIN"]}", false),
+                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false),
+                         ($"ownerType=Incident&ownerId={incident}", true),
+                     })
+            {
+                var items = PageItems(await GetOkAsync(tech, $"/api/v1/evidence?{filter}&pageSize={ListPaging.MaxPageSize}"));
+                Assert.Equal(listed, items.Any(i => i.GetProperty("id").GetGuid() == id));
+                runs++;
+            }
+            Assert.Equal(id, (await GetOkAsync(tech, $"/api/v1/evidence/by-tag/{tag.ToLowerInvariant()}")).GetProperty("id").GetGuid());
+            await GetOkAsync(tech, "/api/v1/evidence/mine");
+            await GetOkAsync(writer, "/api/v1/evidence/mine");
+            Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
+            Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            output.WriteLine($"Evidence: {runs + 5} requests.");
+        }
+        finally
+        {
+            var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
+            if (now.IsSwitchedOn != module.IsSwitchedOn)
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
+        }
     }
 
     /// <summary>
