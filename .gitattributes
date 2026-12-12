@@ -74,3 +74,11 @@ deploy/aws/*.example  text eol=lf
 *.xls  binary
 *.xlsx binary
 web/openapi/*.json text eol=lf
+
+# Generated files: GitHub collapses them in PR diffs and leaves them out of language
+# statistics. No -diff: reviewers must still see API contract and migration snapshot changes.
+# web/openapi/v1.json: rerun scripts/regen-snapshots.sh. The EF model snapshots:
+# regenerate the migration (runbook, "Migrations").
+web/openapi/v1.json linguist-generated=true
+Shared.Infrastructure/Persistence/Migrations/Postgres/AppDbContextModelSnapshot.cs linguist-generated=true
+Shared.Infrastructure/Persistence/Migrations/Auth/Postgres/AuthDbContextModelSnapshot.cs linguist-generated=true
