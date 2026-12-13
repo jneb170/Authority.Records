@@ -5,6 +5,7 @@
 // its role or date, refreshing the copy and taking it off need no lock on the incident (the involvement commands take
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
+import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
 import { textWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
@@ -150,6 +151,7 @@ export function IncidentPropertySection({ incident, settings, headingId, onDraft
           ))}
         </ul>
       )}
+      {rules.canLink && !adding && <LinkedRecordsNote className={styles.muted} needsNoModify />}
       {rules.canLink &&
         (adding ? (
           <LinkForm
