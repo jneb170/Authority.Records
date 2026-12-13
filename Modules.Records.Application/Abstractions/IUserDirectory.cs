@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Abstractions;
 public interface IUserDirectory
 {
     /// <summary>
-    /// The agency's users, active and inactive, ordered by name. Temporary public-demo visitor accounts and the shared demo sign-in account are left out; they exist only while the public demo runs, so the access reads of roadmap 1.3 PR 7a (the directory, a permission's holders, effective access) are built on this read and say so. A read that must list even those needs an unfiltered one.
+    /// The agency's users, active and inactive, ordered by name. Temporary public-demo visitor accounts and the shared demo sign-in account are left out, whether or not the demo runs: visitor accounts by their claim, the shared account by its address (`Demo:LoginEmail`, or its default when unset). The access reads of roadmap 1.3 PR 7a (the directory, a permission's holders, effective access) are built on this read and leave them out too; a read that must list even those needs an unfiltered one.
     /// </summary>
     Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
