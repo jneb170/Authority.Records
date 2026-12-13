@@ -597,7 +597,8 @@ other side away first, or switches the rule to Warn (its own `admin.roles` holde
 recorded as a setting change) and back after the reset. Resetting a role on its legacy basis (`"Basis"` = `Legacy`, roadmap 1.3
 PR 6) puts it on today's default, which may be narrower than what it held: say so to whoever asked. The manual
 restore (a snapshot, then deleting the agency's row for the role from `"AgencyRoles"` in the records database
-and restarting the app) is for an instance where no Super user can sign in.
+and restarting the app) is for an instance where no Super user can sign in; it skips the separation check, so under
+Enforce confirm first that no user of the agency would then hold both sides of a rule it enforces.
 An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
 took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
