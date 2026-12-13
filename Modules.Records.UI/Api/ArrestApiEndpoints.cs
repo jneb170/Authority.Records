@@ -68,7 +68,8 @@ public static class ArrestApiEndpoints
         arrests.MapGet("/deleted", ListDeletedAsync).Produces<PagedResult<ArrestDto>>()
             .WithSummary("One page of the agency's deleted arrests, filtered and sorted as the list, for finding one to restore")
             .WithDescription("Needs arrest.delete, and lists only the deleted arrests its scope reaches; a deleted arrest is seen by no one else. "
-                + "The filters, limits and rows are GET /arrests's; updatedAtUtc and modifiedBy say when the arrest was deleted and by whom. "
+                + "The filters, limits and rows are GET /arrests's. updatedAtUtc and modifiedBy are the arrest's last change: its delete, "
+                + "unless a name merge or relink has since moved its arrestee's link. "
                 + "A deleted arrest does not open (GET /arrests/{id} is a 404): POST /arrests/{id}/restore brings it back.");
         arrests.MapPost("/deleted/search", (ArrestListParameters? filters, ISender sender, CancellationToken ct) => ListDeletedAsync(filters ?? new(), sender, ct))
             .Produces<PagedResult<ArrestDto>>()

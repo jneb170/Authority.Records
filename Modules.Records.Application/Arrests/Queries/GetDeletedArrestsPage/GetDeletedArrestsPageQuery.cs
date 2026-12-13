@@ -44,8 +44,9 @@ public sealed record GetDeletedArrestsPageQuery(
 /// Reads the deleted arrests themselves: a deleted arrest has no read-model row (<c>ArrestReadModelSync</c>), unlike a
 /// deleted incident. The filters, the suspect's name and the sorts are the Arrests list's (<see cref="GetArrestsPageHandler"/>),
 /// and each row is the <see cref="ArrestDto"/> the list gives, through the same mapping and its rules for a reader who
-/// cannot read names or incidents. "Deleted when and by whom" are the row's <c>updatedAtUtc</c> and <c>modifiedBy</c>:
-/// the delete is the arrest's last change. No photo is given (<c>primaryMugshotUrl</c> is null).
+/// cannot read names or incidents. The row's <c>updatedAtUtc</c> and <c>modifiedBy</c> are the arrest's last change: its
+/// delete, unless a name merge, unmerge or relink moved the deleted arrest's name link since (the arrest keeps no column
+/// of its own for the delete). No photo is given (<c>primaryMugshotUrl</c> is null).
 /// </summary>
 public sealed class GetDeletedArrestsPageHandler : IRequestHandler<GetDeletedArrestsPageQuery, PagedResult<ArrestDto>>
 {

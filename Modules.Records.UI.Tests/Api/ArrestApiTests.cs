@@ -983,6 +983,29 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     /// <summary>
+    /// 1.25 PR 8: the deleted list sorts and filters the status by its name, as the list's text column does, though the
+    /// arrest stores a number: arrests deleted before only a draft could be (26 November 2026) keep other statuses.
+    /// </summary>
+    [Fact]
+    public async Task TheDeletedList_SortsAndFiltersTheStatusByItsName()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        var (draft, open, closed) = (await CreateArrestAsync(supervisor), await CreateArrestAsync(supervisor), await CreateArrestAsync(supervisor));
+        foreach (var id in new[] { draft, open, closed })
+            Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
+        await host.SetArrestStatusAsync(open, RecordStatus.Open);
+        await host.SetArrestStatusAsync(closed, RecordStatus.Closed);
+
+        async Task<Guid[]> IdsAsync(string query) =>
+            (await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/deleted?{query}"))).GetProperty("items").EnumerateArray()
+                .Select(a => a.GetProperty("id").GetGuid()).ToArray();
+        Assert.Equal([closed, draft, open], await IdsAsync("sort=status&descending=false"));
+        Assert.Equal([open, draft, closed], await IdsAsync("sort=status&descending=true"));
+        Assert.Equal([closed], await IdsAsync("status=CLO"));
+        Assert.Equal([open], await IdsAsync("status=pen"));
+    }
+
+    /// <summary>
     /// 1.25 PR 8 (PR 15's rule): what a person types into the deleted list's suspect filter is typed text
     /// (<c>AuditMask.FreeText</c>), as in the list's: the audit row keeps a name readable, so the trail stays searchable,
     /// but an SSN typed there reaches no row except as its keyed token.
