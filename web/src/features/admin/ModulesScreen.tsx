@@ -49,13 +49,18 @@ export function moduleState(m: AgencyModule, modules: readonly AgencyModule[]): 
     : 'Switched on, but off';
 }
 
-/** Who uses the module: everyone its roles allow, the members of some units, or nobody. */
+/**
+ * Who uses the module: everyone its roles allow, the members of some units, or nobody. Until the units are read (or when
+ * they cannot be), a limit is told by its count, never by a name it does not have.
+ */
 export function accessLine(m: AgencyModule, units: readonly OrgUnit[] | undefined): string {
   const limit = m.limitedToUnitIds;
   if (limit == null) return 'Everyone its roles allow';
   if (limit.length === 0) return 'Hidden from everyone: limited to no unit';
-  const named = limit.map((id) => (units?.some((u) => u.id === id) ? unitPath(units, id) : 'a unit not listed'));
-  return `Only members of ${listOf(named)}, and of the units beneath ${limit.length === 1 ? 'it' : 'them'}`;
+  const beneath = `and of the units beneath ${limit.length === 1 ? 'it' : 'them'}`;
+  if (!units) return `Only members of ${limit.length === 1 ? 'one unit' : `${limit.length} units`}, ${beneath}`;
+  const named = limit.map((id) => (units.some((u) => u.id === id) ? unitPath(units, id) : 'a unit not listed'));
+  return `Only members of ${listOf(named)}, ${beneath}`;
 }
 
 /** Switchable modules first, then the core ones; each by name, so the order never depends on the server's. */
@@ -296,6 +301,12 @@ function ModuleUnitsDialog({
     if (busy) return;
     if (limited && chosen.length > maxLimitUnits) {
       setError(`Choose ${maxLimitUnits} units or fewer.`);
+      return;
+    }
+    // The server limits a module only to active units (SetAgencyModuleUnitsHandler): say so before sending.
+    const inactive = limited && units ? units.filter((u) => !u.isActive && chosen.includes(u.id)) : [];
+    if (inactive.length) {
+      setError(`Take out ${listOf(inactive.map((u) => u.name))}: a module is limited only to active units.`);
       return;
     }
     setError(undefined);

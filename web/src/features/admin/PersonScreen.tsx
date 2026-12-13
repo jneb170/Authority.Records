@@ -16,6 +16,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
@@ -78,27 +79,34 @@ export function PersonScreen({ userId }: { userId: string }) {
 
   // An address that names nobody in the agency is a page that does not exist, as any record's.
   if (!valid || (personnel.data && !person)) return <NotFoundScreen />;
+  // The route lets in only admin.org today; a role changed mid-session lands here rather than waiting forever.
+  if (!canOrg)
+    return (
+      <>
+        <PageHeader eyebrow="Personnel" title="Person" />
+        <p className={styles.note}>Your role cannot manage the agency's personnel.</p>
+      </>
+    );
+  if (personnel.error)
+    return (
+      <>
+        <PageHeader eyebrow="Personnel" title="Person" />
+        <ProblemMessage error={personnel.error} action="Could not load this person" />
+      </>
+    );
+  // The heading mounts with the person's name, so the focus a navigation gives it lands on the name.
+  if (!person) return <p aria-busy="true">Loading the person…</p>;
 
   return (
     <>
-      <PageHeader
-        eyebrow="Personnel"
-        title={person?.displayName ?? 'Person'}
-        meta={person ? personLine(person) : !canOrg || personnel.error ? undefined : 'Loading…'}
-      />
+      <PageHeader eyebrow="Personnel" title={person.displayName} meta={personLine(person)} />
       <p className={styles.note}>
-        <Link to="/admin/personnel">All personnel</Link>
+        {/* Back to the list as it showed this person: an inactive account is listed only when asked for. */}
+        <Link to="/admin/personnel" search={person.isActive ? {} : { inactive: true }}>
+          All personnel
+        </Link>
       </p>
-      {!canOrg ? (
-        // The route lets in only admin.org today; a role changed mid-session lands here rather than waiting forever.
-        <p className={styles.note}>Your role cannot manage the agency's personnel.</p>
-      ) : personnel.error ? (
-        <ProblemMessage error={personnel.error} action="Could not load this person" />
-      ) : !person ? (
-        <p role="status">Loading the person…</p>
-      ) : (
-        <UnitAssignments person={person} self={person.userId === user.userId} />
-      )}
+      <UnitAssignments person={person} self={person.userId === user.userId} />
     </>
   );
 }
@@ -114,7 +122,8 @@ function UnitAssignments({ person, self }: { person: Personnel; self: boolean })
   const headingId = 'unit-assignments-heading';
   return (
     <section className={styles.section} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.panelTitle}>
+      {/* Focusable from script only: it takes the focus when a change takes away the button that opened its dialog. */}
+      <h2 id={headingId} className={styles.panelTitle} tabIndex={-1}>
         Unit assignments
       </h2>
       {settings.error ? (
@@ -122,7 +131,12 @@ function UnitAssignments({ person, self }: { person: Personnel; self: boolean })
       ) : !settings.data ? (
         <p role="status">Loading the agency's date…</p>
       ) : (
-        <AssignmentHistory person={person} self={self} today={todayIn(settings.data.timeZoneId)} />
+        <AssignmentHistory
+          person={person}
+          self={self}
+          today={todayIn(settings.data.timeZoneId)}
+          headingId={headingId}
+        />
       )}
     </section>
   );
@@ -131,7 +145,18 @@ function UnitAssignments({ person, self }: { person: Personnel; self: boolean })
 type Pending =
   { kind: 'add' } | { kind: 'end'; assignment: UnitAssignment } | { kind: 'cancel'; assignment: UnitAssignment };
 
-function AssignmentHistory({ person, self, today }: { person: Personnel; self: boolean; today: string }) {
+function AssignmentHistory({
+  person,
+  self,
+  today,
+  headingId,
+}: {
+  person: Personnel;
+  self: boolean;
+  today: string;
+  /** The section's heading: the focus goes there when a change takes away the button that opened its dialog. */
+  headingId: string;
+}) {
   const queryClient = useQueryClient();
   const assignments = useQuery(userAssignmentsQuery(person.userId));
   const [pending, setPending] = useState<Pending>();
@@ -151,6 +176,9 @@ function AssignmentHistory({ person, self, today }: { person: Personnel; self: b
     await refresh();
     setNotice(message);
   };
+  // After an end or a cancellation the card's buttons may be gone, and the focus with them: the section's heading takes
+  // it, beside the notice. (After an addition the focus goes back to "Add an assignment", which stays.)
+  const focusSection = () => focusAfterDialog(() => document.getElementById(headingId));
 
   const cancel = async (a: UnitAssignment) => {
     if (cancelling) return;
@@ -166,6 +194,7 @@ function AssignmentHistory({ person, self, today }: { person: Personnel; self: b
       void refresh();
     } finally {
       setCancelling(undefined);
+      focusSection();
     }
   };
 
@@ -267,7 +296,10 @@ function AssignmentHistory({ person, self, today }: { person: Personnel; self: b
           today={today}
           onCancel={() => setPending(undefined)}
           onRefused={() => void refresh()}
-          onSaved={changed}
+          onSaved={async (message) => {
+            await changed(message);
+            focusSection();
+          }}
         />
       )}
       <ConfirmDialog

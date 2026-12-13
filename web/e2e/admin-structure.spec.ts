@@ -214,6 +214,8 @@ test('the administrator assigns a person to a new unit, ends and cancels assignm
     await chooseWhoUses(page, 'Warrants', unitName);
     await expect(warrants).toContainText(`Only members of ${unitName}, and of the units beneath it`);
   } finally {
+    // From the page afresh, so a dialog left open by a failed step does not stand in the way of putting it back.
+    await page.goto('/app/admin/modules');
     await chooseWhoUses(page, 'Warrants', undefined);
   }
   await expect(warrants).toContainText('Everyone its roles allow');

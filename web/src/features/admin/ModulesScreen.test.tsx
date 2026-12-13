@@ -72,7 +72,8 @@ const modules = [
   module('cases', 'Cases', { dependsOn: ['incidents'] }),
   module('audit', 'Audit', { switchable: false }),
   module('incidents', 'Incidents'),
-  module('warrants', 'Warrants', { isSwitchedOn: false, isEnabled: false, version: 0 }),
+  // Switched off once: a module never changed is on, at version 0.
+  module('warrants', 'Warrants', { isSwitchedOn: false, isEnabled: false, version: 2 }),
   module('reports', 'Reports and statistics', { limitedToUnitIds: ['burglary', 'patrol'] }),
   module('release', 'Records release', { limitedToUnitIds: [] }),
 ];
@@ -135,6 +136,13 @@ describe('the modules screen', () => {
     expect(accessLine(module('x', 'X', { limitedToUnitIds: ['gone'] }), units)).toBe(
       'Only members of a unit not listed, and of the units beneath it',
     );
+    // Before the units are read, or when they cannot be, a limit is told by its count, never as a unit not listed.
+    expect(accessLine(module('x', 'X', { limitedToUnitIds: ['burglary', 'patrol'] }), undefined)).toBe(
+      'Only members of 2 units, and of the units beneath them',
+    );
+    expect(accessLine(module('x', 'X', { limitedToUnitIds: ['burglary'] }), undefined)).toBe(
+      'Only members of one unit, and of the units beneath it',
+    );
   });
 
   it('asks before switching a module off, names the modules that stop with it, and sends the version it read', async () => {
@@ -154,12 +162,12 @@ describe('the modules screen', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['session'] });
   });
 
-  it('switches a module on without asking, from version 0 for one never changed', async () => {
+  it('switches a module on without asking, from the version it read', async () => {
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(within(card('Warrants')).getByRole('button', { name: 'Switch on Warrants' }));
-    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('warrants', { enabled: true, expectedVersion: 0 }));
+    await waitFor(() => expect(mock.set).toHaveBeenCalledWith('warrants', { enabled: true, expectedVersion: 2 }));
     expect(await screen.findByText('Warrants is switched on.')).toBeInTheDocument();
   });
 
@@ -206,7 +214,7 @@ describe('the modules screen', () => {
     expect(within(dialog).queryByText(/No unit is chosen/)).toBeNull();
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.limit).toHaveBeenCalledWith('warrants', { limited: true, unitIds: ['burglary'], expectedVersion: 0 }),
+      expect(mock.limit).toHaveBeenCalledWith('warrants', { limited: true, unitIds: ['burglary'], expectedVersion: 2 }),
     );
     expect(await screen.findByText('Warrants is limited to one unit.')).toBeInTheDocument();
   });
@@ -246,17 +254,92 @@ describe('the modules screen', () => {
     expect(await screen.findByText('Reports and statistics is used by everyone its roles allow.')).toBeInTheDocument();
   });
 
-  it('keeps an inactive unit already in a limit offered, so it can be taken out', async () => {
-    mock.modules.mockResolvedValue([module('reports', 'Reports and statistics', { limitedToUnitIds: ['old'] })]);
+  it('keeps an inactive unit already in a limit offered, and does not send it, so it can be taken out', async () => {
+    mock.modules.mockResolvedValue([
+      module('reports', 'Reports and statistics', { limitedToUnitIds: ['old', 'patrol'] }),
+    ]);
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(screen.getByRole('button', { name: 'Who uses it (Reports and statistics)' }));
-    const group = within(await screen.findByRole('dialog')).getByRole('group', { name: 'Units' });
+    const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
+    const group = within(dialog).getByRole('group', { name: 'Units' });
     const old = within(group).getByRole('checkbox', { name: 'Old unit (inactive: take it out)' });
     expect(old).toBeChecked();
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(
+      await within(dialog).findByText('Take out Old unit: a module is limited only to active units.'),
+    ).toBeInTheDocument();
+    expect(mock.limit).not.toHaveBeenCalled();
     await u.click(old);
     expect(old).not.toBeChecked();
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.limit).toHaveBeenCalledWith('reports', { limited: true, unitIds: ['patrol'], expectedVersion: 3 }),
+    );
+  });
+
+  it('sends no more than 100 units in one limit', async () => {
+    const many = Array.from({ length: 101 }, (_, i) => unit(`u${i}`, `Unit ${String(i).padStart(3, '0')}`, null));
+    mock.units.mockResolvedValue(many);
+    mock.modules.mockResolvedValue([
+      module('reports', 'Reports and statistics', { limitedToUnitIds: many.map((m) => m.id) }),
+    ]);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(screen.getByRole('button', { name: 'Who uses it (Reports and statistics)' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Choose 100 units or fewer.')).toBeInTheDocument();
+    expect(mock.limit).not.toHaveBeenCalled();
+  });
+
+  it('says when a module changed meanwhile, and starts again from its newest version', async () => {
+    mock.limit.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        title: 'Refused',
+        status: 422,
+        code: 'refused',
+        detail: 'Someone else changed this module meanwhile. Reload and try again.',
+      }),
+    );
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(
+      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it (Reports and statistics)' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
+    // Meanwhile someone else lifted the limit: the list read after the refusal holds version 4.
+    mock.modules.mockResolvedValue(
+      modules.map((m) => (m.key === 'reports' ? { ...m, limitedToUnitIds: null, version: 4 } : m)),
+    );
+    await u.click(
+      within(within(dialog).getByRole('group', { name: 'Units' })).getByRole('checkbox', { name: 'Patrol' }),
+    );
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(
+      await within(dialog).findByText('Someone else changed this module meanwhile. Reload and try again.'),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByText('Someone else changed this module meanwhile')).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Show the newest version' }));
+    // The newest version: no limit, so everyone its roles allow, and no units to choose.
+    expect(within(dialog).queryByRole('group', { name: 'Units' })).toBeNull();
+    expect(within(dialog).queryByText('Someone else changed this module meanwhile')).toBeNull();
+    await u.click(within(dialog).getByRole('button', { name: /Who uses it/ }));
+    await u.click(await screen.findByRole('option', { name: 'Only members of the units chosen' }));
+    await u.click(
+      within(within(dialog).getByRole('group', { name: 'Units' })).getByRole('checkbox', { name: 'Patrol' }),
+    );
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mock.limit).toHaveBeenLastCalledWith('reports', {
+        limited: true,
+        unitIds: ['patrol'],
+        expectedVersion: 4,
+      }),
+    );
   });
 
   it('shows a refusal of a limit as the server words it, in the dialog', async () => {

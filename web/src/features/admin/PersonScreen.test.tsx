@@ -31,7 +31,9 @@ vi.mock('../../auth/session', async (original) => ({
   useCurrentUser: () => ({ userId: mock.me, permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
 }));
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
+  Link: ({ children, to, search }: { children: ReactNode; to: string; search?: { inactive?: boolean } }) => (
+    <a href={`/app${to}${search?.inactive ? '?inactive=true' : ''}`}>{children}</a>
+  ),
 }));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 vi.mock('../../api/agency', () => ({
@@ -112,8 +114,10 @@ const history = [
   assignment('cancelled', 'Robbery', { kind: 1, startsOn: '2026-12-09', isCancelled: true, isCurrent: false }),
 ];
 
+let client: QueryClient;
+
 function show(userId = P2) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <PersonScreen userId={userId} />
@@ -243,6 +247,39 @@ describe('the person screen', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('reads the person, the personnel list and the units’ members again after each change', async () => {
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Unit assignments of Zoe Hart' });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const reread = () => {
+      // The person's assignments sit under the personnel key, the members of a unit under the units key.
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'personnel'] });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['admin', 'units'] });
+      invalidate.mockClear();
+    };
+
+    await u.click(screen.getByRole('button', { name: 'Add an assignment' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Assign Zoe Hart to a unit' });
+    await u.click(await within(dialog).findByRole('button', { name: /Unit/ }));
+    await u.click(await screen.findByRole('option', { name: 'Patrol' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    await screen.findByText(/^Zoe Hart is assigned to Patrol/);
+    reread();
+
+    await u.click(within(card('Patrol')).getByRole('button', { name: /^End/ }));
+    dialog = await screen.findByRole('dialog', { name: 'End the assignment to Patrol' });
+    await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
+    await screen.findByText(/^The assignment to Patrol ends on/);
+    reread();
+
+    await u.click(within(card('Burglary')).getByRole('button', { name: /^Cancel the assignment/ }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Cancel the assignment to Burglary?' });
+    await u.click(within(ask).getByRole('button', { name: 'Cancel the assignment' }));
+    await screen.findByText(/^The assignment to Burglary from Dec 20, 2026 is cancelled\./);
+    reread();
+  });
+
   it('checks the unit and the dates before sending anything', async () => {
     const u = userEvent.setup();
     show();
@@ -311,6 +348,7 @@ describe('the person screen', () => {
     const last = within(dialog).getByLabelText(/^Last day/);
     // Today by default; a past day ends it at once.
     expect(last).toHaveValue('2026-12-09');
+    expect((await axe(dialog)).violations).toEqual([]);
     await u.clear(last);
     await u.type(last, '2026-12-05');
     await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
@@ -344,9 +382,12 @@ describe('the person screen', () => {
       'It starts on Dec 20, 2026. Cancelled, it never takes effect, and it stays in the history as cancelled.',
     );
     expect(within(ask).getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    expect((await axe(ask)).violations).toEqual([]);
     await u.click(within(ask).getByRole('button', { name: 'Cancel the assignment' }));
     await waitFor(() => expect(mock.cancel).toHaveBeenCalledWith('future'));
     expect(await screen.findByText('The assignment to Burglary from Dec 20, 2026 is cancelled.')).toBeInTheDocument();
+    // The button that opened the question may be gone: the section's heading takes the focus, not the page.
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Unit assignments' })).toHaveFocus());
   });
 
   it('shows the refusal to change one’s own assignments as the server words it', async () => {
@@ -379,6 +420,25 @@ describe('the person screen', () => {
     expect(
       within(screen.getByRole('list', { name: 'Unit assignments of Ada Admin' })).queryByRole('button'),
     ).toBeNull();
+  });
+
+  it('shows no heading until the person is read, so the focus lands on their name', async () => {
+    mock.personnel.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(await screen.findByText('Loading the person…')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  it('links back to the list with inactive accounts for an inactive person', async () => {
+    mock.personnel.mockResolvedValue([
+      person(P2, 'Zoe Hart', { isActive: false, primaryUnitId: null, primaryUnitName: null }),
+    ]);
+    show();
+    expect(await screen.findByText('Inactive account · No primary unit today')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All personnel' })).toHaveAttribute(
+      'href',
+      '/app/admin/personnel?inactive=true',
+    );
   });
 
   it('says when a person has never been assigned', async () => {
