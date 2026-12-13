@@ -561,7 +561,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
 | Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
-| Mugshots, relationships | Classic links, only for users with the permission the server checks | No endpoints yet; the workflow stays whole |
+| Mugshots, relationships | Classic links, only for users with the permission the server checks | The endpoints are on `master` (mugshots 1.25 PR 12b, relationships #698); the screens still link to the classic pages |
 | Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
 | Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied. Until they move, no merged PR imports from `features/incidents` (the conductor, 2026-11-26) | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |
@@ -590,7 +590,7 @@ classic page.
 9. **Mugshots for an arrest:** list, upload, make primary, remove.
 10. ~~**A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.~~ On
     `master` with 1.25 PR 8 (#697): `GET /arrests/deleted` and `POST /arrests/deleted/search`.
-11. **The related-records view** (1.25 slice F).
+11. ~~**The related-records view** (1.25 slice F).~~ On `master` with 1.25 PR 13 (#698): `GET /arrests/by-number/{n}/relationships`.
 12. ~~**An expected version on saves**~~: on `master` with #278; the screen sends it since PR 3b.
 13. **An incident search that keeps the term out of the URL** (a POST, as `/names/matches`). `GET /incidents/search?Q=`
     must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as

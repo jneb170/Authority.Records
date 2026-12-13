@@ -92,6 +92,11 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var seenByOutsider = await GraphAsync(outsider, "names", nameNumber);
         Assert.DoesNotContain(Items(seenByOutsider), i => i.GetProperty("recordType").GetString() == "Arrest");
 
+        // The shared indexes are the jurisdiction's: another jurisdiction's name and location.
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
+        await AssertHiddenAsync(elsewhere, "names", nameNumber);
+        await AssertHiddenAsync(elsewhere, "locations", await NumberAsync(supervisor, $"/api/v1/locations/{await CreateLocationAsync(supervisor)}"));
+
         // Another agency's citation.
         await AssertHiddenAsync(outsider, "citations", await NumberAsync(supervisor, $"/api/v1/citations/{await CreateCitationAsync(supervisor)}"));
 
@@ -142,18 +147,36 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var nameNumber = await NumberAsync(supervisor, $"/api/v1/names/{nameId}");
         var incidentId = await CreateIncidentAsync(supervisor);
         var incidentNumber = await NumberAsync(supervisor, $"/api/v1/incidents/{incidentId}");
-        var arrestNumber = await NumberAsync(supervisor, $"/api/v1/arrests/{await CreateArrestAsync(supervisor, nameId, incidentId)}");
+        var locationId = await CreateLocationAsync(supervisor);
+        var locationNumber = await NumberAsync(supervisor, $"/api/v1/locations/{locationId}");
+        var arrestNumber = (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests",
+                new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = incidentId, locationId }), HttpStatusCode.Created))
+            .GetProperty("recordNumber").GetInt64();
         var citationNumber = await NumberAsync(supervisor, $"/api/v1/citations/{await CreateCitationAsync(supervisor, "Speeding", [incidentNumber])}");
 
         // Those who read arrests see it.
         Assert.Equal([("Arrest", arrestNumber)], Group(await GraphAsync(supervisor, "incidents", incidentNumber), "Linked Arrests"));
         Assert.Equal([("Arrest", arrestNumber)], Group(await GraphAsync(supervisor, "names", nameNumber), "Related Arrests"));
+        Assert.Equal([("Arrest", arrestNumber)], Group(await GraphAsync(supervisor, "locations", locationNumber), "Related Arrests"));
 
         var ofIncident = await GraphAsync(officer, "incidents", incidentNumber);
         Assert.Equal([("Citation", citationNumber)], Group(ofIncident, "Linked Citations"));
         Assert.DoesNotContain(Items(ofIncident), i => i.GetProperty("recordType").GetString() == "Arrest");
         Assert.DoesNotContain(Items(await GraphAsync(officer, "names", nameNumber)), i => i.GetProperty("recordType").GetString() == "Arrest");
+        Assert.DoesNotContain(Items(await GraphAsync(officer, "locations", locationNumber)), i => i.GetProperty("recordType").GetString() == "Arrest");
         await AssertHiddenAsync(officer, "arrests", arrestNumber);
+    }
+
+    [Fact]
+    public async Task ARoleWithoutRecordsRead_IsRefusedEveryGraph()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsRead).ToArray());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        foreach (var type in Types)
+            await Problem.ReadAsync(await officer.GetAsync(Route(type, NoSuchNumber)), HttpStatusCode.Forbidden);
     }
 
     [Fact]
