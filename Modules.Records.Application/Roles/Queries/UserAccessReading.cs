@@ -110,15 +110,11 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
             return (NotInEffectReasons.RequirementMissing,
                 $"It needs {string.Join(" and ", missing)}, which none of the user's roles holds.");
 
-        if (module is not null && !modules.IsEnabled(agencyId, module.Key))
-        {
-            var off = modules.IsSwitchedOn(agencyId, module.Key)
-                ? ModuleCatalog.DependenciesOf(module.Key).Select(ModuleCatalog.Find).FirstOrDefault(m => m is not null && !modules.IsSwitchedOn(agencyId, m.Key))
-                : null;
-            return (NotInEffectReasons.ModuleSwitchedOff, off is null
+        // The module the agency switched off that keeps this one off, as AuthorizationBehavior names it (itself, or one it needs).
+        if (module is not null && modules.CauseOf(agencyId, module) is { } off)
+            return (NotInEffectReasons.ModuleSwitchedOff, off.Key == module.Key
                 ? $"{module.Name} is switched off for this agency."
                 : $"{module.Name} needs {off.Name}, which is switched off for this agency.");
-        }
 
         if (module is not null && limitedTo is not null)
             return (NotInEffectReasons.ModuleLimitedToUnits,
