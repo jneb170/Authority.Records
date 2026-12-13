@@ -26,7 +26,9 @@ public static class RestrictedAccessGivenAudit
     /// <summary>
     /// Writes an access-audit row (category <c>Account</c>, action <c>RestrictedAccessGiven</c>, a warning) for each agency
     /// where <paramref name="grants"/> give the user a restricted-access permission the caller does not hold. Null when
-    /// there was none to write or every row was written; otherwise the refusal's text (nothing may be saved).
+    /// there was none to write or every row was written; otherwise the refusal's text (nothing may be saved). The rows are
+    /// written one agency at a time, so a failure part-way leaves the rows already written: a warning about a grant that was
+    /// then refused, which errs on the side of the record.
     /// </summary>
     /// <param name="callerIsInRole">The caller's roles, as stored.</param>
     /// <param name="caller">The caller's jurisdiction and id, for the row.</param>

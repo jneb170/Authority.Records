@@ -204,6 +204,24 @@ public sealed class UserRolesRequestTests
     }
 
     [Fact]
+    public async Task The_checks_and_writes_the_rule_covers_wait_for_one_another()
+    {
+        // Two administrators who are each other's only fellow administrator must not take each other's role away at once:
+        // a request covered by the rule does not start its checks while another holds the gate.
+        var f = Fakes();
+        Task<MediatR.Unit> waiting;
+        using (await LastAdministratorRule.SerializeAsync(default))
+        {
+            waiting = SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer, RoleNames.Records]), default);
+            Assert.False(waiting.IsCompleted);
+            Assert.Empty(f.Roles.RoleWrites);
+        }
+
+        await waiting.WaitAsync(TimeSpan.FromMinutes(1));
+        Assert.Single(f.Roles.RoleWrites);
+    }
+
+    [Fact]
     public async Task A_user_whose_roles_grant_more_than_the_caller_holds_is_not_deactivated_or_deleted_restricted_access_aside()
     {
         // Q2: North's Admin no longer holds case.supervise, which the target's role does.
