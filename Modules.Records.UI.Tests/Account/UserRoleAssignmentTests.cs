@@ -19,7 +19,8 @@ namespace Modules.Records.UI.Tests.Account;
 /// Roadmap 1.3, D27 and D37 for the Users page: nobody changes their own roles, and nobody gives a user a role whose
 /// permissions they do not hold, in each agency the user belongs to. Roles are global to the user while what a role
 /// grants is each agency's, so agency A's administrator cannot make a user who also belongs to agency B an Admin in B.
-/// Taking a role away is allowed. Enforced by <see cref="UserManagementService"/>, which no MediatR request fronts yet.
+/// Taking a role away is allowed. Enforced by <see cref="UserManagementService"/>, for the page and for the requests of classic
+/// B1a alike (<c>UserAdministrationApiTests</c> runs each case once through <c>/api/v1/users</c>).
 /// </summary>
 public sealed class UserRoleAssignmentTests : IDisposable
 {
