@@ -113,7 +113,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.3 PR 7, 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
+- **Closing out an item:** 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
@@ -130,8 +130,8 @@ No unbuilt dependency at `b3c335b`:
 
 ### Order between items
 
-- **1.3 PR 7 before most of 1.3R.** 1.3R PR 4 (its preview half) and 5a need its separation catalogue
-  and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
+- **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
+  catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
 - **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
   4b is to carry the protected-name exclusion (otherwise whichever lands second adds it).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
@@ -327,11 +327,8 @@ Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are mer
 
 ### 1.3 Permissions model
 
-Spec `Documents/specs/1.3-permissions-remaining.md`. The last PR; 1.3R PR 4 and 5a wait for it directly, and 5b, 5c, 6, 7 and 8a through them, so it goes early.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.3-pr7](1.3-pr7.md) | separation of duties and user roles | L | Opus `xhigh` | proposed; 7a built (#704) | nothing unmerged |
+Spec `Documents/specs/1.3-permissions-remaining.md`. Built: PR 7 (7a #704, 7b #705, 7b-2 #706, 7c #708) was the last, and 7c
+deleted its packet. No 1.3 packet is left; 1.3R PR 4 and 5a no longer wait on 1.3.
 
 ### 1.25 HTTP API
 

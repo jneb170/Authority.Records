@@ -186,3 +186,25 @@ Source: #702
 - **Q4, one's own authenticator app.** An administrator's reset of their own authenticator app from user administration is refused, as their own password reset is: 403 `own-authenticator-reset` with `mfaPath` (`/account/mfa`, their two-step sign-in page, which checks their second factor). Carried out in B1b: `ResetUserAuthenticatorCommand`, `UserManagementService.ResetMfaAsync`, `ApiProblems`, and the React Users screen, which offers no Reset on the administrator's own row.
 - **Q5, a demo account's e-mail address.** An e-mail change of a demo account (the shared demo sign-in account and demo visitors' accounts, the set B1a's `DemoAccount` rule covers) is refused with 403 `DemoAccount` while the demo runs. Carried out in B1b: `UpdateUserAccountCommand`, which refuses any address other than the stored one (surrounding spaces aside), a change of letter case included.
 - **B1a's three deviations kept.** The options query (`GetUserAdministrationOptionsQuery`) is audited `Reference`, as the page's lookups were; the list leaves out jurisdiction administrators (no home agency) for an agency administrator, since every route answers 404 for them; and the `DemoAccount` problem code stays PascalCase, as the ruling of 12 December spells it. Carried out: no code change (B1a, #702).
+
+## Owner decisions (13 December, about 11:21 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #703
+
+- **Delete stays in the React Users screen's Edit dialog** (with the same confirmation), not a list column, at least until 1.23
+  PR 5 fixes DataTable's clipping. Carried out in: #703, as built.
+
+## Owner decisions (13 December, about 15:34 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #707
+
+- **Q1, the Test Data page's permission and check.** The `demo.test-data` permission and the `[DemoOnly]` request check, which
+  only it used, are removed in a follow-up (classic A3b). Carried out in: 1.3 PR 7c (#708): the permission left the catalogue,
+  the role defaults and the web constants; a one-time start-up step (`RetiredPermissionCleanup`) drops it from the roles an
+  agency edited, writing each change row through the application; `Permissions.Retired` keeps the name out of the frozen
+  legacy sets and out of an older configuration file's import; `AuthorizationBehavior` no longer reads `[DemoOnly]`.
+- **Q2, the manual charge re-seed.** Losing the Test Data page's manual charge re-seed on an existing agency is accepted: the
+  seeder and the nightly reset cover the demo. Carried out: no code change.
+

@@ -51,7 +51,8 @@ there). User administration reaches only the agencies where the caller holds `ad
 deactivation or a deletion that would leave an agency with no administrator is refused (`LastAdministratorRule`), and so
 is deactivating or deleting oneself or a user who holds more (the owner's rulings of 13 December), and reactivating or
 taking a role away from a user who holds more, or changing a demo account's roles while the demo runs (the ruling of
-about 14:29, 1.3 PR 7b-2). A Super user resets an
+about 14:29, 1.3 PR 7b-2), or its agencies (the ruling of about 16:09, 1.3 PR 7c). The agency's separation rules (1.3 PR 7c,
+`SeparationRules`, `ISeparationOfDuties`) hold on every role and user save. A Super user resets an
 agency's role to its default (`POST /api/v1/agencies/{agencyId}/roles/{role}/reset`). `Records` was added for records
 unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
 gives it the merge, release or sealing duties the permission model assigns to it.
@@ -80,7 +81,7 @@ records supervisor, and given once to edited records roles holding `nibrs.report
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
-only by default, not Command), `demo.test-data`, `super.audit-read`, `super.audit-manage` (the same for the Super log)
+only by default, not Command), `super.audit-read`, `super.audit-manage` (the same for the Super log)
 and `super.jurisdictions` for the Super role, and
 `jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
@@ -213,8 +214,10 @@ locations, property) stay jurisdiction-wide; only their links to agency records 
 may not see (`protection-order.confidential` and `warrant.confidential` now; `restricted.*`, sealing and release later) goes in
 `RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
 Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
-it to a role without holding it, and giving a user a role that holds it is recorded in the access audit
-(`RestrictedAccessGiven`) under D27's default mode, Warn.
+it to a role without holding it, and giving a user a role that holds it, or reactivating one, is recorded in the access
+audit (`RestrictedAccessGiven`) under D27's default mode, Warn. The agency's `UserAdminRestrictedMode` (1.3 PR 7c,
+`user-admin-restricted`: Off, Warn, Enforce) decides: Enforce refuses that grant, and any role or user save that would
+leave someone holding `admin.users` or `admin.roles` together with restricted access; Off writes no row.
 
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
@@ -362,8 +365,9 @@ link can open its page, and every role a narrowed page admits sees its link.
 request baseline does for requests.
 
 **Request guards (every command and query).** `AuthorizationBehavior` runs first in the
-MediatR pipeline and enforces `[RequiresPermission(...)]` and `[DemoOnly]` on request types
-(issue #125) through `ICurrentUserContext.HasPermission`. Every command and query carries
+MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issue #125) through
+`ICurrentUserContext.HasPermission` (`demo.test-data` and the `[DemoOnly]` check went with the Test Data page, classic A3
+and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
 does not, names an unknown permission, or admits `Super` to agency records.
 
@@ -421,10 +425,10 @@ settings (D20, CJIS AU-9(4)).
 | Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
 | Scopes set through the API only (1.3 PR 5) | Reads, restricted access and every command on a record take a scope, but the pages and React screens still offer most commands by permission alone (the server refuses one outside the user's scope), and there is no screen for roles and scopes until 1.3R |
 | No organisation structure | No routing of approvals, no unit queues |
-| Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
+| Separation of duties is a catalogue, enforced where it is listed (1.3 PR 7c) | `SeparationRules` lists no-self-assignment (fixed), author versus approver and closure requester versus approver (the self-approval settings), user administration versus restricted access (Off, Warn, Enforce) and the agency's own permission pairs (`/api/v1/permission-conflicts`); there is no screen for them until 1.3R, and evidence custody (1.11) and release (1.19) pairs come with those items |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
-| `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
+| `Admin` doubles as "sees everything" only where an agency lets it | The Admin default holds no restricted access, and `user-admin-restricted` lists (Warn) or refuses (Enforce) a role or user that administers users or roles and holds restricted access |
 | Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
