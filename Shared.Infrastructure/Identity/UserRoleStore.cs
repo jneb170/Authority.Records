@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -84,12 +85,15 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
         if (user is null)
             return [new UserAccountRefusal("UserNotFound", "User not found.")];
 
-        // The stamp first, saving nothing else: the user's open sessions end on their next check whatever happens after.
-        var result = await accounts.Users.UpdateSecurityStampAsync(user);
-        if (result.Succeeded && remove.Count > 0)
-            result = await accounts.Users.RemoveFromRolesAsync(user, remove);
+        var result = remove.Count > 0 ? await accounts.Users.RemoveFromRolesAsync(user, remove) : IdentityResult.Success;
         if (result.Succeeded && add.Count > 0)
             result = await accounts.Users.AddToRolesAsync(user, add);
+
+        // The stamp last, whatever happened above (a removal may have been written before a failure): a session signed in
+        // before or during the change ends on its next check, so none keeps roles the user no longer holds.
+        var stamped = await accounts.Users.UpdateSecurityStampAsync(user);
+        if (result.Succeeded)
+            result = stamped;
 
         return result.Succeeded
             ? []

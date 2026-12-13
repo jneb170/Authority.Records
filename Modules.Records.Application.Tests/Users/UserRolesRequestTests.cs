@@ -266,6 +266,22 @@ public sealed class UserRolesRequestTests
     }
 
     [Fact]
+    public async Task An_update_whose_warning_row_cannot_be_written_saves_the_account_but_gives_no_role()
+    {
+        // Every rule is checked before the account is saved; the warning row is written with the roles, after it, so a row
+        // never names a grant the account's own refusals stopped. When it cannot be written, the grant is not made.
+        var f = Fakes();
+        f.Audit.Fail = true;
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Update(f).Handle(Save(Target, [RoleNames.Officer, RoleNames.InternalAffairs]), default));
+
+        Assert.Equal(["Update"], f.Users.Calls);
+        Assert.Empty(f.Roles.RoleWrites);
+        Assert.Empty(f.Audit.Entries);
+    }
+
+    [Fact]
     public async Task A_new_account_gets_its_roles_through_the_role_writer_and_is_not_left_behind_when_they_cannot_be_given()
     {
         var f = Fakes();
@@ -286,6 +302,17 @@ public sealed class UserRolesRequestTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => handler.Handle(
             command with { Roles = [RoleNames.InvestigationsSupervisor] }, default));
         Assert.Empty(f.Users.Calls);
+
+        // When the account cannot be removed either, the answer says so rather than that nothing was made.
+        f.Users.Calls.Clear();
+        f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToArray());
+        f.Users.DeleteRefusals = [new UserAccountRefusal("ConcurrencyFailure", "Changed meanwhile.")];
+        var left = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(command, default));
+        Assert.Equal(CreateUserAccountHandler.AccountLeftWithoutRoles, left.Message);
+        Assert.IsType<AuditUnavailableException>(left.InnerException);
+        Assert.Equal(["Create", "Delete"], f.Users.Calls);
+        f.Users.DeleteRefusals = [];
+        f.Users.Calls.Clear();
 
         f.Audit.Fail = false;
         var made = await handler.Handle(command, default);

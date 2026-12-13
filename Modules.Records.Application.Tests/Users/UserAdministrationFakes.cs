@@ -55,6 +55,7 @@ internal sealed class UserAdministrationFakes
         public NewUserAccount? Created { get; private set; }
         public Guid CreatedId { get; set; } = Guid.Parse("20000000-0000-0000-0000-000000000002");
         public Action<Guid>? OnCreate { get; set; }
+        public IReadOnlyList<UserAccountRefusal> DeleteRefusals { get; set; } = [];
 
         public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
         public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
@@ -78,7 +79,7 @@ internal sealed class UserAdministrationFakes
         public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
         public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
         public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
-        public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Delete");
+        public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done(DeleteRefusals, "Delete");
 
         private Task<T> Done<T>(T answer, string call)
         {

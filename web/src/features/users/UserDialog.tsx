@@ -220,7 +220,7 @@ export function UserDialog({
               label="Primary agency"
               isReadOnly
               value={agencyName(user.primaryAgencyId)}
-              description="Outside your agencies: it is kept as it is."
+              description="Outside the agencies where you manage users: it is kept as it is."
               error={fieldError('primaryAgencyId')}
             />
           ) : (
@@ -258,7 +258,7 @@ export function UserDialog({
             )}
             {otherAgencies.length > 0 && (
               <p className={styles.note}>
-                Also a member of {otherAgencies.map(agencyName).join(', ')}: outside your agencies, kept as they are.
+                Also a member of {otherAgencies.map(agencyName).join(', ')}: outside the agencies where you manage users, kept as they are.
               </p>
             )}
             {fieldError('agencyIds') && (

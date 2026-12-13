@@ -13,7 +13,11 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// holds there (D37); agencies outside the administrator's are kept as they are; changing the e-mail a reset goes to is held
 /// to the account-takeover rule; restricted access given is recorded first; a change of access ends the user's sessions.
 /// The roles are given and taken away as <c>SetUserRolesCommand</c> does (roadmap 1.3 PR 7b, <see cref="UserRoleAssignment"/>):
-/// checked with the rest before anything is written, and written after the account. Deactivating is refused for one's own
+/// every rule is checked before anything is written, and the roles are written after the account. Only what no check can
+/// foresee fails between the two (the warning row of restricted access given that cannot be written, 503; a change by
+/// someone else meanwhile; a store error): the account is then saved and the roles are not, and the refusal says the grant
+/// was not made, so saving again gives them. The warning row is not written ahead of the account, since the account's own
+/// refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made. Deactivating is refused for one's own
 /// account and for a user whose roles grant more than the administrator holds (the owner's Q6 and Q2 of 13 December, #702),
 /// and so is a deactivation or a role taken away that leaves one of the user's agencies with no administrator
 /// (<see cref="LastAdministratorRule"/>).

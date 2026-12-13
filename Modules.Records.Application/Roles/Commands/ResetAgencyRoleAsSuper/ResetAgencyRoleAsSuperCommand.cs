@@ -13,10 +13,11 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
 /// runbook's manual restore. Needs <c>super.jurisdictions</c> (Super's agency-setup power; no new permission), which no
 /// agency role holds. Not held to D37, since Super holds no agency role to compare with; the role then follows its default,
 /// including permissions later added to it. Returns the role's new version (0 for a role that was never changed and still
-/// follows the default). The last-administrator rule over a reset is 1.3R PR 5b's.
+/// follows the default). Its audit row names the agency (Super works in none); the role's change row, under the same
+/// correlation, names the role. The last-administrator rule over a reset is 1.3R PR 5b's.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
-[Audited(AuditKind.Admin)]
+[Audited(AuditKind.Admin, Subject = AuditSubjects.Agency, SubjectKey = nameof(AgencyId))]
 public sealed record ResetAgencyRoleAsSuperCommand(Guid AgencyId, string RoleName) : IRequest<long>;
 
 public sealed class ResetAgencyRoleAsSuperValidator : AbstractValidator<ResetAgencyRoleAsSuperCommand>

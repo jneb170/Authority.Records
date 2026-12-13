@@ -23,9 +23,9 @@ public interface IUserRoleStore
 
     /// <summary>
     /// Takes <paramref name="remove"/> away from the user and then gives <paramref name="add"/>, removals first, so a
-    /// failure part-way never leaves a role the checks did not cover; rotates the user's security stamp, so their open
-    /// sessions end on their next check and carry no old roles (D37). Empty when it was done; otherwise what Identity
-    /// refused, as code and text.
+    /// failure part-way never leaves a role the checks did not cover; then rotates the user's security stamp, last and even
+    /// after a failure, so every session signed in before the change ends on its next check and carries no old roles (D37).
+    /// Empty when it was done; otherwise what Identity refused, as code and text.
     /// </summary>
     Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
         Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default);

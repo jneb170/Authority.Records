@@ -54,6 +54,11 @@ public sealed class CreateUserAccountHandler(
     UserRoleAssignment assignment,
     ITenantProvider tenantProvider) : IRequestHandler<CreateUserAccountCommand, CreatedUserAccount>
 {
+    /// <summary>The answer when the roles could not be given and the account made for them could not be removed.</summary>
+    public const string AccountLeftWithoutRoles =
+        "The account was made but its roles could not be given, and it could not be removed again. Find it in the list, "
+        + "and give it its roles or delete it.";
+
     public async Task<CreatedUserAccount> Handle(CreateUserAccountCommand request, CancellationToken cancellationToken)
     {
         var roles = UserAccountInputRules.Roles(request.Roles);
@@ -85,11 +90,21 @@ public sealed class CreateUserAccountHandler(
             var account = await store.FindAsync(id, cancellationToken) ?? throw UserAccountRefusals.NotFound();
             await assignment.ApplyAsync(await assignment.CheckAsync(account, roles, account.Agencies, cancellationToken), cancellationToken);
         }
-        catch
+        catch (Exception refused)
         {
             // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise be
-            // refused as a duplicate e-mail address).
-            await users.DeleteAsync(id);
+            // refused as a duplicate e-mail address). When it cannot be removed either, the answer says so instead.
+            IReadOnlyList<UserAccountRefusal> notRemoved;
+            try
+            {
+                notRemoved = await users.DeleteAsync(id);
+            }
+            catch (Exception)
+            {
+                notRemoved = [new UserAccountRefusal("", "")];
+            }
+            if (notRemoved.Count > 0)
+                throw new InvalidOperationException(AccountLeftWithoutRoles, refused);
             throw;
         }
 
