@@ -267,7 +267,7 @@ public sealed class UserManagementService(
         // supervisor's password need not see juvenile records. But the reset lets them sign in as someone who does, so
         // under D27's Warn mode it is recorded as a grant is, before the reset, and refused when it cannot be recorded.
         var held = targetAgencies.SelectMany(agencyId => targetRoles.Select(role => (role, agencyId))).ToList();
-        return await AuditRestrictedAccessGivenAsync(accounts, user.Id, held, signInReset: true);
+        return await AuditRestrictedAccessGivenAsync(accounts, user.Id, held, RestrictedAccessGrant.SignInReset);
     }
 
     /// <summary>
@@ -296,10 +296,11 @@ public sealed class UserManagementService(
     /// <summary>
     /// The warning row of restricted access given under D27's Warn mode, written before anything is saved
     /// (<see cref="RestrictedAccessGivenAudit"/>, the one copy the role writes of 1.3 PR 7b use too); a refusal when it
-    /// cannot be written.
+    /// cannot be written, or when an agency enforces the separation of user administration from restricted access (1.3 PR 7c).
     /// </summary>
     private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(
-        AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, bool signInReset = false)
+        AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
+        RestrictedAccessGrant kind = RestrictedAccessGrant.RoleGiven)
     {
         if (grants.Count == 0)
             return null;
@@ -310,6 +311,7 @@ public sealed class UserManagementService(
         var refusal = await RestrictedAccessGivenAudit.WriteAsync(
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
+            scope.ServiceProvider.GetRequiredService<ISeparationOfDuties>(),
             callerRoles.Contains,
             (Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
                 Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null),
@@ -318,11 +320,17 @@ public sealed class UserManagementService(
             auditOrigin,
             targetUserId,
             grants,
-            signInReset,
+            kind,
             logger);
-        return refusal is null
-            ? null
-            : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.AuditUnavailableCode, Description = refusal });
+        return refusal switch
+        {
+            null => null,
+            SeparationOfDutiesRefusedException enforced => IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.SeparationOfDutiesCode, Description = enforced.Message,
+            }),
+            _ => IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.AuditUnavailableCode, Description = refusal.Message }),
+        };
     }
 
     public async Task<UserCreation> CreateAsync(
@@ -498,6 +506,17 @@ public sealed class UserManagementService(
             if (await RoleGrantRefusalAsync(accounts, callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
+
+        // Nor a demo account's agencies or home agency while the demo runs (the owner's ruling of 13 December, about 16:09,
+        // Q4), whoever asks: its agencies are where its visitors work. Checked before anything is written.
+        var memberships = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).Select(ua => ua.AgencyId).ToListAsync();
+        if ((user.AgencyId != primaryAgencyId || !memberships.ToHashSet().SetEquals(requestedAgencies))
+            && configuration.GetValue("Demo:Enabled", true) && await IsDemoAccountAsync(accounts, user))
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountCode,
+                Description = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAgenciesNotChanged,
+            });
 
         // Restricted access given under D27's Warn mode is recorded before anything is saved (fail closed).
         if (await AuditRestrictedAccessGivenAsync(accounts, userId, grantList) is { } unaudited)

@@ -66,14 +66,16 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly Roles.ISeparationOfDuties _separation;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
+        _separation = separation;
         _currentUser = currentUser;
     }
 
@@ -133,6 +135,16 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var existing = await _dbContext.AgencyRoles
             .Where(r => r.AgencyId == agencyId && names.Contains(r.RoleName))
             .ToListAsync(cancellationToken);
+
+        // No role, nor anyone holding the roles, is left in a conflict the agency enforces that the import adds to (roadmap 1.3
+        // PR 7c, D27), every role change taken together, as the agency's separation rules stand before the import.
+        await _separation.ThrowIfRoleChangesConflictAsync(agencyId, changes.ToDictionary(
+            c => c.Role,
+            c => new Roles.RolePermissionChange(
+                Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
+                c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal))),
+            cancellationToken);
+
         foreach (var change in changes)
         {
             var defaults = Roles.RoleGrants.StoredDefaults(change.Role);

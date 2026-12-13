@@ -38,6 +38,8 @@ namespace Modules.Records.Application
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
+            // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).
+            services.AddTransient<Roles.ISeparationOfDuties, Roles.SeparationOfDuties>();
 
             // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
             services.TryAddScoped<ISessionGate, NoSessionGate>();

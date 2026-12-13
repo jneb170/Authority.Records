@@ -52,27 +52,37 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
         if (request.Key == ConfigurationKeys.AgencyState && StateProfile.FromConfigValue(value).Code != state.Code)
             await EnsureStoredValuesAllowedInAsync(StateProfile.FromConfigValue(value), agencyId, cancellationToken);
 
+        return await StoreAsync(_dbContext, jurisdictionId, agencyId, _tenantProvider.GetUserId(), request.Key, value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Stores <paramref name="value"/> (already canonical and checked) as the agency's <paramref name="key"/> and saves: the
+    /// one write of a setting's row, for this command and for a separation rule listed over a setting (roadmap 1.3 PR 7c).
+    /// </summary>
+    internal static async Task<Guid> StoreAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid userId, string key, string value, CancellationToken cancellationToken)
+    {
         // A reset soft-deletes the row, and the unique index on (JurisdictionId, AgencyId, Key) still holds it,
         // so a deleted row is restored rather than a second one added.
-        var existing = await _dbContext.AgencyConfigurations
+        var existing = await db.AgencyConfigurations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(c => c.AgencyId == agencyId && c.Key == request.Key)
+            .Where(c => c.AgencyId == agencyId && c.Key == key)
             .OrderBy(c => c.IsDeleted)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (existing is not null)
         {
             if (existing.IsDeleted)
-                existing.RestoreWith(value, _tenantProvider.GetUserId());
+                existing.RestoreWith(value, userId);
             else
                 existing.Update(value);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
             return existing.Id;
         }
 
-        var config = new AgencyConfiguration(jurisdictionId, agencyId, request.Key, value);
-        _dbContext.AgencyConfigurations.Add(config);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var config = new AgencyConfiguration(jurisdictionId, agencyId, key, value);
+        db.AgencyConfigurations.Add(config);
+        await db.SaveChangesAsync(cancellationToken);
         return config.Id;
     }
 

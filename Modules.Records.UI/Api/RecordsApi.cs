@@ -244,6 +244,7 @@ public static class RecordsApi
         api.MapModuleApi();
         api.MapRoleApi();
         api.MapPermissionApi();
+        api.MapSeparationApi();
         api.MapOrganizationApi();
         api.MapRestrictionApi();
         api.MapAgencyApi();

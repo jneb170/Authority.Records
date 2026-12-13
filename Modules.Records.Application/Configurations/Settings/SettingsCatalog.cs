@@ -850,6 +850,26 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.UserAdminRestrictedMode,
+            Area = SettingAreas.AgencyAndState,
+            Title = "User administration and restricted access",
+            Description = "Separation of duties (D27): whether one person may administer users or roles (admin.users, admin.roles) and " +
+                          "also hold restricted access (juvenile, sensitive and internal records and the other restricted-access " +
+                          "permissions). Warn: such roles and users are listed, and giving someone restricted access you don't hold " +
+                          "yourself is recorded first as a warning. Enforce: a role or user save that adds to such a conflict is " +
+                          "refused, and so is giving restricted access you don't hold. Off: neither.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((SeparationModes.Off, "No check"),
+                                    (SeparationModes.Warn, "List conflicts and record grants of restricted access"),
+                                    (SeparationModes.Enforce, "Refuse conflicts and grants of restricted access")),
+            DefaultFor = _ => SeparationModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.UserAdminRestrictedMode, SeparationModes.All),
+            // It decides who may give whom which access, as a role editor does (roadmap 1.3 PR 7c).
+            Permission = Abstractions.Permissions.AdminRoles,
+        },
+        new()
+        {
             Key = ConfigurationKeys.CaseClosureApproval,
             Area = SettingAreas.Cases,
             Title = "Who approves suspending or closing a case",

@@ -220,7 +220,10 @@ internal static class CaseCommandSupport
         return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
     }
 
-    /// <summary>Whether the agency lets an investigator approve their own suspension or closure (<see cref="ConfigurationKeys.CaseClosureApproval"/>).</summary>
+    /// <summary>
+    /// Whether the agency lets an investigator approve their own suspension or closure (<see cref="ConfigurationKeys.CaseClosureApproval"/>):
+    /// separation of duties' closure-requester-approver rule off (roadmap 1.3 PR 7c, <see cref="Roles.SeparationRules"/>).
+    /// </summary>
     public static async Task<bool> AllowsSelfApprovalAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
         var value = await db.AgencyConfigurations
@@ -228,7 +231,7 @@ internal static class CaseCommandSupport
             .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseClosureApproval)
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
-        return CaseClosureApprovalModes.AllowsSelfApproval(value);
+        return !Roles.SeparationRules.IsOn(Roles.SeparationRules.ClosureRequesterApprover, value);
     }
 
     /// <summary>

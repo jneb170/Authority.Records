@@ -25,7 +25,8 @@ public static class IncidentReviewSupport
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new ReportReviewPolicy(
             ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired)).Contains(reportType),
-            ReportApprovalModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalMode)),
+            // Separation of duties' author-approver rule (roadmap 1.3 PR 7c), listed over this setting.
+            Roles.SeparationRules.IsOn(Roles.SeparationRules.AuthorApprover, settings) ? ReportApprovalModes.Supervisor : ReportApprovalModes.SelfApproval,
             ReportApprovalNibrsModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalNibrsErrors)),
             ReportAmendmentModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportAmendmentMode)));
     }

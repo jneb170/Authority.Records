@@ -566,6 +566,17 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
         }
 
+        // An agency's pairs of permissions kept apart (1.3 PR 7c, D27): which pair, and what the agency does about it.
+        if (domainEvent is PermissionConflictAddedDomainEvent pairAdded)
+            return new AuditLogMetadata("Warning", "Separation", "PairAdded",
+                $"Permissions {pairAdded.First} and {pairAdded.Second} kept apart ({pairAdded.Mode}).");
+        if (domainEvent is PermissionConflictModeChangedDomainEvent pairChanged)
+            return new AuditLogMetadata("Warning", "Separation", "PairModeChanged",
+                $"Permissions {pairChanged.First} and {pairChanged.Second}: {pairChanged.PreviousMode} changed to {pairChanged.Mode}.");
+        if (domainEvent is PermissionConflictRemovedDomainEvent pairRemoved)
+            return new AuditLogMetadata("Warning", "Separation", "PairRemoved",
+                $"Permissions {pairRemoved.First} and {pairRemoved.Second} no longer kept apart (was {pairRemoved.Mode}).");
+
         // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
         if (domainEvent is AgencyModuleChangedDomainEvent module)
         {

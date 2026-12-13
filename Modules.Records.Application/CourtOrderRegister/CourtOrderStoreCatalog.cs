@@ -312,6 +312,7 @@ public static class CourtOrderStoreCatalog
         new("AgencyConfigurations", CourtOrderStoreClass.NoPersonData),
         new("AgencyRoles", CourtOrderStoreClass.NoPersonData),
         new("AgencyModules", CourtOrderStoreClass.NoPersonData),
+        new("PermissionConflicts", CourtOrderStoreClass.NoPersonData),
         new("AgencyPrintLogos", CourtOrderStoreClass.NoPersonData),
         new("AgencySequenceCounters", CourtOrderStoreClass.NoPersonData),
         new("OrgUnits", CourtOrderStoreClass.NoPersonData),

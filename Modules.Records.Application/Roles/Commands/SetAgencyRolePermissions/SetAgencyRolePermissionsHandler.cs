@@ -16,12 +16,13 @@ public sealed class SetAgencyRolePermissionsHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     IAgencyRolePermissions roles,
-    ICurrentUserContext currentUser) : IRequestHandler<SetAgencyRolePermissionsCommand, long>
+    ICurrentUserContext currentUser,
+    ISeparationOfDuties separation) : IRequestHandler<SetAgencyRolePermissionsCommand, long>
 {
     internal const string ChangedMeanwhile = AgencyRoleWriter.ChangedMeanwhile;
 
     public Task<long> Handle(SetAgencyRolePermissionsCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.WriteAsync(db, tenant, roles, currentUser, request.RoleName, current =>
+        => AgencyRoleWriter.WriteAsync(db, tenant, roles, currentUser, separation, request.RoleName, current =>
                 request.Permissions.Distinct(StringComparer.Ordinal).ToDictionary(
                     p => p,
                     p => current.TryGetValue(p, out var scope) ? scope : RoleGrants.DefaultScopeOf(request.RoleName, p),

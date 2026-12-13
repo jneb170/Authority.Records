@@ -112,6 +112,8 @@ public static class DeletedRecordCatalog
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),
         new("AgencyModule", Kind.NotARecord, null, null, null, "An agency's module state."),
+        new("PermissionConflict", Kind.NotARecord, null, null, null,
+            "An agency's pair of permissions kept apart (1.3 PR 7c): removed by its command, its change rows kept."),
         new("AgencyPrintLogo", Kind.NotARecord, null, null, null, "The agency's print logo."),
         new("OrgUnit", Kind.NotARecord, null, null, null, "A unit: deactivated, never deleted (1.3)."),
         new("Shift", Kind.NotARecord, null, null, null, "A shift: deactivated, never deleted (1.3)."),

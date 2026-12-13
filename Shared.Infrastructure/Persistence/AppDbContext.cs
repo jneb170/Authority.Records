@@ -161,6 +161,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
     public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
+    public DbSet<PermissionConflict> PermissionConflicts => Set<PermissionConflict>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation>();
