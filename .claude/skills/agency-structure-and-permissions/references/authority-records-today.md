@@ -49,7 +49,9 @@ at `PUT /api/v1/users/{id}/roles`, and the create and update requests under `Mod
 the React Users screen at `/app/admin/users` (classic B1b; the classic Users page is removed and its address redirects
 there). User administration reaches only the agencies where the caller holds `admin.users`; a role taken away, a
 deactivation or a deletion that would leave an agency with no administrator is refused (`LastAdministratorRule`), and so
-is deactivating or deleting oneself or a user who holds more (the owner's rulings of 13 December). A Super user resets an
+is deactivating or deleting oneself or a user who holds more (the owner's rulings of 13 December), and reactivating or
+taking a role away from a user who holds more, or changing a demo account's roles while the demo runs (the ruling of
+about 14:29, 1.3 PR 7b-2). A Super user resets an
 agency's role to its default (`POST /api/v1/agencies/{agencyId}/roles/{role}/reset`). `Records` was added for records
 unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
 gives it the merge, release or sealing duties the permission model assigns to it.
