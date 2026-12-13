@@ -37,15 +37,22 @@ describe('visibleNavigation', () => {
     expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
   });
 
-  it('shows Units and Shifts in Administration to a holder of admin.org only (1.3R, R23)', () => {
-    expect(labels(['admin.org'])).toEqual(['Units', 'Shifts']);
+  it('shows Units, Shifts and Personnel in Administration to a holder of admin.org only (1.3R, R23)', () => {
+    expect(labels(['admin.org'])).toEqual(['Units', 'Shifts', 'Personnel']);
     expect(visibleNavigation(['admin.org'], false).map((s) => s.title)).toEqual(['Administration']);
-    // Users, roles and restricted access open neither: the structure is admin.org's alone.
-    for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read']) {
-      expect(labels([other])).not.toContain('Units');
-      expect(labels([other])).not.toContain('Shifts');
+    // Users, roles and restricted access open none: the structure is admin.org's alone.
+    for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read', 'audit.read']) {
+      for (const entry of ['Units', 'Shifts', 'Personnel']) expect(labels([other])).not.toContain(entry);
     }
-    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles']);
+  });
+
+  it('shows Modules in Administration to a holder of admin.roles only (1.3R, R23)', () => {
+    expect(labels(['admin.roles'])).toEqual(['Roles', 'Modules']);
+    for (const other of ['admin.org', 'admin.users', 'admin.config', 'config.read']) {
+      expect(labels([other])).not.toContain('Modules');
+    }
+    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Modules']);
+    expect(labels(['admin.org', 'admin.roles'])).toEqual(['Roles', 'Units', 'Shifts', 'Personnel', 'Modules']);
   });
 
   it('shows Public outputs in the Reports section to a holder of reports.public', () => {
