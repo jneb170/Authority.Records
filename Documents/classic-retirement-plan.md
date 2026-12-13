@@ -160,7 +160,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 ## Packets to rewrite
 
 29 of the 101 files in `Documents/build-packets` mentioned a `.razor` file or "classic page" when this was written (the folder holds 109 at `e8af631`; re-count before rewriting). Not queued for change
-(React-only already or only prose): 1.8-pr4a, 1.8-pr6, 1.20-pr11, 1.12-pr3, 1.12-attack-notes, README, 1.25-pr13 prose.
+(React-only already or only prose): 1.8-pr4a, 1.8-pr6, 1.20-pr11, 1.12-pr3, 1.12-attack-notes, README.
 
 | Packet | Classic part today | To become React-only it needs |
 |---|---|---|

@@ -12,8 +12,10 @@ namespace Modules.Records.UI.Api;
 /// <para>The query guards itself with <c>records.read</c> and reads the record, and each group, through the caller's
 /// visibility: a record they may not see (another agency's, a restricted one, a deleted one unless an incident they may
 /// restore, a type their roles do not read) is null, a 404 that does not tell it from a number not there, and a group
-/// they may see nothing of is left out, never sent empty. A victim with a pseudonym in force is shown by the pseudonym, and the free text about them with
-/// their details replaced, as on the page (roadmap 1.27).</para>
+/// they may see nothing of is left out, never sent empty.</para>
+/// <para>Victim pseudonyms (roadmap 1.27) are screened where the record pages screen them: an incident's description
+/// (as the source or as an item), and on an incident's graph an arrested victim and the citations' descriptions. An
+/// arrest's, citation's, name's or location's own fields are shown as on its own page.</para>
 /// <para>Each item's <c>navigationUrl</c> is the classic record page's address; a React client routes by
 /// <c>recordType</c> and <c>recordNumber</c> instead.</para>
 /// </remarks>
@@ -39,6 +41,7 @@ internal static class RelationshipApiEndpoints
             .Produces<RecordRelationshipsDto>()
             .WithSummary($"The records related to the {what}, by its record number, in groups")
             .WithDescription("Each group holds only what you may see, and a group with nothing you may see is left out. A victim "
-                + "with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by "
-                + "recordType and recordNumber.");
+                + "with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested "
+                + "victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl "
+                + "is the classic page's address; a client routes by recordType and recordNumber.");
 }
