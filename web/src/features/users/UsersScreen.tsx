@@ -152,7 +152,8 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
         }
       />
       <p className={styles.note}>
-        The users who share one of the agencies where you manage users. A change of roles, agencies or Active signs the user out everywhere.
+        The users who share one of the agencies where you manage users. A change of roles, agencies or Active signs the
+        user out everywhere.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {failure && (

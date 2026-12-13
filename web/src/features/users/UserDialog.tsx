@@ -258,7 +258,8 @@ export function UserDialog({
             )}
             {otherAgencies.length > 0 && (
               <p className={styles.note}>
-                Also a member of {otherAgencies.map(agencyName).join(', ')}: outside the agencies where you manage users, kept as they are.
+                Also a member of {otherAgencies.map(agencyName).join(', ')}: outside the agencies where you manage
+                users, kept as they are.
               </p>
             )}
             {fieldError('agencyIds') && (
