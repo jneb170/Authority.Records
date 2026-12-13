@@ -116,7 +116,7 @@ account only because the demo exempts it (D16).
 
 **Temporary passwords (roadmap 1.5 PR 6b-1).** The Users screen (`/app/admin/users`, classic B1b; `/admin/users` redirects
 there) takes no typed password: "New user" and "Reset password" show a generated one once, in the region "Temporary
-password for <name>" (`code[aria-label="Temporary password"]`), valid 7 days, until Done (`createUserOnUsersScreen` in
+password for <name>" (the group labelled "Temporary password"), valid 7 days, until Done (`createUserOnUsersScreen` in
 `web/e2e/helpers.ts`). Its first sign-in lands on
 `/account/set-password` (fields `Input.CurrentPassword`, `Input.NewPassword`, `Input.ConfirmPassword`, button "Set password
 and continue"), then two-step enrolment. The API refuses such an account's sign-in with 403 `password-change-required`.

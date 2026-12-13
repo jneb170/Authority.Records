@@ -137,8 +137,8 @@ public sealed class DemoAccountRefusedException(string message) : UnauthorizedAc
 /// <summary>
 /// An administrator may not reset their own password from user administration (the owner's ruling of 13 December, #700):
 /// the reset would sidestep the check of their current password that their own change asks for (roadmap 1.5, D15). They
-/// change it on their account's password page. The user service refuses it for the classic Users page too
-/// (<see cref="OwnPasswordCode"/>); the request refuses it first, before it looks the user up. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
+/// change it on their account's password page. The user service refuses it too (<see cref="OwnPasswordCode"/>); the
+/// request refuses it first, before it looks the user up. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
 /// <c>setPasswordPath</c>.
 /// </summary>
 public sealed class OwnPasswordResetRefusedException() : UnauthorizedAccessException(Text)
@@ -146,7 +146,7 @@ public sealed class OwnPasswordResetRefusedException() : UnauthorizedAccessExcep
     /// <summary>The problem code of this refusal.</summary>
     public const string Code = "own-password-reset";
 
-    /// <summary>The refusal's text, which the classic Users page shows too.</summary>
+    /// <summary>The refusal's text.</summary>
     public const string Text =
         "You can't reset your own password from user administration: that would skip the check of your current password. "
         + "Change it on your password page (/account/set-password).";

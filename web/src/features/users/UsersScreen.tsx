@@ -379,9 +379,10 @@ function TemporaryPassword({ shown, onDone }: { shown: Shown; onDone: () => void
       </h2>
       <p>Give this password to the user in person. It is shown only now.</p>
       <div className={styles.passwordRow}>
-        <code className={styles.passwordValue} aria-label="Temporary password">
-          {shown.password}
-        </code>
+        {/* A code element cannot be named (ARIA 1.2): the group around it carries the name. */}
+        <span role="group" aria-label="Temporary password">
+          <code className={styles.passwordValue}>{shown.password}</code>
+        </span>
         <Button onPress={() => void copy()}>Copy</Button>
         <span role="status" className={styles.muted}>
           {copied}
