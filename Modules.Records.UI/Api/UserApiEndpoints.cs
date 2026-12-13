@@ -66,7 +66,8 @@ public static class UserApiEndpoints
             .WithDescription("Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are "
                 + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
-                + "than you hold, or 403 DemoAccount for deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
+                + "than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address while the demo runs. "
+                + "A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
 
         users.MapPost("/{id:guid}/password-reset", ResetPasswordAsync)
@@ -91,8 +92,9 @@ public static class UserApiEndpoints
             })
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
-                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or 403 "
-                + "DemoAccount for a demo account while the demo runs. 404 as for GET.");
+                + "new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, "
+                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or "
+                + "403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {

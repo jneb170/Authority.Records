@@ -602,6 +602,14 @@ public sealed class UserManagementService(
         var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        // An administrator resets their own authenticator app on their two-step sign-in page, which asks for their second
+        // factor; a reset here would skip that check (CJIS IA-5 n; the owner's ruling of 13 December, classic B1b).
+        if (user.Id == await GetCallerIdAsync())
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.OwnAuthenticatorCode,
+                Description = Modules.Records.Application.Users.OwnAuthenticatorResetRefusedException.Text,
+            });
         if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 

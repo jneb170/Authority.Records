@@ -600,6 +600,33 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
     }
 
     [Fact]
+    public async Task An_administrator_cannot_reset_their_own_authenticator_app_here_and_is_sent_to_their_two_step_page()
+    {
+        // The owner's ruling of 13 December (#702), as for their own password: a reset would skip the check of their second
+        // factor that their two-step sign-in page asks for (CJIS IA-5 n).
+        var agency = await AgencyAsync("Own App Police");
+        var admin = await UserAsync(RoleNames.Admin, agency);
+        using var client = await host.SignedInAsync(admin);
+        var before = await StoredAsync(admin.UserId);
+        Assert.True(before.TwoFactorEnabled);
+
+        var problem = await Problem.ReadAsync(await client.PostAsync($"/api/v1/users/{admin.UserId}/mfa-reset"), HttpStatusCode.Forbidden);
+
+        Assert.Equal("own-authenticator-reset", Problem.Code(problem));
+        Assert.Equal("/account/mfa", problem.GetProperty("mfaPath").GetString());
+        Assert.Equal(Modules.Records.Application.Users.OwnAuthenticatorResetRefusedException.Text, problem.GetProperty("detail").GetString());
+        var after = await StoredAsync(admin.UserId);
+        Assert.Equal((true, before.SecurityStamp, (string?)null), (after.TwoFactorEnabled, after.SecurityStamp, after.PasswordChangeRequired));
+        using (var scope = host.Services.CreateScope())
+            Assert.Equal(admin.AuthenticatorKey,
+                await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().GetAuthenticatorKeyAsync(after));
+        var refusal = (await host.AuditRowsOfAsync(admin.UserId)).Last(r => r.RequestName == "ResetUserAuthenticatorCommand");
+        Assert.Equal(AuditOutcomes.Denied, refusal.Outcome);
+        // Still signed in.
+        await JsonAsync(await client.GetAsync("/api/v1/users/options"));
+    }
+
+    [Fact]
     public async Task Delete_removes_the_account_and_its_memberships_and_a_visitor_account_with_the_demo_off_is_an_ordinary_one()
     {
         var agency = await AgencyAsync("Delete Police");
@@ -767,7 +794,7 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
     }
 
     [Fact]
-    public async Task Demo_accounts_are_not_reset_deactivated_or_deleted_while_the_demo_is_on()
+    public async Task Demo_accounts_are_not_reset_deactivated_deleted_or_given_another_e_mail_address_while_the_demo_is_on()
     {
         var agency = Guid.NewGuid();
         await host.EnsureAgencyAsync(agency, name: "Demo Police", code: "DEM");
@@ -793,6 +820,13 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeactivated),
                 (Problem.Code(deactivate), deactivate.GetProperty("detail").GetString()));
 
+            // Nor its e-mail address changed (the owner's ruling of 13 December, #702): the shared account's is the one every
+            // visitor signs in with.
+            var email = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/users/{id}",
+                    Body(current, agency, isActive: true, email: "renamed@demo.example")), HttpStatusCode.Forbidden);
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountEmailNotChanged),
+                (Problem.Code(email), email.GetProperty("detail").GetString()));
+
             var delete = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/users/{id}"), HttpStatusCode.Forbidden);
             Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeleted),
                 (Problem.Code(delete), delete.GetProperty("detail").GetString()));
@@ -802,13 +836,14 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
                 .Where(r => r.AggregateId == id && r.RequestName is "ResetUserPasswordCommand" or "ResetUserAuthenticatorCommand"
                     or "UpdateUserAccountCommand" or "DeleteUserAccountCommand")
                 .ToList();
-            Assert.Equal(4, refusals.Count);
+            Assert.Equal(5, refusals.Count);
             Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
             using var scope = host.Services.CreateScope();
             var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(id.ToString());
             Assert.NotNull(user);
             Assert.True(user!.IsActive);
             Assert.Null(user.PasswordChangeRequired);
+            Assert.Equal(current.GetProperty("email").GetString(), user.Email);
 
             // Any other edit is as for anyone: a demo account stays active, so saving it active is no deactivation.
             Assert.Equal(HttpStatusCode.NoContent,
@@ -816,12 +851,12 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
         }
     }
 
-    /// <summary>The account as read, saved back with <paramref name="isActive"/>: its roles and home agency unchanged.</summary>
-    private static object Body(JsonElement current, Guid agency, bool isActive, string firstName = "Demo") => new
+    /// <summary>The account as read, saved back with <paramref name="isActive"/>: its roles and home agency unchanged, its e-mail address unless <paramref name="email"/> is given.</summary>
+    private static object Body(JsonElement current, Guid agency, bool isActive, string firstName = "Demo", string? email = null) => new
     {
         firstName,
         lastName = current.GetProperty("lastName").GetString(),
-        email = current.GetProperty("email").GetString(),
+        email = email ?? current.GetProperty("email").GetString(),
         isActive,
         primaryAgencyId = current.GetProperty("primaryAgencyId").GetGuid(),
         roles = current.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToArray(),
