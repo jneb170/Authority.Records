@@ -159,7 +159,10 @@ public static class AuthApiEndpoints
             return SignInFailed();
         }
 
-        var principal = await signInManager.CreateUserPrincipalAsync(user);
+        // Built only where a refusal below needs it (the demo exemption), not for every attempt.
+        var principal = !string.IsNullOrEmpty(user.PasswordChangeRequired) || (security.Value.RequireMfa && !user.TwoFactorEnabled)
+            ? await signInManager.CreateUserPrincipalAsync(user)
+            : null;
 
         // Roadmap 1.5 (D14): an account that must set a new password first (a temporary password, or a second factor an
         // administrator reset) gets no session here, before any second factor: it sets the password on the web app's

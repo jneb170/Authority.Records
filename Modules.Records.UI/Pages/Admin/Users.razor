@@ -51,7 +51,7 @@
                     <span class="small text-muted" role="status">@_copyMessage</span>
                 }
             </div>
-            <p class="mb-3"><strong>The user must change it at first sign-in, within 7 days.</strong></p>
+            <p class="mb-3"><strong>The user must change it at first sign-in, within @TemporaryDays days.</strong></p>
             <button class="btn btn-primary btn-sm" @onclick="DismissTemporaryPassword">Done</button>
         </div>
     </div>
@@ -225,7 +225,7 @@ else
 
 <ConfirmDialog Visible="_showPasswordResetConfirm"
                Title="Reset password"
-               Message="@($"Replace the password of \"{_passwordResetTargetName}\" with a temporary one? Their current password stops working, they are signed out everywhere, and they choose their own password when they sign in with the temporary one, within 7 days. Confirm who is asking before you do this.")"
+               Message="@($"Replace the password of \"{_passwordResetTargetName}\" with a temporary one? Their current password stops working, they are signed out everywhere, and they choose their own password when they sign in with the temporary one, within {TemporaryDays} days. Confirm who is asking before you do this.")"
                OnConfirm="ExecutePasswordResetAsync"
                OnCancel="() => _showPasswordResetConfirm = false" />
 
@@ -257,6 +257,7 @@ else
     private bool _showUnsavedChanges;
 
     // Roadmap 1.5 (D14): the generated password of the account just created or reset, shown once, until "Done".
+    private static readonly int TemporaryDays = (int)global::Shared.Infrastructure.Identity.TemporaryPasswords.Lifetime.TotalDays;
     private string? _temporaryPassword;
     private string? _temporaryPasswordFor;
     private string? _copyMessage;

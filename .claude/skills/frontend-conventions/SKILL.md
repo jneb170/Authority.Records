@@ -163,7 +163,7 @@ lists them). Read the one the screen needs before you build it:
     links there. Never hard-code a landing screen. A holder of `super.jurisdictions` who can read none goes to the
     Super pages, as from the site's root (`homeBeforeLoad`, `layout/areas.ts`).
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
-  factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
+  factor (403 `mfa-required`), a password that must be changed first (403 `password-change-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes
   prompt ask first; once the session has ended sign-in shows without it, and when another user signs in `/app/` loads
   afresh without it, the page hidden first (`web/src/auth/session.ts`). A locked session (401 `session-locked`, roadmap 1.5)

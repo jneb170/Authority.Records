@@ -108,7 +108,11 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 - **No path skips the second factor.** An account that must enrol is refused without a
   session (403 `mfa-required`); `Middleware/MfaEnforcementMiddleware.cs` refuses any other
   API request from a session without one, except the routes in
-  `AuthApiEndpoints.SecondFactorExemptPaths`.
+  `AuthApiEndpoints.SecondFactorExemptPaths`. An account that must set a new password first
+  (a temporary password, a reset second factor; roadmap 1.5 PR 6b-1) is refused before any
+  second factor, without a session (403 `password-change-required`), and
+  `Middleware/MustChangePasswordMiddleware.cs` refuses the same routes to a session the web
+  app's sign-in confined to `/account/set-password`.
 - **Signed in by default.** `MapRecordsApi` puts `.RequireAuthorization()` on the whole
   group. Only the sign-in routes (`antiforgery`, `options`, `sign-in`, `sign-in/mfa`, `sign-out`) are
   `.AllowAnonymous()`; a new anonymous route needs a reason that holds up in a CJIS review.
@@ -252,7 +256,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; an unsafe request without `X-Active-Agency` from an account in more than one agency, or a header that is not one agency id; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 401 | `session-locked` | The session locked for inactivity (roadmap 1.5 PR 3a): every route but `GET auth/session`, `POST auth/reauthenticate`, the antiforgery token and sign-out, answered before anything else (`agency-changed` included); `SessionStateMiddleware` |
-| 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
+| 403 | `forbidden`, `module-switched-off`, `mfa-required`, `password-change-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor; an account that must set a new password first (roadmap 1.5 PR 6b-1: its sign-in, and every route but the exempt ones) |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction"); a NIBRS submission's item that is not in the submission the route names (`NibrsSubmission.ItemNotFoundCode`, 1.15 PR 6a) |
 | 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |

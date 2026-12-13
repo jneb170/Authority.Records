@@ -215,7 +215,7 @@ bUnit test covered.
 | B10 | Name print; removes `NamePrint` | 0 | S | Opus high |
 | B11 | Arrest details gaps (re-copy snapshot, mugshots, arrestee NIBRS section); removes `ArrestDetails` | 0 | L | Opus xhigh (NIBRS) |
 | B12 | Audit log screens (`Admin/Logs`, `Super/Logs`) | 0 | M | Opus xhigh (audit) |
-| B13 | Super jurisdictions and admins | 0 | M | Opus xhigh |
+| B13 | Super jurisdictions and admins. Since 1.5 PR 6b-1 the classic page's typed password is a temporary one (changed at first sign-in, within 7 days) and the page does not say so: the port generates it and shows it once, as the Users page does (`IUserManagementService.CreateAsync` without a password), and the typed-password overload goes | 0 | M | Opus xhigh |
 | B14 | Configurations (with print logo, transfer) | 0 | L | Opus high |
 | B15 | Small settings: hotkeys (agency), location settings, name-index settings, nicknames | 0 | M | Opus high |
 | B16 | Read-model rebuild (approved, owner question 2) | 0 | S | Opus high |
