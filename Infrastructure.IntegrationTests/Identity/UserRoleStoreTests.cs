@@ -1,0 +1,144 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Identity;
+
+/// <summary>
+/// The user-role writer of roadmap 1.3 PR 7b (<see cref="UserRoleStore"/>) on the real Identity tables: an account as the
+/// role rules read it, an agency's accounts for the last-administrator rule, and a role write (removals first, the security
+/// stamp rotated).
+/// </summary>
+public sealed class UserRoleStoreTests : IDisposable
+{
+    private static readonly Guid Jurisdiction = Guid.Parse("60000000-0000-0000-0000-000000000001");
+    private static readonly Guid OtherJurisdiction = Guid.Parse("60000000-0000-0000-0000-000000000002");
+    private static readonly Guid North = Guid.Parse("70000000-0000-0000-0000-000000000001");
+    private static readonly Guid South = Guid.Parse("70000000-0000-0000-0000-000000000002");
+
+    private readonly SqliteConnection _connection;
+    private readonly ServiceProvider _provider;
+
+    public UserRoleStoreTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddHttpContextAccessor();
+        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
+        services.AddRecordsIdentity();
+        services.AddScoped<IUserRoleStore, UserRoleStore>();
+        _provider = services.BuildServiceProvider();
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        db.Database.EnsureCreated();
+        db.Agencies.Add(Agency.CreateWithId(North, Jurisdiction, "North", "NOR"));
+        db.Agencies.Add(Agency.CreateWithId(South, Jurisdiction, "South", "SOU"));
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task An_account_is_read_with_its_stored_roles_in_a_fixed_order_and_every_agency_it_belongs_to()
+    {
+        var id = await CreateUserAsync("pat@example.com", North, [RoleNames.Records, RoleNames.Admin], memberOf: [South]);
+
+        var account = await Store().FindAsync(id);
+
+        Assert.NotNull(account);
+        Assert.Equal((Jurisdiction, North, true), (account.JurisdictionId!.Value, account.HomeAgencyId, account.IsActive));
+        Assert.Equal([RoleNames.Admin, RoleNames.Records], account.Roles);
+        Assert.Equal(new[] { North, South }.Order(), account.Agencies);
+        Assert.Null(await Store().FindAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task An_agencys_accounts_are_its_home_users_and_members_of_its_jurisdiction_with_the_shared_demo_account_but_no_visitor()
+    {
+        var home = await CreateUserAsync("home@example.com", North, [RoleNames.Admin]);
+        var member = await CreateUserAsync("member@example.com", South, [RoleNames.Admin], memberOf: [North]);
+        var jurisdictionAdmin = await CreateUserAsync("ja@example.com", Guid.Empty, [RoleNames.Admin], memberOf: [North]);
+        var inactive = await CreateUserAsync("inactive@example.com", North, [RoleNames.Admin], active: false);
+        var shared = await CreateUserAsync(DemoUserMatching.DefaultDemoEmail, North, [RoleNames.Admin]);
+        var visitor = await CreateUserAsync("visitor@example.com", North, [RoleNames.Admin], visitor: true);
+        var foreign = await CreateUserAsync("foreign@example.com", North, [RoleNames.Admin], jurisdiction: OtherJurisdiction);
+        await CreateUserAsync("south@example.com", South, [RoleNames.Admin]);
+
+        var accounts = await Store().GetAgencyAccountsAsync(North);
+
+        Assert.Equal(new[] { home, member, jurisdictionAdmin, inactive, shared }.Order(), accounts.Select(a => a.UserId).Order());
+        Assert.DoesNotContain(accounts, a => a.UserId == visitor || a.UserId == foreign);
+        Assert.Equal(Guid.Empty, accounts.Single(a => a.UserId == jurisdictionAdmin).HomeAgencyId);
+        Assert.False(accounts.Single(a => a.UserId == inactive).IsActive);
+        Assert.Empty(await Store().GetAgencyAccountsAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task A_role_write_takes_roles_away_then_gives_them_and_ends_the_users_sessions()
+    {
+        var id = await CreateUserAsync("lee@example.com", North, [RoleNames.Officer, RoleNames.Records]);
+        var before = await StampOfAsync(id);
+
+        Assert.Empty(await Store().SetRolesAsync(id, [RoleNames.Records], [RoleNames.Supervisor]));
+
+        Assert.Equal([RoleNames.Supervisor, RoleNames.Officer], (await Store().FindAsync(id))!.Roles);
+        Assert.NotEqual(before, await StampOfAsync(id));
+        Assert.Equal("UserNotFound", Assert.Single(await Store().SetRolesAsync(Guid.NewGuid(), [], [RoleNames.Officer])).Code);
+    }
+
+    private IUserRoleStore Store() => _provider.GetRequiredService<IUserRoleStore>();
+
+    private async Task<string?> StampOfAsync(Guid id)
+    {
+        using var scope = _provider.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        return await users.GetSecurityStampAsync((await users.FindByIdAsync(id.ToString()))!);
+    }
+
+    private async Task<Guid> CreateUserAsync(
+        string email, Guid homeAgency, string[] roles, Guid[]? memberOf = null, bool active = true, bool visitor = false,
+        Guid? jurisdiction = null)
+    {
+        using var scope = _provider.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        foreach (var role in RoleNames.All)
+            if (!await roleManager.RoleExistsAsync(role))
+                await roleManager.CreateAsync(new IdentityRole(role));
+
+        var user = new ApplicationUser
+        {
+            UserName = email, Email = email, FirstName = "First", LastName = "Last", IsActive = active, AgencyId = homeAgency,
+            JurisdictionId = jurisdiction ?? Jurisdiction,
+        };
+        var created = await users.CreateAsync(user);
+        Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
+        await users.AddToRolesAsync(user, roles);
+        if (visitor)
+            await users.AddClaimAsync(user, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+        if (memberOf is { Length: > 0 })
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencies.AddRange(memberOf.Select(a => ApplicationUserAgency.Create(user.Id, a)));
+            await db.SaveChangesAsync();
+        }
+        return Guid.Parse(user.Id);
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+    }
+}
