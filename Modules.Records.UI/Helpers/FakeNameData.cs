@@ -2,7 +2,7 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.UI.Helpers;
 
 /// <summary>
-/// Static data used by FakeNameGenerator to produce realistic test Name records.
+/// Static data used by the demo seeder.
 /// </summary>
 public static class FakeNameData
 {
@@ -93,7 +93,7 @@ public static class FakeNameData
 
     // ── Picklist seed data ──────────────────────────────────────────────────────
 
-    // Sex, race, hair and eye colour use the NCIC system defaults, numbered for the Test Data page.
+    // Sex, race, hair and eye colour use the NCIC system defaults, numbered for the demo seeder.
     public static readonly (string Value, string Label, int SortOrder)[] SexDefaults = Numbered(PicklistTypes.Sex);
     public static readonly (string Value, string Label, int SortOrder)[] RaceDefaults = Numbered(PicklistTypes.Race);
     public static readonly (string Value, string Label, int SortOrder)[] HairColorDefaults = Numbered(PicklistTypes.HairColor);

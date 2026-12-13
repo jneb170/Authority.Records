@@ -4,7 +4,7 @@ namespace Modules.Records.Application.Locations;
 /// Pure-static helpers for tokenising a Google Maps route string into its
 /// pre-direction, core street name, post-direction, and street-type components,
 /// resolving each to picklist GUIDs where possible.
-/// Extracted from GenerateTestLocationsHandler for testability.
+/// Parses a street line into its parts.
 /// </summary>
 internal static class StreetParser
 {

@@ -83,7 +83,7 @@ catalog row needs"). Migration approach:
   drops the column when no charge has a code), and the citation prints only the statute. The
   seed now has 33
   rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
-  earlier gets the change only when the seed is run again (Admin > Test Data).
+  earlier gets the change only when the seed is run again (a demo reset; the Test Data page's Seed button went with classic A3).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
   rows not effective on the offense date. For a picker the search lists the rows that cite
   a statute first (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),

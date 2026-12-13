@@ -39,7 +39,7 @@
     <EmbeddedResource Include="Demo\Mugshots\*.png" />
   </ItemGroup>
 
-  <!-- Charge catalog used by the demo seeder and the Test Data page; shipped next to the app
+  <!-- Charge catalog used by the demo seeder; shipped next to the app
        so it is available in the published output / container (see ChargeSeedFile). -->
   <ItemGroup>
     <None Include="..\Documents\charges.*.json" Link="SeedData\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

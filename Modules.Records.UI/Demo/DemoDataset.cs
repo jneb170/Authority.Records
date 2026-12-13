@@ -131,7 +131,7 @@ internal static partial class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not correct the seeded charge codes.");
         }
 
-        // Databases seeded before the NCIC descriptor defaults hold the Test Data page's race,
+        // Databases seeded before the NCIC descriptor defaults hold the old test-data page's race,
         // hair and eye codes. Move names to the NCIC codes and retire the old items, so the
         // lists do not show both (idempotent, on every start).
         try
@@ -861,7 +861,7 @@ internal static partial class DemoDataset
                 await _sender.Send(new SeedDefaultPicklistItemsCommand(type));
 
             // Sex, race, hair and eye colour now have NCIC system defaults, seeded above.
-            // Suffixes and states, which the Test Data page seeds manually.
+            // Suffixes and states, seeded here.
             await EnsurePicklistAsync(PicklistTypes.Suffix, FakeNameData.SuffixDefaults);
             await EnsurePicklistAsync(PicklistTypes.State,
                 FakeNameData.States.Select((s, i) => (s.Value, s.Label, i + 1)).ToArray());

@@ -86,7 +86,7 @@ const DEFAULT_PAGES = [
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
   { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
-  { route: '/admin/picklists' }, { route: '/admin/charges' }, { route: '/admin/test-data' },
+  { route: '/admin/picklists' }, { route: '/admin/charges' },
   { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },

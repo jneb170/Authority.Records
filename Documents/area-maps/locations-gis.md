@@ -48,7 +48,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | `Api/ApiContracts.cs` | 353-404 | `LocationRequest` (353), `UpdateLocationRequest` (382), `ToCommand` (369) | The bodies. |
 | `Demo/DemoDataset.cs` | 453-544 | `Places` (453), `RelocateLegacyPlacesAsync` (525) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (965). |
 
-`GoogleMapsPlacesClient.cs`: the server's only call to Google, for test data.
+The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 
 ## Entry points
 
