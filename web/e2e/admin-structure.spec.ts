@@ -1,11 +1,12 @@
-// The structure screens (roadmap 1.3R, PR 2a) against the real host, as the demo administrator: demo visitors are
-// Supervisors, who do not hold admin.org (owner, 7 December 2026, Q9). Units are deactivated, never deleted, so each test
-// adds its own, named with a stamp, and puts the structure back by deactivating them. The unit's default restriction
-// needs record.restrict as well, which the default Admin role does not hold: Vitest covers it (UnitsScreen.test.tsx).
-// PR 2b adds personnel, a person's assignments and modules.
+// The structure screens (roadmap 1.3R, PR 2) against the real host, as the demo administrator: demo visitors are
+// Supervisors, who do not hold admin.org or admin.roles (owner, 7 December 2026, Q9). Units are deactivated, never
+// deleted, so each test adds its own, named with a stamp, and puts the structure back by deactivating them. The unit's
+// default restriction needs record.restrict as well, which the default Admin role does not hold: Vitest covers it
+// (UnitsScreen.test.tsx). PR 2b's test assigns a user it makes itself (nobody changes their own assignments, and a seeded
+// account's place stays as it was), then deletes them; the module it limits is put back in a `finally`.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, watchForErrors } from './helpers';
+import { createUserOnUsersScreen, signInAsAdmin, watchForErrors } from './helpers';
 
 const tree = (page: Page) => page.getByRole('list', { name: 'Units' });
 /** The tree's top level: the list items directly in the tree's own list. */
@@ -103,5 +104,133 @@ test('the administrator adds a shift crossing midnight, changes it, and deactiva
 
   await card.getByRole('button', { name: `Deactivate ${name}` }).click();
   await expect(card).toContainText('Inactive');
+  noErrors();
+});
+
+/** A calendar date `days` before today's UTC date: in the past in every agency's time zone. */
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Dec 6, 2026", as the screens write a date. */
+const shown = (date: string) =>
+  `${months[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8, 10))}, ${date.slice(0, 4)}`;
+
+/** Who uses the module: everyone its roles allow, or only the members of one unit. */
+async function chooseWhoUses(page: Page, module: string, unit: string | undefined) {
+  await page.getByRole('button', { name: `Who uses it: ${module}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `Who uses ${module}` });
+  await dialog.getByRole('button', { name: /Who uses it/ }).click();
+  await page
+    .getByRole('option', { name: unit ? 'Only members of the units chosen' : 'Everyone its roles allow', exact: true })
+    .click();
+  if (unit) {
+    const box = dialog.getByRole('group', { name: 'Units' }).getByRole('checkbox', { name: unit, exact: true });
+    // A React Aria checkbox: Space on the box, as from the keyboard.
+    await box.focus();
+    await page.keyboard.press('Space');
+    await expect(box).toBeChecked();
+  }
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.getByText(unit ? `${module} is limited to one unit.` : `${module} is used by everyone its roles allow.`),
+  ).toBeVisible();
+}
+
+test('the administrator assigns a person to a new unit, ends and cancels assignments, and limits a module to the unit', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  const stamp = Date.now();
+  const unitName = `Detail ${stamp}`;
+  const user = {
+    firstName: `Rae${stamp}`,
+    lastName: 'Aalto',
+    email: `assignee-${stamp}@e2e.authorityrecords.dev`,
+    role: 'Patrol officer',
+  };
+  const name = `${user.firstName} ${user.lastName}`;
+  await createUserOnUsersScreen(page, user);
+
+  await page.goto('/app/admin/units');
+  await expect(page.getByRole('heading', { level: 1, name: 'Units' })).toBeVisible();
+  await addUnit(page, unitName);
+
+  // The new user is listed with no primary unit today, and opens their person screen.
+  await page.goto('/app/admin/personnel');
+  await expect(page.getByRole('heading', { level: 1, name: 'Personnel' })).toBeVisible();
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+  await expect(row).toContainText('No primary unit');
+  await row.click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(page.getByText(`${name} has never been assigned to a unit.`)).toBeVisible();
+
+  // A primary assignment from a week ago, then ended on its first day: in the past, so it is over and the unit has no
+  // current or future member when it is deactivated at the end.
+  const start = daysAgo(7);
+  await page.getByRole('button', { name: 'Add an assignment' }).click();
+  let dialog = page.getByRole('dialog', { name: `Assign ${name} to a unit` });
+  await dialog.getByRole('button', { name: /Unit/ }).click();
+  await page.getByRole('option', { name: unitName, exact: true }).click();
+  await dialog.getByLabel(/^Starts on/).fill(start);
+  await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
+  await expect(page.getByText(`${name} is assigned to ${unitName} from ${shown(start)}.`)).toBeVisible();
+  const assignments = page.getByRole('list', { name: `Unit assignments of ${name}` });
+  await expect(assignments.getByRole('listitem')).toHaveCount(1);
+  await expect(assignments).toContainText(`Current · From ${shown(start)}`);
+  await expect(page.getByText(`Primary unit today: ${unitName}`)).toBeVisible();
+
+  await assignments.getByRole('button', { name: /^End/ }).click();
+  dialog = page.getByRole('dialog', { name: `End the assignment to ${unitName}` });
+  await dialog.getByLabel(/^Last day/).fill(start);
+  await dialog.getByRole('button', { name: 'End the assignment', exact: true }).click();
+  await expect(page.getByText(`The assignment to ${unitName} ends on ${shown(start)}, its last day.`)).toBeVisible();
+  await expect(assignments).toContainText(`Ended · ${shown(start)} to ${shown(start)}`);
+  await expect(page.getByText('No primary unit today')).toBeVisible();
+
+  // One from today, cancelled the same day: it stays in the history as cancelled.
+  await page.getByRole('button', { name: 'Add an assignment' }).click();
+  dialog = page.getByRole('dialog', { name: `Assign ${name} to a unit` });
+  await dialog.getByRole('button', { name: /Unit/ }).click();
+  await page.getByRole('option', { name: unitName, exact: true }).click();
+  await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
+  await expect(assignments.getByRole('listitem')).toHaveCount(2);
+  await assignments.getByRole('button', { name: /^Cancel the assignment/ }).click();
+  const ask = page.getByRole('alertdialog', { name: `Cancel the assignment to ${unitName}?` });
+  await ask.getByRole('button', { name: 'Cancel the assignment', exact: true }).click();
+  await expect(page.getByText(new RegExp(`^The assignment to ${unitName} from .* is cancelled\\.$`))).toBeVisible();
+  await expect(assignments.getByRole('listitem').first()).toContainText('Cancelled');
+
+  // Warrants limited to the new unit, then the limit lifted, whatever happens between.
+  await page.goto('/app/admin/modules');
+  await expect(page.getByRole('heading', { level: 1, name: 'Modules' })).toBeVisible();
+  const warrants = page
+    .getByRole('list', { name: 'Modules' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Warrants' }) });
+  try {
+    await chooseWhoUses(page, 'Warrants', unitName);
+    await expect(warrants).toContainText(`Only members of ${unitName}, and of the units beneath it`);
+  } finally {
+    await chooseWhoUses(page, 'Warrants', undefined);
+  }
+  await expect(warrants).toContainText('Everyone its roles allow');
+
+  // Put back: the unit deactivated, the user deleted.
+  await page.goto('/app/admin/units');
+  await deactivate(page, unitName);
+  await page.goto('/app/admin/users?size=200');
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await page
+    .getByRole('dialog', { name: `Edit ${name}` })
+    .getByRole('button', { name: 'Delete user', exact: true })
+    .click();
+  await page
+    .getByRole('alertdialog', { name: 'Delete User' })
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(page.getByText('User deleted.')).toBeVisible();
   noErrors();
 });
