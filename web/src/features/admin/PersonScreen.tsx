@@ -71,7 +71,8 @@ export function PersonScreen({ userId }: { userId: string }) {
   const canOrg = hasPermission(user, Permissions.adminOrg);
   const valid = isGuid(userId);
   const personnel = useQuery({ ...personnelQuery, enabled: canOrg && valid });
-  const person = personnel.data?.find((p) => p.userId === userId);
+  // An id in the address may come in capitals; the server writes it in lower case.
+  const person = personnel.data?.find((p) => p.userId.toLowerCase() === userId.toLowerCase());
 
   useEffect(() => {
     if (person) document.title = `${person.displayName} — Authority Records`;

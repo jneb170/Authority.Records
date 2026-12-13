@@ -95,7 +95,8 @@ export function accessLines(
   const own = m.limitedToUnitIds;
   return [
     own != null ? limitLine(own, units) : inherited.length ? 'No limit of its own' : 'Everyone its roles allow',
-    ...inherited.map((d) => `As it needs ${d.name}: ${lowerFirst(limitLine(d.limitedToUnitIds ?? [], units))}`),
+    // "And": a user must be in a listed unit of every limit, not of any one.
+    ...inherited.map((d) => `And, as it needs ${d.name}: ${lowerFirst(limitLine(d.limitedToUnitIds ?? [], units))}`),
   ];
 }
 
@@ -226,9 +227,10 @@ export function ModulesScreen() {
                 {m.switchable ? (
                   <div className={styles.actions}>
                     <Button
-                      // One switch at a time: the others wait, rather than ignore a press.
+                      // One switch at a time: the others wait, rather than ignore a press. The pressed one stays
+                      // focusable (pending), so the focus has somewhere to come back to.
                       isPending={busy === m.key}
-                      isDisabled={busy !== undefined}
+                      isDisabled={busy !== undefined && busy !== m.key}
                       onPress={() => {
                         setNotice(undefined);
                         setProblem(undefined);

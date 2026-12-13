@@ -141,7 +141,7 @@ describe('the modules screen', () => {
     const limited = chain.map((m) => (m.key === 'c' ? { ...m, limitedToUnitIds: ['patrol'] } : m));
     expect(accessLines(limited[0] as AgencyModule, limited, units)).toEqual([
       'No limit of its own',
-      'As it needs C: only members of Patrol, and of the units beneath it',
+      'And, as it needs C: only members of Patrol, and of the units beneath it',
     ]);
   });
 
@@ -271,7 +271,7 @@ describe('the modules screen', () => {
     await screen.findByRole('list', { name: 'Modules' });
     await waitFor(() =>
       expect(card('Cases')).toHaveTextContent(
-        'As it needs Incidents: only members of Patrol, and of the units beneath it',
+        'And, as it needs Incidents: only members of Patrol, and of the units beneath it',
       ),
     );
     expect(card('Cases')).toHaveTextContent('No limit of its own');

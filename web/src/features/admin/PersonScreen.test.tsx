@@ -441,6 +441,14 @@ describe('the person screen', () => {
     );
   });
 
+  it('finds the person whatever the case of the id in the address', async () => {
+    const id = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+    mock.personnel.mockResolvedValue([person(id, 'Kim Bell')]);
+    mock.assignments.mockResolvedValue([]);
+    show(id.toUpperCase());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Kim Bell' })).toBeInTheDocument();
+  });
+
   it('says when a person has never been assigned', async () => {
     mock.assignments.mockResolvedValue([]);
     show();
