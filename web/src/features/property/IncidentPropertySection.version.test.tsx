@@ -139,7 +139,7 @@ it('says once that the property actions add or change linked records, and says n
       <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
     </QueryClientProvider>,
   );
-  expect(await screen.findAllByText(/add or change linked records/i)).toHaveLength(1);
+  expect(await screen.findAllByText(/add or change linked records. They do not need Modify/i)).toHaveLength(1);
   unmount();
   render(
     <QueryClientProvider client={client}>

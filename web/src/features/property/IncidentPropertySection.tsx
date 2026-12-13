@@ -151,7 +151,7 @@ export function IncidentPropertySection({ incident, settings, headingId, onDraft
           ))}
         </ul>
       )}
-      {rules.canLink && !adding && <LinkedRecordsNote className={styles.muted} />}
+      {rules.canLink && !adding && <LinkedRecordsNote className={styles.muted} needsNoModify />}
       {rules.canLink &&
         (adding ? (
           <LinkForm
