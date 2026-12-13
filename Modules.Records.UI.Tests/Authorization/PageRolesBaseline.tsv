@@ -11,7 +11,6 @@
 /admin/picklists/{PicklistType}	Admin,Supervisor
 /admin/read-model-rebuild	Admin
 /admin/roles	Admin
-/admin/test-data	Admin,Supervisor
 /arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /arrests/{RecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /citations/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor

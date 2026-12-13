@@ -13,7 +13,6 @@ Modules.Records.Application.Arrests.Commands.ArchiveArrest.ArchiveArrestCommand	
 Modules.Records.Application.Arrests.Commands.CloseArrest.CloseArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.FinalizeArrest.FinalizeArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
-Modules.Records.Application.Arrests.Commands.GenerateTestArrests.GenerateTestArrestsCommand	Admin,Supervisor	administration
 Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.OpenArrest.OpenArrestCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
 Modules.Records.Application.Arrests.Commands.ReleaseArrestLock.ReleaseArrestLockCommand	Admin,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	arrests
@@ -245,7 +244,6 @@ Modules.Records.Application.Involvements.Queries.GetReportProperty.GetReportProp
 Modules.Records.Application.Involvements.Queries.GetReportVehicles.GetReportVehiclesQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	vehicles
 Modules.Records.Application.Locations.Commands.AcquireLocationLock.AcquireLocationLockCommand	Admin,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
 Modules.Records.Application.Locations.Commands.CreateLocation.CreateLocationCommand	Admin,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
-Modules.Records.Application.Locations.Commands.GenerateTestLocations.GenerateTestLocationsCommand	Admin,Supervisor	administration
 Modules.Records.Application.Locations.Commands.ReleaseLocationLock.ReleaseLocationLockCommand	Admin,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
 Modules.Records.Application.Locations.Commands.RenewLocationLock.RenewLocationLockCommand	Admin,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	locations
 Modules.Records.Application.Locations.Commands.RestoreLocation.RestoreLocationCommand	Admin,Supervisor	locations

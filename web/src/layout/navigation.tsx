@@ -18,7 +18,6 @@ import {
   Database,
   FileLock,
   FileWarning,
-  FlaskConical,
   FileText,
   FileUp,
   Gavel,
@@ -152,13 +151,6 @@ export const navigation: NavSection[] = [
         icon: icon(BookOpen),
         anyOf: [Permissions.chargeSeed, Permissions.adminCharges],
         href: '/admin/charges',
-      },
-      {
-        label: 'Test data',
-        icon: icon(FlaskConical),
-        anyOf: [Permissions.demoTestData],
-        href: '/admin/test-data',
-        demoOnly: true,
       },
       {
         label: 'Agency Settings',

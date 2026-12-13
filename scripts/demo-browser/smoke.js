@@ -13,7 +13,7 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   // and the end-to-end tests; their classic addresses (the site's root too) only redirect.
   '/incidents/10000', '/arrests/10000', '/citations/10000', '/names', '/names/10000', '/names/10000/relationships',
   '/locations/20000', '/admin/configurations', '/admin/picklists',
-  '/admin/test-data', '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',
+  '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',
 ];
 
 // A route that should answer 404: its own 404, and the console line the browser writes for it, are what it is for.

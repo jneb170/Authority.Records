@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
-using Modules.Records.Application.Arrests.Commands.GenerateTestArrests;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -56,8 +55,7 @@ public sealed class AuthorizationBehaviorTests
     [Fact]
     public async Task Test_data_is_refused_outside_demo_mode_even_for_admin()
     {
-        var command = new GenerateTestArrestsCommand(1, DateTime.UtcNow, DateTime.UtcNow,
-            TestDataRecordLinkStrategy.CreateNew, TestDataRecordLinkStrategy.CreateNew);
+        var command = new DemoOnlyProbe();
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(command, RoleNames.Admin, demo: false));
         Assert.True(await Run(command, RoleNames.Supervisor, demo: true));
@@ -343,6 +341,11 @@ public sealed class AuthorizationBehaviorTests
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;
     }
+
+    /// <summary>A request of the demo-only kind (no request in the product is one since the test-data page went).</summary>
+    [DemoOnly]
+    [RequiresPermission(Permissions.DemoTestData)]
+    private sealed record DemoOnlyProbe : IRequest;
 
     private sealed class UserInRole(string role) : ICurrentUserContext
     {

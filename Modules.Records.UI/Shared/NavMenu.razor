@@ -1,4 +1,3 @@
-@inject Microsoft.Extensions.Options.IOptions<Modules.Records.Application.Abstractions.DemoModeOptions> DemoMode
 @inject NavigationManager Navigation
 @implements IDisposable
 <a href="/" class="sidebar-brand" @onclick="OnNavClicked">
@@ -139,19 +138,6 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
-                @* Test data is demo-only (#125). *@
-                @if (DemoMode.Value.Enabled)
-                {
-                    <AuthorizeView Policy="@Permissions.DemoTestData" Context="navAdminTestDataAuth">
-                        <NavLink class="nav-link" href="admin/test-data" @onclick="OnNavClicked" title="Test Data">
-                            <i class="bi bi-database-fill-gear"></i>
-                            <span class="nav-link-label">
-                                <span class="nav-label-full">Test Data</span>
-                                <span class="nav-label-short">Test Data</span>
-                            </span>
-                        </NavLink>
-                    </AuthorizeView>
-                }
 
                 @* Each link shows to holders of its page's permission (roadmap 1.3). *@
                 <AuthorizeView Policy="@Permissions.AdminConfig" Context="navAdminConfigurationsAuth">
@@ -300,7 +286,7 @@
         Permissions.CitationRead, Permissions.NameRead, Permissions.LocationRead);
     private static readonly string ChargesPolicy = PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges);
     private static readonly string AdministrationPolicy = PermissionPolicyProvider.AnyOf(
-        Permissions.AdminPicklists, Permissions.ChargeSeed, Permissions.AdminCharges, Permissions.DemoTestData,
+        Permissions.AdminPicklists, Permissions.ChargeSeed, Permissions.AdminCharges,
         Permissions.AdminConfig, Permissions.AdminMaintenance, Permissions.AdminAgencies, Permissions.AdminUsers,
         Permissions.AdminNameIndex, Permissions.AdminRoles, Permissions.AuditRead);
     private static readonly string SuperPolicy = PermissionPolicyProvider.AnyOf(Permissions.SuperJurisdictions, Permissions.SuperAuditRead);

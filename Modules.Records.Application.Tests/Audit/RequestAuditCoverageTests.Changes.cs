@@ -42,10 +42,6 @@ public sealed partial class RequestAuditCoverageTests
             "a scan of the whole name index, about no one record",
         [typeof(Modules.Records.Application.Hotkeys.SetMyHotkeysCommand)] =
             "the user's own keyboard shortcuts, not a record",
-        [typeof(Modules.Records.Application.Arrests.Commands.GenerateTestArrests.GenerateTestArrestsCommand)] =
-            "demo data generated in bulk, about no one record",
-        [typeof(Modules.Records.Application.Locations.Commands.GenerateTestLocations.GenerateTestLocationsCommand)] =
-            "demo data generated in bulk, about no one record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
     };

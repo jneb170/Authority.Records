@@ -100,7 +100,7 @@ Additional operations-side audit gaps:
 | The PostgreSQL data, mugshots and backups are not encrypted by the application. Disk-level encryption is whatever the hosting provider applies | Encryption at rest for data and backups outside a physically secure location, with attention to who controls the keys |
 | Data Protection keys stored unencrypted on a volume (the guide says so) | Keys protected at rest (a certificate or a key vault), since they sign authentication cookies |
 | Sensitive identifiers stored in clear in the database; SSNs were scrubbed from event payloads once | Field-level protection for SSN and similar, and masking in the UI by permission |
-| Demo data is fictional and seeded; a test-data generator exists and is refused outside demo mode | Keep it that way: no real data in non-production environments |
+| Demo data is fictional and seeded (the test-data generator page is gone, classic retirement A3) | Keep it that way: no real data in non-production environments |
 
 ### Backup and recovery
 

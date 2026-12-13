@@ -29,7 +29,6 @@ using Shared.Infrastructure.Arrests;
 using Shared.Infrastructure.Citations;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Persistence;
-using Shared.Infrastructure.GoogleMaps;
 using System;
 
 namespace Shared.Infrastructure;
@@ -291,8 +290,6 @@ public static class DependencyInjection
         // -------------------------------------------------------
         // Google Maps Places (test data generation)
         // -------------------------------------------------------
-        services.AddHttpClient("GoogleMapsPlaces");
-        services.AddScoped<IGoogleMapsPlacesClient, GoogleMapsPlacesClient>();
 
         // -------------------------------------------------------
         // Arrest Repository
