@@ -12,7 +12,10 @@ namespace Modules.Records.Application.Abstractions;
 /// </summary>
 public interface IUserAccountAdministration
 {
-    /// <summary>The users the caller manages in <paramref name="jurisdictionId"/>: those who share one of the caller's agencies (#118), by last then first name.</summary>
+    /// <summary>
+    /// The users the caller manages in <paramref name="jurisdictionId"/>: those who share one of the caller's agencies (#118),
+    /// leaving out, for anyone but a Super user, those with no home agency (managed by Super users only, D37).
+    /// </summary>
     Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId);
 
     /// <summary>
@@ -30,7 +33,10 @@ public interface IUserAccountAdministration
     /// <summary>Creates the account with a temporary password the application generates (roadmap 1.5, D14), returned once.</summary>
     Task<UserAccountCreation> CreateAsync(NewUserAccount account);
 
-    /// <summary>Saves every field of <paramref name="changes"/>, as the Users page's one Save does. Empty when it was saved.</summary>
+    /// <summary>
+    /// Saves every field of <paramref name="changes"/>, as the Users page's one Save does; an agency outside the caller's that
+    /// the user already belongs to is kept as it is, whether the changes name it or not. Empty when it was saved.
+    /// </summary>
     Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes);
 
     /// <summary>Replaces the user's password with a generated temporary one (D14), returned once.</summary>

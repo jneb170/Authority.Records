@@ -9,8 +9,9 @@ namespace Modules.Records.Application.Users.Queries.GetManageableUsers;
 
 /// <summary>
 /// The users the administrator manages (classic B1a, <c>GET /api/v1/users</c>): those who share one of the administrator's
-/// agencies, in the administrator's jurisdiction (#118), as the Users page lists them, a page at a time, by last name,
-/// first name, then id. Every user it shows is named in its audit row.
+/// agencies, in the administrator's jurisdiction (#118), a page at a time, by last name, first name, then id. Unlike the
+/// Users page, it leaves out a jurisdiction administrator (no home agency) for anyone but a Super user: only Super users
+/// manage them (D37), and every route on one answers "not found". Every user it shows is named in its audit row.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin)]

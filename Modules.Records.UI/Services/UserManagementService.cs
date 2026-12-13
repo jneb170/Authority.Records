@@ -392,7 +392,12 @@ public sealed class UserManagementService(
             && await AuditRestrictedAccessGivenAsync(accounts, user.Id,
                 roleList.SelectMany(role => agencyList.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().Select(a => (role, a))).ToList())
                 is { } unaudited)
-            return (unaudited, user.Id);
+        {
+            // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise
+            // be refused as a duplicate e-mail address).
+            await accounts.Users.DeleteAsync(user);
+            return (unaudited, null);
+        }
 
         if (roleList.Count > 0)
             await accounts.Users.AddToRolesAsync(user, roleList);

@@ -152,10 +152,10 @@ public sealed class UserAdministrationRequestTests
     [Fact]
     public void A_temporary_password_never_reaches_a_string_of_its_answer()
     {
-        Assert.DoesNotContain("s3cret", new CreatedUserAccount(Guid.NewGuid(), "s3cret").ToString());
-        Assert.DoesNotContain("s3cret", new TemporaryPasswordIssued("s3cret").ToString());
-        Assert.DoesNotContain("s3cret", new UserAccountCreation([], Guid.NewGuid(), "s3cret").ToString());
-        Assert.DoesNotContain("s3cret", new UserPasswordReset([], "s3cret").ToString());
+        Assert.DoesNotContain("Orchard-Window-Brisk-17", new CreatedUserAccount(Guid.NewGuid(), "Orchard-Window-Brisk-17").ToString());
+        Assert.DoesNotContain("Orchard-Window-Brisk-17", new TemporaryPasswordIssued("Orchard-Window-Brisk-17").ToString());
+        Assert.DoesNotContain("Orchard-Window-Brisk-17", new UserAccountCreation([], Guid.NewGuid(), "Orchard-Window-Brisk-17").ToString());
+        Assert.DoesNotContain("Orchard-Window-Brisk-17", new UserPasswordReset([], "Orchard-Window-Brisk-17").ToString());
     }
 
     private static ManagedUserDto User(Guid id, bool isActive = true, string last = "Tester") =>
@@ -184,7 +184,7 @@ public sealed class UserAdministrationRequestTests
         public Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId) => Task.FromResult<IReadOnlyList<UserAgencyOptionDto>>([]);
         public Task<bool> IsProtectedDemoAccountAsync(Guid userId) => Task.FromResult(Demo);
 
-        public Task<UserAccountCreation> CreateAsync(NewUserAccount account) => Done(new UserAccountCreation([], Guid.NewGuid(), "pw"), "Create");
+        public Task<UserAccountCreation> CreateAsync(NewUserAccount account) => Done(new UserAccountCreation([], Guid.NewGuid(), "Harbor-Lantern-Quiet-42"), "Create");
 
         public Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes)
         {
@@ -192,7 +192,7 @@ public sealed class UserAdministrationRequestTests
             return Done<IReadOnlyList<UserAccountRefusal>>([], "Update");
         }
 
-        public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "pw"), "ResetPassword");
+        public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
         public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
         public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
         public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Delete");

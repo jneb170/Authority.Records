@@ -35,8 +35,9 @@ public static class UserApiEndpoints
 
         users.MapGet("/", ListAsync)
             .WithSummary("The users you manage, a page at a time")
-            .WithDescription("Every user who shares one of your agencies, in your jurisdiction, by last name, first name, then id. "
-                + "agencyIds are a user's agencies besides primaryAgencyId, their home agency. Needs admin.users.");
+            .WithDescription("Every user who shares one of your agencies, in your jurisdiction, by last name, first name, then id; "
+                + "not a jurisdiction admin (no home agency), whom Super users manage. agencyIds are a user's agencies besides "
+                + "primaryAgencyId, their home agency, including any outside yours. Needs admin.users.");
 
         users.MapGet("/options", (ISender sender, CancellationToken ct) => sender.Send(new GetUserAdministrationOptionsQuery(), ct))
             .WithSummary("What the user form offers: the roles, and the jurisdiction's agencies with those you may grant")
@@ -63,7 +64,7 @@ public static class UserApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save a user: names, e-mail, active, home agency, agencies and roles")
             .WithDescription("Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are "
-                + "not yours are kept as they are, and so is a home agency outside them. 403 forbidden (the message says which) for "
+                + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
                 + "than you hold, or deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
@@ -90,7 +91,8 @@ public static class UserApiEndpoints
             })
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
-                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.");
+                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or a demo "
+                + "account while the demo runs. 404 as for GET.");
 
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {

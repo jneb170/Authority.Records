@@ -19,8 +19,15 @@ public sealed class UserAccountAdministration(
     IAgencyManagementService agencies,
     IConfiguration configuration) : IUserAccountAdministration
 {
-    public async Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) =>
-        (await users.GetManageableUsersAsync(jurisdictionId)).Select(ToDto).OfType<ManagedUserDto>().ToList();
+    public async Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId)
+    {
+        // The service lists every user who shares an agency with the caller, a jurisdiction administrator (no home agency)
+        // among them; only a Super user manages those (D37), so anyone else is not shown one that GET /{id} answers 404 for.
+        var superCaller = await users.GetManageableAgencyIdsAsync() is null;
+        return (await users.GetManageableUsersAsync(jurisdictionId))
+            .Where(u => superCaller || u.PrimaryAgencyId != Guid.Empty)
+            .Select(ToDto).OfType<ManagedUserDto>().ToList();
+    }
 
     public async Task<ManagedUserDto?> FindManageableAsync(Guid userId) =>
         await users.GetManageableByIdAsync(Id(userId)) is { } user ? ToDto(user) : null;
@@ -47,10 +54,19 @@ public sealed class UserAccountAdministration(
             created.TemporaryPassword);
     }
 
-    public async Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes) =>
-        Refusals(await users.UpdateAsync(
+    public async Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes)
+    {
+        // A read user's agencyIds include agencies outside the caller's, which the service keeps as they are but refuses
+        // when a body names them: drop those the user already belongs to, so sending back what was read is no refusal. An
+        // agency outside the caller's that the user is not in yet is still sent, and still refused.
+        var agencyIds = changes.AgencyIds;
+        if (await users.GetManageableAgencyIdsAsync() is { } manageable && await users.GetByIdAsync(Id(userId)) is { } current)
+            agencyIds = agencyIds.Where(a => manageable.Contains(a) || !current.AgencyIds.Contains(a)).ToList();
+
+        return Refusals(await users.UpdateAsync(
             Id(userId), changes.FirstName, changes.LastName, changes.Email, changes.IsActive, changes.PrimaryAgencyId,
-            changes.Roles, changes.AgencyIds));
+            changes.Roles, agencyIds));
+    }
 
     public async Task<UserPasswordReset> ResetPasswordAsync(Guid userId)
     {

@@ -45,6 +45,8 @@ public static class UserAccountRefusals
 
     public const string DemoAccountNotDeleted = "A demo account can't be deleted while the demo is on.";
 
+    public const string DemoAccountAuthenticatorNotReset = "A demo account's authenticator app can't be reset while the demo is on.";
+
     /// <summary>Whose agencies an <c>OutsideAgency</c> refusal is about.</summary>
     public enum OutsideAgency
     {

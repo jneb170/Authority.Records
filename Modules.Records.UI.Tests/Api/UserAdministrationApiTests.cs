@@ -22,7 +22,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private static readonly string[] Roles = [RoleNames.Admin, RoleNames.Command, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Records];
+    private static readonly string[] Roles =
+        [RoleNames.Admin, RoleNames.Command, RoleNames.Officer, RoleNames.Supervisor, RoleNames.Records, RoleNames.Dispatcher];
 
     /// <summary>A new agency of the test jurisdiction whose roles hold their default permissions agency-wide.</summary>
     private async Task<Guid> AgencyAsync(string name)
@@ -229,6 +230,12 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
 
         Assert.Equal(elsewhere.Email, (await StoredAsync(elsewhere.UserId)).Email);
         Assert.True((await StoredAsync(jurisdictionAdmin.UserId)).TwoFactorEnabled);
+
+        // Nor does the list show a user every route answers 404 for.
+        var listed = (await JsonAsync(await admin.GetAsync("/api/v1/users?pageSize=200"))).GetProperty("items").EnumerateArray()
+            .Select(u => u.GetProperty("id").GetGuid()).ToList();
+        Assert.DoesNotContain(jurisdictionAdmin.UserId, listed);
+        Assert.DoesNotContain(elsewhere.UserId, listed);
     }
 
     [Fact]
@@ -277,8 +284,10 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.DoesNotContain(password, (await JsonAsync(await client.GetAsync("/api/v1/users?pageSize=200"))).GetRawText());
         Assert.Equal(0, await host.AuditRowsContainingAsync(password));
 
-        // The same for a reset's password.
+        // The same for a reset's password, which signs the user out everywhere (a new stamp).
+        var stampBefore = (await StoredAsync(id)).SecurityStamp;
         var reset = await client.PostAsync($"/api/v1/users/{id}/password-reset");
+        Assert.NotEqual(stampBefore, (await StoredAsync(id)).SecurityStamp);
         Assert.True(reset.Headers.CacheControl?.NoStore);
         var resetPassword = (await JsonAsync(reset)).GetProperty("temporaryPassword").GetString()!;
         Assert.NotEqual(password, resetPassword);
@@ -403,6 +412,14 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared.UserId));
         // The agency outside the administrator's is kept as it was.
         Assert.Contains(theirs, await MembershipsAsync(shared.UserId));
+        // Sent back as read, it is no refusal: it is kept as it is.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{shared.UserId}",
+            Save(shared, mine, [RoleNames.Officer], agencies: [theirs]))).StatusCode);
+        Assert.Contains(theirs, await MembershipsAsync(shared.UserId));
+        // One the user is not in yet is still refused.
+        var other = await AgencyAsync("Charlie Police");
+        Assert.Contains(Modules.Records.UI.Services.UserManagementService.OutsideYourAgencies, await ForbiddenAsync(
+            await admin.PutAsync($"/api/v1/users/{shared.UserId}", Save(shared, mine, [RoleNames.Officer], agencies: [theirs, other]))));
 
         using var both = await host.SignedInAsync(await UserAsync(RoleNames.Admin, mine, theirs));
         both.StateAgency(mine);
@@ -490,6 +507,19 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.Contains(Permissions.RestrictedJuvenile, warning.Message);
         Assert.NotNull(warning.SessionId);
         Assert.Equal(PasswordChangeReasons.Temporary, (await StoredAsync(supervisor.UserId)).PasswordChangeRequired);
+        // Joined to the request that made it: the reset's own account rows carry the same correlation.
+        Assert.Contains(rows, r => r.Id != warning.Id && r.CorrelationId == warning.CorrelationId && r.Category == AuditCategories.Account);
+
+        // Giving the role under D27's default (Warn) stands, with its own warning; a user who holds no restricted access is
+        // reset with none.
+        var officer = await UserAsync(RoleNames.Officer, agency);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor]))).StatusCode);
+        var clerk = await UserAsync(RoleNames.Officer, agency);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/users/{clerk.UserId}/password-reset")).StatusCode);
+        var warnings = (await host.AuditRowsOfAsync(admin.UserId)).Where(r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction).ToList();
+        Assert.Equal(["UserSignInReset", "UserRoleAssigned"], warnings.Select(w => w.EventType));
+        Assert.Contains(officer.UserId.ToString(), warnings[1].Payload);
     }
 
     [Fact]
@@ -533,6 +563,17 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.NotEqual(officer.AuthenticatorKey,
             await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().GetAuthenticatorKeyAsync(after));
         Assert.False((await JsonAsync(await admin.GetAsync($"/api/v1/users/{officer.UserId}"))).GetProperty("mfaEnabled").GetBoolean());
+
+        // A temporary password not yet replaced stays the reason: it is the stricter one (it expires).
+        var pending = await UserAsync(RoleNames.Officer, agency);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{pending.UserId}/password-reset")).StatusCode);
+        var resetStamp = (await StoredAsync(pending.UserId)).SecurityStamp;
+        Assert.NotEqual(officer.UserId, pending.UserId);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/users/{pending.UserId}/mfa-reset")).StatusCode);
+        var kept = await StoredAsync(pending.UserId);
+        Assert.Equal(PasswordChangeReasons.Temporary, kept.PasswordChangeRequired);
+        Assert.NotNull(kept.TemporaryPasswordExpiresUtc);
+        Assert.NotEqual(resetStamp, kept.SecurityStamp);
     }
 
     [Fact]
@@ -573,6 +614,126 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.Null(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(officer.UserId.ToString()));
         Assert.Empty(await MembershipsAsync(officer.UserId));
         await NotFoundAsync(await admin.GetAsync($"/api/v1/users/{officer.UserId}"));
+    }
+
+    [Fact]
+    public async Task A_role_that_reads_wider_than_the_administrator_is_refused()
+    {
+        // Roadmap 1.3, PR 5 (D37 for user roles): the agency's administrators read incidents at own scope only (narrowed on
+        // the roles route), so they may not give a role that reads them agency-wide.
+        var agency = await AgencyAsync("Scope Police");
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency));
+        var role = (await JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray()
+            .Single(r => r.GetProperty("name").GetString() == RoleNames.Admin);
+        var grants = role.GetProperty("grants").EnumerateArray()
+            .Select(g => (object)new
+            {
+                permission = g.GetProperty("permission").GetString(),
+                scope = g.GetProperty("permission").GetString() == Permissions.IncidentRead ? "own" : g.GetProperty("scope").GetString(),
+            })
+            .ToArray();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/roles/{RoleNames.Admin}/grants",
+            new { grants, expectedVersion = role.GetProperty("version").GetInt64() })).StatusCode);
+        var dispatcher = await UserAsync(RoleNames.Dispatcher, agency);
+
+        var refused = await ForbiddenAsync(await admin.PutAsync($"/api/v1/users/{dispatcher.UserId}", Save(dispatcher, agency, [RoleNames.Officer])));
+
+        Assert.Contains("incident.read at agency scope (you hold it at own)", refused);
+        Assert.Equal([RoleNames.Dispatcher], await RolesOfAsync(dispatcher.UserId));
+    }
+
+    [Fact]
+    public async Task Taking_a_role_away_is_allowed_whatever_the_administrator_holds_or_the_user_belongs_to()
+    {
+        var mine = await AgencyAsync("Away Police");
+        var theirs = await AgencyAsync("Faraway Police");
+        await GrantAsync(mine, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead));
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, mine));
+        var shared = await UserAsync(RoleNames.Officer, mine, theirs);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.AddToRoleAsync((await users.FindByIdAsync(shared.UserId.ToString()))!, RoleNames.Command);
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/users/{shared.UserId}", Save(shared, mine, [RoleNames.Officer], agencies: []))).StatusCode);
+
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared.UserId));
+        Assert.Contains(theirs, await MembershipsAsync(shared.UserId)); // the other agency's membership is kept
+    }
+
+    [Fact]
+    public async Task An_administrator_whose_roles_were_taken_away_cannot_go_on_giving_them_from_an_open_session()
+    {
+        // D37 reads the caller's roles as stored, not as the session's cookie still carries them.
+        var agency = await AgencyAsync("Stale Police");
+        var admin = await UserAsync(RoleNames.Admin, agency);
+        var officer = await UserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(admin);
+        using (var scope = host.Services.CreateScope())
+        {
+            // Straight in the store, as another administrator's change lands while this session is open.
+            var accounts = scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>();
+            var id = admin.UserId.ToString();
+            var adminRole = accounts.Roles.Single(r => r.Name == RoleNames.Admin).Id;
+            accounts.UserRoles.RemoveRange(accounts.UserRoles.Where(r => r.UserId == id && r.RoleId == adminRole));
+            await accounts.SaveChangesAsync();
+        }
+
+        var refused = await ForbiddenAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])));
+
+        Assert.Contains("grants permissions you don't hold", refused);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer.UserId));
+    }
+
+    [Fact]
+    public async Task A_change_of_roles_or_agencies_ends_the_users_sessions_and_a_rename_does_not()
+    {
+        var mine = await AgencyAsync("Stamp Police");
+        var second = await AgencyAsync("Second Stamp Police");
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, mine, second));
+        admin.StateAgency(mine);
+        var officer = await UserAsync(RoleNames.Officer, mine);
+        var before = (await StoredAsync(officer.UserId)).SecurityStamp;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, mine, [RoleNames.Officer], firstName: "Renamed"))).StatusCode);
+        Assert.Equal(before, (await StoredAsync(officer.UserId)).SecurityStamp);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, mine, [RoleNames.Officer, RoleNames.Supervisor]))).StatusCode);
+        var afterRole = (await StoredAsync(officer.UserId)).SecurityStamp;
+        Assert.NotEqual(before, afterRole);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, mine, [RoleNames.Officer, RoleNames.Supervisor], agencies: [second]))).StatusCode);
+        Assert.NotEqual(afterRole, (await StoredAsync(officer.UserId)).SecurityStamp);
+    }
+
+    [Fact]
+    public async Task No_route_takes_a_password_an_administrator_chose()
+    {
+        // Roadmap 1.5, D14, and the owner's ruling (1.5, question 2): a password field in the body is not one of the request's.
+        var agency = await AgencyAsync("Chosen Police");
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency));
+        var email = $"chosen-{Guid.NewGuid():N}@api-tests.example";
+        const string chosen = "Chosen-Passphrase-1!";
+
+        var response = await admin.PostAsync("/api/v1/users", new
+        {
+            firstName = "Chosen", lastName = "Password", email, primaryAgencyId = agency, roles = new[] { RoleNames.Officer },
+            password = chosen, temporaryPassword = chosen,
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.NotEqual(chosen, created.GetProperty("temporaryPassword").GetString());
+        using var newcomer = host.NewClient();
+        Assert.Equal("sign-in-failed", Problem.Code(await Problem.ReadAsync(
+            await newcomer.SignInAsync(new TestAccount(created.GetProperty("id").GetGuid(), email, "Chosen Password", null), chosen),
+            HttpStatusCode.Unauthorized)));
     }
 
     private async Task<List<Guid>> MembershipsAsync(Guid userId)
@@ -616,6 +777,11 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             var reset = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/users/{id}/password-reset"), HttpStatusCode.Forbidden);
             Assert.Equal(("forbidden", "A demo account's password can't be reset while the demo is on."),
                 (Problem.Code(reset), reset.GetProperty("detail").GetString()));
+
+            // Nor its authenticator app: the reset would make it choose a new password, which its own change is refused.
+            var mfa = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/users/{id}/mfa-reset"), HttpStatusCode.Forbidden);
+            Assert.Equal(("forbidden", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAuthenticatorNotReset),
+                (Problem.Code(mfa), mfa.GetProperty("detail").GetString()));
 
             var current = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
             var deactivate = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: false)),
@@ -754,5 +920,33 @@ public sealed class UserAdministrationAuditFailureTests(FailingRestrictedAccessA
         var stored = (await users.FindByIdAsync(supervisor.UserId.ToString()))!;
         Assert.Equal(((string?)null, true), (stored.PasswordChangeRequired, stored.TwoFactorEnabled));
         Assert.Equal([RoleNames.Officer], await users.GetRolesAsync((await users.FindByIdAsync(officer.UserId.ToString()))!));
+    }
+
+    [Fact]
+    public async Task A_new_account_whose_warning_cannot_be_recorded_is_not_left_behind_and_can_be_made_again()
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency, name: "Retry Police", code: "RET");
+        foreach (var role in new[] { RoleNames.Admin, RoleNames.Supervisor })
+            await host.SetAgencyRolePermissionsAsync(agency, role, RolePermissions.For(role).Where(p => !Permissions.IsJurisdictionLevel(p)).ToArray());
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var email = $"retry-{Guid.NewGuid():N}@api-tests.example";
+        var body = new { firstName = "New", lastName = "Sergeant", email, primaryAgencyId = agency, roles = new[] { RoleNames.Supervisor } };
+
+        host.FailWarnings = true;
+        try
+        {
+            Assert.Equal("audit-unavailable", Problem.Code(await Problem.ReadAsync(
+                await admin.PostAsync("/api/v1/users", body), HttpStatusCode.ServiceUnavailable)));
+        }
+        finally
+        {
+            host.FailWarnings = false;
+        }
+
+        using (var scope = host.Services.CreateScope())
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email));
+        // "Try again" works: the address is not taken by a half-made account.
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsync("/api/v1/users", body)).StatusCode);
     }
 }
