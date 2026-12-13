@@ -180,3 +180,11 @@ export function startAfreshForAnotherUser(queryClient: QueryClient) {
 export function mustEnrol(error: unknown): boolean {
   return error instanceof ApiProblem && error.code === ProblemCodes.mfaRequired;
 }
+
+/**
+ * True when a sign-in was refused because the account must first set a new password (no session was made): a temporary
+ * password from an administrator, or a reset second factor (roadmap 1.5, D14).
+ */
+export function mustSetPassword(error: unknown): boolean {
+  return error instanceof ApiProblem && error.code === ProblemCodes.passwordChangeRequired;
+}

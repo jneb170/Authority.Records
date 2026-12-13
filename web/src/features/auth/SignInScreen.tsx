@@ -7,14 +7,14 @@ import { LogIn, PlayCircle } from 'lucide-react';
 import { antiforgeryToken } from '../../api/client';
 import { ApiProblem } from '../../api/problems';
 import { safeReturnPath } from '../../auth/returnPath';
-import { mustEnrol, signIn, signInOptionsQuery, submitSecondFactor } from '../../auth/session';
+import { mustEnrol, mustSetPassword, signIn, signInOptionsQuery, submitSecondFactor } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { TextField } from '../../components/fields';
 import styles from './SignInScreen.module.css';
 
-type Step = 'password' | 'second-factor' | 'must-enrol';
+type Step = 'password' | 'second-factor' | 'must-enrol' | 'must-set-password';
 
 export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
   const navigate = useNavigate();
@@ -46,7 +46,8 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       if (result.status === 'signed-in') finish();
       else setStep('second-factor');
     } catch (e) {
-      if (mustEnrol(e)) setStep('must-enrol');
+      if (mustSetPassword(e)) setStep('must-set-password');
+      else if (mustEnrol(e)) setStep('must-enrol');
       else setError(e);
     } finally {
       setBusy(false);
@@ -61,6 +62,11 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       const result = await submitSecondFactor(queryClient, code, recovery);
       if (result.status === 'signed-in') finish();
     } catch (e) {
+      // The account must set a new password first (roadmap 1.5, D14): no session was made, and the code was not checked.
+      if (mustSetPassword(e)) {
+        setStep('must-set-password');
+        return;
+      }
       // "Sign in again": the password step expired; start over.
       if (e instanceof ApiProblem && e.status === 401 && e.problem.title === 'Sign in again') setStep('password');
       setError(e);
@@ -152,6 +158,21 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
             </StatusMessage>
             <a className={styles.primaryLink} href={`/account/login?returnUrl=${encodeURIComponent(target)}`}>
               Set up two-step sign-in
+            </a>
+          </>
+        )}
+
+        {step === 'must-set-password' && (
+          <>
+            <h1 ref={heading} tabIndex={-1}>
+              Choose a new password
+            </h1>
+            <StatusMessage kind="info" title="This account needs a new password first">
+              Your administrator gave you a temporary password, or reset your two-step sign-in. Choose your own password
+              in the classic view: sign in there again, set the new password, and you will come back here.
+            </StatusMessage>
+            <a className={styles.primaryLink} href={`/account/login?returnUrl=${encodeURIComponent(target)}`}>
+              Set a new password
             </a>
           </>
         )}

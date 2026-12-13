@@ -617,6 +617,17 @@ off it.
    entered later. Say when the system went down and when it returned so late entries can
    be dated correctly.
 
+### A user cannot sign in with a temporary password
+
+Since roadmap 1.5 PR 6b-1 an administrator never types a user's password: "New User" and "Reset password" on the Users
+page show a generated one once, valid 7 days, and the user's first sign-in goes to `/account/set-password` for their own
+(after an administrator's two-step reset too, then a new authenticator). A temporary password past its 7 days is
+refused with "This temporary password has expired" (an `Authentication` `NotAllowed` row): the administrator resets the
+password again and hands the new one over in person. Five wrong current passwords on the page lock the account, as at
+sign-in. The bootstrapped Super's configured password is temporary as well: if its 7 days pass before anyone signs in,
+start the app again with the same `Bootstrap__*` lines in `app.env`, which gives it 7 more days (the log says so), then
+sign in and set the Super's own.
+
 ## Suspected security incident
 
 For the demo, this is the owner's call. For a deployment holding criminal justice

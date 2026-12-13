@@ -241,6 +241,11 @@ internal sealed class AccountChangeReader(
 
         var rest = changed.Where(c => c.Name is not (nameof(ApplicationUser.PasswordHash) or nameof(ApplicationUser.TwoFactorEnabled))).ToList();
 
+        // When the user's own password changed is that change's, as the stamp is (roadmap 1.5 PR 6b): never a row of its own
+        // beside the password's.
+        if (result.Count > 0)
+            rest.RemoveAll(c => c.Name == nameof(ApplicationUser.PasswordChangedUtc));
+
         // The stamp moves with a password, a second factor, a login or an e-mail change; it is that change's, not one of
         // its own. On its own it is an administrator ending the user's other sessions, and is recorded as that.
         if (rest is [{ Name: nameof(ApplicationUser.SecurityStamp) }] && (result.Count > 0 || usersWithOtherChanges.Contains(user.Id)))
@@ -254,14 +259,16 @@ internal sealed class AccountChangeReader(
             IReadOnlyList<Guid>? alsoTell = rest.Find(c => c.Name == nameof(ApplicationUser.AgencyId)) is { } moved
                 ? new[] { moved.From, moved.To }.OfType<Guid>().ToList()
                 : null;
-            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(named), subject, TargetKind.User, user.Id, DiffPayload(rest),
+            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(named, withNewPassword: result.Exists(c => c.Action == AccountActions.PasswordChanged)), subject,
+                TargetKind.User, user.Id, DiffPayload(rest),
                 AlsoTell: alsoTell));
         }
 
         return result;
     }
 
-    private static string AccountMessage(IReadOnlyList<ColumnChange> changed)
+    /// <param name="withNewPassword">The same save set a new password (the forced change done, rather than cleared).</param>
+    private static string AccountMessage(IReadOnlyList<ColumnChange> changed, bool withNewPassword = false)
     {
         var names = changed.Select(c => c.Name).ToList();
         if (names is [nameof(ApplicationUser.IsActive)])
@@ -278,6 +285,26 @@ internal sealed class AccountChangeReader(
 
         if (names is [nameof(ApplicationUser.AccessFailedCount)])
             return "Account's failed sign-in count reset.";
+
+        // Roadmap 1.5 (D14): a forced password change set (with its reason) or done, the only row for it.
+        if (changed.FirstOrDefault(c => c.Name == nameof(ApplicationUser.PasswordChangeRequired)) is { } forced
+            && names.All(n => n is nameof(ApplicationUser.PasswordChangeRequired) or nameof(ApplicationUser.TemporaryPasswordExpiresUtc)
+                or nameof(ApplicationUser.PasswordChangedUtc)))
+        {
+            return forced.To is string reason && reason.Length > 0
+                ? $"A new password is required at the next sign-in ({reason})."
+                : withNewPassword
+                    ? "The required password change is done."
+                    : "The required password change was cleared without a new password.";
+        }
+
+        if (names is [nameof(ApplicationUser.TemporaryPasswordExpiresUtc)])
+        {
+            var until = changed[0].To as DateTime?;
+            return until is { } end
+                ? $"Temporary password now expires at {end.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
+                : "Temporary password's expiry removed.";
+        }
 
         if (names is [nameof(ApplicationUser.SecurityStamp)])
             return "Account's security stamp renewed, which signs its other sessions out.";

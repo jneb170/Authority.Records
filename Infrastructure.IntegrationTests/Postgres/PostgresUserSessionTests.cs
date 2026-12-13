@@ -110,6 +110,55 @@ public sealed class PostgresUserSessionTests
     }
 
     [PostgresFact]
+    public async Task A_password_change_ends_the_accounts_other_sessions_once_and_the_columns_hold_utc()
+    {
+        // Roadmap 1.5 PR 6b-1 (D14, D15): the migration's columns, and the store's end of an account's other sessions, each
+        // ended by one call only however many try at once.
+        using var database = new PostgresTestDatabase();
+        await using var services = Services(database);
+        var userId = await MigrateAndAddUserAsync(services);
+        var store = new SessionStore(services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var ids = Enumerable.Range(0, 3).Select(_ => SignInAuditRecorder.NewSessionId()).ToList();
+        foreach (var id in ids)
+        {
+            await store.CreateAsync(new UserSession
+            {
+                Id = id,
+                UserId = userId,
+                AuthenticationMethods = "pwd",
+                SignedInUtc = SignedIn,
+                LastAuthenticatedUtc = SignedIn,
+                LastActivityUtc = SignedIn,
+            });
+        }
+
+        var runs = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            store.EndUserSessionsAsync(userId, SessionEndReasons.PasswordChanged, exceptSessionId: ids[0])));
+
+        Assert.Equal(ids.Skip(1).Order(StringComparer.Ordinal), runs.SelectMany(r => r).Select(s => s.Id).Order(StringComparer.Ordinal));
+        Assert.False((await store.ReadAsync(ids[0]))!.Ended);
+        foreach (var id in ids.Skip(1))
+            Assert.Equal(SessionEndReasons.PasswordChanged, (await store.ReadAsync(id))!.EndReason);
+
+        await using (var accounts = database.CreateAuthContext())
+        {
+            var user = await accounts.Users.SingleAsync(u => u.Id == userId);
+            user.PasswordChangeRequired = PasswordChangeReasons.Temporary;
+            user.TemporaryPasswordExpiresUtc = SignedIn + TemporaryPasswords.Lifetime;
+            user.PasswordChangedUtc = SignedIn;
+            await accounts.SaveChangesAsync();
+        }
+        await using (var accounts = database.CreateAuthContext())
+        {
+            var user = await accounts.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+            Assert.Equal(PasswordChangeReasons.Temporary, user.PasswordChangeRequired);
+            Assert.Equal((SignedIn + TemporaryPasswords.Lifetime, DateTimeKind.Utc),
+                (user.TemporaryPasswordExpiresUtc!.Value, user.TemporaryPasswordExpiresUtc.Value.Kind));
+            Assert.Equal(DateTimeKind.Utc, user.PasswordChangedUtc!.Value.Kind);
+        }
+    }
+
+    [PostgresFact]
     public async Task A_sessions_rows_go_with_its_account()
     {
         using var database = new PostgresTestDatabase();

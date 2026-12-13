@@ -121,15 +121,27 @@ export async function signInAsAdmin(page: Page) {
   );
 }
 
-/** The local demo's Super user (scripts/run-local-demo.sh bootstraps it, with DEMO_SUPER_PASSWORD). */
+/**
+ * The local demo's Super user. scripts/run-local-demo.sh bootstraps it with DEMO_SUPER_PASSWORD, a temporary password
+ * (roadmap 1.5, D14): the first sign-in sets `password`, its own, which every later sign-in uses.
+ */
 export const superAccount = {
   email: 'super@demo.authorityrecords.dev',
-  password: process.env.DEMO_SUPER_PASSWORD ?? 'Granite-Meadow-Lantern-5',
+  bootstrapPassword: process.env.DEMO_SUPER_PASSWORD ?? 'Granite-Meadow-Lantern-5',
+  password: process.env.DEMO_SUPER_OWN_PASSWORD ?? 'Granite-Meadow-Lantern-6',
 };
 
-/** Signs in as the local demo's Super user, as the admin. */
+/**
+ * Signs in as the local demo's Super user, as the admin. With its own password; on a database where it has never signed in,
+ * that is refused once and the bootstrap password signs in instead, setting its own on /account/set-password.
+ */
 export async function signInAsSuper(page: Page) {
-  await signInWithPassword(page, superAccount.email, superAccount.password, keyFileOf(superAccount.email));
+  const keyFile = keyFileOf(superAccount.email);
+  if (await submitPassword(page, superAccount.email, superAccount.password)) {
+    await finishSignIn(page, superAccount.email, superAccount.password, keyFile);
+    return;
+  }
+  await signInWithPassword(page, superAccount.email, superAccount.bootstrapPassword, keyFile, superAccount.password);
 }
 
 /** The two-step code at `at` (now by default) of an account `signInWithPassword` has enrolled, such as the Super user. */
@@ -141,15 +153,45 @@ export function twoStepCodeOf(email: string, at = Date.now()): string {
 
 /**
  * Signs `email` in on the Razor sign-in page with no return address, so it lands where a sign-in lands (the site's root),
- * through the two-step sign-in: the first time, enrolling it and keeping its key in `keyFile` for later runs.
+ * through the two-step sign-in: the first time, enrolling it and keeping its key in `keyFile` for later runs. An account
+ * whose password is temporary (roadmap 1.5, D14) is asked for its own first: `newPassword`, which it then has.
  */
-export async function signInWithPassword(page: Page, email: string, password: string, keyFile = keyFileOf(email)) {
+export async function signInWithPassword(
+  page: Page,
+  email: string,
+  password: string,
+  keyFile = keyFileOf(email),
+  newPassword?: string,
+) {
+  if (!(await submitPassword(page, email, password))) throw new Error(`${email} was refused at sign-in.`);
+  await finishSignIn(page, email, password, keyFile, newPassword);
+}
+
+/**
+ * Submits the Razor sign-in form; false when the sign-in page refused the password (it stays on /account/login itself, not
+ * /account/login-mfa, where an enrolled account's accepted password goes).
+ */
+async function submitPassword(page: Page, email: string, password: string): Promise<boolean> {
   await page.goto('/Account/Login');
   await page.fill('input[name="Input.Email"]', email);
   await page.fill('input[name="Input.Password"]', password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await page.waitForLoadState('load');
+  return new URL(page.url()).pathname.toLowerCase().replace(/\/$/, '') !== '/account/login';
+}
+
+/** The steps after an accepted password: a new password when one is required, then the second factor. */
+async function finishSignIn(page: Page, email: string, password: string, keyFile: string, newPassword?: string) {
   const at = () => new URL(page.url()).pathname.toLowerCase();
+  if (at().startsWith('/account/set-password')) {
+    if (!newPassword) throw new Error(`${email} must set a new password, and the test gave none.`);
+    await page.fill('input[name="Input.CurrentPassword"]', password);
+    await page.fill('input[name="Input.NewPassword"]', newPassword);
+    await page.fill('input[name="Input.ConfirmPassword"]', newPassword);
+    await page.getByRole('button', { name: 'Set password and continue' }).click();
+    await page.waitForURL((u) => !u.pathname.toLowerCase().startsWith('/account/set-password'), { timeout: 10000 });
+    await page.waitForLoadState('load');
+  }
   if (at().startsWith('/account/mfa')) {
     const key = (await page.locator('code[aria-label="Setup key"]').innerText()).trim();
     mkdirSync(dirname(keyFile), { recursive: true });

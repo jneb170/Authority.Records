@@ -215,7 +215,7 @@ bUnit test covered.
 | B10 | Name print; removes `NamePrint` | 0 | S | Opus high |
 | B11 | Arrest details gaps (re-copy snapshot, mugshots, arrestee NIBRS section); removes `ArrestDetails` | 0 | L | Opus xhigh (NIBRS) |
 | B12 | Audit log screens (`Admin/Logs`, `Super/Logs`) | 0 | M | Opus xhigh (audit) |
-| B13 | Super jurisdictions and admins | 0 | M | Opus xhigh |
+| B13 | Super jurisdictions and admins. Since 1.5 PR 6b-1 the classic page's typed password is a temporary one (changed at first sign-in, within 7 days) and the page does not say so: the port generates it and shows it once, as the Users page does (`IUserManagementService.CreateAsync` without a password), and the typed-password overload goes | 0 | M | Opus xhigh |
 | B14 | Configurations (with print logo, transfer) | 0 | L | Opus high |
 | B15 | Small settings: hotkeys (agency), location settings, name-index settings, nicknames | 0 | M | Opus high |
 | B16 | Read-model rebuild (approved, owner question 2) | 0 | S | Opus high |
@@ -225,7 +225,7 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| C1 | `/account/set-password` Razor Page replacing `ChangePassword.razor` (packet 1.5-pr6b) | M | Opus xhigh (authentication) |
+| ~~C1~~ | ~~`/account/set-password` Razor Page replacing `ChangePassword.razor` (packet 1.5-pr6b)~~ Built in 1.5 PR 6b-1 (#700): the page, forced and own changes; `ChangePassword.razor` deleted, `/account/change-password` redirects to the page (the header's link keeps that address) | M | Opus xhigh (authentication) |
 | C2 | `NotFound` as a static status page; delete `Routes.razor`, `App.razor`, `MainLayout`, `NavMenu`, `Components/`, `ViewModels/`, `Helpers/`, `Interop/`, the UI services, circuit plumbing; claims-only tenant and user providers for every request | L | Opus xhigh (tenant resolution, audit origin) |
 | C3 | Prune tests, `a11y.js`, docs (`ARCHITECTURE.md`, skills, `CLAUDE.md`), keep a small redirect map | M | Sonnet medium |
 
@@ -442,8 +442,8 @@ Nothing was run: a finding that needs the running app says so.
 19. **Nothing A0 to A2 remove needs a server-rendered path by law or the CJIS Security Policy.** What must stay
     server-rendered is what the owner already kept (sign-in, the second factor, sign-out, access denied, the error
     page, the password page, the two PDFs), and with them the sign-in notice (1.5 PR 4) and the session lock page
-    (1.5 PR 3a and 3b), which those packets already build as server pages. `ChangePassword.razor` is an interactive
-    Blazor page: C1 before C2.
+    (1.5 PR 3a and 3b), which those packets already build as server pages. `ChangePassword.razor` was an interactive
+    Blazor page: C1 came before C2 (built in 1.5 PR 6b-1, #700, which deleted it).
 20. **No Blazor service or circuit plumbing dies in A0 to A2.** `MainLayout`, `NavMenu`, `KeyboardShortcutHandler`,
     `CircuitRequests`, `BlazorTenantProvider` and the UI services stay for the pages that stay. A1 may delete
     `HomeService` and `ReviewQueuesSection` if nothing else uses them, and A2 the components only the removed pages

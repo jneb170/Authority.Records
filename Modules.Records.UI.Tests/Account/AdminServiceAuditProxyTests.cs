@@ -89,17 +89,41 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
-    public async Task A_password_reset_never_writes_the_password()
+    public async Task A_password_reset_never_writes_the_password_it_generates()
     {
+        // Roadmap 1.5 (D14): the administrator types nothing; the generated password goes back once, in the answer only.
         var user = await _host.CreateUserAsync("officer@example.test");
+        var before = _host.AuditRows.Count;
 
-        var result = await Users(Super()).ResetPasswordAsync(user.Id, "N3w-Secret-Phrase!");
+        var reset = await Users(Super()).ResetPasswordAsync(user.Id);
 
-        Assert.True(result.Succeeded);
+        Assert.True(reset.Result.Succeeded);
+        var password = Assert.IsType<string>(reset.TemporaryPassword);
         var row = Assert.Single(_rows.Entries);
         Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
-        Assert.DoesNotContain("N3w-Secret-Phrase!", row.Payload);
-        Assert.Equal(AuditCriteria.Provided, JsonDocument.Parse(row.Payload).RootElement.GetProperty("NewPassword").GetString());
+        Assert.Contains(AuditSubject.ById(AuditSubjects.User, Guid.Parse(user.Id)), row.Subjects);
+        Assert.False(JsonDocument.Parse(row.Payload).RootElement.TryGetProperty("NewPassword", out _));
+        Assert.All(_rows.Entries.Select(r => r.Payload + r.Message).Concat(_host.AuditRows.Skip(before).Select(r => r.Payload + r.Message)),
+            text => Assert.DoesNotContain(password, text, StringComparison.Ordinal));
+        Assert.DoesNotContain(password, reset.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_created_user_is_named_by_the_row_and_the_generated_password_is_in_no_row()
+    {
+        var before = _host.AuditRows.Count;
+
+        var created = await Users(Super()).CreateAsync("Pat", "Lee", "pat.lee@example.test", AdminJurisdiction, AdminAgency, [], []);
+
+        Assert.True(created.Result.Succeeded);
+        var userId = Assert.IsType<string>(created.UserId);
+        var password = Assert.IsType<string>(created.TemporaryPassword);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Contains(AuditSubject.ById(AuditSubjects.User, Guid.Parse(userId)), row.Subjects);
+        Assert.All(_rows.Entries.Select(r => r.Payload + r.Message).Concat(_host.AuditRows.Skip(before).Select(r => r.Payload + r.Message)),
+            text => Assert.DoesNotContain(password, text, StringComparison.Ordinal));
+        Assert.DoesNotContain(password, created.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -110,32 +134,36 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var user = await _host.CreateUserAsync("officer@example.test");
         var before = _host.AuditRows.Count;
 
-        Assert.True((await Users(Super()).ResetPasswordAsync(user.Id, "N3w-Secret-Phrase!")).Succeeded);
+        Assert.True((await Users(Super()).ResetPasswordAsync(user.Id)).Result.Succeeded);
 
         var admin = Assert.Single(_rows.Entries);
-        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
-        Assert.Equal(AccountActions.PasswordChanged, account.ActionType);
-        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
-            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
-        Assert.Equal(admin.CorrelationId, account.CorrelationId);
+        var accountRows = _host.AuditRows.Skip(before).Where(r => r.Category == AuditCategories.Account).ToList();
+        // The password's row, and the forced change's (roadmap 1.5, D14), both from the one save.
+        Assert.Equal(new[] { AccountActions.PasswordChanged, AccountActions.AccountChanged }.Order(StringComparer.Ordinal),
+            accountRows.Select(r => r.ActionType).Order(StringComparer.Ordinal));
+        Assert.Equal("A new password is required at the next sign-in (Temporary).",
+            Assert.Single(accountRows, r => r.ActionType == AccountActions.AccountChanged).Message);
+        Assert.All(accountRows, account =>
+        {
+            Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
+                (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
+            Assert.Equal(admin.CorrelationId, account.CorrelationId);
+        });
     }
 
     [Fact]
-    public async Task An_administrators_refused_reset_is_an_account_row_with_the_callers_actor_and_origin()
+    public async Task An_out_of_agency_reset_is_denied_and_generates_no_password()
     {
-        // AuditingUserManager writes the refusal, from a scope of its own: it takes the caller's actor and origin too.
         var user = await _host.CreateUserAsync("officer@example.test");
         var before = _host.AuditRows.Count;
 
-        Assert.False((await Users(Super()).ResetPasswordAsync(user.Id, "short")).Succeeded);
+        var reset = await Users(Outsider()).ResetPasswordAsync(user.Id);
 
+        Assert.False(reset.Result.Succeeded);
+        Assert.Null(reset.TemporaryPassword);
         var admin = Assert.Single(_rows.Entries);
-        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
-        Assert.Equal(AccountActions.PasswordChangeFailed, account.ActionType);
-        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
-            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
-        Assert.Equal(admin.CorrelationId, account.CorrelationId);
-        Assert.DoesNotContain("short", account.Payload);
+        Assert.Equal(AuditOutcomes.Denied, admin.Outcome);
+        Assert.DoesNotContain(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
     }
 
     [Fact]
@@ -399,55 +427,6 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
 
     [Audited(AuditKind.Admin)]
     private sealed record UnlockFromAHandler : IRequest<Unit>;
-
-    [Theory]
-    [InlineData(IdentityTestHost.Password, true)]
-    [InlineData("Wr0ng-Passw0rd!", false)]
-    public async Task A_users_own_password_change_is_left_to_the_account_rows(string current, bool succeeds)
-    {
-        // PR 4b part 2: the user manager and the accounts interceptor write it once, as an Account row.
-        var user = await _host.CreateUserAsync("officer@example.test");
-        var self = Guid.Parse(user.Id);
-
-        var before = _host.AuditRows.Count;
-
-        var result = await Users(Outsider(), actor: self).ChangePasswordAsync(user.Id, current, "N3w-Passw0rd!");
-
-        Assert.Equal(succeeds, result.Succeeded);
-        Assert.Empty(_rows.Entries);
-        var row = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
-        Assert.Equal(succeeds ? AccountActions.PasswordChanged : AccountActions.PasswordChangeFailed, row.ActionType);
-    }
-
-    [Fact]
-    public async Task A_users_own_password_change_refused_before_identity_is_an_account_row()
-    {
-        using var host = new IdentityTestHost(new() { [Modules.Records.Application.Common.DemoUserMatching.LoginEmailConfigKey] = "demo@example.test" });
-        var demo = await host.CreateUserAsync("demo@example.test");
-
-        var result = await Users(Outsider(), actor: Guid.Parse(demo.Id), host: host).ChangePasswordAsync(demo.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
-
-        Assert.False(result.Succeeded);
-        var row = Assert.Single(_rows.Entries);
-        Assert.Equal(AuditCategories.Account, row.Category);
-        Assert.Equal(AccountActions.PasswordChangeFailed, row.ActionType);
-        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
-        Assert.Equal("Password change refused (DemoAccount).", row.Message);
-        Assert.Equal(Guid.Parse(demo.Id), row.UserId);
-        Assert.DoesNotContain("N3w-Passw0rd!", row.Payload);
-    }
-
-    [Fact]
-    public async Task Someone_elses_password_change_stays_an_admin_row()
-    {
-        var user = await _host.CreateUserAsync("officer@example.test");
-
-        await Users(Super()).ChangePasswordAsync(user.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
-
-        var row = Assert.Single(_rows.Entries);
-        Assert.Equal(AuditCategories.Of(AuditKind.Admin), row.Category);
-        Assert.Equal("UserManagementService.ChangePassword", row.RequestName);
-    }
 
     private IUserManagementService Users(ClaimsPrincipal caller, Guid? actor = null, IdentityTestHost? host = null)
     {

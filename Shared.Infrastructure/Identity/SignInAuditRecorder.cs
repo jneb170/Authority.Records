@@ -184,7 +184,8 @@ public sealed partial class SignInAuditRecorder(
     {
         var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
             or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
-            or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused;
+            or AuthenticationActions.SecondFactorNotEnrolled or AuthenticationActions.ActiveAgencyRefused
+            or AuthenticationActions.PasswordChangeRequired;
         var failed = action is AuthenticationActions.ActiveAgencyNotChanged or AuthenticationActions.ReauthenticationNotApplied;
         return new AuditAccessEntry
         {

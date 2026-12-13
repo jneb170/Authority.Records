@@ -61,7 +61,7 @@ Under `Shared.Infrastructure/`:
 | `Identity/UserRecordAccess.cs` | 13-54 | `ForAsync` (16) | Another user's access: their `UserRoles` and units. |
 | `Identity/RecordsUserClaimsPrincipalFactory.cs` | 8-39 | `GenerateClaimsAsync` (20) | Role claims from Identity; `agency` claim, none for Super. |
 | `Identity/CaseAssigneeDirectory.cs` | 24-110 | `GetAssigneesAsync` (30), `QueryAsync` (85) | Case holders, by `RoleNames.CaseHolders`. |
-| `Identity/AccountChangeReader.cs` | 302-308 | `RoleGranted`, `RoleRevoked` | Account audit rows of a role given or taken. |
+| `Identity/AccountChangeReader.cs` | 329-335 | `RoleGranted`, `RoleRevoked` | Account audit rows of a role given or taken. |
 | `Audit/AuditLogEntryFactory.cs` | 548-677 | `AgencyRolePermissionsChangedDomainEvent` (548), `OrgUnitChangedDomainEvent` (601), `PersonnelAssignmentChangedDomainEvent` (654) | Change rows of roles and structure. |
 | `Identity/HttpCurrentUserContext.cs`, `Identity/UserDirectory.cs`, `Persistence/Configurations/OrganizationConfigurations.cs`, `Persistence/LegacyRoleBasis.cs` | The caller on `/api`; agency users with roles; tables; a start-up step writing role rows. |
 
@@ -69,9 +69,9 @@ Under `Modules.Records.UI/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Services/UserManagementService.cs` | 130-623 | `RoleGrantRefusalAsync` (130), `AccountTakeoverRefusalAsync` (206), `AuditRestrictedAccessGivenAsync` (263), `CreateAsync` (330), `UpdateAsync` (384), `DeleteAsync` (583) | **The user-admin path** (`IUserManagementService.cs`): Identity writes under the rule. |
-| `Pages/Admin/Users.razor` | 345-393 | `ToggleRole` (345), `SaveUserAsync` (347) | `/admin/users`. |
-| `Api/AuthApiEndpoints.cs` | 310-389 | `SwitchAgencyAsync` (310), `DescribeAsync` (341), `Describe` (357) | `GET /api/v1/auth/me`: role names (claims) and the active agency's permissions; `PUT /api/v1/auth/active-agency` (classic B0). |
+| `Services/UserManagementService.cs` | 126-662 | `RoleGrantRefusalAsync` (126), `AccountTakeoverRefusalAsync` (202), `AuditRestrictedAccessGivenAsync` (259), `CreateAsync` (326), `UpdateAsync` (410), `DeleteAsync` (622) | **The user-admin path** (`IUserManagementService.cs`): Identity writes under the rule. |
+| `Pages/Admin/Users.razor` | 372-414 | `ToggleRole` (372), `SaveUserAsync` (374) | `/admin/users`. |
+| `Api/AuthApiEndpoints.cs` | 356-435 | `SwitchAgencyAsync` (356), `DescribeAsync` (387), `Describe` (403) | `GET /api/v1/auth/me`: role names (claims) and the active agency's permissions; `PUT /api/v1/auth/active-agency` (classic B0). |
 | `Pages/Admin/Roles.razor`, `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | `/admin/roles`; the caller on pages; page policies. |
 
 ## Entry points

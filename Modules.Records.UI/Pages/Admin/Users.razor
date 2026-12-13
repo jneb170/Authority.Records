@@ -7,6 +7,8 @@
 @inject IAgencyManagementService AgencyService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IKeyboardShortcutService ShortcutService
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <AppPageTitle Title="Users" />
 
@@ -34,6 +36,27 @@
     </div>
 }
 
+@if (_temporaryPassword is not null)
+{
+    @* Roadmap 1.5 (D14; CJIS IA-5 e): the generated password, shown this once and never again. *@
+    <div class="card mb-4 border-warning" role="region" aria-labelledby="users-temporary-password-title">
+        <div class="card-header fw-bold" id="users-temporary-password-title">Temporary password for @_temporaryPasswordFor</div>
+        <div class="card-body">
+            <p class="mb-2">Give this password to the user in person. It is shown only now.</p>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <code class="fs-5 user-select-all" id="users-temporary-password" aria-label="Temporary password">@_temporaryPassword</code>
+                <button class="btn btn-outline-primary btn-sm" @onclick="CopyTemporaryPasswordAsync"><i class="bi bi-copy me-1" aria-hidden="true"></i>Copy</button>
+                @if (_copyMessage is not null)
+                {
+                    <span class="small text-muted" role="status">@_copyMessage</span>
+                }
+            </div>
+            <p class="mb-3"><strong>The user must change it at first sign-in, within @TemporaryDays days.</strong></p>
+            <button class="btn btn-primary btn-sm" @onclick="DismissTemporaryPassword">Done</button>
+        </div>
+    </div>
+}
+
 @if (_showForm)
 {
     <div class="card mb-4">
@@ -48,17 +71,9 @@
                     <label for="users-last-name" class="form-label">Last Name <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input id="users-last-name" class="form-control" @bind="_fLastName" />
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-6">
                     <label for="users-email" class="form-label">Email <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">(required)</span></label>
                     <input id="users-email" class="form-control" type="email" @bind="_fEmail" />
-                </div>
-                <div class="col-md-2">
-                    <label for="users-f-password" class="form-label">
-                        @(_editUserId is null ? "Password *" : "New Password")
-                    </label>
-                    <input id="users-f-password" class="form-control" type="password" autocomplete="new-password"
-                           @bind="_fPassword" @oninput="() => _passwordModified = true"
-                           placeholder="@(_editUserId is not null ? "(leave blank to keep)" : "")" />
                 </div>
             </div>
             <div class="row g-2 mt-1">
@@ -114,6 +129,10 @@
                     </div>
                 </div>
             }
+            @if (_editUserId is null)
+            {
+                <p class="small text-muted mt-3 mb-0">A temporary password is made for the new user and shown once when you save.</p>
+            }
             <div class="mt-3">
                 <button class="btn btn-success btn-sm me-2" @onclick="SaveUserAsync"><i class="bi bi-floppy-fill me-1"></i>Save</button>
                 <button class="btn btn-secondary btn-sm" @onclick="() => { if (HasUnsavedChanges) _showUnsavedChanges = true; else CancelForm(); }">Cancel</button>
@@ -168,8 +187,9 @@ else
                         }
                         else
                         {
-                            <span class="text-muted small">OK</span>
+                            <span class="text-muted small me-1">OK</span>
                         }
+                        <button class="btn btn-sm btn-outline-secondary" title="Replace the password with a temporary one, shown once" @onclick="() => InitiatePasswordReset(u)">Reset password</button>
                     </td>
                     <td>
                         @if (u.MfaEnabled)
@@ -203,9 +223,15 @@ else
                OnConfirm="ExecuteDeleteAsync"
                OnCancel="() => _showDeleteConfirm = false" />
 
+<ConfirmDialog Visible="_showPasswordResetConfirm"
+               Title="Reset password"
+               Message="@($"Replace the password of \"{_passwordResetTargetName}\" with a temporary one? Their current password stops working, they are signed out everywhere, and they choose their own password when they sign in with the temporary one, within {TemporaryDays} days. Confirm who is asking before you do this.")"
+               OnConfirm="ExecutePasswordResetAsync"
+               OnCancel="() => _showPasswordResetConfirm = false" />
+
 <ConfirmDialog Visible="_showMfaResetConfirm"
                Title="Reset two-step sign-in"
-               Message="@($"Turn off the authenticator app for \"{_mfaResetTargetName}\"? Their old app and recovery codes stop working, they are signed out everywhere, and they set up a new app at their next sign-in. Confirm who is asking before you do this.")"
+               Message="@($"Turn off the authenticator app for \"{_mfaResetTargetName}\"? Their old app and recovery codes stop working, they are signed out everywhere, and at their next sign-in they choose a new password and set up a new app. Confirm who is asking before you do this.")"
                OnConfirm="ExecuteMfaResetAsync"
                OnCancel="() => _showMfaResetConfirm = false" />
 
@@ -224,13 +250,17 @@ else
     private string _fFirstName = string.Empty;
     private string _fLastName = string.Empty;
     private string _fEmail = string.Empty;
-    private string _fPassword = string.Empty;
     private string _fPrimaryAgencyId = string.Empty;
     private HashSet<Guid> _fAgencyIds = [];
     private HashSet<string> _fRoles = [];
     private bool _fIsActive = true;
-    private bool _passwordModified;
     private bool _showUnsavedChanges;
+
+    // Roadmap 1.5 (D14): the generated password of the account just created or reset, shown once, until "Done".
+    private static readonly int TemporaryDays = (int)global::Shared.Infrastructure.Identity.TemporaryPasswords.Lifetime.TotalDays;
+    private string? _temporaryPassword;
+    private string? _temporaryPasswordFor;
+    private string? _copyMessage;
 
     // Snapshot taken when form opens — used to detect actual changes
     private string _origFirstName = string.Empty;
@@ -245,7 +275,6 @@ else
         _fFirstName != _origFirstName ||
         _fLastName != _origLastName ||
         _fEmail != _origEmail ||
-        _passwordModified ||
         NormalizeAgencyId(_fPrimaryAgencyId) != NormalizeAgencyId(_origPrimaryAgencyId) ||
         _fIsActive != _origIsActive ||
         !_fRoles.SetEquals(_origRoles) ||
@@ -304,7 +333,7 @@ else
     private void ShowCreateForm()
     {
         _editUserId = null;
-        _fFirstName = _fLastName = _fEmail = _fPassword = _fPrimaryAgencyId = string.Empty;
+        _fFirstName = _fLastName = _fEmail = _fPrimaryAgencyId = string.Empty;
         _fAgencyIds = [];
         _fRoles = [];
         _fIsActive = true;
@@ -318,7 +347,6 @@ else
         _fFirstName = u.FirstName;
         _fLastName = u.LastName;
         _fEmail = u.Email;
-        _fPassword = string.Empty;
         _fPrimaryAgencyId = u.PrimaryAgencyId.ToString();
         _fAgencyIds = [.. u.AgencyIds];
         _fRoles = [.. u.Roles];
@@ -336,10 +364,9 @@ else
         _origAgencyIds = [.. _fAgencyIds];
         _origRoles = [.. _fRoles];
         _origIsActive = _fIsActive;
-        _passwordModified = false;
     }
 
-    private void CancelForm() { _showForm = false; _editUserId = null; _passwordModified = false; }
+    private void CancelForm() { _showForm = false; _editUserId = null; }
 
     private void ToggleAgency(Guid id, bool add) { if (add) _fAgencyIds.Add(id); else _fAgencyIds.Remove(id); }
     private void ToggleRole(string role, bool add) { if (add) _fRoles.Add(role); else _fRoles.Remove(role); }
@@ -366,11 +393,11 @@ else
 
         if (_editUserId is null)
         {
-            if (string.IsNullOrWhiteSpace(_fPassword)) { _error = "Password is required for new users."; return; }
-            var (result, _) = await UserService.CreateAsync(
-                _fFirstName.Trim(), _fLastName.Trim(), _fEmail.Trim(), _fPassword,
+            var created = await UserService.CreateAsync(
+                _fFirstName.Trim(), _fLastName.Trim(), _fEmail.Trim(),
                 _jurisdictionId, primaryAgencyId, _fRoles, _fAgencyIds);
-            if (!result.Succeeded) { _error = string.Join(" ", result.Errors.Select(e => e.Description)); return; }
+            if (!created.Result.Succeeded) { _error = string.Join(" ", created.Result.Errors.Select(e => e.Description)); return; }
+            ShowTemporaryPassword(created.TemporaryPassword, $"{_fFirstName.Trim()} {_fLastName.Trim()}");
             _successMessage = "User created successfully.";
         }
         else
@@ -379,12 +406,6 @@ else
                 _editUserId, _fFirstName.Trim(), _fLastName.Trim(), _fEmail.Trim(),
                 _fIsActive, primaryAgencyId, _fRoles, _fAgencyIds);
             if (!result.Succeeded) { _error = string.Join(" ", result.Errors.Select(e => e.Description)); return; }
-
-            if (!string.IsNullOrWhiteSpace(_fPassword))
-            {
-                var pwResult = await UserService.ResetPasswordAsync(_editUserId, _fPassword);
-                if (!pwResult.Succeeded) { _error = "User saved but password reset failed: " + string.Join(" ", pwResult.Errors.Select(e => e.Description)); }
-            }
             _successMessage = "User updated successfully.";
         }
 
@@ -427,6 +448,61 @@ else
             _successMessage = $"{u.FullName} is unlocked and can sign in again.";
             await LoadAsync();
         }
+    }
+
+    // Password reset state (roadmap 1.5, D14: the application generates the password; no administrator types one)
+    private bool _showPasswordResetConfirm;
+    private string _passwordResetTargetId = string.Empty;
+    private string _passwordResetTargetName = string.Empty;
+
+    private void InitiatePasswordReset(UserDto u)
+    {
+        _passwordResetTargetId = u.Id;
+        _passwordResetTargetName = u.FullName;
+        _showPasswordResetConfirm = true;
+    }
+
+    private async Task ExecutePasswordResetAsync()
+    {
+        _showPasswordResetConfirm = false;
+        _error = _successMessage = null;
+        var reset = await UserService.ResetPasswordAsync(_passwordResetTargetId);
+        if (!reset.Result.Succeeded)
+            _error = string.Join(" ", reset.Result.Errors.Select(e => e.Description));
+        else
+        {
+            ShowTemporaryPassword(reset.TemporaryPassword, _passwordResetTargetName);
+            _successMessage = $"Password reset for {_passwordResetTargetName}.";
+            await LoadAsync();
+        }
+    }
+
+    private void ShowTemporaryPassword(string? password, string forName)
+    {
+        _temporaryPassword = password;
+        _temporaryPasswordFor = forName;
+        _copyMessage = null;
+    }
+
+    private async Task CopyTemporaryPasswordAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _temporaryPassword);
+            _copyMessage = "Copied.";
+        }
+        catch (JSException)
+        {
+            _copyMessage = "This browser did not allow copying. Select the password and copy it.";
+        }
+    }
+
+    /// <summary>Forgets the shown password: it is not shown again, and not kept in the page.</summary>
+    private void DismissTemporaryPassword()
+    {
+        _temporaryPassword = null;
+        _temporaryPasswordFor = null;
+        _copyMessage = null;
     }
 
     private void InitiateMfaReset(UserDto u)

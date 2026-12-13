@@ -223,8 +223,12 @@ treated as a variable. The password itself can't contain a `'`. If the log shows
 `nano app.env` and run `docker compose up -d` again.
 
 On startup the app creates the standard roles (Super, Admin, Supervisor, Officer,
-Dispatcher, Records) and the Super user. It logs `Bootstrapped Super user …`. Sign in, then
-**delete those two lines** (`sed -i '/^Bootstrap__/d' app.env`) and run
+Dispatcher, Records) and the Super user. It logs `Bootstrapped Super user …`. The configured
+password is temporary (roadmap 1.5, D14; CJIS IA-5 e: it sits in a file on the host): the
+first sign-in goes to `/account/set-password` for your own, then to two-step enrolment, and it
+stops working 7 days after the start that made the account. If those 7 days pass first, start
+again with the same two lines in place: the configured password gets 7 more days. Sign in, set
+your password, then **delete those two lines** (`sed -i '/^Bootstrap__/d' app.env`) and run
 `docker compose up -d` again. The step is
 a no-op once any Super user exists, so it never resets a password.
 

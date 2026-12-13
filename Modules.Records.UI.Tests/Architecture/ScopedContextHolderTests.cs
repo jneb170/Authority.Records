@@ -58,6 +58,9 @@ public sealed class ScopedContextHolderTests
         [typeof(SessionReauthenticator)] =
             "Reads the session's status and unlocks or re-authenticates it for the unlock page and the reauthenticate "
             + "endpoint (roadmap 1.5 PR 3a), each inside one request; never from a circuit.",
+        [typeof(OwnPasswordChange)] =
+            "A user's own password change for the set-password page (roadmap 1.5 PR 6b-1, D15): reads the account and "
+            + "changes it inside that page's one request, and issues its cookie again; never from a circuit.",
         [typeof(Modules.Records.UI.Demo.DemoVisitorAccounts)] =
             "Creates a demo visitor's account for the sign-in page, in that one request.",
         [typeof(global::Shared.Infrastructure.Outbox.OutboxCleanupProcessor)] =

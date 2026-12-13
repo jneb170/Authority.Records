@@ -59,6 +59,77 @@ public sealed class UserSignInAdministrationTests : IDisposable
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             Assert.NotEqual(keyBefore, await users.GetAuthenticatorKeyAsync((await users.FindByIdAsync(user.Id))!));
         }
+        // Roadmap 1.5 (D14; IA-5(1)(a)(2)): a new password with the new enrolment.
+        Assert.Equal(PasswordChangeReasons.Recovery, after.PasswordChangeRequired);
+        Assert.Null(after.TemporaryPasswordExpiresUtc);
+    }
+
+    [Fact]
+    public async Task ResetMfa_KeepsAPendingTemporaryPassword_TheStricterReason()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var reset = await Service(AsSuper()).ResetPasswordAsync(user.Id);
+        Assert.True(reset.Result.Succeeded);
+        var expires = (await FindAsync(user.Id)).TemporaryPasswordExpiresUtc;
+
+        Assert.True((await Service(AsSuper()).ResetMfaAsync(user.Id)).Succeeded);
+
+        var after = await FindAsync(user.Id);
+        Assert.Equal(PasswordChangeReasons.Temporary, after.PasswordChangeRequired);
+        Assert.Equal(expires, after.TemporaryPasswordExpiresUtc);
+    }
+
+    [Fact]
+    public async Task ResetPassword_GeneratesATemporaryPasswordThatWorksForSevenDays_AndRotatesTheStamp()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var before = await FindAsync(user.Id);
+
+        var reset = await Service(AsSuper()).ResetPasswordAsync(user.Id);
+
+        Assert.True(reset.Result.Succeeded);
+        var after = await FindAsync(user.Id);
+        Assert.Equal(PasswordChangeReasons.Temporary, after.PasswordChangeRequired);
+        var expires = Assert.IsType<DateTime>(after.TemporaryPasswordExpiresUtc);
+        var lifetime = expires - DateTime.UtcNow;
+        Assert.InRange(lifetime, TemporaryPasswords.Lifetime - TimeSpan.FromMinutes(5), TemporaryPasswords.Lifetime);
+        Assert.NotEqual(before.SecurityStamp, after.SecurityStamp);
+        using var scope = _host.Provider.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var stored = (await users.FindByIdAsync(user.Id))!;
+        Assert.True(await users.CheckPasswordAsync(stored, reset.TemporaryPassword!));
+        Assert.False(await users.CheckPasswordAsync(stored, IdentityTestHost.Password));
+    }
+
+    [Fact]
+    public async Task Create_WithATypedPassword_MarksItTemporaryAsWell()
+    {
+        // The overload kept for the Super jurisdiction-administrators page until classic B13: the typed password is a
+        // temporary one too (roadmap 1.5, D14).
+        const string TypedPassword = "Harbor-Willow-Signal-4";
+        var (result, userId) = await Service(AsSuper()).CreateAsync("Pat", "Lee", "pat.lee@example.test", TypedPassword,
+            Guid.NewGuid(), Guid.NewGuid(), [], []);
+
+        Assert.True(result.Succeeded);
+        var user = await FindAsync(userId!);
+        Assert.Equal(PasswordChangeReasons.Temporary, user.PasswordChangeRequired);
+        Assert.InRange(user.TemporaryPasswordExpiresUtc!.Value - DateTime.UtcNow,
+            TemporaryPasswords.Lifetime - TimeSpan.FromMinutes(5), TemporaryPasswords.Lifetime);
+    }
+
+    [Fact]
+    public async Task Create_GeneratesATemporaryPasswordThatWorksForSevenDays()
+    {
+        var created = await Service(AsSuper()).CreateAsync("Pat", "Lee", "pat.lee@example.test", Guid.NewGuid(), Guid.NewGuid(), [], []);
+
+        Assert.True(created.Result.Succeeded);
+        var user = await FindAsync(created.UserId!);
+        Assert.Equal(PasswordChangeReasons.Temporary, user.PasswordChangeRequired);
+        Assert.InRange(user.TemporaryPasswordExpiresUtc!.Value - DateTime.UtcNow,
+            TemporaryPasswords.Lifetime - TimeSpan.FromMinutes(5), TemporaryPasswords.Lifetime);
+        using var scope = _host.Provider.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True(await users.CheckPasswordAsync((await users.FindByIdAsync(created.UserId!))!, created.TemporaryPassword!));
     }
 
     [Fact]

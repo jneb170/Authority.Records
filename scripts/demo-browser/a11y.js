@@ -87,7 +87,7 @@ const DEFAULT_PAGES = [
   { route: '/names/duplicates' },
   { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
   { route: '/admin/picklists' }, { route: '/admin/charges' }, { route: '/admin/test-data' },
-  { route: '/account/change-password', admin: true },
+  { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
   { route: '/admin/location-settings', admin: true }, { route: '/admin/name-index-settings', admin: true },
@@ -243,7 +243,7 @@ const DEFAULT_PAGES = [
 ];
 
 const pages = process.argv.slice(2).length
-  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app'), unthemed: a === '/account/logout' }))
+  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app'), unthemed: a === '/account/logout' || a === '/account/set-password' }))
   : DEFAULT_PAGES;
 const runAdmin = process.env.A11Y_ADMIN !== '0';
 

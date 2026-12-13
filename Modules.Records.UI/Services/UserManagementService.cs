@@ -32,10 +32,6 @@ public sealed class UserManagementService(
 
     private readonly string _demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
 
-    /// <summary>Shown when someone tries to change a demo account's password (issue #91).</summary>
-    public const string DemoPasswordChangeRefused =
-        "Demo accounts can't change their password. Sign in with your own account to manage a password.";
-
     public async Task<bool> IsDemoAccountAsync(string userId)
     {
         await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
@@ -327,10 +323,32 @@ public sealed class UserManagementService(
         return null;
     }
 
-    public async Task<(IdentityResult Result, string? UserId)> CreateAsync(
-        string firstName, string lastName, string email, string password,
+    public async Task<UserCreation> CreateAsync(
+        string firstName, string lastName, string email,
         Guid jurisdictionId, Guid primaryAgencyId,
         IEnumerable<string> roles, IEnumerable<Guid> agencyIds)
+    {
+        string? temporary = null;
+        var (result, userId) = await CreateAsync(firstName, lastName, email, password: null, jurisdictionId, primaryAgencyId,
+            roles, agencyIds, generated => temporary = generated);
+        // The password goes back only with the account it opens.
+        return new UserCreation(result, userId, result.Succeeded && userId is not null ? temporary : null);
+    }
+
+    public Task<(IdentityResult Result, string? UserId)> CreateAsync(
+        string firstName, string lastName, string email, string password,
+        Guid jurisdictionId, Guid primaryAgencyId,
+        IEnumerable<string> roles, IEnumerable<Guid> agencyIds) =>
+        CreateAsync(firstName, lastName, email, (string?)password, jurisdictionId, primaryAgencyId, roles, agencyIds, generated: null);
+
+    /// <summary>
+    /// Creates the account with <paramref name="password"/>, or with a generated one handed to <paramref name="generated"/>
+    /// when it is null. Either way the password is temporary (roadmap 1.5, D14).
+    /// </summary>
+    private async Task<(IdentityResult Result, string? UserId)> CreateAsync(
+        string firstName, string lastName, string email, string? password,
+        Guid jurisdictionId, Guid primaryAgencyId,
+        IEnumerable<string> roles, IEnumerable<Guid> agencyIds, Action<string>? generated)
     {
         await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
         var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
@@ -358,6 +376,14 @@ public sealed class UserManagementService(
             JurisdictionId = jurisdictionId,
             AgencyId = primaryAgencyId,
         };
+
+        // Roadmap 1.5 (D14; CJIS IA-5 e): the password works once, to set the user's own, within 7 days.
+        TemporaryPasswords.Mark(user, Now(accounts));
+        if (password is null)
+        {
+            password = await TemporaryPasswords.GenerateAsync(accounts.Users, accounts.Services.GetRequiredService<IAccountRules>(), user);
+            generated?.Invoke(password);
+        }
 
         var result = await accounts.Users.CreateAsync(user, password);
         if (!result.Succeeded) return (result, null);
@@ -497,37 +523,44 @@ public sealed class UserManagementService(
         return result;
     }
 
-    public async Task<IdentityResult> ResetPasswordAsync(string userId, string newPassword)
+    public async Task<PasswordReset> ResetPasswordAsync(string userId)
     {
         await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
         var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
-            return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+            return new PasswordReset(IdentityResult.Failed(new IdentityError { Description = "User not found." }), null);
         if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
-            return superOnly;
+            return new PasswordReset(superOnly, null);
 
         if (!await CanManageUserAsync(accounts, userId))
-            return Refused();
+            return new PasswordReset(Refused(), null);
+
+        // While the demo runs, a demo account's password is public (or it has none) and is never changed: a new one would
+        // sign every demo visitor out (issue #91), and the account could never clear the temporary password's reason, since
+        // its own change is refused too (D16).
+        if (configuration.GetValue("Demo:Enabled", true) && await IsDemoAccountAsync(accounts, user))
+            return new PasswordReset(IdentityResult.Failed(new IdentityError
+            {
+                Code = "DemoAccount",
+                Description = "A demo account's password can't be reset while the demo is on.",
+            }), null);
+
         if (await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
-            return takeover;
+            return new PasswordReset(takeover, null);
 
+        // Roadmap 1.5 (D14; CJIS IA-5 e): the application chooses the password, shows it once, and it works for 7 days, to set
+        // the user's own. Marked in the save that sets it, so the account's rows say both at once.
+        var (reason, expires) = (user.PasswordChangeRequired, user.TemporaryPasswordExpiresUtc);
+        var password = await TemporaryPasswords.GenerateAsync(accounts.Users, accounts.Services.GetRequiredService<IAccountRules>(), user);
+        TemporaryPasswords.Mark(user, Now(accounts));
         var token = await accounts.Users.GeneratePasswordResetTokenAsync(user);
-        return await accounts.Users.ResetPasswordAsync(user, token, newPassword);
-    }
-
-    public async Task<IdentityResult> ChangePasswordAsync(string userId, string currentPassword, string newPassword)
-    {
-        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
-        var user = await accounts.Users.FindByIdAsync(userId);
-        if (user is null)
-            return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-
-        // The shared demo account's password is public, and changing it rotates the security stamp,
-        // which signs every other visitor out within a minute (issue #91). Enforced here, not only in the UI.
-        if (await IsDemoAccountAsync(accounts, user))
-            return IdentityResult.Failed(new IdentityError { Code = "DemoAccount", Description = DemoPasswordChangeRefused });
-
-        return await accounts.Users.ChangePasswordAsync(user, currentPassword, newPassword);
+        var result = await accounts.Users.ResetPasswordAsync(user, token, password);
+        if (!result.Succeeded)
+        {
+            (user.PasswordChangeRequired, user.TemporaryPasswordExpiresUtc) = (reason, expires);
+            return new PasswordReset(result, null);
+        }
+        return new PasswordReset(result, password);
     }
 
     public async Task<IdentityResult> UnlockAsync(string userId)
@@ -568,6 +601,9 @@ public sealed class UserManagementService(
         // Both calls rotate the security stamp, so the user's open sessions end within a minute.
         // A new key voids the old app entry; recovery codes are replaced when the user re-enrolls
         // and cannot be redeemed meanwhile, because recovery sign-in needs two-factor enabled.
+        // Roadmap 1.5 (D14; CJIS IA-5(1)(a)(2)): a new password with the new enrolment, marked in the first save. A temporary
+        // password not yet replaced stays the reason: it is the stricter one (it expires).
+        user.PasswordChangeRequired ??= PasswordChangeReasons.Recovery;
         var result = await accounts.Users.SetTwoFactorEnabledAsync(user, false);
         if (!result.Succeeded) return result;
 
@@ -576,6 +612,9 @@ public sealed class UserManagementService(
             logger.LogWarning("Authenticator app for user {UserId} reset by {AdminId}.", userId, await GetCallerIdAsync());
         return result;
     }
+
+    private static DateTime Now(AccountsContextLease accounts) =>
+        (accounts.Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
     private async Task<string?> GetCallerIdAsync()
         => (await authStateProvider.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;

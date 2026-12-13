@@ -37,6 +37,10 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
         base.OnModelCreating(builder);
         builder.HasDefaultSchema("auth");
 
+        // Roadmap 1.5 PR 6b (D14): the forced change's reason. Nullable, no default, so the previous image runs on the new schema.
+        builder.Entity<Identity.ApplicationUser>(e =>
+            e.Property(u => u.PasswordChangeRequired).HasMaxLength(Identity.PasswordChangeReasons.MaxLength));
+
         builder.Entity<JurisdictionEntity>(e =>
         {
             e.ToTable("Jurisdictions");

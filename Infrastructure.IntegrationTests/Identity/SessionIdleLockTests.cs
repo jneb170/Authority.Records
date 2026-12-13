@@ -715,6 +715,8 @@ public sealed class SessionIdleLockTests : IDisposable
         public Task<SessionState?> ReadAsync(string sessionId, CancellationToken cancellationToken = default) => inner.ReadAsync(sessionId, cancellationToken);
         public Task CreateAsync(UserSession session, CancellationToken cancellationToken = default) => inner.CreateAsync(session, cancellationToken);
         public Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default) => inner.EndAsync(sessionId, reason, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> EndUserSessionsAsync(string userId, string reason, string? exceptSessionId = null, CancellationToken cancellationToken = default) =>
+            inner.EndUserSessionsAsync(userId, reason, exceptSessionId, cancellationToken);
         public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);
         public Task<bool> SetActiveAgencyAsync(string sessionId, string userId, Guid agencyId, Guid? expected, CancellationToken cancellationToken = default) =>

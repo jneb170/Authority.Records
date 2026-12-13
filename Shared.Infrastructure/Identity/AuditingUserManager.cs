@@ -17,8 +17,8 @@ namespace Shared.Infrastructure.Identity;
 /// <see cref="AccountAuditInterceptor"/>, which reads <see cref="PasswordStep"/> to say which it was.
 /// </summary>
 /// <remarks>
-/// Every attempt also tells <see cref="AccountChangeWatch"/> that the account layer recorded it, so the administration
-/// proxy writes no second, <c>Admin</c>, row for a user changing their own password.
+/// Every attempt also tells <see cref="AccountChangeWatch"/> that the account layer recorded it, for a caller that watches
+/// (a user's own change is no longer an administration call since roadmap 1.5 PR 6b: <c>OwnPasswordChange</c> makes it).
 /// </remarks>
 public sealed class AuditingUserManager(
     IUserStore<ApplicationUser> store,
@@ -71,6 +71,14 @@ public sealed class AuditingUserManager(
         Step.Value ??= PasswordSteps.Rehashed;
         return await base.CheckPasswordAsync(user, password);
     }
+
+    /// <summary>
+    /// Records a user's own change refused before it reached Identity (roadmap 1.5 PR 6b-1, <c>OwnPasswordChange</c>: a demo
+    /// account, or the current password given as the new one) as the <see cref="AccountActions.PasswordChangeFailed"/> row
+    /// Identity's own refusals get, with <paramref name="code"/> as its error.
+    /// </summary>
+    public Task RecordRefusedChangeAsync(ApplicationUser user, string code) =>
+        RecordRefusalAsync(PasswordSteps.Changed, user, IdentityResult.Failed(new IdentityError { Code = code }));
 
     private async Task<IdentityResult> RecordedAsync(string step, ApplicationUser user, Func<Task<IdentityResult>> change)
     {

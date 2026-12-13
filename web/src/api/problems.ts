@@ -50,6 +50,11 @@ export const ProblemCodes = {
   signInFailed: 'sign-in-failed',
   forbidden: 'forbidden',
   mfaRequired: 'mfa-required',
+  /**
+   * 403: the account must set a new password first (roadmap 1.5, D14: a temporary password from an administrator, or a
+   * reset second factor). Sign-in issued no session; the password is set on the web app's /account/set-password.
+   */
+  passwordChangeRequired: 'password-change-required',
   notFound: 'not-found',
   concurrency: 'concurrency',
   demoLimit: 'demo-limit',
