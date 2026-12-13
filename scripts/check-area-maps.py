@@ -34,6 +34,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOCS = ["Documents/area-maps/*.md", "Documents/core-files-digest.md"]
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", ".vs", "dist", "TestResults"}
+# Review sub-agents work in git worktrees under here; their stale copies must not be indexed.
+SKIP_PATHS = {".claude/worktrees"}
 EXTENSIONS = r"cs|razor|md|py|ts|tsx|js|yml|yaml|json|tsv|sh|csproj|sql"
 NEAR = 3  # lines either side of a cited member line
 
@@ -56,8 +58,15 @@ class Tree:
         self.files: set[str] = set()
         self.dirs: set[str] = set()
         for base, dirs, names in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             rel_base = pathlib.Path(base).relative_to(root).as_posix()
+            # Index only this checkout's own files: skip a nested git worktree or checkout
+            # (a directory holding a `.git` file or directory) and the worktrees folder.
+            dirs[:] = [
+                d for d in dirs
+                if d not in SKIP_DIRS
+                and (d if rel_base == "." else f"{rel_base}/{d}") not in SKIP_PATHS
+                and not os.path.lexists(os.path.join(base, d, ".git"))
+            ]
             for d in dirs:
                 self.dirs.add(d if rel_base == "." else f"{rel_base}/{d}")
             for n in names:
