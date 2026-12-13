@@ -79,6 +79,25 @@ public sealed class AgencyRoleNamesTests
     }
 
     [Fact]
+    public void The_frozen_defaults_are_exactly_those_roles_as_data_shipped_with()
+    {
+        // Pinned (R9): each default role's grants as stored when 1.3R PR 3a shipped, which a row saved before then is read
+        // against. They never change: a release that changes a default leaves these as they are.
+        var counts = RoleNames.Agency.ToDictionary(r => r, r => RolePermissions.AsOfRoleEditor(r).Count);
+        Assert.Equal(new Dictionary<string, int>
+        {
+            [RoleNames.Admin] = 74, [RoleNames.Command] = 29, [RoleNames.Supervisor] = 66, [RoleNames.Officer] = 29,
+            [RoleNames.Investigator] = 30, [RoleNames.InvestigationsSupervisor] = 29, [RoleNames.Dispatcher] = 12,
+            [RoleNames.Records] = 52, [RoleNames.RecordsSupervisor] = 59, [RoleNames.EvidenceTechnician] = 20,
+            [RoleNames.InternalAffairs] = 21, [RoleNames.Analyst] = 18, [RoleNames.Auditor] = 5,
+        }, counts);
+        var text = string.Concat(RoleNames.Agency.Select(r =>
+            $"{r}:{string.Join(' ', RolePermissions.AsOfRoleEditor(r).Order(StringComparer.Ordinal))}\n"));
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.Equal("6b8e31e7fbd5eee7ca449a235318a9f6995a13ed98d41ed4699520c1d7ea8b93", hash);
+    }
+
+    [Fact]
     public void A_row_saved_before_roles_were_data_was_saved_against_the_frozen_defaults()
     {
         var officer = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), RoleNames.Officer);

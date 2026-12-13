@@ -273,6 +273,23 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.All(await RoleMessagesAsync(), m => Assert.DoesNotContain("confirmed", m));
     }
 
+    [Fact]
+    public async Task A_separation_refusal_names_a_custom_role_as_the_agency_does()
+    {
+        await StoreAsync(AgencyA, AgencyRole.CreateCustom(JurisdictionId, AgencyA, Reserve, "Reserve officer", null, RoleNames.Officer,
+            [Permissions.IncidentRead], RoleGrants.StoredDefaults(RoleNames.Officer)));
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new Modules.Records.Application.Roles.Commands.AddPermissionConflict.AddPermissionConflictCommand(
+            Permissions.IncidentApprove, Permissions.IncidentVoid, Modules.Records.Domain.Common.SeparationModes.Enforce));
+        var reserve = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == Reserve);
+
+        var refused = await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() => Send(new SetAgencyRoleGrantsCommand(Reserve,
+            [new(Permissions.IncidentRead, "agency"), new(Permissions.IncidentApprove, "agency"), new(Permissions.IncidentVoid, "agency")],
+            reserve.Version, ConfirmRestrictedAccess: false)));
+        Assert.Contains("the Reserve officer role can't hold", refused.Message);
+        Assert.DoesNotContain(Reserve, refused.Message);
+    }
+
     // The agency's Admin role, edited directly (as an earlier release or another path could have), to hold restricted access
     // as well, so its holder may give it (D37) and the confirmation is what is tested.
     private async Task AdminAlsoHoldsAsync(params string[] permissions)

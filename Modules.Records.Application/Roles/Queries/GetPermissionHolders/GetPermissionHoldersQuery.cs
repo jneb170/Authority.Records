@@ -28,7 +28,7 @@ public sealed record GetPermissionHoldersQuery(
 /// is switched off for the agency, which takes it from everyone; <see cref="LimitedToUnits"/> when it reaches only the users
 /// assigned to some units, because its module or a module that module needs is limited to them. <see cref="ScopesByUnit"/> is the agency's <c>OrganizationScope</c> (true at
 /// <c>Units</c>): until then unit and division scope reach the whole agency (D8). <see cref="Roles"/> are in
-/// <see cref="RoleNames.All"/> order; <see cref="Users"/> by name, then id.
+/// <see cref="IAgencyRolePermissions.ActiveRoles"/> order (the default roles, then the agency's custom roles; none retired); <see cref="Users"/> by name, then id.
 /// </summary>
 public sealed record PermissionHoldersDto(
     string Permission,
