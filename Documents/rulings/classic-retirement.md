@@ -168,3 +168,10 @@ Source: #690
 - **Q3, order.** B1a waits for 1.5 PR 6b-1: no admin-typed password over the API, per the [1.5 ruling](1.5.md). Carried out in: `Documents/build-packets/classic-B1a.md`.
 - **Q4, roles on the B1b screen.** Editable checkboxes (parity) until 1.3R PR 8a makes them read-only. Carried out in: `Documents/build-packets/classic-B1b.md`, `1.3R-pr8a.md`.
 - **Q5, the last administrator.** The rule is not in B1; the screen shows the server's refusal once 1.3 PR 7b adds it. Carried out in: `Documents/build-packets/classic-B1b.md`, `1.3-pr7.md`.
+
+## Owner decisions (13 December, about 06:30 UTC)
+
+Answered by: the owner
+Source: #700
+
+- An administrator's self-reset from user administration is refused and points to /account/set-password (built in B1a, #702).
