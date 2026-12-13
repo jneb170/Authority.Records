@@ -21,8 +21,15 @@ internal sealed record ConfigurationTarget(
     IReadOnlyList<StoredPicklistItem> PicklistItems,
     IReadOnlyDictionary<string, bool> PicklistRequired,
     IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles,
-    bool NibrsCargoTheftLocked = false)
+    bool NibrsCargoTheftLocked = false,
+    IReadOnlySet<string>? RetiredRoles = null)
 {
+    /// <summary>
+    /// The default roles the agency retired (roadmap 1.3R, R5): an import leaves them as they are, since a retired role grants
+    /// nothing and keeps its grants until reinstated, and reinstating it is held to D37 and R10 for whoever holds it.
+    /// </summary>
+    public IReadOnlySet<string> Retired { get; } = RetiredRoles ?? new HashSet<string>(StringComparer.Ordinal);
+
     public static async Task<ConfigurationTarget> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
@@ -34,11 +41,14 @@ internal sealed record ConfigurationTarget(
             .ToListAsync(cancellationToken);
         // A role with a list of its own, and one kept on its legacy basis (1.3 PR 6, D26), which holds more than its default
         // and so counts as changed: exported with what it holds, and reset by an import that leaves it out.
-        var roles = await db.AgencyRoles.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && (r.Permissions != null || r.Basis != null))
+        var rows = await db.AgencyRoles.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && (r.Permissions != null || r.Basis != null || r.RetiredAtUtc != null))
             .ToListAsync(cancellationToken);
-        // Only the roles an agency can configure; a stored row for any other name means nothing to the application.
-        roles = roles.Where(r => RoleNames.Agency.Contains(r.RoleName) && (r.IsCustomized || r.IsLegacy)).ToList();
+        // Only the roles an agency can configure; a stored row for any other name (a custom role's among them, until 1.3R
+        // PR 3b carries them in the file) means nothing to the import.
+        rows = rows.Where(r => RoleNames.Agency.Contains(r.RoleName)).ToList();
+        var roles = rows.Where(r => r.IsCustomized || r.IsLegacy).ToList();
+        var retired = rows.Where(r => r.IsRetired).Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
 
         return new ConfigurationTarget(
             settings,
@@ -50,7 +60,8 @@ internal sealed record ConfigurationTarget(
             // as stored with its scope (roadmap 1.3, PR 5: a permission alone at agency scope, permission@scope otherwise).
             roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal),
             // Roadmap 1.15, D8: NibrsReportsCargoTheft can no longer be set to No once a sent file reported cargo theft.
-            await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken));
+            await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken),
+            retired);
     }
 
     /// <summary>
@@ -88,6 +99,8 @@ internal sealed record ConfigurationTarget(
             Part("required", type, isRequired);
         foreach (var (role, permissions) in CustomizedRoles.OrderBy(r => r.Key, StringComparer.Ordinal))
             Part("role", role, string.Join(' ', permissions.Order(StringComparer.Ordinal)));
+        foreach (var role in Retired.Order(StringComparer.Ordinal))
+            Part("retired", role);
 
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))

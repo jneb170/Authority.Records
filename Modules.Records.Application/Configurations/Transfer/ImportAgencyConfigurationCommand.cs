@@ -151,7 +151,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             // Read again for the save: a role changed since the plan was read means the plan is stale. A role on its legacy
             // basis counts as changed (1.3 PR 6, D26), as the plan read it.
             var changed = role is { } stored && (stored.IsCustomized || stored.IsLegacy);
-            if (changed != target.CustomizedRoles.ContainsKey(change.Role)
+            // A role retired since the plan was read is left as it is (1.3R, R5): the plan is stale.
+            if (role?.IsRetired == true || changed != target.CustomizedRoles.ContainsKey(change.Role)
                 || (changed && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role!)))))
                 throw Changed();
             if (role is null)
