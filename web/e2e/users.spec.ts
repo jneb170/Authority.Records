@@ -44,7 +44,7 @@ test('the administrator makes a user who signs in, deactivates them so they cann
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('User updated successfully.')).toBeVisible();
   const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: new RegExp(name) }) });
-  await expect(row.getByRole('cell', { name: 'No', exact: true })).toBeVisible();
+  await expect(row.getByText('Inactive', { exact: true })).toBeVisible();
 
   // An inactive account is refused at sign-in, with the password that worked a moment ago.
   const againContext = await browser.newContext();
@@ -52,8 +52,12 @@ test('the administrator makes a user who signs in, deactivates them so they cann
   await expect(signInWithPassword(again, user.email, password)).rejects.toThrow(/refused at sign-in/);
   await againContext.close();
 
-  // Deleted, after the confirmation.
-  await row.getByRole('button', { name: `Delete ${name}`, exact: true }).click();
+  // Deleted from the user's dialog, after the confirmation.
+  await row.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
+  await page
+    .getByRole('dialog', { name: `Edit ${name}` })
+    .getByRole('button', { name: 'Delete user', exact: true })
+    .click();
   const ask = page.getByRole('alertdialog', { name: 'Delete User' });
   await expect(ask).toContainText(`Permanently delete user "${name}"? This cannot be undone.`);
   await ask.getByRole('button', { name: 'Delete', exact: true }).click();

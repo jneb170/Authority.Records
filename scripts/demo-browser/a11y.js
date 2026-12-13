@@ -152,7 +152,7 @@ const DEFAULT_PAGES = [
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },
     { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },
-    { route: '/app/admin/users', admin: true, clicks: ['tbody th button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
+    { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
     // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
     { route: '/app/settings/shortcuts' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property

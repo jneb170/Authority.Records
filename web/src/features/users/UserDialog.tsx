@@ -1,5 +1,5 @@
 // A user's dialog: a new user, or a user's details (names, e-mail, primary agency, additional agencies, roles, and Active
-// when editing), as the classic Users page's form had them. The agencies offered are those the administrator may grant
+// when editing), as the classic Users page's form had them, and an existing user's Delete, which asks first. The agencies offered are those the administrator may grant
 // (`canGrant`); a user's agencies outside them are named and kept as they are. The server is the authority on every rule
 // (own roles, giving only what one holds, account takeover, a demo account's e-mail): a refusal is shown as it comes, on
 // its field for a 400 `validation`, else whole, and what was typed stays. Save (and its shortcut) sends; Cancel, Escape
@@ -41,14 +41,20 @@ const fieldOrder: UserField[] = ['firstName', 'lastName', 'email', 'primaryAgenc
 export function UserDialog({
   mode,
   options,
+  isSelf = false,
   onCancel,
   onSaved,
+  onDelete,
 }: {
   mode: UserDialogMode;
   options: UserOptions;
+  /** The administrator's own account: nobody changes their own roles (roadmap 1.3, D27), so they are shown, not offered. */
+  isSelf?: boolean;
   onCancel: () => void;
   /** After a save. A new user's temporary password is passed on once, to show; the dialog keeps no copy. */
   onSaved: (saved: UserSaved) => Promise<void> | void;
+  /** An existing user's deletion, once the administrator has confirmed it here. */
+  onDelete?: (user: ManagedUser) => void;
 }) {
   const user = mode.kind === 'edit' ? mode.user : undefined;
   const grantable = options.agencies.filter((a) => a.canGrant);
@@ -58,6 +64,7 @@ export function UserDialog({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const [askingDiscard, setAskingDiscard] = useState(false);
+  const [askingDelete, setAskingDelete] = useState(false);
   const [focusAttempt, setFocusAttempt] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const id = useId();
@@ -280,9 +287,13 @@ export function UserDialog({
                   label={r.displayName}
                   isSelected={values.roles.includes(r.name)}
                   onChange={toggle('roles', r.name)}
+                  isReadOnly={isSelf}
                 />
               ))}
             </div>
+            {isSelf && (
+              <p className={styles.note}>You can't change your own roles: another administrator changes them.</p>
+            )}
             {otherRoles.length > 0 && (
               <p className={styles.note}>Also holds {otherRoles.join(', ')}, which is not given here: kept as it is.</p>
             )}
@@ -305,6 +316,16 @@ export function UserDialog({
           )}
           {other !== undefined && <ProblemMessage error={other} action="Could not save the user" />}
           <div className={styles.dialogActions}>
+            {user && onDelete && (
+              <Button
+                variant="danger"
+                className={styles.deleteButton}
+                onPress={() => setAskingDelete(true)}
+                isDisabled={busy}
+              >
+                Delete user
+              </Button>
+            )}
             <Button onPress={cancel} isDisabled={busy}>
               Cancel
             </Button>
@@ -327,6 +348,21 @@ export function UserDialog({
       >
         The changes to {user ? user.fullName : 'the new user'} are not saved.
       </ConfirmDialog>
+      {user && onDelete && (
+        <ConfirmDialog
+          isOpen={askingDelete}
+          title="Delete User"
+          confirmLabel="Delete"
+          onCancel={() => setAskingDelete(false)}
+          onConfirm={() => {
+            // Closed before sending, so a second press cannot send it again.
+            setAskingDelete(false);
+            onDelete(user);
+          }}
+        >
+          {`Permanently delete user "${user.fullName}"? This cannot be undone.`}
+        </ConfirmDialog>
+      )}
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
         title="Leave without saving the user?"

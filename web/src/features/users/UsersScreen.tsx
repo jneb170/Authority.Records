@@ -1,6 +1,6 @@
 // The Users screen (classic B1b, in place of the classic Users page): the users the administrator manages, a page at a time,
-// with their roles, primary agency, whether they are active, their sign-in (Unlock when locked out, Reset password) and
-// their two-step sign-in (Reset when an authenticator app is set up); New user and Edit open the user's dialog, Delete asks
+// with their roles, primary agency, whether they are active, their password (Unlock when locked out, Reset) and their
+// two-step sign-in (Reset when an authenticator app is set up); New user and Edit open the user's dialog, where Delete asks
 // first. For holders of admin.users; the route answers "Page not found" to anyone else. Every rule is the server's (classic
 // B1a): a refusal is shown as it comes. An administrator's own password and authenticator app are not reset here (the
 // server refuses both); their own row links to the account pages that change them.
@@ -41,10 +41,7 @@ import styles from './users.module.css';
 /** TemporaryPasswords.Lifetime (roadmap 1.5, D14): the user sets their own password within this many days. */
 export const temporaryPasswordDays = 7;
 
-type Asking =
-  | { kind: 'delete'; user: ManagedUser }
-  | { kind: 'password'; user: ManagedUser }
-  | { kind: 'two-step'; user: ManagedUser };
+type Asking = { kind: 'password'; user: ManagedUser } | { kind: 'two-step'; user: ManagedUser };
 
 interface Shown {
   password: string;
@@ -115,12 +112,7 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
     setAsking(undefined);
     if (!target) return;
     const { user: u } = target;
-    if (target.kind === 'delete')
-      void run('Could not delete the user', async () => {
-        await deleteUser(u.id);
-        return 'User deleted.';
-      });
-    else if (target.kind === 'password')
+    if (target.kind === 'password')
       void run('Could not reset the password', async () => {
         const { temporaryPassword } = await resetPassword(u.id);
         showPassword(temporaryPassword, u.fullName);
@@ -211,19 +203,18 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
           key={dialog.kind === 'edit' ? dialog.user.id : 'new'}
           mode={dialog}
           options={options.data}
+          isSelf={dialog.kind === 'edit' && isSelf(dialog.user)}
           onCancel={() => setDialog(undefined)}
           onSaved={saved}
+          onDelete={(u) => {
+            setDialog(undefined);
+            void run('Could not delete the user', async () => {
+              await deleteUser(u.id);
+              return 'User deleted.';
+            });
+          }}
         />
       )}
-      <ConfirmDialog
-        isOpen={asking?.kind === 'delete'}
-        title="Delete User"
-        confirmLabel="Delete"
-        onCancel={() => setAsking(undefined)}
-        onConfirm={confirm}
-      >
-        {asking && `Permanently delete user "${asking.user.fullName}"? This cannot be undone.`}
-      </ConfirmDialog>
       <ConfirmDialog
         isOpen={asking?.kind === 'password'}
         title="Reset password"
@@ -267,48 +258,54 @@ function UserTable({
 }) {
   const roleName = (name: string) => options.roles.find((r) => r.name === name)?.displayName ?? name;
   const agencyName = (id: string) => (isNoAgency(id) ? '—' : (options.agencies.find((a) => a.id === id)?.name ?? '—'));
-  // An inactive user's row is dimmed, its values muted and its name in italics, as the classic page did; Active says No.
+  // An inactive user's row is dimmed, as the classic page dimmed it: its values muted, its name in italics and marked.
   const text = (u: ManagedUser, value: ReactNode) => (
     <span className={u.isActive ? undefined : styles.inactive}>{value}</span>
   );
+  // Five columns, so the list fits a 1024-pixel screen beside the menu: the e-mail address goes under the name, Active is
+  // a mark beside it, and Delete is in the user's dialog.
   const columns: DataColumn<ManagedUser>[] = [
     {
       id: 'name',
-      header: 'Name',
+      header: 'Name and email',
       isRowHeader: true,
       phone: 'title',
       cell: (u) => (
         <span className={styles.nameCell}>
-          <Button
-            variant="quiet"
-            className={u.isActive ? styles.nameButton : `${styles.nameButton} ${styles.inactiveName}`}
-            onPress={() => onEdit(u)}
-            isDisabled={busy}
-          >
-            <span className="sr-only">Edit</span> {u.fullName}
-          </Button>
-          {isSelf(u) && <span className={styles.you}>(you)</span>}
+          <span className={styles.nameLine}>
+            <Button
+              variant="quiet"
+              className={u.isActive ? styles.nameButton : `${styles.nameButton} ${styles.inactiveName}`}
+              onPress={() => onEdit(u)}
+              isDisabled={busy}
+            >
+              <span className="sr-only">Edit</span> {u.fullName}
+            </Button>
+            {isSelf(u) && <span className={styles.you}>(you)</span>}
+            {!u.isActive && <span className={`${styles.badge} ${styles.badgeMuted}`}>Inactive</span>}
+          </span>
+          <span className={u.isActive ? styles.emailLine : `${styles.emailLine} ${styles.inactive}`}>
+            <Email address={u.email} />
+          </span>
         </span>
       ),
     },
-    { id: 'email', header: 'Email', cell: (u) => text(u, <span className={styles.email}>{u.email}</span>) },
     { id: 'roles', header: 'Roles', cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
     { id: 'agency', header: 'Primary agency', cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
-    { id: 'active', header: 'Active', cell: (u) => text(u, u.isActive ? 'Yes' : 'No') },
     {
-      id: 'sign-in',
-      header: 'Sign-in',
+      id: 'password',
+      header: 'Password',
       cell: (u) => (
         <span className={styles.cellActions}>
           {u.isLockedOut ? (
-            <>
+            <span className={styles.stateLine}>
               <span className={`${styles.badge} ${styles.badgeDanger}`}>Locked</span>
               <Button onPress={() => onUnlock(u)} isDisabled={busy}>
                 Unlock <span className="sr-only">{u.fullName}</span>
               </Button>
-            </>
+            </span>
           ) : (
-            <span className={styles.muted}>OK</span>
+            <span className={styles.muted}>Not locked</span>
           )}
           {isSelf(u) ? (
             <a href="/account/set-password" className={styles.accountLink}>
@@ -316,7 +313,7 @@ function UserTable({
             </a>
           ) : (
             <Button onPress={() => onAsk({ kind: 'password', user: u })} isDisabled={busy}>
-              Reset password <span className="sr-only">of {u.fullName}</span>
+              Reset <span className="sr-only">password of {u.fullName}</span>
             </Button>
           )}
         </span>
@@ -331,7 +328,7 @@ function UserTable({
             <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
             {isSelf(u) ? (
               <a href="/account/mfa" className={styles.accountLink}>
-                Manage your two-step sign-in
+                Manage yours <span className="sr-only">(two-step sign-in)</span>
               </a>
             ) : (
               <Button onPress={() => onAsk({ kind: 'two-step', user: u })} isDisabled={busy}>
@@ -343,20 +340,24 @@ function UserTable({
           <span className={`${styles.badge} ${styles.badgeWarning}`}>Not set up</span>
         ),
     },
-    {
-      id: 'delete',
-      header: 'Delete',
-      cell: (u) => (
-        <Button variant="danger" onPress={() => onAsk({ kind: 'delete', user: u })} isDisabled={busy}>
-          Delete <span className="sr-only">{u.fullName}</span>
-        </Button>
-      ),
-    },
   ];
   return (
     <div className={styles.list}>
       <DataTable label="Users" columns={columns} rows={users} rowKey={(u) => u.id} />
     </div>
+  );
+}
+
+/** An e-mail address that wraps after its local part rather than letter by letter in a narrow column. */
+function Email({ address }: { address: string }) {
+  const at = address.lastIndexOf('@');
+  if (at <= 0) return <span className={styles.email}>{address}</span>;
+  return (
+    <span className={styles.email}>
+      {address.slice(0, at)}
+      <wbr />
+      {address.slice(at)}
+    </span>
   );
 }
 

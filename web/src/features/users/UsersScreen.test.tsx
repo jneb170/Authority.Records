@@ -114,6 +114,38 @@ function show() {
 const refusal = (status: number, code: string, detail: string) =>
   new ApiProblem(status, { title: status === 403 ? 'Forbidden' : 'Refused', status, code, detail });
 
+/**
+ * The temporary password is in no query or mutation cache, browser storage, URL (the address or a navigation the screen
+ * asked for) or console line: the screen's state is the one place that holds it.
+ */
+function expectPasswordKeptNowhere(client: QueryClient, consoleCalls: unknown[][]) {
+  const cached = JSON.stringify(
+    client
+      .getQueryCache()
+      .getAll()
+      .map((q) => [q.queryKey, q.state.data]),
+  );
+  expect(cached).not.toContain(PASSWORD);
+  expect(client.getMutationCache().getAll()).toEqual([]);
+  expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(PASSWORD);
+  expect(window.location.href).not.toContain(PASSWORD);
+  expect(JSON.stringify(mock.navigate.mock.calls)).not.toContain(PASSWORD);
+  expect(JSON.stringify(consoleCalls)).not.toContain(PASSWORD);
+}
+
+/** Every console call from now on, passed through as usual, for `expectPasswordKeptNowhere`. */
+function watchConsole(): unknown[][] {
+  const calls: unknown[][] = [];
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    const original = console[method].bind(console);
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      calls.push(args);
+      original(...args);
+    });
+  }
+  return calls;
+}
+
 const row = async (name: string) =>
   (await screen.findByRole('rowheader', { name: new RegExp(name) })).closest('tr') as HTMLElement;
 
@@ -130,6 +162,10 @@ beforeEach(() => {
   mock.navigate.mockReset();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('the users screen', () => {
   it('lists the users the administrator manages, an inactive one dimmed, and passes axe', async () => {
     const { container } = show();
@@ -139,11 +175,12 @@ describe('the users screen', () => {
     expect(within(dana_).getByText('Central Police')).toBeInTheDocument();
     const sam_ = await row('Sam Ortiz');
     expect(within(sam_).getByText('Officer, Records clerk')).toBeInTheDocument();
-    expect(within(sam_).getByText('No')).toBeInTheDocument();
+    expect(within(sam_).getByText('Inactive')).toBeInTheDocument();
+    expect(within(dana_).queryByText('Inactive')).not.toBeInTheDocument();
     // Dimmed: its values muted and its name in italics.
-    expect(within(sam_).getByText('No')).toHaveClass('inactive');
+    expect(within(sam_).getByText('Officer, Records clerk')).toHaveClass('inactive');
     expect(within(sam_).getByRole('button', { name: 'Edit Sam Ortiz' })).toHaveClass('inactiveName');
-    expect(within(dana_).getByText('Yes')).not.toHaveClass('inactive');
+    expect(within(dana_).getByText('Officer')).not.toHaveClass('inactive');
     expect(within(await row('Avery Admin')).getByText('(you)')).toBeInTheDocument();
     expect(screen.getByText('3 users')).toBeInTheDocument();
     expect(mock.list).toHaveBeenCalledWith(1, 50);
@@ -184,13 +221,14 @@ describe('the users screen', () => {
       'href',
       '/account/set-password',
     );
-    expect(within(mine).getByRole('link', { name: 'Manage your two-step sign-in' })).toHaveAttribute(
+    expect(within(mine).getByRole('link', { name: 'Manage yours (two-step sign-in)' })).toHaveAttribute(
       'href',
       '/account/mfa',
     );
   });
 
   it('makes a user: the required fields first, then the password shown once, copied, in no cache, and gone after Done', async () => {
+    const consoleCalls = watchConsole();
     const u = userEvent.setup();
     const { client } = show();
     await u.click(await screen.findByRole('button', { name: /New user/ }));
@@ -249,15 +287,8 @@ describe('the users screen', () => {
     expect(await within(shown).findByText('Copied.')).toBeInTheDocument();
     expect(await navigator.clipboard.readText()).toBe(PASSWORD);
 
-    // Held in the screen's state only: no query and no mutation keeps it.
-    const cached = JSON.stringify(
-      client
-        .getQueryCache()
-        .getAll()
-        .map((q) => q.state.data),
-    );
-    expect(cached).not.toContain(PASSWORD);
-    expect(client.getMutationCache().getAll()).toEqual([]);
+    // Held in the screen's state only.
+    expectPasswordKeptNowhere(client, consoleCalls);
 
     await u.click(within(shown).getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(PASSWORD)).not.toBeInTheDocument();
@@ -347,15 +378,49 @@ describe('the users screen', () => {
     expect(within(dialog).getByRole('textbox', { name: /^First name/ })).toHaveValue('Dee');
   });
 
-  it("asks before deleting, in the classic page's words, and deletes", async () => {
+  it("deletes from the user's dialog after asking, in the classic page's words", async () => {
     const u = userEvent.setup();
     show();
-    await u.click(within(await row('Sam Ortiz')).getByRole('button', { name: 'Delete Sam Ortiz' }));
+    await u.click(within(await row('Sam Ortiz')).getByRole('button', { name: 'Edit Sam Ortiz' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Sam Ortiz' });
+    await u.click(within(dialog).getByRole('button', { name: 'Delete user' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Delete User' });
     expect(ask).toHaveTextContent('Permanently delete user "Sam Ortiz"? This cannot be undone.');
-    await u.click(within(ask).getByRole('button', { name: 'Delete' }));
+    await u.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(mock.remove).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Edit Sam Ortiz' })).toBeInTheDocument();
+
+    await u.click(
+      within(screen.getByRole('dialog', { name: 'Edit Sam Ortiz' })).getByRole('button', { name: 'Delete user' }),
+    );
+    await u.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete User' })).getByRole('button', { name: 'Delete' }),
+    );
     await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('u-sam'));
     expect(await screen.findByText('User deleted.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mock.update).not.toHaveBeenCalled();
+  });
+
+  it("shows the administrator's own roles but does not offer to change them", async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await row('Avery Admin')).getByRole('button', { name: 'Edit Avery Admin' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Avery Admin' });
+    expect(
+      within(dialog).getByText("You can't change your own roles: another administrator changes them."),
+    ).toBeInTheDocument();
+    const officer = within(dialog).getByRole('checkbox', { name: 'Officer' });
+    await u.click(officer);
+    expect(officer).not.toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    // Anyone else's roles are offered.
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await u.click(within(await row('Sam Ortiz')).getByRole('button', { name: 'Edit Sam Ortiz' }));
+    const other = await screen.findByRole('dialog', { name: 'Edit Sam Ortiz' });
+    expect(within(other).queryByText(/You can't change your own roles/)).not.toBeInTheDocument();
+    await u.click(within(other).getByRole('checkbox', { name: 'Administrator' }));
+    expect(within(other).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
   });
 
   it("asks before resetting two-step sign-in, in the classic page's words, and resets it", async () => {
@@ -385,9 +450,10 @@ describe('the users screen', () => {
     ).toBeInTheDocument();
   });
 
-  it('resets a password after asking, and shows the new one once', async () => {
+  it('resets a password after asking, and shows the new one once, kept nowhere else', async () => {
+    const consoleCalls = watchConsole();
     const u = userEvent.setup();
-    show();
+    const { client } = show();
     await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Reset password of Dana Rivera' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Reset password' });
     expect(ask).toHaveTextContent(
@@ -398,6 +464,9 @@ describe('the users screen', () => {
     const shown = await screen.findByRole('region', { name: 'Temporary password for Dana Rivera' });
     expect(shown).toHaveTextContent(PASSWORD);
     expect(screen.getByText('Password reset for Dana Rivera.')).toBeInTheDocument();
+    expectPasswordKeptNowhere(client, consoleCalls);
+    await u.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(PASSWORD)).not.toBeInTheDocument();
   });
 
   it('shows a refused reset as the server words it, and no password', async () => {

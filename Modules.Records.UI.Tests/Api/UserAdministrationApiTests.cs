@@ -638,6 +638,11 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{officer.UserId}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{visitor.UserId}/password-reset")).StatusCode);
+        // Its e-mail address changes too (refused only while the demo runs, the owner's ruling of 13 December).
+        var renamed = $"visitor-{visitor.UserId:N}@renamed.example";
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/users/{visitor.UserId}", Save(visitor, agency, [RoleNames.Officer], email: renamed))).StatusCode);
+        Assert.Equal(renamed, (await StoredAsync(visitor.UserId)).Email);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{visitor.UserId}")).StatusCode);
 
         using var scope = host.Services.CreateScope();
