@@ -5,21 +5,25 @@ namespace Modules.Records.Application.Abstractions;
 /// <summary>
 /// User administration as the requests under <c>Users/</c> reach it (classic B1a): a port over the user service the classic
 /// Users page called (removed in classic B1b; the React Users screen sends these requests), so every rule has one copy (the
-/// agency boundary of #118, D27 own roles, D37 grants, Super-only users, account takeover, the Warn-mode row written before
-/// a change, the demo account's password). The caller is the signed-in user of the API request. A refusal comes back as a code
+/// agency boundary of #118 within the agencies where the caller holds <c>admin.users</c> (Q1 of 13 December), the D37 grant of
+/// an agency added to a user who holds roles, Super-only users, account takeover, the Warn-mode row written before a change,
+/// the demo account's password). A user's roles are written through the role writer instead (<see cref="IUserRoleStore"/>,
+/// roadmap 1.3 PR 7b). The caller is the signed-in user of the API request. A refusal comes back as a code
 /// and a text (<see cref="UserAccountRefusal"/>), never an Identity type, which this layer does not reference; the requests
 /// throw it (<see cref="UserAccountRefusals"/>), so the pipeline records it as refused.
 /// </summary>
 public interface IUserAccountAdministration
 {
     /// <summary>
-    /// The users the caller manages in <paramref name="jurisdictionId"/>: those who share one of the caller's agencies (#118),
+    /// The users the caller manages in <paramref name="jurisdictionId"/>: those who share one of the agencies where the caller
+    /// holds <c>admin.users</c> (#118, Q1),
     /// leaving out, for anyone but a Super user, those with no home agency (managed by Super users only, D37).
     /// </summary>
     Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId);
 
     /// <summary>
-    /// The user when the caller manages them; null for a user who is missing, in none of the caller's agencies, or managed
+    /// The user when the caller manages them; null for a user who is missing, in none of the agencies where the caller holds
+    /// <c>admin.users</c> (Q1), or managed
     /// by Super users only (no home agency, D37), alike.
     /// </summary>
     Task<ManagedUserDto?> FindManageableAsync(Guid userId);
@@ -27,14 +31,19 @@ public interface IUserAccountAdministration
     /// <summary>Every role a user can be given here: all but Super. Giving one the caller does not hold is refused at save (D37).</summary>
     Task<IReadOnlyList<string>> GetAssignableRolesAsync();
 
-    /// <summary>The agencies of <paramref name="jurisdictionId"/>, each saying whether the caller may grant it (one of their own, #118).</summary>
+    /// <summary>
+    /// The agencies of <paramref name="jurisdictionId"/>, each saying whether the caller may grant it (one of their own where
+    /// they hold <c>admin.users</c>, #118 and Q1).
+    /// </summary>
     Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId);
 
-    /// <summary>Creates the account with a temporary password the application generates (roadmap 1.5, D14), returned once.</summary>
+    /// <summary>
+    /// Creates the account, with no role, and a temporary password the application generates (roadmap 1.5, D14), returned once.
+    /// </summary>
     Task<UserAccountCreation> CreateAsync(NewUserAccount account);
 
     /// <summary>
-    /// Saves every field of <paramref name="changes"/>, as the Users page's one Save does; an agency outside the caller's that
+    /// Saves every field of <paramref name="changes"/>, the user's roles kept as they are; an agency outside the caller's that
     /// the user already belongs to is kept as it is, whether the changes name it or not. Empty when it was saved.
     /// </summary>
     Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes);
@@ -61,24 +70,28 @@ public interface IUserAccountAdministration
 /// <summary>Why user administration refused a change: a stable code (<c>RoleNotHeld</c>, <c>OutsideAgency</c>, Identity's <c>DuplicateUserName</c>) and the text the Users page shows.</summary>
 public sealed record UserAccountRefusal(string Code, string Message);
 
-/// <summary>A new account: names and e-mail trimmed, the home agency, the other agencies, and the roles.</summary>
+/// <summary>
+/// A new account: names and e-mail trimmed, the home agency and the other agencies. It opens with no role: the create
+/// request gives its roles through the role writer (<c>UserRoleAssignment</c>, roadmap 1.3 PR 7b).
+/// </summary>
 public sealed record NewUserAccount(
     string FirstName,
     string LastName,
     string Email,
     Guid JurisdictionId,
     Guid PrimaryAgencyId,
-    IReadOnlyList<string> Roles,
     IReadOnlyList<Guid> AgencyIds);
 
-/// <summary>Every field the Users page's Save writes: a field left out is cleared, as the page's form would send it.</summary>
+/// <summary>
+/// Every field of the account the Users page's Save writes but its roles, which the update request changes through the role
+/// writer (<c>UserRoleAssignment</c>, roadmap 1.3 PR 7b): a field left out is cleared, as the page's form would send it.
+/// </summary>
 public sealed record UserAccountChanges(
     string FirstName,
     string LastName,
     string Email,
     bool IsActive,
     Guid PrimaryAgencyId,
-    IReadOnlyList<string> Roles,
     IReadOnlyList<Guid> AgencyIds);
 
 /// <summary>

@@ -1,0 +1,128 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// The user-role writer over Identity (roadmap 1.3 PR 7b, <see cref="IUserRoleStore"/>), each call on an accounts context
+/// of its own (<see cref="AccountsContextLease"/>), as <see cref="UserDirectory"/> reads. It writes what it is told; the
+/// rules are the application's (<c>UserRoleAssignment</c>, <c>LastAdministratorRule</c>).
+/// </summary>
+public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
+{
+    public async Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+            return null;
+
+        await using var lease = AccountsContextLease.Create(scopes);
+        var id = userId.ToString("D");
+        var user = await lease.Context.Users.AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new { u.Id, u.JurisdictionId, u.AgencyId, u.IsActive })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (user is null)
+            return null;
+
+        var roles = await RolesOfAsync(lease.Context, [user.Id], cancellationToken);
+        var memberships = await lease.Context.UserAgencies.AsNoTracking()
+            .Where(m => m.UserId == user.Id)
+            .Select(m => m.AgencyId)
+            .ToListAsync(cancellationToken);
+        return Account(userId, user.JurisdictionId, user.AgencyId, user.IsActive, roles.GetValueOrDefault(user.Id), memberships);
+    }
+
+    public async Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default)
+    {
+        if (agencyId == Guid.Empty)
+            return [];
+
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
+        var agency = await authDb.Agencies.AsNoTracking()
+            .Where(a => a.Id == agencyId)
+            .Select(a => new { a.JurisdictionId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (agency is null)
+            return [];
+
+        var memberIds = authDb.UserAgencies.Where(m => m.AgencyId == agencyId).Select(m => m.UserId);
+        var visitorIds = authDb.UserClaims
+            .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType)
+            .Select(c => c.UserId);
+        var users = await authDb.Users.AsNoTracking()
+            .Where(u => u.JurisdictionId == agency.JurisdictionId
+                        && (u.AgencyId == agencyId || memberIds.Contains(u.Id))
+                        && !visitorIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.JurisdictionId, u.AgencyId, u.IsActive })
+            .ToListAsync(cancellationToken);
+
+        var ids = users.Select(u => u.Id).ToList();
+        var roles = await RolesOfAsync(authDb, ids, cancellationToken);
+        var memberships = (await authDb.UserAgencies.AsNoTracking()
+                .Where(m => ids.Contains(m.UserId))
+                .Select(m => new { m.UserId, m.AgencyId })
+                .ToListAsync(cancellationToken))
+            .GroupBy(m => m.UserId)
+            .ToDictionary(g => g.Key, g => g.Select(m => m.AgencyId).ToList());
+
+        return users
+            .Where(u => Guid.TryParse(u.Id, out _))
+            .Select(u => Account(Guid.Parse(u.Id), u.JurisdictionId, u.AgencyId, u.IsActive, roles.GetValueOrDefault(u.Id),
+                memberships.GetValueOrDefault(u.Id) ?? []))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+        Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)
+    {
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var user = await accounts.Users.FindByIdAsync(userId.ToString("D"));
+        if (user is null)
+            return [new UserAccountRefusal("UserNotFound", "User not found.")];
+
+        // The stamp first, saving nothing else: the user's open sessions end on their next check whatever happens after.
+        var result = await accounts.Users.UpdateSecurityStampAsync(user);
+        if (result.Succeeded && remove.Count > 0)
+            result = await accounts.Users.RemoveFromRolesAsync(user, remove);
+        if (result.Succeeded && add.Count > 0)
+            result = await accounts.Users.AddToRolesAsync(user, add);
+
+        return result.Succeeded
+            ? []
+            : result.Errors.Select(e => new UserAccountRefusal(e.Code ?? "", e.Description))
+                .DefaultIfEmpty(new UserAccountRefusal("", "The roles were not changed."))
+                .ToList();
+    }
+
+    private static async Task<Dictionary<string, List<string>>> RolesOfAsync(
+        AuthDbContext authDb, IReadOnlyCollection<string> userIds, CancellationToken cancellationToken)
+    {
+        var rows = await (
+                from userRole in authDb.UserRoles
+                join role in authDb.Roles on userRole.RoleId equals role.Id
+                where userIds.Contains(userRole.UserId) && role.Name != null
+                select new { userRole.UserId, Role = role.Name! })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Select(r => r.Role).ToList());
+    }
+
+    private static UserRoleAccount Account(
+        Guid userId, Guid jurisdictionId, Guid homeAgencyId, bool isActive, IReadOnlyCollection<string>? roles, IEnumerable<Guid> memberships)
+    {
+        var agencies = memberships.Where(a => a != Guid.Empty).ToHashSet();
+        if (homeAgencyId != Guid.Empty)
+            agencies.Add(homeAgencyId);
+        var held = (roles ?? []).ToHashSet(StringComparer.Ordinal);
+        // Known roles in RoleNames.All order, then any other the store holds, by name, so the order never depends on the query.
+        var ordered = RoleNames.All.Where(held.Contains)
+            .Concat(held.Where(r => !RoleNames.All.Contains(r, StringComparer.Ordinal)).Order(StringComparer.Ordinal))
+            .ToList();
+        return new UserRoleAccount(userId, jurisdictionId == Guid.Empty ? null : jurisdictionId, homeAgencyId, isActive, ordered,
+            agencies.Order().ToList());
+    }
+}

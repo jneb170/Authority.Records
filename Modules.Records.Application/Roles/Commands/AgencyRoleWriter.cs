@@ -22,7 +22,7 @@ internal static class AgencyRoleWriter
     /// default store no list, so the role follows the default from then on. Returns the role's new version (0 for a role
     /// that was never changed and still follows the default).
     /// </summary>
-    public static async Task<long> WriteAsync(
+    public static Task<long> WriteAsync(
         IApplicationDbContext db,
         ITenantProvider tenant,
         IAgencyRolePermissions roles,
@@ -32,15 +32,40 @@ internal static class AgencyRoleWriter
         long expectedVersion,
         CancellationToken cancellationToken)
     {
-        var jurisdictionId = tenant.GetJurisdictionId();
         var agencyId = tenant.GetAgencyId();
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Choose an agency before changing its roles.");
 
-        var row = await db.AgencyRoles
+        return WriteAsync(db, tenant.GetJurisdictionId(), agencyId, roles, currentUser.IsInRole, roleName, choose, expectedVersion,
+            acrossJurisdictions: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gives <paramref name="roleName"/> of <paramref name="agencyId"/> the grants <paramref name="choose"/> makes, as the
+    /// overload above, for any agency: Super's reset (roadmap 1.3 PR 7b), which works outside every agency and jurisdiction.
+    /// </summary>
+    /// <param name="editorIsInRole">The editor's roles, held to D37; null for Super, who may grant anything (D37) and holds no
+    /// agency role to compare with.</param>
+    /// <param name="expectedVersion">The version the change was based on; null to change whatever is stored now.</param>
+    /// <param name="acrossJurisdictions">Read the role whatever the context's jurisdiction (Super's).</param>
+    public static async Task<long> WriteAsync(
+        IApplicationDbContext db,
+        Guid jurisdictionId,
+        Guid agencyId,
+        IAgencyRolePermissions roles,
+        Func<string, bool>? editorIsInRole,
+        string roleName,
+        Func<IReadOnlyDictionary<string, PermissionScope>, IReadOnlyDictionary<string, PermissionScope>> choose,
+        long? expectedVersion,
+        bool acrossJurisdictions,
+        CancellationToken cancellationToken)
+    {
+        var stored = acrossJurisdictions ? db.AgencyRoles.IgnoreQueryFilters() : db.AgencyRoles;
+        var row = await stored
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
-        if ((row?.Version ?? 0) != expectedVersion)
+        if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
             throw new InvalidOperationException(ChangedMeanwhile);
+        var isNew = row is null;
 
         var current = RoleGrants.Held(roleName, row);
         var chosen = choose(current);
@@ -48,7 +73,9 @@ internal static class AgencyRoleWriter
         // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5). "Holds" is by role, before module
         // switches and unit limits: an administrator outside the unit a module is limited to, or of an agency that switched a
         // module off, still holds its permissions by role and may prepare the roles that use it.
-        var refused = RoleGrants.NotHeldBy(RoleGrants.Widened(current, chosen), roles.ScopesGrantedBy(agencyId, currentUser.IsInRole));
+        IReadOnlyList<string> refused = editorIsInRole is null
+            ? []
+            : RoleGrants.NotHeldBy(RoleGrants.Widened(current, chosen), roles.ScopesGrantedBy(agencyId, editorIsInRole));
         if (refused.Count > 0)
             throw new UnauthorizedAccessException(
                 $"You can only give a role permissions you hold yourself, at a scope no wider than yours. You don't hold: {string.Join(", ", refused)}.");
@@ -75,7 +102,7 @@ internal static class AgencyRoleWriter
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || expectedVersion == 0)
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || isNew)
         {
             // Lost a race: another save changed the row, or created it (the unique index) first.
             throw new InvalidOperationException(ChangedMeanwhile, ex);

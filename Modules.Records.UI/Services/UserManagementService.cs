@@ -98,7 +98,7 @@ public sealed class UserManagementService(
     public async Task<IReadOnlySet<Guid>?> GetManageableAgencyIdsAsync()
     {
         await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
-        return await GetCallerAgencyIdsAsync(accounts);
+        return await GetCallerReachAsync(accounts);
     }
 
     /// <summary>
@@ -119,20 +119,40 @@ public sealed class UserManagementService(
             : await AgencyMembership.GetAgencyIdsAsync(accounts.Context, callerId);
     }
 
+    /// <summary>
+    /// The agencies user administration reaches for the caller: those of their agencies where their roles, as stored, grant
+    /// <c>admin.users</c> (the owner's ruling of 13 December, Q1, #702; <see cref="UserRoleAssignmentRule.Reach"/>), or null
+    /// for a Super user. Every administration path reads it: the users one manages, each user's routes, the agencies one may
+    /// grant, account takeover and the D37 grant check. (<see cref="GetManageableUsersAsync"/> keeps every agency the caller
+    /// belongs to, for the classic audit log's user filter; the requests' list narrows it to this reach.)
+    /// </summary>
+    private async Task<HashSet<Guid>?> GetCallerReachAsync(AccountsContextLease accounts)
+    {
+        var agencies = await GetCallerAgencyIdsAsync(accounts);
+        if (agencies is null || agencies.Count == 0)
+            return agencies;
+
+        var callerRoles = await GetCallerStoredRolesAsync(accounts);
+        using var scope = serviceScopeFactory.CreateScope();
+        var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        return UserRoleAssignmentRule.Reach(rolePermissions, callerRoles.Contains, agencies).ToHashSet();
+    }
+
+    /// <summary>The refusal of a role change an agency administrator sent to the service rather than the role writer.</summary>
+    private static IdentityResult RolesThroughRequest() =>
+        IdentityResult.Failed(new IdentityError
+        {
+            Code = "RolesThroughRequest",
+            Description = "Roles are given and taken away through the role writer (SetUserRolesCommand), not here.",
+        });
+
     private static IdentityResult Refused() =>
         IdentityResult.Failed(new IdentityError { Code = "OutsideAgency", Description = OutsideYourAgencies });
 
-    /// <summary>D37 for <paramref name="roles"/> given in each of <paramref name="agencies"/>, as the overload below.</summary>
-    private Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IReadOnlyCollection<string> roles, IEnumerable<Guid> agencies)
-    {
-        var agencyList = agencies.Where(a => a != Guid.Empty).Distinct().ToList();
-        return RoleGrantRefusalAsync(accounts, callerAgencies, roles.SelectMany(role => agencyList.Select(agency => (role, agency))));
-    }
-
     /// <summary>
     /// The refusal of giving each role in its agency (roadmap 1.3, D37, <see cref="UserRoleAssignmentRule"/>), or null
-    /// when the caller holds, in each of those agencies, every permission the role grants there. Enforced here, server
-    /// side, for the requests of classic B1a (1.3 PR 7 moves it into <c>SetUserRolesCommand</c>).
+    /// when the caller holds, in each of those agencies, every permission the role grants there: here, the roles a user
+    /// already holds in an agency added to them (a role itself is given through <c>UserRoleAssignment</c>, 1.3 PR 7b).
     /// </summary>
     private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
@@ -200,7 +220,7 @@ public sealed class UserManagementService(
     /// </summary>
     private async Task<IdentityResult?> AccountTakeoverRefusalAsync(AccountsContextLease accounts, ApplicationUser user)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
+        var callerAgencies = await GetCallerReachAsync(accounts);
         if (callerAgencies is null || user.Id == await GetCallerIdAsync())
             return null;
 
@@ -247,14 +267,10 @@ public sealed class UserManagementService(
             : null;
 
     /// <summary>
-    /// Writes an access-audit row (category <c>Account</c>, action <c>RestrictedAccessGiven</c>, a warning) for each agency
-    /// where <paramref name="grants"/> give the user a restricted-access permission the caller does not hold: allowed under
-    /// D27's default mode, Warn, so the row is the control, and it is written before anything is saved. If it cannot be
-    /// written the grant is refused, as a read is when its row cannot be (roadmap 1.4, D9).
+    /// The warning row of restricted access given under D27's Warn mode, written before anything is saved
+    /// (<see cref="RestrictedAccessGivenAudit"/>, the one copy the role writes of 1.3 PR 7b use too); a refusal when it
+    /// cannot be written.
     /// </summary>
-    /// <param name="signInReset">The roles are ones the user already holds and the caller is resetting their sign-in
-    /// (password, authenticator app, or the email a reset goes to), which lets the caller act with that access: the same
-    /// row, saying so.</param>
     private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(
         AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, bool signInReset = false)
     {
@@ -262,64 +278,24 @@ public sealed class UserManagementService(
             return null;
 
         var callerRoles = await GetCallerStoredRolesAsync(accounts);
-        using var scope = serviceScopeFactory.CreateScope();
-        var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        var byAgency = grants
-            .GroupBy(g => g.AgencyId)
-            .Select(g => (AgencyId: g.Key, Roles: g.Select(x => x.Role).Distinct().ToList(),
-                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(rolePermissions, callerRoles.Contains, g.ToList())))
-            .Where(x => x.Permissions.Count > 0)
-            .ToList();
-        if (byAgency.Count == 0)
-            return null;
-
         var caller = await callerResolver.GetAsync();
-        // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
-        // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
-        var origin = auditOrigin;
-        try
-        {
-            var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-            foreach (var (agencyId, roles, permissions) in byAgency)
-            {
-                await writer.WriteAsync(new AuditAccessEntry
-                {
-                    Category = AuditCategories.Account,
-                    ActionType = UserRoleAssignmentRule.RestrictedAccessGivenAction,
-                    EventType = signInReset ? "UserSignInReset" : "UserRoleAssigned",
-                    Outcome = AuditOutcomes.Succeeded,
-                    Severity = "Warning",
-                    OccurredOnUtc = DateTime.UtcNow,
-                    JurisdictionId = Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
-                    AgencyId = agencyId,
-                    UserId = Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null,
-                    Source = origin.Source,
-                    ClientAddress = origin.ClientAddress,
-                    SessionId = origin.SessionId,
-                    RequestName = signInReset ? "UserManagement.ResetSignIn" : "UserManagement.AssignRoles",
-                    // Joined to the administration call that gave the role, as its Account rows are (roadmap 1.4).
-                    CorrelationId = AccountAuditContext.Current?.CorrelationId,
-                    Message = signInReset
-                        ? $"Sign-in reset for a user whose role {string.Join(", ", roles)} holds restricted access the administrator "
-                          + $"does not hold ({string.Join(", ", permissions)}), under D27's Warn mode."
-                        : $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
-                          + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
-                    Payload = System.Text.Json.JsonSerializer.Serialize(new { targetUserId, roles, permissions }),
-                }, CancellationToken.None);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "The audit trail could not record a grant of restricted access, so it was refused.");
-            return IdentityResult.Failed(new IdentityError
-            {
-                Code = UserRoleAssignmentRule.AuditUnavailableCode,
-                Description = signInReset
-                    ? "The audit trail could not record this reset of a user who holds restricted access, so it was not made. Try again."
-                    : "The audit trail could not record this grant of restricted access, so it was not made. Try again.",
-            });
-        }
-        return null;
+        using var scope = serviceScopeFactory.CreateScope();
+        var refusal = await RestrictedAccessGivenAudit.WriteAsync(
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
+            callerRoles.Contains,
+            (Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
+                Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null),
+            // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
+            // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
+            auditOrigin,
+            targetUserId,
+            grants,
+            signInReset,
+            logger);
+        return refusal is null
+            ? null
+            : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.AuditUnavailableCode, Description = refusal });
     }
 
     public async Task<UserCreation> CreateAsync(
@@ -350,19 +326,20 @@ public sealed class UserManagementService(
         IEnumerable<string> roles, IEnumerable<Guid> agencyIds, Action<string>? generated)
     {
         await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
-        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
+        var callerAgencies = await GetCallerReachAsync(accounts);
         if (callerAgencies is not null &&
             (!callerAgencies.Contains(primaryAgencyId) || agencyIds.Any(a => !callerAgencies.Contains(a))))
             return (Refused(), null);
 
-        // Nobody gives a role they do not hold (D37), in each agency the new user belongs to.
+        // Roles are given through the role writer of 1.3 PR 7b (UserRoleAssignment: D27, D37, the warning row), which the
+        // create request calls once the account exists; here only a Super user gives one (the Super pages' jurisdiction
+        // admins, no D37 limit).
         var roleList = roles.ToList();
         var agencyList = agencyIds.ToList();
+        if (callerAgencies is not null && roleList.Count > 0)
+            return (RolesThroughRequest(), null);
         if (UnknownRoleRefusal(roleList) is { } unknownRole)
             return (unknownRole, null);
-        if (callerAgencies is not null
-            && await RoleGrantRefusalAsync(accounts, callerAgencies, roleList, agencyList.Append(primaryAgencyId)) is { } refusal)
-            return (refusal, null);
 
         var user = new ApplicationUser
         {
@@ -386,17 +363,6 @@ public sealed class UserManagementService(
 
         var result = await accounts.Users.CreateAsync(user, password);
         if (!result.Succeeded) return (result, null);
-
-        if (callerAgencies is not null && roleList.Count > 0
-            && await AuditRestrictedAccessGivenAsync(accounts, user.Id,
-                roleList.SelectMany(role => agencyList.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().Select(a => (role, a))).ToList())
-                is { } unaudited)
-        {
-            // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise
-            // be refused as a duplicate e-mail address).
-            await accounts.Users.DeleteAsync(user);
-            return (unaudited, null);
-        }
 
         if (roleList.Count > 0)
             await accounts.Users.AddToRolesAsync(user, roleList);
@@ -437,13 +403,18 @@ public sealed class UserManagementService(
         if (UnknownRoleRefusal(toAdd) is { } unknownRole)
             return unknownRole;
 
+        // An agency administrator's role changes go through the role writer of 1.3 PR 7b (UserRoleAssignment), which the
+        // update request calls after this save; here only a Super user changes roles (the Super pages' jurisdiction admins).
+        if ((toAdd.Count > 0 || toRemove.Count > 0) && await GetCallerAgencyIdsAsync(accounts) is not null)
+            return RolesThroughRequest();
+
         // Changing the email a password reset goes to lets the caller take the account over (D37).
         if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase)
             && await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
         var requestedAgencies = agencyIds.ToList();
-        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
+        var callerAgencies = await GetCallerReachAsync(accounts);
         List<(string Role, Guid AgencyId)> grantList = [];
         if (callerAgencies is not null)
         {
@@ -470,13 +441,12 @@ public sealed class UserManagementService(
             else if (!callerAgencies.Contains(primaryAgencyId))
                 return Refused();
 
-            // Nobody gives what they do not hold (D37): a role added takes effect in every agency the user will belong
-            // to, and an agency added gives the user's other roles there too. Taking a role or an agency away is allowed.
+            // Nobody gives what they do not hold (D37): an agency added gives the user's roles there (roles themselves change
+            // only through the role writer, refused above). Taking an agency away is allowed.
             var finalAgencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).ToHashSet();
-            var kept = currentRoles.Intersect(desiredRoles).ToList();
-            var grants = toAdd.SelectMany(role => finalAgencies.Select(agency => (role, agency)))
-                .Concat(kept.SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency))));
-            grantList = grants.ToList();
+            grantList = currentRoles
+                .SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency)))
+                .ToList();
             if (await RoleGrantRefusalAsync(accounts, callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
@@ -674,7 +644,7 @@ public sealed class UserManagementService(
 
     private async Task<bool> CanManageUserAsync(AccountsContextLease accounts, string userId)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
+        var callerAgencies = await GetCallerReachAsync(accounts);
         if (callerAgencies is null)
             return true;
 

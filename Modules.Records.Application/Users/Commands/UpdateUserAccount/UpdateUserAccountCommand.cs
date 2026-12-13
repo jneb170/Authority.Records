@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Roles;
 
 namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 
@@ -11,7 +12,11 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// user service keeps its rules: nobody changes their own roles (D27); a role or agency given must be one the administrator
 /// holds there (D37); agencies outside the administrator's are kept as they are; changing the e-mail a reset goes to is held
 /// to the account-takeover rule; restricted access given is recorded first; a change of access ends the user's sessions.
-/// Roles stay per account (classic retirement rulings, 9 December) until 1.3 PR 7b moves them into <c>SetUserRolesCommand</c>.
+/// The roles are given and taken away as <c>SetUserRolesCommand</c> does (roadmap 1.3 PR 7b, <see cref="UserRoleAssignment"/>):
+/// checked with the rest before anything is written, and written after the account. Deactivating is refused for one's own
+/// account and for a user whose roles grant more than the administrator holds (the owner's Q6 and Q2 of 13 December, #702),
+/// and so is a deactivation or a role taken away that leaves one of the user's agencies with no administrator
+/// (<see cref="LastAdministratorRule"/>).
 /// A demo account is not deactivated while the demo runs (the owner's ruling of 12 December), nor its e-mail address changed
 /// (the owner's ruling of 13 December, #702): any address other than the one stored, surrounding spaces aside, a change of
 /// letter case included (the stored address and user name would take the new casing).
@@ -37,10 +42,17 @@ public sealed class UpdateUserAccountCommandValidator : AbstractValidator<Update
     }
 }
 
-public sealed class UpdateUserAccountHandler(IUserAccountAdministration users) : IRequestHandler<UpdateUserAccountCommand, Unit>
+public sealed class UpdateUserAccountHandler(
+    IUserAccountAdministration users,
+    IUserRoleStore store,
+    UserRoleAssignment assignment,
+    IAgencyRolePermissions roles,
+    IAgencyDirectory agencies) : IRequestHandler<UpdateUserAccountCommand, Unit>
 {
     public async Task<Unit> Handle(UpdateUserAccountCommand request, CancellationToken cancellationToken)
     {
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         var deactivating = current.IsActive && !request.IsActive;
@@ -50,17 +62,46 @@ public sealed class UpdateUserAccountHandler(IUserAccountAdministration users) :
                 ? UserAccountRefusals.DemoAccountNotDeactivated
                 : UserAccountRefusals.DemoAccountEmailNotChanged);
 
+        var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
+        if (deactivating)
+        {
+            // Not one's own account (Q6), nor one whose roles grant more than the administrator holds (Q2).
+            assignment.ThrowIfOwnAccount(request.UserId, UserAccountRefusals.OwnDeactivation);
+            await assignment.ThrowIfHoldsMoreAsync(account, cancellationToken);
+        }
+
+        // The roles are checked before anything is written, in every agency the user may belong to after the save: those they
+        // belong to now and those the body adds where the administrator holds admin.users (one outside is refused by the save).
+        var desiredRoles = UserAccountInputRules.Roles(request.Roles);
+        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
+        var (_, reach) = await assignment.CallerAsync(cancellationToken);
+        var agenciesAfter = account.Agencies
+            .Concat(requestedAgencies.Append(request.PrimaryAgencyId).Where(reach.Contains))
+            .Distinct()
+            .ToList();
+        var change = await assignment.CheckAsync(account, desiredRoles, agenciesAfter, cancellationToken);
+        await LastAdministratorRule.ThrowIfLeftWithoutAsync(
+            store, roles, agencies, account, change.After with { IsActive = request.IsActive }, cancellationToken);
+
         var refusals = await users.UpdateAsync(request.UserId, new UserAccountChanges(
             request.FirstName.Trim(),
             request.LastName.Trim(),
             request.Email.Trim(),
             request.IsActive,
             request.PrimaryAgencyId,
-            UserAccountInputRules.Roles(request.Roles),
-            UserAccountInputRules.Agencies(request.AgencyIds)));
+            requestedAgencies));
 
         // Past the check above, an agency refused is one the body names.
         UserAccountRefusals.ThrowIfAny(refusals, UserAccountRefusals.OutsideAgency.IsTheBodys);
+
+        if (change.IsChange)
+        {
+            // Then the roles, checked again against the agencies the user now belongs to, which are also those the warning row
+            // of restricted access given names.
+            var saved = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
+            await assignment.ApplyAsync(await assignment.CheckAsync(saved, desiredRoles, saved.Agencies, cancellationToken), cancellationToken);
+        }
+
         return Unit.Value;
     }
 }

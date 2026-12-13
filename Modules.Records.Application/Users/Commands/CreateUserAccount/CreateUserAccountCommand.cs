@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Users.Commands.CreateUserAccount;
@@ -9,8 +10,10 @@ namespace Modules.Records.Application.Users.Commands.CreateUserAccount;
 /// <summary>
 /// Opens an account (classic B1a, <c>POST /api/v1/users</c>), as the Users page's Save does for a new user: in the
 /// administrator's own jurisdiction (never one the body names), with a home agency and further agencies the administrator
-/// belongs to (#118), and roles whose permissions the administrator holds in each of them (D37); restricted access given
-/// under D27's Warn mode is recorded first. The application generates the password (roadmap 1.5, D14), answered once and
+/// belongs to and holds <c>admin.users</c> in (#118, the owner's Q1 of 13 December), and roles whose permissions the
+/// administrator holds in each of them (D37), given through the role writer once the account exists (roadmap 1.3 PR 7b,
+/// <see cref="UserRoleAssignment"/>), checked before it is made; restricted access given under D27's Warn mode is recorded
+/// first, and an account whose roles cannot be given is not left behind. The application generates the password (roadmap 1.5, D14), answered once and
 /// never kept readable; the user replaces it at the first sign-in, within 7 days.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
@@ -45,24 +48,51 @@ public sealed class CreateUserAccountCommandValidator : AbstractValidator<Create
         this.AddAccountRules(x => x.FirstName, x => x.LastName, x => x.Email, x => x.PrimaryAgencyId, x => x.Roles, x => x.AgencyIds);
 }
 
-public sealed class CreateUserAccountHandler(IUserAccountAdministration users, ITenantProvider tenantProvider)
-    : IRequestHandler<CreateUserAccountCommand, CreatedUserAccount>
+public sealed class CreateUserAccountHandler(
+    IUserAccountAdministration users,
+    IUserRoleStore store,
+    UserRoleAssignment assignment,
+    ITenantProvider tenantProvider) : IRequestHandler<CreateUserAccountCommand, CreatedUserAccount>
 {
     public async Task<CreatedUserAccount> Handle(CreateUserAccountCommand request, CancellationToken cancellationToken)
     {
+        var roles = UserAccountInputRules.Roles(request.Roles);
+        var agencyIds = UserAccountInputRules.Agencies(request.AgencyIds);
+
+        // The roles are checked before the account is made, as given to a user with no role yet in the agencies it will belong
+        // to where the administrator holds admin.users (an agency outside them is refused by the create itself).
+        var (_, reach) = await assignment.CallerAsync(cancellationToken);
+        var agenciesAfter = agencyIds.Append(request.PrimaryAgencyId).Where(reach.Contains).Distinct().ToList();
+        _ = await assignment.CheckAsync(
+            new UserRoleAccount(Guid.Empty, tenantProvider.GetJurisdictionId(), request.PrimaryAgencyId, IsActive: true, [], agenciesAfter),
+            roles, agenciesAfter, cancellationToken);
+
         var created = await users.CreateAsync(new NewUserAccount(
             request.FirstName.Trim(),
             request.LastName.Trim(),
             request.Email.Trim(),
             tenantProvider.GetJurisdictionId(),
             request.PrimaryAgencyId,
-            UserAccountInputRules.Roles(request.Roles),
-            UserAccountInputRules.Agencies(request.AgencyIds)));
+            agencyIds));
 
         // A body naming an agency that is not the administrator's to grant is refused (403), not "not found": no user is named.
         UserAccountRefusals.ThrowIfAny(created.Refusals, UserAccountRefusals.OutsideAgency.IsTheBodys);
-        return created is { UserId: { } id, TemporaryPassword: { } password }
-            ? new CreatedUserAccount(id, password)
-            : throw new InvalidOperationException("The account could not be created. Try again.");
+        if (created is not { UserId: { } id, TemporaryPassword: { } password })
+            throw new InvalidOperationException("The account could not be created. Try again.");
+
+        try
+        {
+            var account = await store.FindAsync(id, cancellationToken) ?? throw UserAccountRefusals.NotFound();
+            await assignment.ApplyAsync(await assignment.CheckAsync(account, roles, account.Agencies, cancellationToken), cancellationToken);
+        }
+        catch
+        {
+            // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise be
+            // refused as a duplicate e-mail address).
+            await users.DeleteAsync(id);
+            throw;
+        }
+
+        return new CreatedUserAccount(id, password);
     }
 }

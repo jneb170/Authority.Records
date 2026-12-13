@@ -8,20 +8,24 @@ namespace Modules.Records.Application.Roles;
 /// user's agencies at once:
 /// <list type="bullet">
 /// <item>nobody changes their own roles (D27, fixed);</item>
+/// <item>user administration reaches only the agencies where the caller holds <c>admin.users</c> by their roles
+/// (<see cref="Reach"/>; the owner's ruling of 13 December, Q1, #702), not every agency they belong to;</item>
 /// <item>a role, or an agency for a user who holds roles, is given only when, in every agency where it takes effect, the
-/// assigner belongs to that agency and their own roles grant there every permission the role grants there (D37, by
-/// role, before module switches and unit limits, as <see cref="IAgencyRolePermissions.GrantedBy"/>). So an assigner who is
-/// not in one of the user's agencies cannot give them a role, until roles are assigned per agency (1.3 PR 7);</item>
-/// <item>taking a role away is always allowed;</item>
+/// assigner reaches that agency and their own roles grant there every permission the role grants there (D37, by
+/// role, before module switches and unit limits, as <see cref="IAgencyRolePermissions.GrantedBy"/>). So an assigner who does
+/// not reach one of the user's agencies cannot give them a role, until roles are assigned per agency (1.3R);</item>
+/// <item>taking a role away is allowed, unless it leaves an agency with no administrator (<see cref="LastAdministratorRule"/>);</item>
 /// <item>resetting a user's password or authenticator app, or changing their email, lets the caller act as them, so it is
-/// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>);</item>
+/// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>); deactivating or
+/// deleting them is held to the same comparison (<see cref="HoldsMore"/>; the owner's ruling of 13 December, Q2);</item>
 /// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>);</item>
 /// <item>a user with no home agency (a jurisdiction admin) is managed by Super users only (<see cref="ManagedBySuperOnly"/>):
 /// they belong to every agency they set up, so an agency's own administrator would otherwise share an agency with them.</item>
 /// </list>
-/// The platform administrator (Super), outside every agency, sets agencies up and is not limited by the second rule.
-/// Enforced by the user administration service (<c>UserManagementService</c> in the UI host), which no MediatR request
-/// fronts yet; PR 7's <c>SetUserRolesCommand</c> takes this rule over.
+/// The platform administrator (Super), outside every agency, sets agencies up and is not limited by the grant rule.
+/// Enforced for agency administrators by <c>UserRoleAssignment</c> (1.3 PR 7b: <c>SetUserRolesCommand</c>, and the create
+/// and update requests of user administration through it); the user service in the UI host keeps the agency, takeover and
+/// Super-only parts, and gives roles only for a Super user (the Super pages' jurisdiction admins).
 /// </summary>
 public static class UserRoleAssignmentRule
 {
@@ -41,10 +45,27 @@ public static class UserRoleAssignmentRule
     public const string ManagedBySuperOnly =
         "A user with no home agency (a jurisdiction admin) is managed by Super users only.";
 
+    /// <summary>
+    /// Deactivating or deleting a user whose roles grant more than the caller holds in that user's agencies (the owner's
+    /// ruling of 13 December, Q2, #702): the comparison of <see cref="RefusesAccountTakeover"/>. Unlocking is not held to it.
+    /// </summary>
+    public const string HoldsMoreCode = "HoldsMore";
+    public const string HoldsMore =
+        "This user's roles grant permissions you don't hold in their agencies, so you can't deactivate or delete their account. "
+        + "Ask an administrator who holds them.";
+
     public const string AccountTakeoverCode = "AccountTakeover";
     public const string AccountTakeover =
         "This user's roles grant permissions you don't hold in their agencies, so you can't reset their password or "
         + "authenticator app or change their email. Ask an administrator who holds them.";
+
+    /// <summary>
+    /// The agencies of <paramref name="agencies"/> where roles held as <paramref name="isInRole"/> says grant
+    /// <c>admin.users</c> (as stored, before module switches and unit limits, as D37 reads "holds"): the agencies user
+    /// administration reaches (the owner's ruling of 13 December, Q1, #702).
+    /// </summary>
+    public static IReadOnlySet<Guid> Reach(IAgencyRolePermissions roles, Func<string, bool> isInRole, IEnumerable<Guid> agencies) =>
+        agencies.Where(a => a != Guid.Empty && roles.GrantedBy(a, isInRole).Contains(Permissions.AdminUsers)).ToHashSet();
 
     /// <summary>The roles in <paramref name="roles"/> that are not agency roles (<see cref="RoleNames.Agency"/>, exact).</summary>
     public static IReadOnlyList<string> UnknownRoles(IEnumerable<string> roles) =>
@@ -56,7 +77,7 @@ public static class UserRoleAssignmentRule
     /// </summary>
     /// <param name="roles">Each agency's roles.</param>
     /// <param name="assignerIsInRole">The assigner's roles, as stored.</param>
-    /// <param name="assignerAgencies">The agencies the assigner belongs to.</param>
+    /// <param name="assignerAgencies">The agencies the assigner reaches (<see cref="Reach"/>).</param>
     /// <param name="grants">Each role the user would newly hold in each agency.</param>
     public static string? Refusal(
         IAgencyRolePermissions roles,
@@ -66,8 +87,8 @@ public static class UserRoleAssignmentRule
     {
         var (notIn, unheld) = Check(roles, assignerIsInRole, assignerAgencies, grants);
         if (notIn.Count > 0)
-            return $"This user also belongs to an agency you are not in, so you can't give them {Roles(notIn)} there. "
-                   + "Ask an administrator who belongs to all of their agencies.";
+            return $"This user also belongs to an agency where you don't manage users, so you can't give them {Roles(notIn)} there. "
+                   + "Ask an administrator who manages users in all of their agencies.";
         if (unheld.Count > 0)
             return "You can only give a user a role whose permissions you hold yourself in each of their agencies. "
                    + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
@@ -139,8 +160,8 @@ public static class UserRoleAssignmentRule
 
             // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
             // restricted access are separate duties, so the administrator who gives a records clerk their role need not
-            // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn): until 1.3 PR 7 adds the
-            // setting, Warn applies, and the service logs the grant. Never for the assigner's own roles (D27, refused
+            // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn): until 1.3 PR 7c adds the
+            // setting, Warn applies, and the grant is recorded first. Never for the assigner's own roles (D27, refused
             // before this) nor outside the assigner's agencies (above).
             foreach (var missingGrant in RoleGrants.NotHeldBy(
                          roles.GrantsFor(agencyId, role).Where(g => !RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds))

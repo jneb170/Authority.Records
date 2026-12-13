@@ -23,9 +23,11 @@ public sealed class UserAccountAdministration(
     {
         // The service lists every user who shares an agency with the caller, a jurisdiction administrator (no home agency)
         // among them; only a Super user manages those (D37), so anyone else is not shown one that GET /{id} answers 404 for.
-        var superCaller = await users.GetManageableAgencyIdsAsync() is null;
+        // Nor one who shares with the caller only agencies where the caller does not hold admin.users (Q1 of 13 December).
+        var reach = await users.GetManageableAgencyIdsAsync();
         return (await users.GetManageableUsersAsync(jurisdictionId))
-            .Where(u => superCaller || u.PrimaryAgencyId != Guid.Empty)
+            .Where(u => reach is null
+                        || (u.PrimaryAgencyId != Guid.Empty && u.AgencyIds.Append(u.PrimaryAgencyId).Any(reach.Contains)))
             .Select(ToDto).OfType<ManagedUserDto>().ToList();
     }
 
@@ -45,9 +47,10 @@ public sealed class UserAccountAdministration(
 
     public async Task<UserAccountCreation> CreateAsync(NewUserAccount account)
     {
+        // No role: the create request gives them through the role writer once the account exists (1.3 PR 7b).
         var created = await users.CreateAsync(
             account.FirstName, account.LastName, account.Email, account.JurisdictionId, account.PrimaryAgencyId,
-            account.Roles, account.AgencyIds);
+            [], account.AgencyIds);
         return new UserAccountCreation(
             Refusals(created.Result),
             Guid.TryParse(created.UserId, out var id) ? id : null,
@@ -59,13 +62,15 @@ public sealed class UserAccountAdministration(
         // A read user's agencyIds include agencies outside the caller's, which the service keeps as they are but refuses
         // when a body names them: drop those the user already belongs to, so sending back what was read is no refusal. An
         // agency outside the caller's that the user is not in yet is still sent, and still refused.
+        var current = await users.GetByIdAsync(Id(userId));
         var agencyIds = changes.AgencyIds;
-        if (await users.GetManageableAgencyIdsAsync() is { } manageable && await users.GetByIdAsync(Id(userId)) is { } current)
+        if (await users.GetManageableAgencyIdsAsync() is { } manageable && current is not null)
             agencyIds = agencyIds.Where(a => manageable.Contains(a) || !current.AgencyIds.Contains(a)).ToList();
 
+        // The user's roles as they are: the update request changes them through the role writer after this save (1.3 PR 7b).
         return Refusals(await users.UpdateAsync(
             Id(userId), changes.FirstName, changes.LastName, changes.Email, changes.IsActive, changes.PrimaryAgencyId,
-            changes.Roles, agencyIds));
+            current?.Roles ?? [], agencyIds));
     }
 
     public async Task<UserPasswordReset> ResetPasswordAsync(Guid userId)

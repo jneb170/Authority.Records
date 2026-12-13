@@ -16,6 +16,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
@@ -348,6 +349,11 @@ public static class ApiProblems
         // A record a public table would count carries a restriction the public rules do not classify yet (D37).
         UnclassifiedRestrictionException unclassified => Problem(StatusCodes.Status422UnprocessableEntity, unclassified.Code, "Refused",
             unclassified.Message),
+
+        // A role taken away, an account deactivated or deleted, that would leave an agency with no administrator (1.3 PR 7b):
+        // a valid change the agency's state refuses, as a save based on an old version is.
+        LastAdministratorRefusedException last => Problem(StatusCodes.Status409Conflict, LastAdministratorRefusedException.Code,
+            "Last administrator", last.Message),
 
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 

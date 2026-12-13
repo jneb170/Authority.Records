@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Roles.Commands.SetUserRoles;
 using Modules.Records.Application.Roles.Queries.GetAgencyUsers;
 using Modules.Records.Application.Roles.Queries.GetEffectiveAccess;
 using Modules.Records.Application.Users;
@@ -22,7 +23,9 @@ namespace Modules.Records.UI.Api;
 /// B1a): the accounts an administrator manages, with <c>admin.users</c>. The administration routes send the requests under
 /// <c>Modules.Records.Application/Users</c>, which reach the user service the classic Users page called, so every rule (the
 /// agency boundary, own roles, giving only what one holds, Super-only users, account takeover, the demo accounts) is the
-/// service's and the requests', and these routes add none. Who the caller is stays at <c>GET /api/v1/auth/me</c>. The
+/// service's and the requests', and these routes add none. A user's roles are written by roadmap 1.3 PR 7b's role writer
+/// (<c>PUT {id}/roles</c>, <c>SetUserRolesCommand</c>, and the create and update requests through it), with the
+/// last-administrator rule. Who the caller is stays at <c>GET /api/v1/auth/me</c>. The
 /// agency's users for pickers and the account review (<c>directory</c>, <c>admin.users</c>) and a user's effective access
 /// (<c>{id}/access</c>, <c>admin.roles</c>) are roadmap 1.3 PR 7a's, over the requests under <c>Roles/Queries</c>.
 /// </summary>
@@ -39,7 +42,7 @@ public static class UserApiEndpoints
 
         users.MapGet("/", ListAsync)
             .WithSummary("The users you manage, a page at a time")
-            .WithDescription("Every user who shares one of your agencies, in your jurisdiction, by last name, first name, then id; "
+            .WithDescription("Every user who shares one of your agencies where you hold admin.users, in your jurisdiction, by last name, first name, then id; "
                 + "not a jurisdiction admin (no home agency), whom Super users manage. agencyIds are a user's agencies besides "
                 + "primaryAgencyId, their home agency, including any outside yours. Needs admin.users.");
 
@@ -69,12 +72,12 @@ public static class UserApiEndpoints
             .WithSummary("What the user form offers: the roles, and the jurisdiction's agencies with those you may grant")
             .WithDescription("roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in "
                 + "each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on "
-                + "those you belong to: only they can be given or taken away.");
+                + "those you belong to and hold admin.users in: only they can be given or taken away.");
 
         users.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetManagedUserQuery(id), ct))
             .WithSummary("One user you manage")
-            .WithDescription("404 for a user who is not there, shares none of your agencies, or has no home agency (a jurisdiction "
-                + "admin, managed by Super users only), alike.");
+            .WithDescription("404 for a user who is not there, shares none of the agencies where you hold admin.users, or has no "
+                + "home agency (a jurisdiction admin, managed by Super users only), alike.");
 
         users.MapPost("/", CreateAsync)
             .Produces<CreatedUserAccount>(StatusCodes.Status201Created)
@@ -93,8 +96,23 @@ public static class UserApiEndpoints
                 + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
                 + "than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address while the demo runs. "
-                + "A change of roles, agencies or active ends "
+                + "Deactivating is refused (403 forbidden) for your own account and for a user whose roles grant more than you hold "
+                + "in their agencies. The roles are given as PUT /users/{id}/roles gives them, checked with the rest before anything "
+                + "is saved: 409 last-administrator when taking a role away or deactivating would leave one of the user's agencies "
+                + "with no administrator. A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
+
+        users.MapPut("/{id:guid}/roles", SetRolesAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Set a user's roles")
+            .WithDescription("Every role replaced: send the whole list (at least one). A role is global to the user while what it "
+                + "grants is each agency's, so a role added is a grant in each of the user's agencies: refused (403 forbidden, the "
+                + "message says which) unless you hold admin.users and every permission it grants, at a scope as wide, in each of "
+                + "them; and for your own roles. Restricted access you do not hold may be given: it is recorded first, as a warning "
+                + "(503 audit-unavailable when it could not be, and nothing changes). Taking a role away is allowed unless it would "
+                + "leave one of the user's agencies with no administrator (an active user with a home agency who holds admin.users "
+                + "and admin.roles there): 409 last-administrator. 400 for an empty list or a role that is not one of the agency "
+                + "roles, spelled exactly (roles). A change ends the user's sessions. 404 as for GET.");
 
         users.MapPost("/{id:guid}/password-reset", ResetPasswordAsync)
             .WithSummary("Replace a user's password with a temporary one, shown once")
@@ -128,7 +146,9 @@ public static class UserApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithSummary("Delete a user's account")
-            .WithDescription("403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
+            .WithDescription("403 DemoAccount for a demo account while the demo runs; 403 forbidden for your own account and for a "
+                + "user whose roles grant more than you hold in their agencies; 409 last-administrator for the last administrator "
+                + "of one of their agencies. 404 as for GET.");
 
         return users;
     }
@@ -152,6 +172,12 @@ public static class UserApiEndpoints
     private static async Task<IResult> UpdateAsync(Guid id, UpdateUserAccountRequest request, ISender sender, CancellationToken ct)
     {
         await sender.Send(request.ToCommand(id), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> SetRolesAsync(Guid id, SetUserRolesRequest request, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new SetUserRolesCommand(id, request.Roles ?? []), ct);
         return TypedResults.NoContent();
     }
 
@@ -197,3 +223,6 @@ public sealed record UpdateUserAccountRequest(
     public UpdateUserAccountCommand ToCommand(Guid userId) =>
         new(userId, FirstName ?? "", LastName ?? "", Email ?? "", IsActive, PrimaryAgencyId ?? Guid.Empty, Roles ?? [], AgencyIds ?? []);
 }
+
+/// <summary>Body of <c>PUT /api/v1/users/{id}/roles</c>: every role the user is to hold (a list left out is empty, a 400).</summary>
+public sealed record SetUserRolesRequest(IReadOnlyList<string>? Roles);
