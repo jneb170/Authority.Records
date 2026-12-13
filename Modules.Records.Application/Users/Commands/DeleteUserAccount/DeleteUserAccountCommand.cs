@@ -39,7 +39,7 @@ public sealed class DeleteUserAccountHandler(
 
         assignment.ThrowIfOwnAccount(request.UserId, UserAccountRefusals.OwnDeletion);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
-        await assignment.ThrowIfHoldsMoreAsync(account, cancellationToken);
+        await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMore, cancellationToken);
         await LastAdministratorRule.ThrowIfLeftWithoutAsync(store, roles, agencies, account, after: null, cancellationToken);
 
         UserAccountRefusals.ThrowIfAny(await users.DeleteAsync(request.UserId), UserAccountRefusals.OutsideAgency.IsTheUsers);

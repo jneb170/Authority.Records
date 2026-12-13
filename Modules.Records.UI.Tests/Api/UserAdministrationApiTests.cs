@@ -681,24 +681,44 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
     }
 
     [Fact]
-    public async Task Taking_a_role_away_is_allowed_whatever_the_administrator_holds_or_the_user_belongs_to()
+    public async Task Taking_a_role_away_is_held_to_what_the_administrator_holds_in_each_of_the_users_agencies()
     {
+        // The owner's ruling of 13 December, about 14:29 (#705), narrowing D37's "removing a role is allowed" to Q2's
+        // comparison: Away's administrators no longer hold audit.read, which the Command role grants.
         var mine = await AgencyAsync("Away Police");
         var theirs = await AgencyAsync("Faraway Police");
         await GrantAsync(mine, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead));
         using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, mine));
+        var local = await UserAsync(RoleNames.Officer, mine);
         var shared = await UserAsync(RoleNames.Officer, mine, theirs);
-        using (var scope = host.Services.CreateScope())
-        {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            await users.AddToRoleAsync((await users.FindByIdAsync(shared.UserId.ToString()))!, RoleNames.Command);
-        }
+        await AddRoleAsync(local.UserId, RoleNames.Command);
+        await AddRoleAsync(shared.UserId, RoleNames.Records);
 
+        // A user whose roles grant what the administrator does not hold loses no role, the one that grants it or another.
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway,
+            await ForbiddenAsync(await admin.PutAsync($"/api/v1/users/{local.UserId}", Save(local, mine, [RoleNames.Officer]))));
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway,
+            await ForbiddenAsync(await admin.PutAsync($"/api/v1/users/{local.UserId}", Save(local, mine, [RoleNames.Command]))));
+        // Nor does one who also belongs to an agency the administrator is not in, whatever their roles grant: a role is global
+        // and would stop acting there too.
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway,
+            await ForbiddenAsync(await admin.PutAsync($"/api/v1/users/{shared.UserId}", Save(shared, mine, [RoleNames.Officer]))));
+        Assert.Equal([RoleNames.Command, RoleNames.Officer], await RolesOfAsync(local.UserId));
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], await RolesOfAsync(shared.UserId));
+        Assert.Contains(theirs, await MembershipsAsync(shared.UserId));
+
+        // Once the administrator holds what the user holds in each of their agencies, the role is taken away.
+        await GrantAsync(mine, RoleNames.Admin, RolePermissions.For(RoleNames.Admin));
         Assert.Equal(HttpStatusCode.NoContent,
-            (await admin.PutAsync($"/api/v1/users/{shared.UserId}", Save(shared, mine, [RoleNames.Officer], agencies: []))).StatusCode);
+            (await admin.PutAsync($"/api/v1/users/{local.UserId}", Save(local, mine, [RoleNames.Officer]))).StatusCode);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(local.UserId));
+    }
 
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared.UserId));
-        Assert.Contains(theirs, await MembershipsAsync(shared.UserId)); // the other agency's membership is kept
+    private async Task AddRoleAsync(Guid userId, string role)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(userId.ToString()))!, role)).Succeeded);
     }
 
     [Fact]
@@ -787,8 +807,9 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
 
 /// <summary>
 /// The demo on (the owner's ruling of 12 December, #690): an administrator neither resets the password of, deactivates nor
-/// deletes the shared demo sign-in account or a demo visitor's account while the demo runs, each refused with its reason,
-/// and every other edit of those accounts is as for anyone.
+/// deletes the shared demo sign-in account or a demo visitor's account while the demo runs, nor (the rulings of 13 December,
+/// #702 and #705) changes its e-mail address or its roles, each refused with its reason, and every other edit of those
+/// accounts is as for anyone.
 /// </summary>
 public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTests.DemoOnHost host)
     : IClassFixture<UserAdministrationDemoApiTests.DemoOnHost>
@@ -861,15 +882,79 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
         }
     }
 
-    /// <summary>The account as read, saved back with <paramref name="isActive"/>: its roles and home agency unchanged, its e-mail address unless <paramref name="email"/> is given.</summary>
-    private static object Body(JsonElement current, Guid agency, bool isActive, string firstName = "Demo", string? email = null) => new
+    [Fact]
+    public async Task A_demo_accounts_roles_are_not_changed_by_either_request_while_the_demo_is_on()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705): the shared account's roles are what every visitor signs in
+        // with, and a visitor's are what the visit was given.
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency, name: "Demo Roles Police", code: "DRP");
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(administrator);
+        var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(visitor.UserId.ToString()))!, RoleNames.Records)).Succeeded);
+        }
+        var shared = await SharedDemoAccountAsync(agency);
+
+        foreach (var id in new[] { visitor.UserId, shared })
+        {
+            var current = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
+            var held = RolesOf(current);
+            var given = held.Append(new[] { RoleNames.Records, RoleNames.Officer, RoleNames.Supervisor }.First(r => !held.Contains(r))).ToArray();
+
+            // A role given, by either request; and for the visitor, who holds two, a role taken away.
+            var changes = new List<Func<Task<HttpResponseMessage>>>
+            {
+                () => admin.PutAsync($"/api/v1/users/{id}/roles", new { roles = given }),
+                () => admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: true, roles: given)),
+            };
+            if (held.Length > 1)
+            {
+                changes.Add(() => admin.PutAsync($"/api/v1/users/{id}/roles", new { roles = held[..1] }));
+                changes.Add(() => admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: true, roles: held[..1])));
+            }
+            foreach (var change in changes)
+            {
+                var refused = await Problem.ReadAsync(await change(), HttpStatusCode.Forbidden);
+                Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountRolesNotChanged),
+                    (Problem.Code(refused), refused.GetProperty("detail").GetString()));
+            }
+
+            // Each refusal is recorded as one, naming the account, and changed nothing, the update's other fields included.
+            var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
+                .Where(r => r.AggregateId == id && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand")
+                .ToList();
+            Assert.Equal(changes.Count, refusals.Count);
+            Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
+            var after = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
+            Assert.Equal(held.Order(StringComparer.Ordinal), RolesOf(after).Order(StringComparer.Ordinal));
+            Assert.Equal(current.GetProperty("firstName").GetString(), after.GetProperty("firstName").GetString());
+
+            // The same roles, in another order, are no change.
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await admin.PutAsync($"/api/v1/users/{id}/roles", new { roles = held.OrderDescending(StringComparer.Ordinal).ToArray() })).StatusCode);
+        }
+    }
+
+    private static string[] RolesOf(JsonElement user) =>
+        user.GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray();
+
+    /// <summary>
+    /// The account as read, saved back with <paramref name="isActive"/>: its home agency unchanged, its roles unless
+    /// <paramref name="roles"/> are given, its e-mail address unless <paramref name="email"/> is given.
+    /// </summary>
+    private static object Body(JsonElement current, Guid agency, bool isActive, string firstName = "Demo", string? email = null,
+        string[]? roles = null) => new
     {
         firstName,
         lastName = current.GetProperty("lastName").GetString(),
         email = email ?? current.GetProperty("email").GetString(),
         isActive,
         primaryAgencyId = current.GetProperty("primaryAgencyId").GetGuid(),
-        roles = current.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ToArray(),
+        roles = roles ?? RolesOf(current),
         agencyIds = current.GetProperty("agencyIds").EnumerateArray().Select(a => a.GetGuid()).Where(a => a == agency).ToArray(),
     };
 

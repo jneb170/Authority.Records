@@ -47,8 +47,8 @@ namespace Modules.Records.UI.Api;
 /// first (<c>password-change-required</c>, roadmap 1.5, D14). An administrator's reset of their own password from user
 /// administration (<c>own-password-reset</c>, classic B1a, with <c>setPasswordPath</c>, where they change it with their
 /// current password). An administrator's reset of their own authenticator app there (<c>own-authenticator-reset</c>, classic
-/// B1b, with <c>mfaPath</c>, their two-step sign-in page). A demo account's reset, authenticator reset, deactivation, deletion
-/// or e-mail change while the demo runs (<c>DemoAccount</c>, classic B1a and B1b).</description></item>
+/// B1b, with <c>mfaPath</c>, their two-step sign-in page). A demo account's reset, authenticator reset, deactivation, deletion,
+/// e-mail change or role change while the demo runs (<c>DemoAccount</c>, classic B1a and B1b, 1.3 PR 7b-2).</description></item>
 /// <item><term>403</term><description>A report, or a part of one, that needs a permission the reader lacks (roadmap 1.21:
 /// <c>report-needs-permission</c>, with <c>permission</c>): an area needs <c>location.read</c>, officer figures
 /// <c>reports.officer</c>, the juvenile split <c>restricted.juvenile</c>.</description></item>

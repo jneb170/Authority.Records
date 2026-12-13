@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
@@ -235,6 +236,44 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Super_user_does_not_change_a_demo_accounts_roles_while_the_demo_is_on()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705): as the role writer refuses an agency administrator's change, the
+        // service refuses a Super user's (the Super pages), a role given or taken away. The host's demo is on (Demo:Enabled unset).
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var visitor = await UserAsync("visitor-2@a.test", [RoleNames.Officer, RoleNames.Records], AgencyA);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.AddClaimAsync((await users.FindByIdAsync(visitor.Id))!, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+        }
+
+        foreach (var roles in new[] { [RoleNames.Officer], new[] { RoleNames.Officer, RoleNames.Records, RoleNames.Admin } })
+        {
+            var error = Assert.Single((await UpdateAsync(super, visitor, roles)).Errors);
+            Assert.Equal((Modules.Records.Application.Users.UserAccountRefusals.DemoAccountCode,
+                    Modules.Records.Application.Users.UserAccountRefusals.DemoAccountRolesNotChanged),
+                (error.Code, error.Description));
+        }
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], (await RolesOfAsync(visitor)).Order(StringComparer.Ordinal));
+
+        // The same roles are no change, and an account that is not a demo account is changed as before.
+        Assert.True((await UpdateAsync(super, visitor, [RoleNames.Records, RoleNames.Officer], firstName: "Renamed")).Succeeded);
+        var ordinary = await UserAsync("officer-2@a.test", [RoleNames.Officer], AgencyA);
+        Assert.True((await UpdateAsync(super, ordinary, [RoleNames.Officer, RoleNames.Records])).Succeeded);
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], (await RolesOfAsync(ordinary)).Order(StringComparer.Ordinal));
+
+        // With the demo off, a visitor's account is an ordinary one.
+        var demoOff = new ConfigurationBuilder()
+            .AddConfiguration(_host.Configuration)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Demo:Enabled"] = "false" })
+            .Build();
+        Assert.True((await Service(super, demoOff).UpdateAsync(visitor.Id, visitor.FirstName, visitor.LastName, visitor.Email!,
+            isActive: true, visitor.AgencyId, [RoleNames.Officer], [visitor.AgencyId])).Succeeded);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(visitor));
+    }
+
+    [Fact]
     public async Task A_user_with_no_home_agency_is_managed_by_Super_users_only()
     {
         // A jurisdiction admin (1.26) belongs to each agency they set up, so that agency's first Admin shares an agency
@@ -357,8 +396,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         return auth.UserAgencies.Where(ua => ua.UserId == user.Id).Select(ua => ua.AgencyId).ToList();
     }
 
-    /// <summary>The service as <paramref name="caller"/>, signed in with their roles.</summary>
-    private UserManagementService Service(ApplicationUser caller)
+    /// <summary>The service as <paramref name="caller"/>, signed in with their roles, under the host's configuration unless given.</summary>
+    private UserManagementService Service(ApplicationUser caller, IConfiguration? configuration = null)
     {
         var scope = _host.Provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -367,7 +406,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
             [new Claim(ClaimTypes.NameIdentifier, caller.Id), .. roles.Select(r => new Claim(ClaimTypes.Role, r))], "test"));
         return new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _host.Configuration,
+            configuration ?? _host.Configuration,
             new UserAdministrationCaller(new FixedAuthState(principal), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             WebOrigin,

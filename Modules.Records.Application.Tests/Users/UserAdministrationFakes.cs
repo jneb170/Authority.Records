@@ -26,7 +26,7 @@ internal sealed class UserAdministrationFakes
     public Writer Audit { get; } = new();
 
     public UserRoleAssignment Assignment() =>
-        new(Roles, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, NullLogger<UserRoleAssignment>.Instance);
+        new(Roles, Users, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, NullLogger<UserRoleAssignment>.Instance);
 
     /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
     public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)
