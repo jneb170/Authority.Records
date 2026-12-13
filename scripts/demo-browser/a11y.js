@@ -151,11 +151,13 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/shifts', admin: true, clicks: ['button:has-text("New shift")'], waitFor: '[role="dialog"]', as: 'new shift dialog' },
     // Personnel and modules (1.3R PR 2b), as the demo admin (admin.org and admin.roles): the list, a person (the seeded
     // investigator Dana Whitfield, not the admin, whose own assignments are read-only), the assignment dialog, the
-    // modules and the dialog that limits one to units.
+    // modules, the switch-off question and the dialog that limits one to units.
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
     { route: '/app/admin/modules', admin: true },
+    // The question only: the crawl never confirms it.
+    { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },

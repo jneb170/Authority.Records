@@ -3,7 +3,8 @@
 // unit-scope readiness panel needs (R25), and the agency's modules (ModuleApiEndpoints.cs). The structure needs
 // admin.org, a unit's default restriction record.restrict, the roles and the modules admin.roles; reading the units,
 // shifts and settings needs config.read. The server refuses every request on its own. Each change takes its body as one
-// object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess) changes no call site. Dates are agency-local calendar dates (`yyyy-MM-dd`).
+// object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess) changes no call site. Dates are agency-local
+// calendar dates (`yyyy-MM-dd`).
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';

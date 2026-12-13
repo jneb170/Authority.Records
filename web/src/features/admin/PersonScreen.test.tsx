@@ -390,7 +390,7 @@ describe('the person screen', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Unit assignments' })).toHaveFocus());
   });
 
-  it('shows the refusal to change one’s own assignments as the server words it', async () => {
+  it('shows a refusal of an end as the server words it, in the dialog', async () => {
     mock.end.mockRejectedValue(
       new ApiProblem(403, {
         title: 'Forbidden',

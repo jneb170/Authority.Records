@@ -33,9 +33,26 @@ export function listOf(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** The modules that need this one, by name. */
+/**
+ * The modules this one needs, directly or through another, as the server follows them (ModuleCatalog.DependenciesOf):
+ * a module is on only while they are, and a limit on any of them limits it too (AgencyModules.Allows).
+ */
+export function dependenciesOf(modules: readonly AgencyModule[], key: string): AgencyModule[] {
+  const found: AgencyModule[] = [];
+  const pending = [...(modules.find((m) => m.key === key)?.dependsOn ?? [])];
+  while (pending.length) {
+    const wanted = pending.shift();
+    const next = modules.find((m) => m.key === wanted);
+    if (!next || next.key === key || found.includes(next)) continue;
+    found.push(next);
+    pending.push(...next.dependsOn);
+  }
+  return found;
+}
+
+/** The modules that need this one, directly or through another: they stop while it is off, and share its limit. */
 export function dependantsOf(modules: readonly AgencyModule[], key: string): AgencyModule[] {
-  return modules.filter((m) => m.dependsOn.includes(key));
+  return modules.filter((m) => m.key !== key && dependenciesOf(modules, m.key).some((d) => d.key === key));
 }
 
 /** Where the module stands, in words: always on, on, off, or switched on but off for a module it needs. */
@@ -43,24 +60,43 @@ export function moduleState(m: AgencyModule, modules: readonly AgencyModule[]): 
   if (!m.switchable) return 'Always on';
   if (!m.isSwitchedOn) return 'Off';
   if (m.isEnabled) return 'On';
-  const off = m.dependsOn.filter((k) => !modules.find((d) => d.key === k)?.isEnabled).map((k) => nameOf(modules, k));
+  const off = dependenciesOf(modules, m.key)
+    .filter((d) => !d.isEnabled)
+    .map((d) => d.name);
   return off.length
     ? `Switched on, but off while ${listOf(off)} ${off.length === 1 ? 'is' : 'are'} off`
     : 'Switched on, but off';
 }
 
 /**
- * Who uses the module: everyone its roles allow, the members of some units, or nobody. Until the units are read (or when
- * they cannot be), a limit is told by its count, never by a name it does not have.
+ * A limit in words: the members of some units, or nobody. Until the units are read (or when they cannot be), it is told
+ * by its count, never by a name it does not have.
  */
-export function accessLine(m: AgencyModule, units: readonly OrgUnit[] | undefined): string {
-  const limit = m.limitedToUnitIds;
-  if (limit == null) return 'Everyone its roles allow';
-  if (limit.length === 0) return 'Hidden from everyone: limited to no unit';
+export function limitLine(limit: readonly string[], units: readonly OrgUnit[] | undefined): string {
+  if (limit.length === 0) return 'Hidden from everyone (limited to no unit)';
   const beneath = `and of the units beneath ${limit.length === 1 ? 'it' : 'them'}`;
   if (!units) return `Only members of ${limit.length === 1 ? 'one unit' : `${limit.length} units`}, ${beneath}`;
   const named = limit.map((id) => (units.some((u) => u.id === id) ? unitPath(units, id) : 'a unit not listed'));
   return `Only members of ${listOf(named)}, ${beneath}`;
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/**
+ * Who uses the module: its own limit, or none, and then the limit of each module it needs, which applies to it too (a
+ * user must be in a listed unit of every one). Never "everyone" while a module it needs is limited.
+ */
+export function accessLines(
+  m: AgencyModule,
+  modules: readonly AgencyModule[],
+  units: readonly OrgUnit[] | undefined,
+): string[] {
+  const inherited = dependenciesOf(modules, m.key).filter((d) => d.limitedToUnitIds != null);
+  const own = m.limitedToUnitIds;
+  return [
+    own != null ? limitLine(own, units) : inherited.length ? 'No limit of its own' : 'Everyone its roles allow',
+    ...inherited.map((d) => `As it needs ${d.name}: ${lowerFirst(limitLine(d.limitedToUnitIds ?? [], units))}`),
+  ];
 }
 
 /** Switchable modules first, then the core ones; each by name, so the order never depends on the server's. */
@@ -100,6 +136,10 @@ export function ModulesScreen() {
 
   const toggle = async (m: AgencyModule, enabled: boolean) => {
     if (busy) return;
+    // What the change does beyond the module itself, from the list it was made on: a module it needs that is off keeps
+    // it off; the modules that need it stop with it.
+    const offNeeds = enabled && data ? dependenciesOf(data, m.key).filter((d) => !d.isEnabled) : [];
+    const stopping = !enabled && data ? dependantsOf(data, m.key).filter((d) => d.isEnabled) : [];
     setSwitchingOff(undefined);
     setBusy(m.key);
     setProblem(undefined);
@@ -107,7 +147,16 @@ export function ModulesScreen() {
     try {
       await setModule(m.key, { enabled, expectedVersion: m.version });
       await refresh();
-      setNotice(enabled ? `${m.name} is switched on.` : `${m.name} is switched off. Nothing is deleted.`);
+      const names = (list: AgencyModule[]) => listOf(list.map((d) => d.name));
+      setNotice(
+        enabled
+          ? offNeeds.length
+            ? `${m.name} is switched on, but stays off while ${names(offNeeds)} ${offNeeds.length === 1 ? 'is' : 'are'} off.`
+            : `${m.name} is switched on.`
+          : stopping.length
+            ? `${m.name} is switched off, and ${names(stopping)} with it. Nothing is deleted.`
+            : `${m.name} is switched off. Nothing is deleted.`,
+      );
     } catch (e) {
       setProblem({ error: e, action: enabled ? `Could not switch on ${m.name}` : `Could not switch off ${m.name}` });
       void refresh();
@@ -168,14 +217,18 @@ export function ModulesScreen() {
                   {m.switchable && (
                     <>
                       <dt>Used by</dt>
-                      <dd>{accessLine(m, units.data)}</dd>
+                      {accessLines(m, data, units.data).map((line) => (
+                        <dd key={line}>{line}</dd>
+                      ))}
                     </>
                   )}
                 </dl>
                 {m.switchable ? (
                   <div className={styles.actions}>
                     <Button
+                      // One switch at a time: the others wait, rather than ignore a press.
                       isPending={busy === m.key}
+                      isDisabled={busy !== undefined}
                       onPress={() => {
                         setNotice(undefined);
                         setProblem(undefined);
@@ -187,6 +240,8 @@ export function ModulesScreen() {
                       {on ? 'Switch off' : 'Switch on'} <span className="sr-only">{m.name}</span>
                     </Button>
                     <Button
+                      // Not while a switch is under way: the dialog would start from a version about to change.
+                      isDisabled={busy !== undefined}
                       onPress={() => {
                         setNotice(undefined);
                         setProblem(undefined);
@@ -233,6 +288,7 @@ export function ModulesScreen() {
         <ModuleUnitsDialog
           module={limiting}
           latest={data?.find((m) => m.key === limiting.key)}
+          modules={data ?? []}
           units={units.data}
           unitsError={units.error}
           onCancel={() => setLimiting(undefined)}
@@ -264,6 +320,7 @@ export function limitChoices(units: readonly OrgUnit[], limit: readonly string[]
 function ModuleUnitsDialog({
   module: listed,
   latest: current,
+  modules,
   units,
   unitsError,
   onCancel,
@@ -274,6 +331,8 @@ function ModuleUnitsDialog({
   module: AgencyModule;
   /** The module as the list now holds it: read again after a refusal, so a change made meanwhile shows here. */
   latest: AgencyModule | undefined;
+  /** Every module: the ones that need this one share its limit, and a limit on one it needs applies to it too. */
+  modules: readonly AgencyModule[];
   units: OrgUnit[] | undefined;
   unitsError: unknown;
   onCancel: () => void;
@@ -294,6 +353,12 @@ function ModuleUnitsDialog({
 
   const limited = who === SOME_UNITS;
   const choices = units ? limitChoices(units, base.limitedToUnitIds ?? []) : [];
+  // The server applies a module's limit to every module that needs it (AgencyModules.Allows), so the dialog names them.
+  const sharing = dependantsOf(modules, base.key).map((d) => d.name);
+  const sharingText = listOf(sharing);
+  const still = dependenciesOf(modules, base.key)
+    .filter((d) => d.limitedToUnitIds != null)
+    .map((d) => d.name);
   const toggleUnit = (id: string, on: boolean) => setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
 
   const submit = async (e: FormEvent) => {
@@ -315,12 +380,15 @@ function ModuleUnitsDialog({
     onStarted();
     try {
       await setModuleUnits(base.key, { limited, unitIds: limited ? chosen : [], expectedVersion: base.version });
+      const withIt = sharing.length ? `, and ${sharingText} with it` : '';
       await onSaved(
         !limited
-          ? `${base.name} is used by everyone its roles allow.`
+          ? still.length
+            ? `${base.name} has no limit of its own; the limit on ${listOf(still)}, which it needs, still applies to it.`
+            : `${base.name} is used by everyone its roles allow.`
           : chosen.length === 0
-            ? `${base.name} is hidden from everyone.`
-            : `${base.name} is limited to ${chosen.length === 1 ? 'one unit' : `${chosen.length} units`}.`,
+            ? `${base.name} is hidden from everyone${withIt}.`
+            : `${base.name} is limited to ${chosen.length === 1 ? 'one unit' : `${chosen.length} units`}${withIt}.`,
       );
     } catch (err) {
       setProblem(err);
@@ -342,6 +410,17 @@ function ModuleUnitsDialog({
   return (
     <FormDialog isOpen title={`Who uses ${base.name}`} onCancel={onCancel}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
+        {sharing.length > 0 && (
+          <p className={styles.note}>
+            {sharingText} {sharing.length === 1 ? 'needs' : 'need'} {base.name}: a limit here limits{' '}
+            {sharing.length === 1 ? 'it' : 'them'} too.
+          </p>
+        )}
+        {still.length > 0 && (
+          <p className={styles.note}>
+            The limit on {listOf(still)}, which {base.name} needs, applies to it whatever is chosen here.
+          </p>
+        )}
         <SelectField
           label="Who uses it"
           isRequired
@@ -383,7 +462,9 @@ function ModuleUnitsDialog({
         {limited && units && chosen.length === 0 && (
           <StatusMessage
             kind="warning"
-            title={`No unit is chosen: saving hides ${base.name} from everyone in the agency`}
+            title={`No unit is chosen: saving hides ${base.name} from everyone in the agency${
+              sharing.length ? `, and ${sharingText} with it` : ''
+            }`}
           >
             <p>Nobody uses it until a unit is chosen or the limit is lifted.</p>
           </StatusMessage>

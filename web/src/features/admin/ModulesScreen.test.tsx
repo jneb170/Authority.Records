@@ -31,7 +31,7 @@ vi.mock('./api', async (original) => ({
   setModuleUnits: (...args: unknown[]) => mock.limit(...args) as unknown,
 }));
 
-const { ModulesScreen, accessLine, moduleState } = await import('./ModulesScreen');
+const { ModulesScreen, accessLines, dependantsOf, dependenciesOf, moduleState } = await import('./ModulesScreen');
 
 const module = (key: string, name: string, over: Partial<AgencyModule> = {}): AgencyModule => ({
   key,
@@ -122,9 +122,27 @@ describe('the modules screen', () => {
         'Only members of Investigations › Burglary and Patrol, and of the units beneath them',
       ),
     );
-    expect(card('Records release')).toHaveTextContent('Hidden from everyone: limited to no unit');
+    expect(card('Records release')).toHaveTextContent('Hidden from everyone (limited to no unit)');
     expect(card('Incidents')).toHaveTextContent('Everyone its roles allow');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('follows what a module needs through other modules, as the server does, and stops at a loop', () => {
+    const chain = [
+      module('a', 'A', { dependsOn: ['b'] }),
+      module('b', 'B', { dependsOn: ['c'] }),
+      module('c', 'C', { dependsOn: ['a'] }),
+      module('d', 'D'),
+    ];
+    expect(dependenciesOf(chain, 'a').map((m) => m.key)).toEqual(['b', 'c']);
+    expect(dependantsOf(chain, 'c').map((m) => m.key)).toEqual(['a', 'b']);
+    expect(dependenciesOf(chain, 'd')).toEqual([]);
+    // A limit two steps away still limits the module.
+    const limited = chain.map((m) => (m.key === 'c' ? { ...m, limitedToUnitIds: ['patrol'] } : m));
+    expect(accessLines(limited[0] as AgencyModule, limited, units)).toEqual([
+      'No limit of its own',
+      'As it needs C: only members of Patrol, and of the units beneath it',
+    ]);
   });
 
   it('says when a module switched on is off for a module it needs', () => {
@@ -133,16 +151,16 @@ describe('the modules screen', () => {
       module('cases', 'Cases', { dependsOn: ['incidents'], isEnabled: false }),
     ];
     expect(moduleState(all[1] as AgencyModule, all)).toBe('Switched on, but off while Incidents is off');
-    expect(accessLine(module('x', 'X', { limitedToUnitIds: ['gone'] }), units)).toBe(
+    expect(accessLines(module('x', 'X', { limitedToUnitIds: ['gone'] }), [], units)).toEqual([
       'Only members of a unit not listed, and of the units beneath it',
-    );
+    ]);
     // Before the units are read, or when they cannot be, a limit is told by its count, never as a unit not listed.
-    expect(accessLine(module('x', 'X', { limitedToUnitIds: ['burglary', 'patrol'] }), undefined)).toBe(
+    expect(accessLines(module('x', 'X', { limitedToUnitIds: ['burglary', 'patrol'] }), [], undefined)).toEqual([
       'Only members of 2 units, and of the units beneath them',
-    );
-    expect(accessLine(module('x', 'X', { limitedToUnitIds: ['burglary'] }), undefined)).toBe(
+    ]);
+    expect(accessLines(module('x', 'X', { limitedToUnitIds: ['burglary'] }), [], undefined)).toEqual([
       'Only members of one unit, and of the units beneath it',
-    );
+    ]);
   });
 
   it('asks before switching a module off, names the modules that stop with it, and sends the version it read', async () => {
@@ -155,9 +173,12 @@ describe('the modules screen', () => {
     expect(ask).toHaveTextContent('Nothing is deleted, and switching it on again brings everything back.');
     expect(ask).toHaveTextContent('Cases needs it, and is off while it is.');
     expect(within(ask).getByRole('button', { name: 'Keep it on' })).toHaveFocus();
+    expect((await axe(ask)).violations).toEqual([]);
     await u.click(within(ask).getByRole('button', { name: 'Switch off' }));
     await waitFor(() => expect(mock.set).toHaveBeenCalledWith('incidents', { enabled: false, expectedVersion: 3 }));
-    expect(await screen.findByText('Incidents is switched off. Nothing is deleted.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Incidents is switched off, and Cases with it. Nothing is deleted.'),
+    ).toBeInTheDocument();
     // The session is read again: the administrator's own permissions, and so the menu, follow the module.
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['session'] });
   });
@@ -225,13 +246,78 @@ describe('the modules screen', () => {
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(within(card('Incidents')).getByRole('button', { name: 'Who uses it (Incidents)' }));
     const dialog = await screen.findByRole('dialog', { name: 'Who uses Incidents' });
+    // Cases needs Incidents: the server applies Incidents' limit to it too, and the dialog says so.
+    expect(within(dialog).getByText('Cases needs Incidents: a limit here limits it too.')).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: /Who uses it/ }));
     await u.click(await screen.findByRole('option', { name: 'Only members of the units chosen' }));
+    expect(
+      within(dialog).getByText(
+        'No unit is chosen: saving hides Incidents from everyone in the agency, and Cases with it',
+      ),
+    ).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(mock.limit).toHaveBeenCalledWith('incidents', { limited: true, unitIds: [], expectedVersion: 3 }),
     );
-    expect(await screen.findByText('Incidents is hidden from everyone.')).toBeInTheDocument();
+    expect(await screen.findByText('Incidents is hidden from everyone, and Cases with it.')).toBeInTheDocument();
+  });
+
+  it('shows a limit on a module it needs as limiting the module too, never as everyone', async () => {
+    mock.modules.mockResolvedValue(
+      modules.map((m) => (m.key === 'incidents' ? { ...m, limitedToUnitIds: ['patrol'] } : m)),
+    );
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await waitFor(() =>
+      expect(card('Cases')).toHaveTextContent(
+        'As it needs Incidents: only members of Patrol, and of the units beneath it',
+      ),
+    );
+    expect(card('Cases')).toHaveTextContent('No limit of its own');
+    expect(card('Cases')).not.toHaveTextContent('Everyone its roles allow');
+    // Lifting Cases' own limit leaves Incidents' in force, and the dialog and the notice say so.
+    await u.click(within(card('Cases')).getByRole('button', { name: 'Who uses it (Cases)' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Who uses Cases' });
+    expect(
+      within(dialog).getByText('The limit on Incidents, which Cases needs, applies to it whatever is chosen here.'),
+    ).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'Cases has no limit of its own; the limit on Incidents, which it needs, still applies to it.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says a module switched on stays off while a module it needs is off', async () => {
+    mock.modules.mockResolvedValue([
+      module('incidents', 'Incidents', { isSwitchedOn: false, isEnabled: false, version: 5 }),
+      module('cases', 'Cases', { dependsOn: ['incidents'], isSwitchedOn: false, isEnabled: false, version: 2 }),
+    ]);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(within(card('Cases')).getByRole('button', { name: 'Switch on Cases' }));
+    expect(await screen.findByText('Cases is switched on, but stays off while Incidents is off.')).toBeInTheDocument();
+  });
+
+  it('lets one switch through at a time: the other controls wait while it is under way', async () => {
+    let finish: (v: unknown) => void = () => {};
+    mock.set.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Modules' });
+    await u.click(within(card('Warrants')).getByRole('button', { name: 'Switch on Warrants' }));
+    await waitFor(() =>
+      expect(within(card('Incidents')).getByRole('button', { name: 'Switch off Incidents' })).toBeDisabled(),
+    );
+    expect(within(card('Incidents')).getByRole('button', { name: 'Who uses it (Incidents)' })).toBeDisabled();
+    expect(within(card('Warrants')).getByRole('button', { name: 'Who uses it (Warrants)' })).toBeDisabled();
+    finish({ key: 'warrants', version: 3 });
+    await waitFor(() =>
+      expect(within(card('Incidents')).getByRole('button', { name: 'Switch off Incidents' })).toBeEnabled(),
+    );
   });
 
   it('lifts a limit, sending no units', async () => {
