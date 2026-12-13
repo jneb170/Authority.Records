@@ -29,3 +29,52 @@ public sealed class RoleRetiredException(string role)
     /// <summary>The retired role's key.</summary>
     public string Role { get; } = role;
 }
+
+/// <summary>
+/// Retiring a role that is in use (roadmap 1.3R, R5): someone holds it, or a setting names it. A 422 <see cref="Code"/> over
+/// HTTP, with <see cref="Holders"/> (the user names, at most <see cref="HoldersNamed"/>, and how many there are in all) or
+/// <see cref="Settings"/> (the setting keys).
+/// </summary>
+public sealed class RoleInUseException : InvalidOperationException
+{
+    /// <summary>The problem code of this refusal.</summary>
+    public const string Code = "role-in-use";
+
+    /// <summary>The most holders a refusal names; <see cref="HolderCount"/> says how many there are.</summary>
+    public const int HoldersNamed = 25;
+
+    private RoleInUseException(string role, string message, IReadOnlyList<string> holders, int holderCount, IReadOnlyList<string> settings)
+        : base(message)
+    {
+        Role = role;
+        Holders = holders;
+        HolderCount = holderCount;
+        Settings = settings;
+    }
+
+    /// <summary>The role's key.</summary>
+    public string Role { get; }
+
+    /// <summary>Who holds the role, by user name, in order, at most <see cref="HoldersNamed"/>; empty when a setting is the reason.</summary>
+    public IReadOnlyList<string> Holders { get; }
+
+    /// <summary>How many hold the role.</summary>
+    public int HolderCount { get; }
+
+    /// <summary>The settings that name the role, by key; empty when holders are the reason.</summary>
+    public IReadOnlyList<string> Settings { get; }
+
+    /// <summary>The refusal of retiring <paramref name="role"/> (named <paramref name="name"/>) while <paramref name="holders"/> hold it.</summary>
+    public static RoleInUseException Held(string role, string name, IReadOnlyList<string> holders)
+    {
+        var named = holders.Take(HoldersNamed).ToList();
+        var more = holders.Count > named.Count ? $" and {holders.Count - named.Count} more" : "";
+        return new(role, $"The {name} role can't be retired while anyone holds it. It is held by {string.Join(", ", named)}{more}: "
+            + "take it from them first.", named, holders.Count, []);
+    }
+
+    /// <summary>The refusal of retiring <paramref name="role"/> (named <paramref name="name"/>) while <paramref name="settings"/> name it.</summary>
+    public static RoleInUseException NamedBySettings(string role, string name, IReadOnlyList<string> settings)
+        => new(role, $"The {name} role can't be retired while a setting names it: {string.Join(", ", settings)}. Change the setting first.",
+            [], 0, settings);
+}

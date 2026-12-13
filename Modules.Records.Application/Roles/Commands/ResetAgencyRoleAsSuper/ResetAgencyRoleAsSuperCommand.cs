@@ -14,7 +14,9 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
 /// agency role holds. Not held to D37, since Super holds no agency role to compare with; the role then follows its default,
 /// including permissions later added to it. Returns the role's new version (0 for a role that was never changed and still
 /// follows the default). Its audit row names the agency (Super works in none); the role's change row, under the same
-/// correlation, names the role. The last-administrator rule over a reset is 1.3R PR 5b's.
+/// correlation, names the role. The last-administrator rule over a reset is 1.3R PR 5b's. A retired role is refused (422
+/// <c>role-retired</c>, roadmap 1.3R PR 3a): it grants nothing, so its reset would give nobody anything, and reinstating it is
+/// the agency's own decision under D37 and R10; <c>Admin</c>, the role this reset exists to repair, can never be retired.
 /// </summary>
 [RequiresPermission(Permissions.SuperJurisdictions)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.Agency, SubjectKey = nameof(AgencyId))]
@@ -53,7 +55,7 @@ public sealed class ResetAgencyRoleAsSuperHandler(
         tenant.SetJurisdictionId(agency.JurisdictionId);
         // Super puts back the code's default, which the agency's own administrators set it up from; it asks no confirmation of
         // restricted access (1.3R, R10 names the agency's role writes), as it is held to no D37.
-        return await Commands.AgencyRoleWriter.WriteAsync(db, agency.JurisdictionId, agency.Id, roles, modules, separation, editorIsInRole: null,
-            request.RoleName, state => state.Defaults, expectedVersion: null, confirmRestrictedAccess: null, cancellationToken);
+        return await Commands.AgencyRoleWriter.ResetAsSuperAsync(db, agency.JurisdictionId, agency.Id, roles, modules, separation,
+            request.RoleName, cancellationToken);
     }
 }

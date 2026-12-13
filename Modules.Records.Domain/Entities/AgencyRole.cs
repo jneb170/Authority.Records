@@ -284,12 +284,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <param name="savedByEditor">True for an editor's save, made against the default shown to them, which moves
     /// <see cref="DefaultsSeen"/> to <paramref name="defaults"/> (R9); false for a change no editor saw the defaults for (a
     /// data step, the demo, an import), which leaves what the row was last saved against.</param>
+    /// <param name="reset">True for a reset to the default (R8): a default role then follows it, which its row says already;
+    /// a custom role's row says it was given its <see cref="BasedOn"/> default.</param>
     public void SetPermissions(
         IReadOnlyCollection<string> permissions,
         IReadOnlyCollection<string> defaults,
         IReadOnlyCollection<string>? fallback = null,
         IReadOnlyCollection<string>? confirmed = null,
-        bool savedByEditor = false)
+        bool savedByEditor = false,
+        bool reset = false)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -317,7 +320,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
-            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed)));
+            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed),
+            Reset: reset && IsCustom, BasedOn: reset && IsCustom ? BasedOn : null));
     }
 
     private static HashSet<string> Normalize(IEnumerable<string> permissions)
@@ -361,6 +365,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             return null;
         if (trimmed.Length > DisplayNameMaxLength)
             throw new ArgumentException($"A role's name is at most {DisplayNameMaxLength} characters.", nameof(name));
+        if (UnsafeCharacter(trimmed) is { } unsafeName)
+            throw new ArgumentException($"A role's name cannot hold {unsafeName}.", nameof(name));
         return trimmed;
     }
 
@@ -371,7 +377,51 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             return null;
         if (trimmed.Length > DescriptionMaxLength)
             throw new ArgumentException($"A role's description is at most {DescriptionMaxLength} characters.", nameof(description));
+        if (UnsafeCharacter(trimmed) is { } unsafeText)
+            throw new ArgumentException($"A role's description cannot hold {unsafeText}.", nameof(description));
         return trimmed;
+    }
+
+    /// <summary>
+    /// What in <paramref name="text"/> a role's name or description may not hold (roadmap 1.3R, R4), in words, or null: a
+    /// double quote, which the audit rows put around a name and a description (<c>Officer ("Deputy")</c>), so one inside could
+    /// make a row read as other text; or a control, format, separator, private-use or unassigned character (a line break, a
+    /// tab, a right-to-left override, a zero-width space), which could hide or reorder what a row or a screen shows.
+    /// </summary>
+    public static string? UnsafeCharacter(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '"')
+                return "a double quote (\")";
+            if (char.IsSurrogate(c))
+            {
+                // A pair is one character outside the basic plane (an emoji); half of one is not text.
+                if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i);
+                    if (category is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.PrivateUse
+                        or System.Globalization.UnicodeCategory.OtherNotAssigned)
+                        return $"a control or formatting character (U+{char.ConvertToUtf32(c, text[i + 1]):X4})";
+                    i++;
+                    continue;
+                }
+                return "half of a character";
+            }
+            switch (char.GetUnicodeCategory(c))
+            {
+                case System.Globalization.UnicodeCategory.Control:
+                case System.Globalization.UnicodeCategory.Format:
+                case System.Globalization.UnicodeCategory.LineSeparator:
+                case System.Globalization.UnicodeCategory.ParagraphSeparator:
+                case System.Globalization.UnicodeCategory.PrivateUse:
+                case System.Globalization.UnicodeCategory.OtherNotAssigned:
+                    return $"a control or formatting character (U+{(int)c:X4})";
+            }
+        }
+        return null;
     }
 
     private static string Join(IEnumerable<string> permissions)

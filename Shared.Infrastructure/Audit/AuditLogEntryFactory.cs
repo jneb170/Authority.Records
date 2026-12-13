@@ -565,8 +565,13 @@ internal static partial class AuditLogEntryFactory
             if (role.Removed.Length > 0) parts.Add("removed " + string.Join(", ", role.Removed));
             var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
             var reset = role.FollowsDefault ? " It now follows the default." : "";
+            // A default role reset follows its default again; a custom role never does (R2), so its reset says, ahead of the
+            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default").
+            var changed = !role.Reset ? "changed"
+                : role.BasedOn is null ? "reset to the default (none: it was made empty)"
+                : $"reset to the default (the {role.BasedOn} default as it is now, which it does not follow)";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
-                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} changed{Confirmed(role.Confirmed)}: {change}.{reset}",
+                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{Confirmed(role.Confirmed)}: {change}.{reset}",
                     AuditMessageMaxLength));
         }
 

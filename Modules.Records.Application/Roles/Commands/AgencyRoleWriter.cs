@@ -1,5 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Reports;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -48,13 +52,47 @@ internal static class AgencyRoleWriter
         bool? confirmRestrictedAccess,
         CancellationToken cancellationToken)
     {
-        var agencyId = tenant.GetAgencyId();
-        if (agencyId == Guid.Empty)
-            throw new InvalidOperationException("Choose an agency before changing its roles.");
-
-        return WriteAsync(db, tenant.GetJurisdictionId(), agencyId, roles, modules, separation, currentUser.IsInRole, roleName, choose,
-            expectedVersion, confirmRestrictedAccess, cancellationToken);
+        var agencyId = ActiveAgency(tenant);
+        return WriteCoreAsync(db, tenant.GetJurisdictionId(), agencyId, roles, modules, separation, currentUser.IsInRole, roleName, choose,
+            expectedVersion, confirmRestrictedAccess, reset: false, cancellationToken);
     }
+
+    /// <summary>
+    /// Puts <paramref name="roleName"/> of the active agency back to its default (R8): a default role then follows it; a custom
+    /// role is given its <c>BasedOn</c> default's grants as they are now, and its change row says it was reset. Held to D37,
+    /// the separation rules and R10 as any change.
+    /// </summary>
+    public static Task<long> ResetAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ICurrentUserContext currentUser,
+        ISeparationOfDuties separation,
+        string roleName,
+        long expectedVersion,
+        bool? confirmRestrictedAccess,
+        CancellationToken cancellationToken)
+        => WriteCoreAsync(db, tenant.GetJurisdictionId(), ActiveAgency(tenant), roles, modules, separation, currentUser.IsInRole,
+            roleName, state => state.Defaults, expectedVersion, confirmRestrictedAccess, reset: true, cancellationToken);
+
+    /// <summary>
+    /// Super's reset of <paramref name="roleName"/> of <paramref name="agencyId"/> (roadmap 1.3 PR 7b), as
+    /// <see cref="ResetAsync(IApplicationDbContext, ITenantProvider, IAgencyRolePermissions, IAgencyModules, ICurrentUserContext, ISeparationOfDuties, string, long, bool?, CancellationToken)"/>
+    /// for any agency, held to no D37 and asking no confirmation. A retired role is refused (<see cref="RoleRetiredException"/>):
+    /// it grants nothing, so a reset gives nobody anything, and reinstating it is the agency's decision under D37 and R10.
+    /// </summary>
+    public static Task<long> ResetAsSuperAsync(
+        IApplicationDbContext db,
+        Guid jurisdictionId,
+        Guid agencyId,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ISeparationOfDuties separation,
+        string roleName,
+        CancellationToken cancellationToken)
+        => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, editorIsInRole: null, roleName,
+            state => state.Defaults, expectedVersion: null, confirmRestrictedAccess: null, reset: true, cancellationToken);
 
     /// <summary>
     /// Gives <paramref name="roleName"/> of <paramref name="agencyId"/> the grants <paramref name="choose"/> makes, as the
@@ -65,7 +103,7 @@ internal static class AgencyRoleWriter
     /// agency role to compare with.</param>
     /// <param name="expectedVersion">The version the change was based on; null to change whatever is stored now.</param>
     /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null on a path that does not ask it.</param>
-    public static async Task<long> WriteAsync(
+    public static Task<long> WriteAsync(
         IApplicationDbContext db,
         Guid jurisdictionId,
         Guid agencyId,
@@ -78,26 +116,320 @@ internal static class AgencyRoleWriter
         long? expectedVersion,
         bool? confirmRestrictedAccess,
         CancellationToken cancellationToken)
+        => WriteCoreAsync(db, jurisdictionId, agencyId, roles, modules, separation, editorIsInRole, roleName, choose,
+            expectedVersion, confirmRestrictedAccess, reset: false, cancellationToken);
+
+    private static async Task<long> WriteCoreAsync(
+        IApplicationDbContext db,
+        Guid jurisdictionId,
+        Guid agencyId,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ISeparationOfDuties separation,
+        Func<string, bool>? editorIsInRole,
+        string roleName,
+        Func<RoleWriteState, IReadOnlyDictionary<string, PermissionScope>> choose,
+        long? expectedVersion,
+        bool? confirmRestrictedAccess,
+        bool reset,
+        CancellationToken cancellationToken)
     {
         // The separation check below and the save run under the gate the user saves share (roadmap 1.3 PR 7c), so a user given
         // this role meanwhile, with the other side of a conflict, is either seen by the check or checked after this save.
         using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
-        var row = await db.AgencyRoles
-            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
-
-        // A default role (with or without a row), or one of the agency's custom roles (1.3R, R1); any other key is not one of
-        // the agency's roles.
-        if (!AgencyRoleNames.IsDefaultKey(roleName) && (row is null || !AgencyRoleNames.Counts(row)))
-            throw new InvalidOperationException(RoleNotFound);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
         if (row?.IsRetired == true)
             throw new RoleRetiredException(roleName);
-        if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
-            throw new InvalidOperationException(ChangedMeanwhile);
         var isNew = row is null;
 
         var current = RoleGrants.Held(roleName, row);
         var defaults = RoleGrants.DefaultsOf(roleName, row);
         var chosen = choose(new RoleWriteState(current, defaults));
+        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, editorIsInRole, roleName, current, chosen,
+            confirmRestrictedAccess, cancellationToken);
+
+        var storedDefaults = RoleGrants.Stored(defaults).ToArray();
+        var grants = RoleGrants.Stored(chosen);
+        if (row is null)
+        {
+            row = AgencyRole.Create(jurisdictionId, agencyId, roleName);
+            row.SetPermissions(grants, storedDefaults, confirmed: confirmed, savedByEditor: true, reset: reset);
+
+            // Choosing the default for a role never changed changes nothing, and needs no row.
+            if (!row.IsCustomized)
+                return 0;
+            db.AgencyRoles.Add(row);
+        }
+        else
+        {
+            // A role on its legacy basis (1.3 PR 6, D26) holds its legacy set as well: a change is recorded against that.
+            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed, savedByEditor: true, reset: reset);
+        }
+
+        await SaveAsync(db, roles, agencyId, isNew, cancellationToken);
+        return row.Version;
+    }
+
+    /// <summary>
+    /// Makes a custom role of the active agency holding <paramref name="grants"/> (roadmap 1.3R, R1 to R4, R10, R18), named
+    /// <paramref name="name"/>, under a key generated here, and returns the key and the role's version. A copy is a grant like
+    /// any other: held to D37, the separation rules and R10 as a change from nothing to <paramref name="grants"/>. The name is
+    /// checked against the agency's roles under the gate every role save takes, so two requests cannot both take one name.
+    /// </summary>
+    /// <param name="basedOn">The default the role is based on (R3): the default copied, or the one the custom role copied is
+    /// based on; null for a role made empty or from grants alone.</param>
+    /// <param name="copiedFrom">The role copied, for the audit row; null when none was.</param>
+    public static async Task<(string Key, long Version)> CreateAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ICurrentUserContext currentUser,
+        ISeparationOfDuties separation,
+        string name,
+        string? description,
+        string? basedOn,
+        string? copiedFrom,
+        IReadOnlyDictionary<string, PermissionScope> grants,
+        bool confirmRestrictedAccess,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = ActiveAgency(tenant);
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+
+        // Every row the agency ever had, deleted ones included, so a key is never reused and the limit counts them all (R1, R18).
+        var rows = await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.JurisdictionId == tenant.GetJurisdictionId() && r.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var live = rows.Where(r => !r.IsDeleted).ToList();
+        if (live.Count(r => r.IsCustom) >= AgencyRoleNames.MaxCustomRoles)
+            throw new InvalidOperationException(
+                $"An agency has at most {AgencyRoleNames.MaxCustomRoles} roles of its own, retired ones included. Reuse a retired role instead.");
+        if (AgencyRoleNames.NameRefusal(name, key: null, live) is { } refusal)
+            throw new InvalidOperationException(refusal);
+
+        var used = rows.Select(r => r.RoleName).ToHashSet(StringComparer.Ordinal);
+        var key = AgencyRoleNames.NewCustomKey();
+        while (used.Contains(key))
+            key = AgencyRoleNames.NewCustomKey();
+
+        var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
+        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, currentUser.IsInRole, key, none, grants,
+            confirmRestrictedAccess, cancellationToken);
+
+        var basedOnDefaults = basedOn is null ? null : RoleGrants.StoredDefaults(basedOn).ToArray();
+        var row = AgencyRole.CreateCustom(tenant.GetJurisdictionId(), agencyId, key, name, description, basedOn,
+            RoleGrants.Stored(grants).ToArray(), basedOnDefaults, copiedFrom, confirmed);
+        db.AgencyRoles.Add(row);
+        await SaveAsync(db, roles, agencyId, isNew: true, cancellationToken);
+        return (key, row.Version);
+    }
+
+    /// <summary>
+    /// Reinstates the retired role <paramref name="roleName"/> of the active agency (roadmap 1.3R, R5). It grants again what it
+    /// kept, so for anyone who holds it (a standing role can be given while the role is retired) it is a grant: held to D37 and
+    /// R10 for everything it grants when anyone does; and, as every role save, to the separation rules, as a change from
+    /// nothing to its grants. Returns the role's new version.
+    /// </summary>
+    public static async Task<long> ReinstateAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ICurrentUserContext currentUser,
+        ISeparationOfDuties separation,
+        IUserRoleStore store,
+        string roleName,
+        long expectedVersion,
+        bool confirmRestrictedAccess,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = ActiveAgency(tenant);
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
+        if (row is not { IsRetired: true })
+            throw new InvalidOperationException($"The {roles.NameOf(agencyId, roleName)} role is not retired.");
+
+        var grants = RoleGrants.Held(roleName, row);
+        var held = (await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken)).Count > 0;
+        var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
+        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, held ? currentUser.IsInRole : null, roleName,
+            none, grants, held ? confirmRestrictedAccess : null, cancellationToken);
+
+        row.Reinstate(confirmed);
+        await SaveAsync(db, roles, agencyId, isNew: false, cancellationToken);
+        return row.Version;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="roleName"/> of the active agency the name <paramref name="name"/> and the description
+    /// <paramref name="description"/> (roadmap 1.3R, R4); its key and grants are unchanged, and a retired role may be renamed.
+    /// On a default role a null or blank name restores the code's. The name is checked against the agency's roles under the
+    /// gate every role save takes, so two requests cannot both take one name. Returns the role's version: unchanged when nothing
+    /// changed, 0 for a default role given back the code's name and description that has no row.
+    /// </summary>
+    public static async Task<long> RenameAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        string roleName,
+        string? name,
+        string? description,
+        long expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = ActiveAgency(tenant);
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
+        var isCustom = row?.IsCustom == true;
+
+        if (isCustom || !string.IsNullOrWhiteSpace(name))
+        {
+            var others = await db.AgencyRoles.AsNoTracking()
+                .Where(r => r.AgencyId == agencyId && r.RoleName != roleName)
+                .ToListAsync(cancellationToken);
+            if (AgencyRoleNames.NameRefusal(name, roleName, others) is { } refusal)
+                throw new InvalidOperationException(refusal);
+        }
+
+        // A default role named as the code names it keeps no name of its own, so the screens and the log read the code's.
+        var stored = !isCustom && name?.Trim() == RoleNames.DisplayName(roleName) ? null : name;
+        var isNew = row is null;
+        if (row is null)
+        {
+            if (string.IsNullOrWhiteSpace(stored) && string.IsNullOrWhiteSpace(description))
+                return 0;
+            row = AgencyRole.Create(tenant.GetJurisdictionId(), agencyId, roleName);
+            db.AgencyRoles.Add(row);
+        }
+
+        row.Rename(stored, description);
+        if (!row.DomainEvents.Any())
+            return row.Version;
+        await SaveAsync(db, roles, agencyId, isNew, cancellationToken);
+        return row.Version;
+    }
+
+    /// <summary>
+    /// Retires <paramref name="roleName"/> of the active agency (roadmap 1.3R, R5): it grants nothing, is offered nowhere, and
+    /// keeps its grants and history until reinstated. Refused for <c>Admin</c>, for a role already retired
+    /// (<see cref="RoleRetiredException"/>), while anyone holds it and while a setting names it, by its effective value, the
+    /// default included (<see cref="RoleInUseException"/>, naming who or what). Nobody holds a role retired, so retiring
+    /// takes no access from anyone and cannot leave the agency without an administrator. Returns the role's new version.
+    /// </summary>
+    public static async Task<long> RetireAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        IUserRoleStore store,
+        string roleName,
+        long expectedVersion,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var agencyId = ActiveAgency(tenant);
+        if (roleName == RoleNames.Admin)
+            throw new InvalidOperationException(
+                "The Admin role can't be retired: someone in the agency must always be able to manage users and roles.");
+
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
+        if (row?.IsRetired == true)
+            throw new RoleRetiredException(roleName);
+        var name = roles.NameOf(agencyId, roleName);
+
+        var holders = await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken);
+        if (holders.Count > 0)
+            throw RoleInUseException.Held(roleName, name, holders.Select(h => h.UserName).ToList());
+
+        var settings = new List<string>();
+        if ((await LockTakeoverRoles.ResolveAsync(db, agencyId, cancellationToken)).Contains(roleName))
+            settings.Add(ConfigurationKeys.LockTakeoverRoles);
+        var agencySettings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        if (PublicOutputPreparerRoles.Parse(agencySettings.Effective(ConfigurationKeys.PublicOutputPreparerRoles)).Contains(roleName))
+            settings.Add(ConfigurationKeys.PublicOutputPreparerRoles);
+        if (settings.Count > 0)
+            throw RoleInUseException.NamedBySettings(roleName, name, settings);
+
+        var isNew = row is null;
+        if (row is null)
+        {
+            row = AgencyRole.Create(tenant.GetJurisdictionId(), agencyId, roleName);
+            db.AgencyRoles.Add(row);
+        }
+        row.Retire(nowUtc);
+        await SaveAsync(db, roles, agencyId, isNew, cancellationToken);
+        return row.Version;
+    }
+
+    /// <summary>
+    /// The row of <paramref name="roleName"/> in <paramref name="agencyId"/>, tracked, or null for a default role the agency
+    /// never changed. Refuses a key that is not one of the agency's roles (<see cref="RoleNotFound"/>, a 404 over HTTP: a default
+    /// key, or one of its custom roles, 1.3R R1) and a version other than <paramref name="expectedVersion"/> (a role never
+    /// changed is version 0).
+    /// </summary>
+    internal static async Task<AgencyRole?> FindAsync(
+        IApplicationDbContext db, Guid agencyId, string roleName, long? expectedVersion, CancellationToken cancellationToken)
+    {
+        var row = await db.AgencyRoles
+            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
+        if (!AgencyRoleNames.IsDefaultKey(roleName) && (row is null || !AgencyRoleNames.Counts(row)))
+            throw new InvalidOperationException(RoleNotFound);
+        if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
+            throw new InvalidOperationException(ChangedMeanwhile);
+        return row;
+    }
+
+    /// <summary>
+    /// Saves a role change and drops the agency's role cache, whatever happened; a lost race (another save changed the row, or
+    /// created it first) is <see cref="ChangedMeanwhile"/>.
+    /// </summary>
+    internal static async Task SaveAsync(
+        IApplicationDbContext db, IAgencyRolePermissions roles, Guid agencyId, bool isNew, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || isNew)
+        {
+            throw new InvalidOperationException(ChangedMeanwhile, ex);
+        }
+        finally
+        {
+            roles.Invalidate(agencyId);
+        }
+    }
+
+    /// <summary>The agency the request works in; refused when it works in none.</summary>
+    internal static Guid ActiveAgency(ITenantProvider tenant)
+    {
+        var agencyId = tenant.GetAgencyId();
+        return agencyId == Guid.Empty
+            ? throw new InvalidOperationException("Choose an agency before changing its roles.")
+            : agencyId;
+    }
+
+    /// <summary>
+    /// The checks every grant passes, in order, from <paramref name="current"/> to <paramref name="chosen"/>: D37, the
+    /// separation rules the agency enforces, then R10, asked last, after every refusal a confirmation could not lift. Returns
+    /// the restricted access confirmed, which the change's audit row names.
+    /// </summary>
+    /// <param name="editorIsInRole">The editor's roles, held to D37; null where nothing is granted to anyone (Super's reset, a
+    /// role nobody holds reinstated).</param>
+    /// <param name="confirmRestrictedAccess">The request's R10 confirmation; null where none is asked.</param>
+    private static async Task<IReadOnlyList<string>> CheckGrantAsync(
+        Guid agencyId,
+        IAgencyRolePermissions roles,
+        IAgencyModules modules,
+        ISeparationOfDuties separation,
+        Func<string, bool>? editorIsInRole,
+        string roleName,
+        IReadOnlyDictionary<string, PermissionScope> current,
+        IReadOnlyDictionary<string, PermissionScope> chosen,
+        bool? confirmRestrictedAccess,
+        CancellationToken cancellationToken)
+    {
         var widened = RoleGrants.Widened(current, chosen);
 
         // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5). "Holds" is by role, before module
@@ -120,44 +452,10 @@ internal static class AgencyRoleWriter
         }, cancellationToken);
 
         // Restricted access, or a permission of a module limited to units, given or widened is confirmed in the request (1.3R,
-        // R10), and the change's audit row names it. Asked last, after every refusal a confirmation could not lift.
-        IReadOnlyList<string> confirmed = confirmRestrictedAccess is { } confirm
+        // R10), and the change's audit row names it.
+        return confirmRestrictedAccess is { } confirm
             ? RestrictedAccessConfirmation.Require(modules, agencyId, widened, confirm)
             : [];
-
-        var storedDefaults = RoleGrants.Stored(defaults).ToArray();
-        var grants = RoleGrants.Stored(chosen);
-        if (row is null)
-        {
-            row = AgencyRole.Create(jurisdictionId, agencyId, roleName);
-            row.SetPermissions(grants, storedDefaults, confirmed: confirmed, savedByEditor: true);
-
-            // Choosing the default for a role never changed changes nothing, and needs no row.
-            if (!row.IsCustomized)
-                return 0;
-            db.AgencyRoles.Add(row);
-        }
-        else
-        {
-            // A role on its legacy basis (1.3 PR 6, D26) holds its legacy set as well: a change is recorded against that.
-            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed, savedByEditor: true);
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || isNew)
-        {
-            // Lost a race: another save changed the row, or created it (the unique index) first.
-            throw new InvalidOperationException(ChangedMeanwhile, ex);
-        }
-        finally
-        {
-            roles.Invalidate(agencyId);
-        }
-
-        return row.Version;
     }
 }
 

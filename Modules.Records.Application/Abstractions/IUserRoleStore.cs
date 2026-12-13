@@ -22,6 +22,20 @@ public interface IUserRoleStore
     Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Everyone who holds <paramref name="role"/> in <paramref name="agencyId"/> (roadmap 1.3R, R5): an account of the agency's
+    /// jurisdiction whose home agency it is or who is a member, holding the role as a standing role, active or not, a demo
+    /// visitor's account and the shared demo account included (unlike <see cref="GetAgencyAccountsAsync"/>), by user name in
+    /// order. Retiring a role is refused while anyone does. The default reads <see cref="GetAgencyAccountsAsync"/>, for a
+    /// store with no visitors and no names.
+    /// </summary>
+    async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
+        => (await GetAgencyAccountsAsync(agencyId, cancellationToken))
+            .Where(a => a.IsInRole(role))
+            .Select(a => new RoleHolder(a.UserId, a.UserId.ToString("D")))
+            .OrderBy(h => h.UserName, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
     /// Takes <paramref name="remove"/> away from the user and then gives <paramref name="add"/>, removals first, so a
     /// failure part-way never leaves a role the checks did not cover; then rotates the user's security stamp, last and even
     /// after a failure, so every session signed in before the change ends on its next check and carries no old roles (D37).
@@ -35,6 +49,9 @@ public interface IUserRoleStore
 /// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>
 /// <param name="Roles">Their Identity roles, as stored.</param>
 /// <param name="Agencies">Every agency they belong to: their home agency (when they have one) and their memberships.</param>
+/// <summary>One holder of a role (<see cref="IUserRoleStore.GetRoleHoldersAsync"/>): the account and its user name.</summary>
+public sealed record RoleHolder(Guid UserId, string UserName);
+
 public sealed record UserRoleAccount(
     Guid UserId,
     Guid? JurisdictionId,

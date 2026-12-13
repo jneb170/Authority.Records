@@ -77,6 +77,36 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
             .ToList();
     }
 
+    public async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
+    {
+        if (agencyId == Guid.Empty || string.IsNullOrEmpty(role))
+            return [];
+
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
+        var agency = await authDb.Agencies.AsNoTracking()
+            .Where(a => a.Id == agencyId)
+            .Select(a => new { a.JurisdictionId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (agency is null)
+            return [];
+
+        // Every account of the agency, a demo visitor's included (they hold Supervisor while their visit lasts), active or not:
+        // a deactivated account holds its roles again when it is activated.
+        var memberIds = authDb.UserAgencies.Where(m => m.AgencyId == agencyId).Select(m => m.UserId);
+        var users = await authDb.Users.AsNoTracking()
+            .Where(u => u.JurisdictionId == agency.JurisdictionId && (u.AgencyId == agencyId || memberIds.Contains(u.Id)))
+            .Select(u => new { u.Id, u.UserName })
+            .ToListAsync(cancellationToken);
+        var roles = await RolesOfAsync(authDb, users.Select(u => u.Id).ToList(), cancellationToken);
+
+        return users
+            .Where(u => Guid.TryParse(u.Id, out _) && roles.GetValueOrDefault(u.Id)?.Contains(role, StringComparer.Ordinal) == true)
+            .Select(u => new RoleHolder(Guid.Parse(u.Id), u.UserName ?? u.Id))
+            .OrderBy(h => h.UserName, StringComparer.Ordinal)
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
         Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)
     {
