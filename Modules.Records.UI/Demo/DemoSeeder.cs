@@ -402,6 +402,7 @@ public static class DemoSeeder
                 if (!await userMgr.CheckPasswordAsync(admin, configured)
                     && await ReplacePasswordAsync(userMgr, admin, configured, logger))
                     logger.LogInformation("Demo admin password for {Email} updated from Demo:AdminPassword.", admin.Email);
+                await ClearForcedChangeAsync(userMgr, admin, logger);
                 return;
             }
 
@@ -473,6 +474,31 @@ public static class DemoSeeder
         }
 
         return codes.Count == 0 ? null : string.Join(", ", codes.Distinct());
+    }
+
+    /// <summary>
+    /// While the demo runs, the administrator's password follows <c>Demo:AdminPassword</c> (roadmap 1.5, D16), so a forced
+    /// change an administrator's reset left on it (PR 6b-1: a temporary password, now replaced by the configured one) goes
+    /// too: otherwise the configured password would sign in only to <c>/account/set-password</c>, and after 7 days not at all.
+    /// Never throws.
+    /// </summary>
+    private static async Task ClearForcedChangeAsync(UserManager<ApplicationUser> userMgr, ApplicationUser admin, ILogger logger)
+    {
+        if (admin.PasswordChangeRequired is null && admin.TemporaryPasswordExpiresUtc is null)
+            return;
+        try
+        {
+            admin.PasswordChangeRequired = null;
+            admin.TemporaryPasswordExpiresUtc = null;
+            var result = await userMgr.UpdateAsync(admin);
+            if (!result.Succeeded)
+                logger.LogWarning("The demo admin's forced password change could not be cleared: {Errors}",
+                    string.Join("; ", result.Errors.Select(e => e.Code)));
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The demo admin's forced password change could not be cleared.");
+        }
     }
 
     /// <summary>

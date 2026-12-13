@@ -43,6 +43,28 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task The_apis_second_step_refuses_such_an_account_after_the_web_apps_first_step_and_spends_no_code()
+    {
+        // The web app's sign-in issues the same second-step cookie the API's second step reads: the refusal holds there too.
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        await SetReasonAsync(officer, PasswordChangeReasons.Temporary, DateTime.UtcNow.AddDays(7));
+        using var client = host.NewClient();
+        var password = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        Assert.Contains("/account/login-mfa", password.Headers.Location?.OriginalString ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        await client.RefreshAntiforgeryTokenAsync();
+
+        var code = await client.PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(officer.AuthenticatorKey!) });
+
+        Assert.Equal("password-change-required", Problem.Code(await Problem.ReadAsync(code, HttpStatusCode.Forbidden)));
+        Assert.DoesNotContain(SetCookies(code), c => c.StartsWith(SessionCookies.Application + "=", StringComparison.Ordinal)
+            && !c.StartsWith(SessionCookies.Application + "=;", StringComparison.Ordinal));
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+        Assert.Equal(AuthenticationActions.PasswordChangeRequired,
+            (await host.AuditRowsForAsync(officer.UserId)).Last(r => r.Category == AuditCategories.Authentication).ActionType);
+    }
+
+    [Fact]
     public async Task A_wrong_password_for_such_an_account_is_the_ordinary_refusal_and_an_expired_one_is_told_once_right()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);

@@ -227,6 +227,18 @@ public static class AuthApiEndpoints
                 "Send your email and password first. The second step must follow within a few minutes.");
         }
 
+        // Roadmap 1.5 (D14): an account that must set a new password gets no session here either, whichever page took its
+        // password (the web app's sign-in issues the same second-step cookie). Refused before the code, which is not spent.
+        if (PasswordChangeReasons.Applying(await signInManager.CreateUserPrincipalAsync(user),
+                Demo.DemoSignIn.IsOffered(configuration), DemoEmail(configuration)) is { } reason)
+        {
+            await http.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
+            await audit.RecordAsync(AuthenticationActions.PasswordChangeRequired, "ApiSignIn", user,
+                $"Sign-in refused: the account must set a new password first ({reason}).");
+            return ApiProblems.Problem(StatusCodes.Status403Forbidden, ApiProblems.PasswordChangeRequiredCode, "New password required",
+                $"This account must set a new password before it can sign in here. Sign in to the web app to set it ({SetPasswordModel.PagePath}).");
+        }
+
         if (string.IsNullOrWhiteSpace(request.Code) || request.Code.Length > 32)
         {
             await audit.RecordAsync(AuthenticationActions.SecondFactorFailed, "ApiSignIn", user,

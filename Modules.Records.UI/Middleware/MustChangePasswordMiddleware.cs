@@ -18,7 +18,8 @@ namespace Modules.Records.UI.Middleware;
 /// The reason comes from the cookie's claim, which the claims factory writes from the account at each sign-in and each
 /// re-check of the security stamp (every minute), and which the cookie issued again after the new password no longer
 /// carries. Every change that sets a reason on an existing account (a password or second-factor reset) rotates the stamp,
-/// which ends the account's open sessions, so a session never runs on without the claim its account now needs. Demo
+/// which ends the account's open sessions at their next re-check, within a minute: a session never gets the claim's
+/// confinement late, it ends instead. Demo
 /// accounts are exempt while <c>Demo:Enabled</c> (D16). Runs after authentication and <c>SessionStateMiddleware</c>, before
 /// authorization.
 /// </remarks>

@@ -48,6 +48,31 @@ public sealed class DemoSeederPasswordTests
     }
 
     [Fact]
+    public async Task A_reset_left_on_the_demo_admin_goes_at_the_next_start_with_the_configured_password_back()
+    {
+        // Roadmap 1.5 PR 6b-1 (D16): while the demo runs, the admin's password follows Demo:AdminPassword, so an
+        // administrator's reset (a temporary password, a forced change) does not outlive the next start.
+        await using var host = new Host(LocalDefaultPassword);
+        await host.InitializeAsync();
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var admin = (await users.FindByEmailAsync(DemoUserDefaults.AdminEmail))!;
+            TemporaryPasswords.Mark(admin, DateTime.UtcNow);
+            var token = await users.GeneratePasswordResetTokenAsync(admin);
+            Assert.True((await users.ResetPasswordAsync(admin, token, "Copper-Lantern-Quarry-6")).Succeeded);
+        }
+
+        await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoSeederPasswordTests)));
+
+        Assert.True(await host.CheckPasswordAsync(DemoUserDefaults.AdminEmail, LocalDefaultPassword));
+        using var after = host.Services.CreateScope();
+        var reread = (await after.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoUserDefaults.AdminEmail))!;
+        Assert.Null(reread.PasswordChangeRequired);
+        Assert.Null(reread.TemporaryPasswordExpiresUtc);
+    }
+
+    [Fact]
     public async Task A_refused_configured_password_on_a_fresh_database_gives_the_admin_a_generated_one_and_the_demo_data_is_seeded()
     {
         await using var host = new Host(RefusedPassword);

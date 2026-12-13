@@ -26,6 +26,7 @@ namespace Modules.Records.UI.Pages.Account;
 [Authorize]
 public class SetPasswordModel(
     OwnPasswordChange passwords,
+    SignInManager<ApplicationUser> signInManager,
     IAccountRules rules,
     TimeProvider time,
     ILogger<SetPasswordModel> logger) : PageModel
@@ -69,16 +70,15 @@ public class SetPasswordModel(
         ReturnUrl = SafeReturnUrl(returnUrl);
         if (!await LoadAsync())
             return SignIn();
-        if (IsDemoAccount)
-            return Page();
 
-        if (string.IsNullOrEmpty(Input.CurrentPassword))
+        // A demo account goes straight to the rule, which refuses it and records the refusal.
+        if (!IsDemoAccount && string.IsNullOrEmpty(Input.CurrentPassword))
             ModelState.AddModelError(CurrentField, Reason == PasswordChangeReasons.Temporary
                 ? "Enter the temporary password your administrator gave you."
                 : "Enter your current password.");
-        if (string.IsNullOrEmpty(Input.NewPassword))
+        if (!IsDemoAccount && string.IsNullOrEmpty(Input.NewPassword))
             ModelState.AddModelError(NewField, "Enter a new password.");
-        else if (!string.Equals(Input.NewPassword, Input.ConfirmPassword, StringComparison.Ordinal))
+        else if (!IsDemoAccount && !string.Equals(Input.NewPassword, Input.ConfirmPassword, StringComparison.Ordinal))
             ModelState.AddModelError(nameof(Input) + "." + nameof(InputModel.ConfirmPassword), "The two new passwords are not the same.");
         if (!ModelState.IsValid)
             return Cleared();
@@ -86,14 +86,17 @@ public class SetPasswordModel(
         OwnPasswordChangeResult result;
         try
         {
-            result = await passwords.ChangeAsync(User, Input.CurrentPassword!, Input.NewPassword!, HttpContext.RequestAborted);
+            result = await passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty, Input.NewPassword ?? string.Empty,
+                HttpContext.RequestAborted);
         }
         catch (AuditUnavailableException)
         {
             // The password changed; the row that would issue this session's cookie again could not be written, so it was not
             // issued and the old one stops at its next check. Signing in again with the new password is the way on.
             logger.LogWarning("A password was changed but its session could not be issued again; the user signs in again.");
-            await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            // The server ends the session (its row, and its end row where the trail takes one), not the user.
+            using (AuditingSignInManager.EndingSession("its password was changed, and the session could not be issued again"))
+                await signInManager.SignOutAsync();
             TempData["LoginError"] = "Your password was changed, but your session could not be renewed. Sign in with your new password.";
             return SignIn();
         }

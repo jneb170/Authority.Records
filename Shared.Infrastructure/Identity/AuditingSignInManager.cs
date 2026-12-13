@@ -539,6 +539,15 @@ public sealed class AuditingSignInManager(
             return result;
         }
 
+        // A temporary password works for its lifetime only (roadmap 1.5, D14), for an unlock as for a sign-in: refused once
+        // right, so the caller ends the session (its holder can do nothing more with it).
+        if (TemporaryPasswords.HasExpired(user, clock.GetUtcNow().UtcDateTime))
+        {
+            await audit.RecordAsync(AuthenticationActions.NotAllowed, ReauthenticateStep, session,
+                $"{purpose} refused: the temporary password has expired; an administrator must reset it.");
+            return TemporaryPasswordExpired;
+        }
+
         if (code is not null)
         {
             var authenticator = SecondFactorCodes.IsAuthenticatorCode(code);

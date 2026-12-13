@@ -74,6 +74,12 @@ public sealed class OwnPasswordChange(
 {
     private UserManager<ApplicationUser> Users => signInManager.UserManager;
 
+    /// <summary>The error code of the <c>PasswordChangeFailed</c> account row for a demo account's refused change.</summary>
+    public const string DemoAccountCode = "DemoAccount";
+
+    /// <summary>The error code of the <c>PasswordChangeFailed</c> account row for a new password that is the current one.</summary>
+    public const string SamePasswordCode = "SamePassword";
+
     /// <summary>The account <paramref name="principal"/> is signed in to, while its session is open; null otherwise.</summary>
     public async Task<ApplicationUser?> AccountAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default) =>
         await ReadOpenAsync(principal, cancellationToken) is { } session ? await Users.FindByIdAsync(session.UserId) : null;
@@ -109,8 +115,7 @@ public sealed class OwnPasswordChange(
         // Refused before the password is checked: the account's password is no secret, and a visitor has none.
         if (await IsDemoAccountAsync(user))
         {
-            await audit.RecordAsync(AuthenticationActions.NotAllowed, AuditingSignInManager.SetPasswordStep, session,
-                "Password change refused: a demo account's password cannot be changed.");
+            await RecordRefusedChangeAsync(user, DemoAccountCode);
             return OwnPasswordChangeResult.Of(OwnPasswordChangeOutcome.DemoAccount);
         }
 
@@ -137,8 +142,7 @@ public sealed class OwnPasswordChange(
         // A new password, not the one an administrator handed over or the one already in use (IA-5 e).
         if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
         {
-            await audit.RecordAsync(AuthenticationActions.NotAllowed, AuditingSignInManager.SetPasswordStep, session,
-                "Password change refused: the new password is the current one.");
+            await RecordRefusedChangeAsync(user, SamePasswordCode);
             return OwnPasswordChangeResult.Of(OwnPasswordChangeOutcome.SamePassword);
         }
 
@@ -201,6 +205,13 @@ public sealed class OwnPasswordChange(
             }
         }
     }
+
+    /// <summary>
+    /// A refusal before Identity is the account row Identity's own refusals of a new password get
+    /// (<see cref="AccountActions.PasswordChangeFailed"/>), so the trail has one shape for "new password refused".
+    /// </summary>
+    private Task RecordRefusedChangeAsync(ApplicationUser user, string code) =>
+        Users is AuditingUserManager auditing ? auditing.RecordRefusedChangeAsync(user, code) : Task.CompletedTask;
 
     /// <summary>Ends this session because the check locked the account or found it may not sign in, with its one end row.</summary>
     private async Task EndAsync(SessionState session, bool lockedOut)

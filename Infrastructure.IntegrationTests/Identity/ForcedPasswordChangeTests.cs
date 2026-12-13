@@ -121,6 +121,29 @@ public sealed class ForcedPasswordChangeTests : IDisposable
     }
 
     [Fact]
+    public async Task An_expired_temporary_password_does_not_re_authenticate_the_session_it_opened_and_the_session_ends()
+    {
+        await CreateUserAsync("officer@example.test", temporary: true);
+        _clock.Now = Start + TemporaryPasswords.Lifetime - TimeSpan.FromMinutes(10);
+        await PasswordSignInAsync("officer@example.test", Password);
+        var session = Cookie()!;
+        var sid = SessionOf(session)!;
+        _clock.Now = Start + TemporaryPasswords.Lifetime + TimeSpan.FromMinutes(5);
+        _audit.Clear();
+
+        ReauthenticationOutcome outcome;
+        using (var scope = CreateRequestScope(session))
+            outcome = await scope.ServiceProvider.GetRequiredService<SessionReauthenticator>().ReauthenticateAsync(session, Password, null);
+
+        Assert.Equal(ReauthenticationOutcome.SessionEnded, outcome);
+        Assert.NotNull((await RowAsync(sid)).EndedUtc);
+        var refused = Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.NotAllowed);
+        Assert.Equal(AuditingSignInManager.ReauthenticateStep, refused.EventType);
+        Assert.Contains("temporary password has expired", refused.Message);
+        Assert.DoesNotContain(_audit.Entries, e => e.ActionType is AuthenticationActions.Reauthenticated or AuthenticationActions.SessionUnlocked);
+    }
+
+    [Fact]
     public async Task A_new_password_clears_the_reason_keeps_the_sid_and_ends_every_other_session_with_one_row_each()
     {
         var user = await CreateUserAsync("officer@example.test", temporary: true);
@@ -254,8 +277,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
         var session = Cookie()!;
 
         Assert.Equal(OwnPasswordChangeOutcome.SamePassword, (await ChangeAsync(session, Password, Password)).Outcome);
-        Assert.Contains(_audit.Entries, e => e.ActionType == AuthenticationActions.NotAllowed
-            && e.EventType == AuditingSignInManager.SetPasswordStep && e.Message.Contains("current one", StringComparison.Ordinal));
+        var same = Assert.Single(_audit.Entries, e => e.ActionType == AccountActions.PasswordChangeFailed);
+        Assert.Equal(("Password change refused (SamePassword).", AuditOutcomes.Rejected), (same.Message, same.Outcome));
         var refused = await ChangeAsync(session, Password, "password");
 
         Assert.Equal(OwnPasswordChangeOutcome.Refused, refused.Outcome);
@@ -276,7 +299,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
 
         Assert.Equal(stamp, (await FindAsync(demo.Id)).SecurityStamp);
         Assert.True(await CheckPasswordAsync(demo.Id, Password));
-        Assert.Contains(_audit.Entries, e => e.ActionType == AuthenticationActions.NotAllowed && e.EventType == AuditingSignInManager.SetPasswordStep);
+        var refused = Assert.Single(_audit.Entries, e => e.ActionType == AccountActions.PasswordChangeFailed);
+        Assert.Equal(("Password change refused (DemoAccount).", AuditOutcomes.Denied), (refused.Message, refused.Outcome));
     }
 
     [Fact]

@@ -72,6 +72,14 @@ public sealed class AuditingUserManager(
         return await base.CheckPasswordAsync(user, password);
     }
 
+    /// <summary>
+    /// Records a user's own change refused before it reached Identity (roadmap 1.5 PR 6b-1, <c>OwnPasswordChange</c>: a demo
+    /// account, or the current password given as the new one) as the <see cref="AccountActions.PasswordChangeFailed"/> row
+    /// Identity's own refusals get, with <paramref name="code"/> as its error.
+    /// </summary>
+    public Task RecordRefusedChangeAsync(ApplicationUser user, string code) =>
+        RecordRefusalAsync(PasswordSteps.Changed, user, IdentityResult.Failed(new IdentityError { Code = code }));
+
     private async Task<IdentityResult> RecordedAsync(string step, ApplicationUser user, Func<Task<IdentityResult>> change)
     {
         AccountChangeWatch.MarkRecorded();
