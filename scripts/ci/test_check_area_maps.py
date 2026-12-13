@@ -105,6 +105,27 @@ class CheckAreaMapsTests(unittest.TestCase):
         self.assertEqual(self.check("Use `permission@scope` and `dotnet test` or `x.y` here."), [])
 
 
+class NestedCheckoutTests(unittest.TestCase):
+    def test_a_stale_copy_in_a_nested_worktree_is_not_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            files = {
+                "Proj.App/Service.cs": SERVICE,
+                ".claude/worktrees/agent-1/Proj.App/Service.cs": "// stale\n" + SERVICE,
+                "elsewhere/clone/Proj.App/Other.cs": "x\n",
+                "elsewhere/clone/.git": "gitdir: /somewhere\n",
+                "elsewhere/plain/Plain.cs": "x\n",
+            }
+            for rel, text in files.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text, encoding="utf-8")
+            tree = cam.Tree(root)
+            self.assertEqual(tree.resolve("Service.cs"), ["Proj.App/Service.cs"])
+            self.assertEqual(tree.resolve("Other.cs"), [])
+            self.assertEqual(tree.resolve("Plain.cs"), ["elsewhere/plain/Plain.cs"])
+            self.assertFalse(any(d.startswith(".claude/worktrees") for d in tree.dirs))
+
+
 class RouteTests(unittest.TestCase):
     def test_route_matching_joins_groups_and_templates(self):
         literals = (frozenset({"/audit", "/status", "/alerts/{}/acknowledgements"}),)
