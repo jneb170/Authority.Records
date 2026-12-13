@@ -12,6 +12,7 @@ import { displayNamesQuery } from '../../api/users';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
 import { LockBadge } from '../../components/LockBadge';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -155,10 +156,13 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
       ) : (
         // A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident
         // and comes back here.
-        <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
-          <Plus aria-hidden="true" />
-          Add arrest
-        </Link>
+        <>
+          <LinkedRecordsNote className={styles.muted} />
+          <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
+            <Plus aria-hidden="true" />
+            Add arrest
+          </Link>
+        </>
       )
     ) : null;
   return (
@@ -219,10 +223,13 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       ) : (
         // A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is
         // (classic retirement A1: the classic create form is gone).
-        <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incident.id }}>
-          <Plus aria-hidden="true" />
-          Add citation
-        </Link>
+        <>
+          <LinkedRecordsNote className={styles.muted} />
+          <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incident.id }}>
+            <Plus aria-hidden="true" />
+            Add citation
+          </Link>
+        </>
       )
     ) : null;
   return (
