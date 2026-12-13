@@ -169,7 +169,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var commander = await UserAsync("command@a.test", [RoleNames.Command], AgencyA);
         var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
 
-        var password = await Service(admin).ResetPasswordAsync(commander.Id, IdentityTestHost.Password + "x");
+        var password = (await Service(admin).ResetPasswordAsync(commander.Id)).Result;
         Assert.Contains(password.Errors, e => e.Code == UserRoleAssignmentRule.AccountTakeoverCode);
         var mfa = await Service(admin).ResetMfaAsync(commander.Id);
         Assert.Contains(mfa.Errors, e => e.Code == UserRoleAssignmentRule.AccountTakeoverCode);
@@ -180,7 +180,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
             Assert.Equal("command@a.test", (await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(commander.Id))!.Email);
 
         // A user whose roles grant nothing the caller lacks can still be helped.
-        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id, IdentityTestHost.Password + "x")).Succeeded);
+        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id)).Result.Succeeded);
         Assert.True((await Service(admin).ResetMfaAsync(officer.Id)).Succeeded);
     }
 
@@ -196,7 +196,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var supervisor = await UserAsync("sergeant@a.test", [RoleNames.Supervisor], AgencyA);
         var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
 
-        var reset = await Service(admin).ResetPasswordAsync(supervisor.Id, IdentityTestHost.Password + "x");
+        var reset = (await Service(admin).ResetPasswordAsync(supervisor.Id)).Result;
 
         Assert.True(reset.Succeeded, string.Join(" ", reset.Errors.Select(e => e.Description)));
         var row = Assert.Single(_audit.Entries);
@@ -216,12 +216,12 @@ public sealed class UserRoleAssignmentTests : IDisposable
         // A reset the audit trail cannot record is not made (fail closed).
         _audit.Entries.Clear();
         _audit.Fail = true;
-        var unrecorded = await Service(admin).ResetPasswordAsync(supervisor.Id, IdentityTestHost.Password + "y");
+        var unrecorded = (await Service(admin).ResetPasswordAsync(supervisor.Id)).Result;
         Assert.Contains(unrecorded.Errors, e => e.Code == UserRoleAssignmentRule.AuditUnavailableCode);
         _audit.Fail = false;
 
         // A user who holds no restricted access is reset with no such row, and so is one's own account.
-        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id, IdentityTestHost.Password + "x")).Succeeded);
+        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id)).Result.Succeeded);
         Assert.Empty(_audit.Entries);
     }
 
@@ -368,7 +368,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
         static void Refused(IdentityResult result) =>
             Assert.Contains(result.Errors, e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
-        Refused(await Service(admin).ResetPasswordAsync(jurisdictionAdmin.Id, IdentityTestHost.Password + "x"));
+        Refused((await Service(admin).ResetPasswordAsync(jurisdictionAdmin.Id)).Result);
         Refused(await Service(admin).ResetMfaAsync(jurisdictionAdmin.Id));
         Refused(await Service(admin).UnlockAsync(jurisdictionAdmin.Id));
         Refused(await Service(admin).UpdateAsync(jurisdictionAdmin.Id, "Renamed", jurisdictionAdmin.LastName, jurisdictionAdmin.Email!,
@@ -383,7 +383,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
         // Super, outside every agency, still manages them.
         var super = await HomelessUserAsync("super@a.test", RoleNames.Super);
-        Assert.True((await Service(super).ResetPasswordAsync(jurisdictionAdmin.Id, IdentityTestHost.Password + "x")).Succeeded);
+        Assert.True((await Service(super).ResetPasswordAsync(jurisdictionAdmin.Id)).Result.Succeeded);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var result = await Service(admin).UpdateAsync(pending.Id, pending.FirstName, pending.LastName, pending.Email!,
             isActive: true, Guid.Empty, [RoleNames.Admin], [AgencyA]);
         Assert.Contains(result.Errors, e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
-        Assert.Contains((await Service(admin).ResetPasswordAsync(pending.Id, IdentityTestHost.Password + "x")).Errors,
+        Assert.Contains((await Service(admin).ResetPasswordAsync(pending.Id)).Result.Errors,
             e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
         using (var scope = _host.Provider.CreateScope())
         {

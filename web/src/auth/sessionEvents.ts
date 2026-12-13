@@ -1,6 +1,8 @@
 // Session-wide reactions to the API, kept outside React so the HTTP client can report to them:
 //  - an expired session (401 `unauthenticated`) clears every cached record and shows the sign-in screen;
 //  - a session without a second factor (403 `mfa-required`) goes to the enrolment page, then back here;
+//  - a session whose account must set a new password first (403 `password-change-required`, roadmap 1.5 D14) goes to
+//    the set-password page, then back here;
 //  - signing in or out in one tab is broadcast to the others, which clear their cache and re-check;
 //  - the session moving to another agency than the page loaded for (409 `agency-changed`, /auth/me naming another
 //    agency, or another tab's switch, broadcast as `agency-changed`) restarts an idle page, or shows an editing one
@@ -47,6 +49,7 @@ export interface SessionHandlers {
 
 const channelName = 'authority-records-session';
 const enrolmentPath = '/account/mfa';
+const setPasswordPath = '/account/set-password';
 /** Where a locked session unlocks, and returns from (Modules.Records.UI/Pages/Account/Unlock.cshtml). */
 export const unlockPath = '/account/unlock';
 
@@ -205,6 +208,8 @@ class SessionEvents {
       this.sessionLocked();
     } else if (problem.status === 401 && problem.code === ProblemCodes.unauthenticated && this.userId !== undefined) {
       this.signedOut('expired', false);
+    } else if (problem.status === 403 && problem.code === ProblemCodes.passwordChangeRequired) {
+      window.location.assign(`${setPasswordPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
     } else if (problem.status === 403 && problem.code === ProblemCodes.mfaRequired) {
       window.location.assign(`${enrolmentPath}?returnUrl=${encodeURIComponent(currentReturnPath())}`);
     } else if (problem.status === 409 && problem.code === ProblemCodes.agencyChanged) {

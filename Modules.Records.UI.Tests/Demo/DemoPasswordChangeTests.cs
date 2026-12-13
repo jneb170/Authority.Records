@@ -1,19 +1,22 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
-using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
-using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Tests.Demo;
 
 /// <summary>
-/// Issue #91: any visitor could change the shared demo password, which rotated the security stamp and
-/// signed every other visitor out. The service must refuse it whatever the UI shows.
+/// Issue #91: any visitor could change the shared demo password, which rotated the security stamp and signed every other
+/// visitor out. The own-change rule (<see cref="OwnPasswordChange"/>, roadmap 1.5 D15, behind <c>/account/set-password</c>)
+/// must refuse it whatever the page shows, and still let an ordinary account change its own.
 /// </summary>
 public sealed class DemoPasswordChangeTests : IDisposable
 {
+    private const string NewPassword = "Quiet-Meadow-Copper-9";
+
     private readonly IdentityTestHost _host = new(new() { [DemoUserMatching.LoginEmailConfigKey] = "demo@example.test" });
 
     [Fact]
@@ -22,10 +25,9 @@ public sealed class DemoPasswordChangeTests : IDisposable
         var demo = await _host.CreateUserAsync("demo@example.test");
         var stampBefore = demo.SecurityStamp;
 
-        var result = await ChangePasswordAsync(demo.Id);
+        var result = await ChangePasswordAsync(demo);
 
-        Assert.False(result.Succeeded);
-        Assert.Contains(result.Errors, e => e.Code == "DemoAccount");
+        Assert.Equal(OwnPasswordChangeOutcome.DemoAccount, result.Outcome);
         Assert.Equal(stampBefore, await GetStampAsync(demo.Id));
         Assert.True(await CheckPasswordAsync(demo.Id, IdentityTestHost.Password));
     }
@@ -40,10 +42,10 @@ public sealed class DemoPasswordChangeTests : IDisposable
             await users.AddClaimAsync((await users.FindByIdAsync(visitor.Id))!, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
         }
 
-        var result = await ChangePasswordAsync(visitor.Id);
+        var result = await ChangePasswordAsync(visitor);
 
-        Assert.False(result.Succeeded);
-        Assert.Contains(result.Errors, e => e.Code == "DemoAccount");
+        Assert.Equal(OwnPasswordChangeOutcome.DemoAccount, result.Outcome);
+        Assert.True(await CheckPasswordAsync(visitor.Id, IdentityTestHost.Password));
     }
 
     [Fact]
@@ -51,22 +53,28 @@ public sealed class DemoPasswordChangeTests : IDisposable
     {
         var user = await _host.CreateUserAsync("officer@example.test");
 
-        var result = await ChangePasswordAsync(user.Id);
+        var result = await ChangePasswordAsync(user);
 
-        Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
-        Assert.True(await CheckPasswordAsync(user.Id, "N3w-Passw0rd!"));
+        Assert.Equal(OwnPasswordChangeOutcome.Changed, result.Outcome);
+        Assert.True(await CheckPasswordAsync(user.Id, NewPassword));
     }
 
-    private async Task<IdentityResult> ChangePasswordAsync(string userId)
+    /// <summary>The user's own change, in a request of a session the server holds open for them.</summary>
+    private async Task<OwnPasswordChangeResult> ChangePasswordAsync(ApplicationUser user)
     {
-        using var scope = _host.Provider.CreateScope();
-        var service = new UserManagementService(
-            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _host.Configuration,
-            new AnonymousAuthState(),
-            Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<UserManagementService>.Instance);
-        return await service.ChangePasswordAsync(userId, IdentityTestHost.Password, "N3w-Passw0rd!");
+        var sessionId = await Api.ApiTestHost.NewSessionAsync(_host.Provider, user);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, user.Id),
+            new Claim(ClaimTypes.Name, user.UserName!),
+            new Claim(ClaimTypes.Email, user.Email!),
+            new Claim(AuditClaims.SessionId, sessionId),
+        ], IdentityConstants.ApplicationScheme));
+
+        using var scope = _host.CreateRequestScope();
+        scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext!.User = principal;
+        return await scope.ServiceProvider.GetRequiredService<OwnPasswordChange>()
+            .ChangeAsync(principal, IdentityTestHost.Password, NewPassword);
     }
 
     private async Task<string?> GetStampAsync(string userId)
@@ -84,11 +92,4 @@ public sealed class DemoPasswordChangeTests : IDisposable
     }
 
     public void Dispose() => _host.Dispose();
-
-    private sealed class AnonymousAuthState : Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider
-    {
-        public override Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> GetAuthenticationStateAsync() =>
-            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(
-                new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity())));
-    }
 }

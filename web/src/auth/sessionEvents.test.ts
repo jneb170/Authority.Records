@@ -138,3 +138,33 @@ describe('the agency-changed message (classic B0, D16, D17)', () => {
     sessionEvents.setUser(undefined);
   });
 });
+
+describe('a session that must set a new password (roadmap 1.5, D14)', () => {
+  it('goes to the set-password page with this page as its return address, and a sign-in refusal stays the form’s', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', {
+      ...window.location,
+      assign,
+      origin: window.location.origin,
+      pathname: '/app/incidents',
+      search: '?q=1',
+      hash: '',
+    });
+    try {
+      sessionEvents.connect({ onSignedOut: () => {}, onUserChanged: () => {}, onAgencyChanged: () => {} });
+      const refusal = new ApiProblem(403, { status: 403, code: 'password-change-required' });
+
+      sessionEvents.reportProblem(refusal, '/api/v1/auth/sign-in');
+      expect(assign).not.toHaveBeenCalled();
+
+      sessionEvents.reportProblem(refusal, '/api/v1/incidents/search');
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(
+        `/account/set-password?returnUrl=${encodeURIComponent('/app/incidents?q=1')}`,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal('BroadcastChannel', TestChannel);
+    }
+  });
+});
