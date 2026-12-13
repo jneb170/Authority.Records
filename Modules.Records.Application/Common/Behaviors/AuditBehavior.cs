@@ -292,6 +292,27 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
+    /// <summary>
+    /// True when <typeparamref name="TResponse"/> lists records: it implements <see cref="IAuditSubjects"/>, or its items (the
+    /// sequence itself, or its <c>Items</c>) implement <see cref="IAuditSubject"/>.
+    /// </summary>
+    private static readonly bool ResponseListsRecords = ListsRecords(typeof(TResponse));
+
+    private static bool ListsRecords(Type type)
+    {
+        if (typeof(IAuditSubjects).IsAssignableFrom(type))
+            return true;
+        var items = type.GetProperty("Items", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)?.PropertyType;
+        return ItemsAreRecords(type) || (items is not null && ItemsAreRecords(items));
+
+        static bool ItemsAreRecords(Type sequence) =>
+            sequence != typeof(string)
+            && (sequence.IsArray ? [sequence.GetElementType()!] : sequence.GetInterfaces().Append(sequence)
+                    .Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                    .Select(i => i.GetGenericArguments()[0]))
+                .Any(typeof(IAuditSubject).IsAssignableFrom);
+    }
+
     private static bool ShouldWriteSuccess(AuditRequestRule rule, AuditScope scope, string outcome) => rule.Kind switch
     {
         AuditKind.Reference => false,
@@ -352,7 +373,11 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             report = null;
         if (report is not null)
             resultCount = report.RecordsCounted;
-        if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
+        // An administrative read whose answer lists records (the users an administrator manages, classic B1a: its items
+        // implement IAuditSubject) names what it showed as a list does, as the administration proxy's row named each user the
+        // Users page read. Other administrative reads (roles, settings) list no record and are recorded as before.
+        var listsAsAList = rule.Kind == AuditKind.List || (rule.Kind == AuditKind.Admin && rule.IsQuery && ResponseListsRecords);
+        if (exception is null && (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View or AuditKind.AuditRead))
         {
             // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
             // allow). A list names what it showed: a paged list its page, an unpaged one (a case queue, the analytics map)
@@ -360,10 +385,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
             // under SQLite's single write lock. A view names extra records only when its response names them
             // (IAuditSubjects); an audit read only how many.
-            var cap = rule.Kind == AuditKind.List ? MaxListSubjects : MaxSubjects;
+            var cap = listsAsAList ? MaxListSubjects : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
-                response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.List);
-            if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)
+                response, cap, itemsToo: listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export);
+            if (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.AuditRead)
                 resultCount = count;
             if (rule.Kind is not AuditKind.AuditRead)
                 Name(returned, cap);

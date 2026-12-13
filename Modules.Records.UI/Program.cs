@@ -180,7 +180,11 @@ builder.Services.AddAuditedAdminService<IJurisdictionManagementService, Jurisdic
 builder.Services.AddAuditedAdminService<IAgencyManagementService, AgencyManagementService>();
 // Agency setup goes through MediatR, so the pipeline audits it.
 builder.Services.AddScoped<IAgencySetupService, AgencySetupService>();
+// Its caller, read from the circuit in a circuit and from the request on /api (classic B1a).
+builder.Services.AddScoped<UserAdministrationCaller>();
 builder.Services.AddAuditedAdminService<IUserManagementService, UserManagementService>();
+// User administration's requests (classic B1a) reach the same service, and so its rules, through this port.
+builder.Services.AddScoped<Modules.Records.Application.Abstractions.IUserAccountAdministration, UserAccountAdministration>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();

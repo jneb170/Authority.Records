@@ -4,7 +4,6 @@ using Modules.Records.Application.Common.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using Microsoft.AspNetCore.Components.Authorization;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Identity;
@@ -17,12 +16,13 @@ namespace Modules.Records.UI.Services;
 /// (<see cref="AccountsContextLease"/>), never the circuit's: the layout's agency context and the page both call in at
 /// once, and on one shared context the second call threw (roadmap 1.6D). Within a call, the user manager and the context
 /// are the lease's pair, so a user's stamp, roles and agencies are written on one context, in the order each method
-/// gives (each its own save, not one transaction, as before).
+/// gives (each its own save, not one transaction, as before). The caller is read through <see cref="UserAdministrationCaller"/>
+/// alone: the circuit's authentication state in a circuit, the request's user on <c>/api</c> (classic B1a).
 /// </summary>
 public sealed class UserManagementService(
     IServiceScopeFactory serviceScopeFactory,
     IConfiguration configuration,
-    AuthenticationStateProvider authStateProvider,
+    UserAdministrationCaller callerResolver,
     IAuditOrigin auditOrigin,
     ILogger<UserManagementService> logger) : IUserManagementService
 {
@@ -107,9 +107,9 @@ public sealed class UserManagementService(
     /// </summary>
     private async Task<HashSet<Guid>?> GetCallerAgencyIdsAsync(AccountsContextLease accounts)
     {
-        // Read from the auth state directly: ITenantProvider depends on ActiveAgencyContext,
-        // which depends on this service, so injecting it would be a dependency cycle.
-        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        // Read through the caller resolver, never ITenantProvider: it depends on ActiveAgencyContext, which depends on this
+        // service, so injecting it would be a dependency cycle.
+        var caller = await callerResolver.GetAsync();
         if (caller.IsInRole(AgencyMembership.SuperRole))
             return null;
 
@@ -274,7 +274,7 @@ public sealed class UserManagementService(
         if (byAgency.Count == 0)
             return null;
 
-        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        var caller = await callerResolver.GetAsync();
         // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
         // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
         var origin = auditOrigin;
@@ -617,7 +617,7 @@ public sealed class UserManagementService(
         (accounts.Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
     private async Task<string?> GetCallerIdAsync()
-        => (await authStateProvider.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        => (await callerResolver.GetAsync()).FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
     public async Task<IdentityResult> DeleteAsync(string userId)
     {
@@ -636,6 +636,20 @@ public sealed class UserManagementService(
         await accounts.Context.SaveChangesAsync();
 
         return await accounts.Users.DeleteAsync(user);
+    }
+
+    public async Task<UserDto?> GetManageableByIdAsync(string userId)
+    {
+        await using (var accounts = AccountsContextLease.Create(serviceScopeFactory))
+        {
+            var user = await accounts.Users.FindByIdAsync(userId);
+            if (user is null
+                || await SuperOnlyRefusalAsync(accounts, user) is not null
+                || !await CanManageUserAsync(accounts, userId))
+                return null;
+        }
+
+        return await GetByIdAsync(userId);
     }
 
     private async Task<bool> CanManageUserAsync(AccountsContextLease accounts, string userId)

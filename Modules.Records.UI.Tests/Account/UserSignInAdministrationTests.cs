@@ -176,7 +176,8 @@ public sealed class UserSignInAdministrationTests : IDisposable
         return new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
-            new FixedAuthState(caller),
+            new UserAdministrationCaller(new FixedAuthState(caller), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance,
             NullLogger<UserManagementService>.Instance);
     }

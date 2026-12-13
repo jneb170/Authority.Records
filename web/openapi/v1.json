@@ -7957,6 +7957,63 @@
         ],
         "type": "object"
       },
+      "CreateUserAccountRequest": {
+        "properties": {
+          "agencyIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryAgencyId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName",
+          "email",
+          "primaryAgencyId",
+          "roles",
+          "agencyIds"
+        ],
+        "type": "object"
+      },
       "CreateVehicleRequest": {
         "properties": {
           "createdFromOwnerId": {
@@ -8107,6 +8164,22 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "CreatedUserAccount": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "temporaryPassword"
         ],
         "type": "object"
       },
@@ -14670,6 +14743,66 @@
         ],
         "type": "object"
       },
+      "ManagedUserDto": {
+        "properties": {
+          "agencyIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "email": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isLockedOut": {
+            "type": "boolean"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "mfaEnabled": {
+            "type": "boolean"
+          },
+          "primaryAgencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "firstName",
+          "lastName",
+          "fullName",
+          "isActive",
+          "primaryAgencyId",
+          "roles",
+          "agencyIds",
+          "isLockedOut",
+          "mfaEnabled"
+        ],
+        "type": "object"
+      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -20634,6 +20767,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/LocationDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfManagedUserDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedUserDto"
             },
             "type": "array"
           },
@@ -31690,6 +31864,17 @@
         ],
         "type": "object"
       },
+      "TemporaryPasswordIssued": {
+        "properties": {
+          "temporaryPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "temporaryPassword"
+        ],
+        "type": "object"
+      },
       "TerminateProtectionOrderRequest": {
         "properties": {
           "termination": {
@@ -33475,6 +33660,67 @@
         ],
         "type": "object"
       },
+      "UpdateUserAccountRequest": {
+        "properties": {
+          "agencyIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "lastName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryAgencyId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName",
+          "email",
+          "isActive",
+          "primaryAgencyId",
+          "roles",
+          "agencyIds"
+        ],
+        "type": "object"
+      },
       "UpdateVehicleDetailsResult": {
         "properties": {
           "changedFields": {
@@ -33565,6 +33811,70 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "UserAdministrationOptionsDto": {
+        "properties": {
+          "agencies": {
+            "items": {
+              "$ref": "#/components/schemas/UserAgencyOptionDto"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/UserRoleOptionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "agencies"
+        ],
+        "type": "object"
+      },
+      "UserAgencyOptionDto": {
+        "properties": {
+          "canGrant": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "code",
+          "isActive",
+          "canGrant"
+        ],
+        "type": "object"
+      },
+      "UserRoleOptionDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "displayName"
         ],
         "type": "object"
       },
@@ -56742,6 +57052,74 @@
         ]
       }
     },
+    "/api/v1/users": {
+      "get": {
+        "description": "Every user who shares one of your agencies, in your jurisdiction, by last name, first name, then id. agencyIds are a user's agencies besides primaryAgencyId, their home agency. Needs admin.users.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfManagedUserDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The users you manage, a page at a time",
+        "tags": [
+          "Users"
+        ]
+      },
+      "post": {
+        "description": "In your jurisdiction, with a primaryAgencyId and agencyIds of your own agencies and at least one role. The application generates the password: temporaryPassword is in this answer only, never in a later read, so show it to the administrator now. The user replaces it at the first sign-in, within 7 days. 403 forbidden for an agency that is not yours, or a role whose permissions you do not hold in each of the user's agencies (the message says which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 audit-unavailable when restricted access given could not be recorded first.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedUserAccount"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Open an account, with a temporary password shown once",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
     "/api/v1/users/display-names": {
       "get": {
         "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
@@ -56774,6 +57152,197 @@
           }
         },
         "summary": "The names of these users, as an id-to-name map, for showing who created, changed or locks a record",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/options": {
+      "get": {
+        "description": "roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on those you belong to: only they can be given or taken away.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdministrationOptionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the user form offers: the roles, and the jurisdiction's agencies with those you may grant",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}": {
+      "delete": {
+        "description": "403 forbidden for a demo account while the demo runs. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a user's account",
+        "tags": [
+          "Users"
+        ]
+      },
+      "get": {
+        "description": "404 for a user who is not there, shares none of your agencies, or has no home agency (a jurisdiction admin, managed by Super users only), alike.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedUserDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One user you manage",
+        "tags": [
+          "Users"
+        ]
+      },
+      "put": {
+        "description": "Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are not yours are kept as they are, and so is a home agency outside them. 403 forbidden (the message says which) for a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more than you hold, or deactivating a demo account while the demo runs. A change of roles, agencies or active ends the user's sessions. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save a user: names, e-mail, active, home agency, agencies and roles",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/mfa-reset": {
+      "post": {
+        "description": "Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Turn off a user's authenticator app, for a lost or replaced phone",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/password-reset": {
+      "post": {
+        "description": "The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on setPasswordPath, /account/set-password, which checks your current password); 403 forbidden for a demo account while the demo runs, or a user whose roles grant more than you hold. 404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryPasswordIssued"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Replace a user's password with a temporary one, shown once",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/unlock": {
+      "post": {
+        "description": "404 as for GET.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "End a user's lockout and clear their failed sign-in attempts",
         "tags": [
           "Users"
         ]

@@ -114,5 +114,19 @@ public sealed class NoAuditIdentifierTokenizer : IAuditIdentifierTokenizer
 /// The audit row for a read could not be written, so the read is refused (D9): showing a record whose access was not
 /// recorded is the unlogged access CJIS AU-2 and AU-12 forbid. <c>/api/v1</c> answers 503, code <c>audit-unavailable</c>.
 /// </summary>
-public sealed class AuditUnavailableException(Exception inner)
-    : Exception("The audit log could not record this, so it was not shown. Try again in a moment; the administrator has been alerted.", inner);
+public sealed class AuditUnavailableException : Exception
+{
+    public AuditUnavailableException(Exception inner)
+        : base("The audit log could not record this, so it was not shown. Try again in a moment; the administrator has been alerted.", inner)
+    {
+    }
+
+    /// <summary>
+    /// A change refused because a row it must write before it is made could not be written (a grant of restricted access
+    /// under D27's Warn mode, classic B1a), with the refusal's own text: nothing was changed.
+    /// </summary>
+    public AuditUnavailableException(string message)
+        : base(message)
+    {
+    }
+}

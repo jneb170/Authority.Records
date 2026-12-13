@@ -514,7 +514,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         return new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
-            new FixedAuthState(principal),
+            new UserAdministrationCaller(new FixedAuthState(principal), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             WebOrigin,
             NullLogger<UserManagementService>.Instance);
     }
