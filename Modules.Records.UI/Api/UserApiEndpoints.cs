@@ -1,11 +1,26 @@
+using System.Text.Json.Serialization;
 using MediatR;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Users;
+using Modules.Records.Application.Users.Commands.CreateUserAccount;
+using Modules.Records.Application.Users.Commands.DeleteUserAccount;
+using Modules.Records.Application.Users.Commands.ResetUserAuthenticator;
+using Modules.Records.Application.Users.Commands.ResetUserPassword;
+using Modules.Records.Application.Users.Commands.UnlockUserAccount;
+using Modules.Records.Application.Users.Commands.UpdateUserAccount;
+using Modules.Records.Application.Users.Queries.GetManageableUsers;
+using Modules.Records.Application.Users.Queries.GetManagedUser;
+using Modules.Records.Application.Users.Queries.GetUserAdministrationOptions;
 using Modules.Records.Application.Users.Queries.GetUserDisplayNames;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// The users a record names, as the record pages show them: their names, by id. Who the caller is stays at
-/// <c>GET /api/v1/auth/me</c>; managing users is not in the API (see the 1.25 specification).
+/// Users: the names a record shows (<c>display-names</c>, for anyone who reads records), and user administration (classic
+/// B1a): the accounts an administrator manages, with <c>admin.users</c>. The administration routes send the requests under
+/// <c>Modules.Records.Application/Users</c>, which reach the same user service as the classic Users page, so every rule (the
+/// agency boundary, own roles, giving only what one holds, Super-only users, account takeover, the demo accounts) is the
+/// service's and the requests', and these routes add none. Who the caller is stays at <c>GET /api/v1/auth/me</c>.
 /// </summary>
 public static class UserApiEndpoints
 {
@@ -18,10 +33,136 @@ public static class UserApiEndpoints
             .WithDescription($"Repeat ids for each user (?ids=...&ids=...), at most {GetUserDisplayNamesQuery.MaxIds}. Only users in your "
                 + "jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.");
 
+        users.MapGet("/", ListAsync)
+            .WithSummary("The users you manage, a page at a time")
+            .WithDescription("Every user who shares one of your agencies, in your jurisdiction, by last name, first name, then id; "
+                + "not a jurisdiction admin (no home agency), whom Super users manage. agencyIds are a user's agencies besides "
+                + "primaryAgencyId, their home agency, including any outside yours. Needs admin.users.");
+
+        users.MapGet("/options", (ISender sender, CancellationToken ct) => sender.Send(new GetUserAdministrationOptionsQuery(), ct))
+            .WithSummary("What the user form offers: the roles, and the jurisdiction's agencies with those you may grant")
+            .WithDescription("roles is every role a user can be given (all but Super); giving one whose permissions you do not hold in "
+                + "each of the user's agencies is refused at save (403). agencies is every agency of your jurisdiction, canGrant on "
+                + "those you belong to: only they can be given or taken away.");
+
+        users.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetManagedUserQuery(id), ct))
+            .WithSummary("One user you manage")
+            .WithDescription("404 for a user who is not there, shares none of your agencies, or has no home agency (a jurisdiction "
+                + "admin, managed by Super users only), alike.");
+
+        users.MapPost("/", CreateAsync)
+            .Produces<CreatedUserAccount>(StatusCodes.Status201Created)
+            .WithSummary("Open an account, with a temporary password shown once")
+            .WithDescription("In your jurisdiction, with a primaryAgencyId and agencyIds of your own agencies and at least one role. "
+                + "The application generates the password: temporaryPassword is in this answer only, never in a later read, so show "
+                + "it to the administrator now. The user replaces it at the first sign-in, within 7 days. 403 forbidden for an agency "
+                + "that is not yours, or a role whose permissions you do not hold in each of the user's agencies (the message says "
+                + "which); 400 for a missing field, an unknown role (roles) or an e-mail address already in use (email); 503 "
+                + "audit-unavailable when restricted access given could not be recorded first.");
+
+        users.MapPut("/{id:guid}", UpdateAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save a user: names, e-mail, active, home agency, agencies and roles")
+            .WithDescription("Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are "
+                + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
+                + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
+                + "than you hold, or 403 DemoAccount for deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
+                + "the user's sessions. 404 as for GET.");
+
+        users.MapPost("/{id:guid}/password-reset", ResetPasswordAsync)
+            .WithSummary("Replace a user's password with a temporary one, shown once")
+            .WithDescription("The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. "
+                + "temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on "
+                + "setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account "
+                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.");
+
+        users.MapPost("/{id:guid}/unlock", async (Guid id, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new UnlockUserAccountCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("End a user's lockout and clear their failed sign-in attempts")
+            .WithDescription("404 as for GET.");
+
+        users.MapPost("/{id:guid}/mfa-reset", async (Guid id, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new ResetUserAuthenticatorCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
+            .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
+                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or 403 "
+                + "DemoAccount for a demo account while the demo runs. 404 as for GET.");
+
+        users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new DeleteUserAccountCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Delete a user's account")
+            .WithDescription("403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
+
         return users;
     }
 
     /// <param name="ids">The user ids, repeated.</param>
     private static Task<Dictionary<Guid, string>> GetDisplayNamesAsync(Guid[]? ids, ISender sender, CancellationToken ct) =>
         sender.Send(new GetUserDisplayNamesQuery(ids ?? []), ct);
+
+    private static Task<PagedResult<ManagedUserDto>> ListAsync([AsParameters] UserListParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetManageableUsersQuery(parameters.Page ?? 1, parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static async Task<IResult> CreateAsync(CreateUserAccountRequest request, ISender sender, CancellationToken ct)
+    {
+        var created = await sender.Send(request.ToCommand(), ct);
+        return TypedResults.Created($"{ApiRoutes.V1}/users/{created.Id}", created);
+    }
+
+    private static async Task<IResult> UpdateAsync(Guid id, UpdateUserAccountRequest request, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(request.ToCommand(id), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static Task<TemporaryPasswordIssued> ResetPasswordAsync(Guid id, ISender sender, CancellationToken ct) =>
+        sender.Send(new ResetUserPasswordCommand(id), ct);
+}
+
+/// <summary>A page of the users you manage, as query string values. Every one is optional.</summary>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record UserListParameters(int? Page = null, int? PageSize = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/users</c>: the new account's names, e-mail address, home agency, further agencies and roles. The
+/// jurisdiction is yours, never the body's; the account opens active.
+/// </summary>
+public sealed record CreateUserAccountRequest(
+    string? FirstName,
+    string? LastName,
+    string? Email,
+    Guid? PrimaryAgencyId,
+    IReadOnlyList<string>? Roles,
+    IReadOnlyList<Guid>? AgencyIds)
+{
+    public CreateUserAccountCommand ToCommand() =>
+        new(FirstName ?? "", LastName ?? "", Email ?? "", PrimaryAgencyId ?? Guid.Empty, Roles ?? [], AgencyIds ?? []);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/users/{id}</c>: every field the user form saves, each replaced (a list left out is cleared). The
+/// user comes from the route. <paramref name="IsActive"/> is required: left out, the body is a 400 and nothing is saved,
+/// rather than the account being deactivated.
+/// </summary>
+public sealed record UpdateUserAccountRequest(
+    string? FirstName,
+    string? LastName,
+    string? Email,
+    [property: JsonRequired] bool IsActive,
+    Guid? PrimaryAgencyId,
+    IReadOnlyList<string>? Roles,
+    IReadOnlyList<Guid>? AgencyIds)
+{
+    public UpdateUserAccountCommand ToCommand(Guid userId) =>
+        new(userId, FirstName ?? "", LastName ?? "", Email ?? "", IsActive, PrimaryAgencyId ?? Guid.Empty, Roles ?? [], AgencyIds ?? []);
 }

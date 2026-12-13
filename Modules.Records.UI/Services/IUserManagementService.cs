@@ -57,6 +57,13 @@ public interface IUserManagementService
     Task<UserDto?> GetByIdAsync(string userId);
 
     /// <summary>
+    /// The user, when the signed-in administrator may manage them: they share one of the administrator's agencies, and
+    /// have a home agency unless the caller is a Super user (D37). Null for a user who is missing, in no agency of the
+    /// caller's, or managed by Super users only, alike, so the answer never tells one from another (classic B1a).
+    /// </summary>
+    Task<UserDto?> GetManageableByIdAsync(string userId);
+
+    /// <summary>
     /// Creates an account with a temporary password the application generates (roadmap 1.5, D14; CJIS IA-5 e), returned once
     /// in <see cref="UserCreation.TemporaryPassword"/>: the user must set their own at the first sign-in, within 7 days.
     /// </summary>

@@ -91,6 +91,31 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task An_administrative_read_that_lists_records_names_them_and_one_that_lists_none_is_recorded_as_before()
+    {
+        // Classic B1a: the users an administrator manages, as the administration proxy's row named them for the Users page.
+        var shown = new List<Item> { new(Guid.NewGuid(), 1), new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 3) };
+        await Run(new AdminListThingQuery(), new Modules.Records.Application.Common.Paging.PagedResult<Item>(shown, 7, 1, 3));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal((AuditCategories.Of(AuditKind.Admin), AuditOutcomes.Succeeded, 3), (entry.Category, entry.Outcome, entry.ResultCount));
+        Assert.Equal(shown.Select(i => i.GetAuditSubject()), entry.Subjects);
+
+        // A read of settings or roles names no record and counts nothing, as it never did.
+        _writer.Entries.Clear();
+        await Run(new AdminSettingsThingQuery(), (IReadOnlyList<string>)["a", "b"]);
+        var settings = Assert.Single(_writer.Entries);
+        Assert.Empty(settings.Subjects);
+        Assert.Null(settings.ResultCount);
+
+        // A refused one showed nothing, so it names nothing.
+        _writer.Entries.Clear();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<AdminListThingQuery, Modules.Records.Application.Common.Paging.PagedResult<Item>>()
+            .Handle(new AdminListThingQuery(), _ => throw new UnauthorizedAccessException("no"), default));
+        Assert.Equal((AuditOutcomes.Denied, 0), (Assert.Single(_writer.Entries).Outcome, _writer.Entries[0].Subjects.Count));
+    }
+
+    [Fact]
     public async Task A_tokenized_identifier_is_stored_as_its_token_never_its_digits()
     {
         var behavior = Behavior<SearchThing, IReadOnlyList<Item>>(tokenizer: new PrefixTokenizer());
@@ -1298,6 +1323,12 @@ public sealed record Showing(IReadOnlyList<AuditSubject> Shown) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => Shown;
 }
+
+[Audited(AuditKind.Admin)]
+public sealed record AdminListThingQuery : IRequest<Modules.Records.Application.Common.Paging.PagedResult<Item>>;
+
+[Audited(AuditKind.Admin)]
+public sealed record AdminSettingsThingQuery : IRequest<IReadOnlyList<string>>;
 
 [Audited(AuditKind.List)]
 public sealed record ListThing(

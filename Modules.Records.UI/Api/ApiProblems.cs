@@ -16,6 +16,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -42,7 +43,10 @@ namespace Modules.Records.UI.Api;
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
 /// or a session that has not passed a required second factor (<c>mfa-required</c>), or whose account must set a new password
-/// first (<c>password-change-required</c>, roadmap 1.5, D14).</description></item>
+/// first (<c>password-change-required</c>, roadmap 1.5, D14). An administrator's reset of their own password from user
+/// administration (<c>own-password-reset</c>, classic B1a, with <c>setPasswordPath</c>, where they change it with their
+/// current password). A demo account's reset, authenticator reset, deactivation or deletion while the demo runs
+/// (<c>DemoAccount</c>, classic B1a).</description></item>
 /// <item><term>403</term><description>A report, or a part of one, that needs a permission the reader lacks (roadmap 1.21:
 /// <c>report-needs-permission</c>, with <c>permission</c>): an area needs <c>location.read</c>, officer figures
 /// <c>reports.officer</c>, the juvenile split <c>restricted.juvenile</c>.</description></item>
@@ -238,6 +242,14 @@ public static class ApiProblems
         SessionLockedException => SessionLocked(),
         // The gate's, for a session that ended between the middleware's check and the request's: as for its cookie.
         SessionEndedException => ForStatus(StatusCodes.Status401Unauthorized),
+
+        // An administrator's own password, which user administration does not reset (the owner's ruling of 13 December, classic
+        // B1a): where they change it, with the check of their current password.
+        OwnPasswordResetRefusedException own => Problem(StatusCodes.Status403Forbidden, OwnPasswordResetRefusedException.Code, "Forbidden",
+            own.Message, new Dictionary<string, object?> { ["setPasswordPath"] = Pages.Account.SetPasswordModel.PagePath }),
+
+        // A demo account, protected while the demo runs (the owner's ruling of 12 December, classic B1a), by the code it names.
+        DemoAccountRefusedException demo => Problem(StatusCodes.Status403Forbidden, DemoAccountRefusedException.Code, "Forbidden", demo.Message),
 
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",

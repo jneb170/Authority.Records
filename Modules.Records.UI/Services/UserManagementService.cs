@@ -4,7 +4,6 @@ using Modules.Records.Application.Common.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using Microsoft.AspNetCore.Components.Authorization;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Identity;
@@ -17,12 +16,13 @@ namespace Modules.Records.UI.Services;
 /// (<see cref="AccountsContextLease"/>), never the circuit's: the layout's agency context and the page both call in at
 /// once, and on one shared context the second call threw (roadmap 1.6D). Within a call, the user manager and the context
 /// are the lease's pair, so a user's stamp, roles and agencies are written on one context, in the order each method
-/// gives (each its own save, not one transaction, as before).
+/// gives (each its own save, not one transaction, as before). The caller is read through <see cref="UserAdministrationCaller"/>
+/// alone: the circuit's authentication state in a circuit, the request's user on <c>/api</c> (classic B1a).
 /// </summary>
 public sealed class UserManagementService(
     IServiceScopeFactory serviceScopeFactory,
     IConfiguration configuration,
-    AuthenticationStateProvider authStateProvider,
+    UserAdministrationCaller callerResolver,
     IAuditOrigin auditOrigin,
     ILogger<UserManagementService> logger) : IUserManagementService
 {
@@ -107,9 +107,9 @@ public sealed class UserManagementService(
     /// </summary>
     private async Task<HashSet<Guid>?> GetCallerAgencyIdsAsync(AccountsContextLease accounts)
     {
-        // Read from the auth state directly: ITenantProvider depends on ActiveAgencyContext,
-        // which depends on this service, so injecting it would be a dependency cycle.
-        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        // Read through the caller resolver, the service's one reading of its caller (classic B1a): the circuit's state in a
+        // circuit, the request's user on /api.
+        var caller = await callerResolver.GetAsync();
         if (caller.IsInRole(AgencyMembership.SuperRole))
             return null;
 
@@ -132,7 +132,7 @@ public sealed class UserManagementService(
     /// <summary>
     /// The refusal of giving each role in its agency (roadmap 1.3, D37, <see cref="UserRoleAssignmentRule"/>), or null
     /// when the caller holds, in each of those agencies, every permission the role grants there. Enforced here, server
-    /// side, because no MediatR request fronts user administration yet (1.3 PR 7 adds <c>SetUserRolesCommand</c>).
+    /// side, for the Users page and the requests of classic B1a alike (1.3 PR 7 moves it into <c>SetUserRolesCommand</c>).
     /// </summary>
     private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
@@ -141,8 +141,7 @@ public sealed class UserManagementService(
             return null;
 
         var callerRoles = await GetCallerStoredRolesAsync(accounts);
-        // Resolved per call, not injected: the role permissions reach the database through contexts whose tenant
-        // provider depends on this service (see GetCallerAgencyIdsAsync).
+        // Resolved per call, in a scope of its own, as every lookup of this service is: it takes no context of its own.
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
@@ -274,7 +273,7 @@ public sealed class UserManagementService(
         if (byAgency.Count == 0)
             return null;
 
-        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        var caller = await callerResolver.GetAsync();
         // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
         // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
         var origin = auditOrigin;
@@ -392,7 +391,12 @@ public sealed class UserManagementService(
             && await AuditRestrictedAccessGivenAsync(accounts, user.Id,
                 roleList.SelectMany(role => agencyList.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().Select(a => (role, a))).ToList())
                 is { } unaudited)
-            return (unaudited, user.Id);
+        {
+            // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise
+            // be refused as a duplicate e-mail address).
+            await accounts.Users.DeleteAsync(user);
+            return (unaudited, null);
+        }
 
         if (roleList.Count > 0)
             await accounts.Users.AddToRolesAsync(user, roleList);
@@ -529,6 +533,14 @@ public sealed class UserManagementService(
         var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return new PasswordReset(IdentityResult.Failed(new IdentityError { Description = "User not found." }), null);
+        // An administrator changes their own password on their password page, with their current one; a reset here would
+        // skip that check (roadmap 1.5, D15; the owner's ruling of 13 December, classic B1a).
+        if (user.Id == await GetCallerIdAsync())
+            return new PasswordReset(IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.OwnPasswordCode,
+                Description = Modules.Records.Application.Users.OwnPasswordResetRefusedException.Text,
+            }), null);
         if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return new PasswordReset(superOnly, null);
 
@@ -617,7 +629,7 @@ public sealed class UserManagementService(
         (accounts.Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
     private async Task<string?> GetCallerIdAsync()
-        => (await authStateProvider.GetAuthenticationStateAsync()).User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        => (await callerResolver.GetAsync()).FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
     public async Task<IdentityResult> DeleteAsync(string userId)
     {
@@ -636,6 +648,20 @@ public sealed class UserManagementService(
         await accounts.Context.SaveChangesAsync();
 
         return await accounts.Users.DeleteAsync(user);
+    }
+
+    public async Task<UserDto?> GetManageableByIdAsync(string userId)
+    {
+        await using (var accounts = AccountsContextLease.Create(serviceScopeFactory))
+        {
+            var user = await accounts.Users.FindByIdAsync(userId);
+            if (user is null
+                || await SuperOnlyRefusalAsync(accounts, user) is not null
+                || !await CanManageUserAsync(accounts, userId))
+                return null;
+        }
+
+        return await GetByIdAsync(userId);
     }
 
     private async Task<bool> CanManageUserAsync(AccountsContextLease accounts, string userId)

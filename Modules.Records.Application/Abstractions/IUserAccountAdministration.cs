@@ -1,0 +1,105 @@
+using Modules.Records.Application.Users;
+
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// User administration as the requests under <c>Users/</c> reach it (classic B1a): a port over the user service the
+/// classic Users page calls, so the page and the API share one copy of every rule (the agency boundary of #118, D27 own
+/// roles, D37 grants, Super-only users, account takeover, the Warn-mode row written before a change, the demo account's
+/// password). The caller is the signed-in user of the page's circuit or of the API request. A refusal comes back as a code
+/// and a text (<see cref="UserAccountRefusal"/>), never an Identity type, which this layer does not reference; the requests
+/// throw it (<see cref="UserAccountRefusals"/>), so the pipeline records it as refused.
+/// </summary>
+public interface IUserAccountAdministration
+{
+    /// <summary>
+    /// The users the caller manages in <paramref name="jurisdictionId"/>: those who share one of the caller's agencies (#118),
+    /// leaving out, for anyone but a Super user, those with no home agency (managed by Super users only, D37).
+    /// </summary>
+    Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId);
+
+    /// <summary>
+    /// The user when the caller manages them; null for a user who is missing, in none of the caller's agencies, or managed
+    /// by Super users only (no home agency, D37), alike.
+    /// </summary>
+    Task<ManagedUserDto?> FindManageableAsync(Guid userId);
+
+    /// <summary>Every role a user can be given here: all but Super. Giving one the caller does not hold is refused at save (D37).</summary>
+    Task<IReadOnlyList<string>> GetAssignableRolesAsync();
+
+    /// <summary>The agencies of <paramref name="jurisdictionId"/>, each saying whether the caller may grant it (one of their own, #118).</summary>
+    Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId);
+
+    /// <summary>Creates the account with a temporary password the application generates (roadmap 1.5, D14), returned once.</summary>
+    Task<UserAccountCreation> CreateAsync(NewUserAccount account);
+
+    /// <summary>
+    /// Saves every field of <paramref name="changes"/>, as the Users page's one Save does; an agency outside the caller's that
+    /// the user already belongs to is kept as it is, whether the changes name it or not. Empty when it was saved.
+    /// </summary>
+    Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes);
+
+    /// <summary>Replaces the user's password with a generated temporary one (D14), returned once.</summary>
+    Task<UserPasswordReset> ResetPasswordAsync(Guid userId);
+
+    /// <summary>Ends a lockout and clears the failed-attempt count (CJIS AC-7). Empty when it was done.</summary>
+    Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId);
+
+    /// <summary>Turns off the user's authenticator app and voids its key (a lost phone); ends their sessions. Empty when it was done.</summary>
+    Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId);
+
+    /// <summary>Deletes the account and its agency memberships. Empty when it was done.</summary>
+    Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId);
+
+    /// <summary>
+    /// True for the shared demo sign-in account or a demo visitor's account while the demo runs; with the demo off they
+    /// are ordinary accounts.
+    /// </summary>
+    Task<bool> IsProtectedDemoAccountAsync(Guid userId);
+}
+
+/// <summary>Why user administration refused a change: a stable code (<c>RoleNotHeld</c>, <c>OutsideAgency</c>, Identity's <c>DuplicateUserName</c>) and the text the Users page shows.</summary>
+public sealed record UserAccountRefusal(string Code, string Message);
+
+/// <summary>A new account: names and e-mail trimmed, the home agency, the other agencies, and the roles.</summary>
+public sealed record NewUserAccount(
+    string FirstName,
+    string LastName,
+    string Email,
+    Guid JurisdictionId,
+    Guid PrimaryAgencyId,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<Guid> AgencyIds);
+
+/// <summary>Every field the Users page's Save writes: a field left out is cleared, as the page's form would send it.</summary>
+public sealed record UserAccountChanges(
+    string FirstName,
+    string LastName,
+    string Email,
+    bool IsActive,
+    Guid PrimaryAgencyId,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<Guid> AgencyIds);
+
+/// <summary>
+/// A create: the refusals, or the new account's id and its temporary password, shown once and never stored or recorded
+/// readable (D14). Its <see cref="object.ToString"/> leaves the password out.
+/// </summary>
+public sealed record UserAccountCreation(IReadOnlyList<UserAccountRefusal> Refusals, Guid? UserId, string? TemporaryPassword)
+{
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append($"Refusals = {Refusals.Count}, UserId = {UserId}, TemporaryPassword = {(TemporaryPassword is null ? "null" : "(withheld)")}");
+        return true;
+    }
+}
+
+/// <summary>A password reset: the refusals, or the temporary password, shown once (D14). Its <see cref="object.ToString"/> leaves it out.</summary>
+public sealed record UserPasswordReset(IReadOnlyList<UserAccountRefusal> Refusals, string? TemporaryPassword)
+{
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append($"Refusals = {Refusals.Count}, TemporaryPassword = {(TemporaryPassword is null ? "null" : "(withheld)")}");
+        return true;
+    }
+}

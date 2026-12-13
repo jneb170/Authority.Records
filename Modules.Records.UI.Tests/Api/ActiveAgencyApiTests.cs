@@ -657,6 +657,91 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal([mike, zulu], me.GetProperty("agencies").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
         Assert.Equal(zulu, (await SwitchAsync(client, zulu)).GetProperty("agencyId").GetGuid());
     }
+
+    [Fact]
+    public async Task User_administration_follows_the_session_and_a_stale_agency_is_refused_before_anything_runs()
+    {
+        // Classic B1a: the routes hold admin.users only where the session works. A Records clerk who manages users in H only
+        // (H's role gives it; O's does not) is refused in O, and a page stating H after the session moved changes nothing.
+        var f = await TwoAgencyAccountAsync(RoleNames.Records);
+        await host.SetAgencyRolePermissionsAsync(f.Home, RoleNames.Records, [.. RolePermissions.For(RoleNames.Records), Permissions.AdminUsers]);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, f.Home);
+        using var client = await host.SignedInAsync(f.Account);
+        client.StateAgency(f.Home);
+
+        var listed = await JsonAsync(await client.GetAsync("/api/v1/users?pageSize=200"));
+        Assert.Contains(listed.GetProperty("items").EnumerateArray(), u => u.GetProperty("id").GetGuid() == officer.UserId);
+
+        await SwitchAsync(client, f.Other);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await client.GetAsync("/api/v1/users"), HttpStatusCode.Forbidden)));
+
+        // A page still stating H: 409 before the request runs, on every route that changes an account.
+        client.StateAgency(f.Home);
+        var email = $"stale-{Guid.NewGuid():N}@api-tests.example";
+        foreach (var response in new[]
+                 {
+                     await client.PostAsync("/api/v1/users", new
+                     {
+                         firstName = "Stale", lastName = "Page", email, primaryAgencyId = f.Home, roles = new[] { RoleNames.Officer },
+                     }),
+                     await client.PutAsync($"/api/v1/users/{officer.UserId}", new
+                     {
+                         firstName = "Stale", lastName = "Page", email = officer.Email, isActive = false, primaryAgencyId = f.Home,
+                         roles = new[] { RoleNames.Officer },
+                     }),
+                     await client.PostAsync($"/api/v1/users/{officer.UserId}/password-reset"),
+                     await client.PostAsync($"/api/v1/users/{officer.UserId}/mfa-reset"),
+                     await client.DeleteAsync($"/api/v1/users/{officer.UserId}"),
+                 })
+            Assert.Equal("agency-changed", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Conflict)));
+
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<global::Shared.Infrastructure.Identity.ApplicationUser>>();
+        Assert.Null(await users.FindByEmailAsync(email));
+        var stored = await users.FindByIdAsync(officer.UserId.ToString());
+        Assert.Equal((true, true, (string?)null), (stored!.IsActive, stored.TwoFactorEnabled, stored.PasswordChangeRequired));
+    }
+
+    [Fact]
+    public async Task A_jurisdiction_administrator_manages_the_users_of_its_agencies_and_with_none_active_is_not_refused()
+    {
+        // The ruling of 11 December (#677): an Admin with no home agency keeps the Admin role's agency-level permissions in no
+        // agency. With memberships it works in its first agency by name, and manages the users of each agency it belongs to.
+        var zulu = await AgencyAsync("Zulu Police");
+        var mike = await AgencyAsync("Mike Police");
+        var elsewhere = await AgencyAsync("Echo Police");
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, Guid.Empty);
+        foreach (var agency in new[] { zulu, mike })
+            await host.AddMembershipAsync(administrator.UserId, agency);
+        var inZulu = await host.CreateUserAsync(RoleNames.Officer, zulu);
+        var inMike = await host.CreateUserAsync(RoleNames.Officer, mike);
+        var inEcho = await host.CreateUserAsync(RoleNames.Officer, elsewhere);
+        using var client = await host.SignedInAsync(administrator);
+
+        var ids = (await JsonAsync(await client.GetAsync("/api/v1/users?pageSize=200"))).GetProperty("items").EnumerateArray()
+            .Select(u => u.GetProperty("id").GetGuid()).ToList();
+        Assert.Contains(inZulu.UserId, ids);
+        Assert.Contains(inMike.UserId, ids);
+        Assert.DoesNotContain(inEcho.UserId, ids);
+        var grantable = (await JsonAsync(await client.GetAsync("/api/v1/users/options"))).GetProperty("agencies").EnumerateArray()
+            .Where(a => a.GetProperty("canGrant").GetBoolean()).Select(a => a.GetProperty("id").GetGuid()).ToHashSet();
+        Assert.Equal(new HashSet<Guid> { zulu, mike }, grantable);
+        // It is no user it manages itself: a jurisdiction administrator is managed by Super users only (D37).
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await client.GetAsync($"/api/v1/users/{administrator.UserId}"), HttpStatusCode.NotFound)));
+
+        // One with no agency at all works in none and is not refused: it manages no one, and can grant no agency.
+        using var none = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.Empty));
+        Assert.Equal(JsonValueKind.Null, (await MeAsync(none)).GetProperty("agencyId").ValueKind);
+        Assert.Equal(0, (await JsonAsync(await none.GetAsync("/api/v1/users"))).GetProperty("totalCount").GetInt32());
+        Assert.DoesNotContain((await JsonAsync(await none.GetAsync("/api/v1/users/options"))).GetProperty("agencies").EnumerateArray(),
+            a => a.GetProperty("canGrant").GetBoolean());
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await none.PostAsync("/api/v1/users", new
+        {
+            firstName = "No", lastName = "Agency", email = $"none-{Guid.NewGuid():N}@api-tests.example", primaryAgencyId = zulu,
+            roles = new[] { RoleNames.Officer },
+        }), HttpStatusCode.Forbidden)));
+    }
 }
 
 /// <summary>A host whose audit writer can be made to refuse the switch's rows (classic B0, D8).</summary>

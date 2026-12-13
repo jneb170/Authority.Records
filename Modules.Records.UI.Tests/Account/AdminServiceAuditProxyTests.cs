@@ -435,7 +435,8 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var service = new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             host.Configuration,
-            new FixedAuthState(caller),
+            new UserAdministrationCaller(new FixedAuthState(caller), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             new Origin(),
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(

@@ -133,6 +133,26 @@ public sealed class UserSignInAdministrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ResetPassword_OfTheCallersOwnAccount_IsRefused_AndChangesNothing()
+    {
+        // The owner's ruling of 13 December (classic B1a): the classic page's reset of one's own password would skip the check
+        // of the current one (roadmap 1.5, D15), so the service refuses it, for the page as for the API.
+        var user = await _host.CreateUserAsync("self@example.test");
+        var before = await FindAsync(user.Id);
+        var self = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Role, AgencyMembership.SuperRole)], "test"));
+
+        var reset = await Service(self).ResetPasswordAsync(user.Id);
+
+        var error = Assert.Single(reset.Result.Errors);
+        Assert.Equal((Modules.Records.Application.Users.UserAccountRefusals.OwnPasswordCode,
+            Modules.Records.Application.Users.OwnPasswordResetRefusedException.Text), (error.Code, error.Description));
+        Assert.Null(reset.TemporaryPassword);
+        var after = await FindAsync(user.Id);
+        Assert.Equal((before.SecurityStamp, (string?)null), (after.SecurityStamp, after.PasswordChangeRequired));
+    }
+
+    [Fact]
     public async Task AdminOutsideTheUsersAgencies_IsRefused()
     {
         var user = await _host.CreateUserAsync("officer@example.test");
@@ -176,7 +196,8 @@ public sealed class UserSignInAdministrationTests : IDisposable
         return new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
-            new FixedAuthState(caller),
+            new UserAdministrationCaller(new FixedAuthState(caller), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
+                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance,
             NullLogger<UserManagementService>.Instance);
     }

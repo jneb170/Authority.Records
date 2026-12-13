@@ -147,6 +147,7 @@ public sealed class UsersPageTemporaryPasswordTests : IDisposable
         public Task<List<UserDto>> GetAllAsync() => throw new NotSupportedException();
         public Task<List<UserDto>> GetByJurisdictionAsync(Guid jurisdictionId) => throw new NotSupportedException();
         public Task<UserDto?> GetByIdAsync(string userId) => throw new NotSupportedException();
+        public Task<UserDto?> GetManageableByIdAsync(string userId) => throw new NotSupportedException();
         public Task<(IdentityResult Result, string? UserId)> CreateAsync(string firstName, string lastName, string email, string password,
             Guid jurisdictionId, Guid primaryAgencyId, IEnumerable<string> roles, IEnumerable<Guid> agencyIds) =>
             throw new NotSupportedException("The Users page never sends a typed password.");
