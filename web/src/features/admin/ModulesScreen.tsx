@@ -189,7 +189,7 @@ export function ModulesScreen() {
                       }}
                     >
                       <Users aria-hidden="true" />
-                      Who uses it<span className="sr-only">: {m.name}</span>
+                      Who uses it <span className="sr-only">({m.name})</span>
                     </Button>
                   </div>
                 ) : (

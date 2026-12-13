@@ -187,7 +187,7 @@ describe('the modules screen', () => {
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
-    await u.click(within(card('Warrants')).getByRole('button', { name: 'Who uses it: Warrants' }));
+    await u.click(within(card('Warrants')).getByRole('button', { name: 'Who uses it (Warrants)' }));
     const dialog = await screen.findByRole('dialog', { name: 'Who uses Warrants' });
     await u.click(within(dialog).getByRole('button', { name: /Who uses it/ }));
     await u.click(await screen.findByRole('option', { name: 'Only members of the units chosen' }));
@@ -215,7 +215,7 @@ describe('the modules screen', () => {
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
-    await u.click(within(card('Incidents')).getByRole('button', { name: 'Who uses it: Incidents' }));
+    await u.click(within(card('Incidents')).getByRole('button', { name: 'Who uses it (Incidents)' }));
     const dialog = await screen.findByRole('dialog', { name: 'Who uses Incidents' });
     await u.click(within(dialog).getByRole('button', { name: /Who uses it/ }));
     await u.click(await screen.findByRole('option', { name: 'Only members of the units chosen' }));
@@ -231,7 +231,7 @@ describe('the modules screen', () => {
     show();
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(
-      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it: Reports and statistics' }),
+      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it (Reports and statistics)' }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
     const group = within(dialog).getByRole('group', { name: 'Units' });
@@ -251,7 +251,7 @@ describe('the modules screen', () => {
     const u = userEvent.setup();
     show();
     await screen.findByRole('list', { name: 'Modules' });
-    await u.click(screen.getByRole('button', { name: 'Who uses it: Reports and statistics' }));
+    await u.click(screen.getByRole('button', { name: 'Who uses it (Reports and statistics)' }));
     const group = within(await screen.findByRole('dialog')).getByRole('group', { name: 'Units' });
     const old = within(group).getByRole('checkbox', { name: 'Old unit (inactive: take it out)' });
     expect(old).toBeChecked();
@@ -272,7 +272,7 @@ describe('the modules screen', () => {
     show();
     await screen.findByRole('list', { name: 'Modules' });
     await u.click(
-      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it: Reports and statistics' }),
+      within(card('Reports and statistics')).getByRole('button', { name: 'Who uses it (Reports and statistics)' }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Who uses Reports and statistics' });
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));

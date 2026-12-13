@@ -84,17 +84,20 @@ export function PersonScreen({ userId }: { userId: string }) {
       <PageHeader
         eyebrow="Personnel"
         title={person?.displayName ?? 'Person'}
-        meta={person ? personLine(person) : personnel.error ? undefined : 'Loading…'}
+        meta={person ? personLine(person) : !canOrg || personnel.error ? undefined : 'Loading…'}
       />
       <p className={styles.note}>
         <Link to="/admin/personnel">All personnel</Link>
       </p>
-      {personnel.error ? (
+      {!canOrg ? (
+        // The route lets in only admin.org today; a role changed mid-session lands here rather than waiting forever.
+        <p className={styles.note}>Your role cannot manage the agency's personnel.</p>
+      ) : personnel.error ? (
         <ProblemMessage error={personnel.error} action="Could not load this person" />
       ) : !person ? (
         <p role="status">Loading the person…</p>
       ) : (
-        canOrg && <UnitAssignments person={person} self={person.userId === user.userId} />
+        <UnitAssignments person={person} self={person.userId === user.userId} />
       )}
     </>
   );

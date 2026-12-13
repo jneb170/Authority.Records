@@ -119,7 +119,7 @@ const shown = (date: string) =>
 
 /** Who uses the module: everyone its roles allow, or only the members of one unit. */
 async function chooseWhoUses(page: Page, module: string, unit: string | undefined) {
-  await page.getByRole('button', { name: `Who uses it: ${module}`, exact: true }).click();
+  await page.getByRole('button', { name: `Who uses it (${module})`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: `Who uses ${module}` });
   await dialog.getByRole('button', { name: /Who uses it/ }).click();
   await page
