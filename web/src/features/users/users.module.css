@@ -1,0 +1,264 @@
+/* The Users screen (UsersScreen.tsx, UserDialog.tsx). Tokens only (web/src/theme/tokens.css); the badges and the
+   temporary password reuse the status messages' pairs (text on a subtle tint, a coloured border). */
+.note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.muted {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+/* The list: a table on a wide screen, one card per user on a phone, every value with its label. */
+.tableShell {
+  margin-bottom: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table thead th {
+  height: var(--row-height);
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border-strong);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table tbody th,
+.table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-300);
+  font-weight: normal;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.table tbody tr:nth-child(even) {
+  background: var(--table-stripe);
+}
+
+/* An inactive user's row is dimmed, and its Active cell says No. */
+.inactiveRow {
+  color: var(--color-text-muted);
+}
+
+.inactiveRow .nameButton {
+  font-style: italic;
+}
+
+.nameCell {
+  white-space: nowrap;
+}
+
+.nameButton {
+  text-align: left;
+}
+
+.you {
+  margin-left: var(--space-1);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.email {
+  overflow-wrap: anywhere;
+}
+
+.cellActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.accountLink {
+  font-size: var(--font-size-200);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border: var(--border-width) solid;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.badgeDanger {
+  border-color: var(--color-danger);
+  background: var(--color-danger-subtle);
+}
+
+.badgeOn {
+  border-color: var(--color-success);
+  background: var(--color-success-subtle);
+}
+
+.badgeWarning {
+  border-color: var(--color-warning);
+  background: var(--color-warning-subtle);
+}
+
+@media (max-width: 40rem) {
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .table,
+  .table tbody,
+  .table tr {
+    display: block;
+  }
+
+  .table tr {
+    padding: var(--space-3) var(--space-4);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .table tbody th,
+  .table td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    border: 0;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    min-width: 7rem;
+    font-size: var(--font-size-200);
+    color: var(--color-text-muted);
+  }
+}
+
+/* The temporary password, shown once. */
+.password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+}
+
+.password p {
+  margin: 0;
+}
+
+.passwordTitle {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.passwordRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.passwordValue {
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-400);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+/* The user's dialog. */
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogForm .note {
+  margin: 0;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-3);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.group:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.legend {
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.required {
+  margin-left: var(--space-1);
+  color: var(--color-danger);
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-1) var(--space-3);
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.fieldError {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-danger);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

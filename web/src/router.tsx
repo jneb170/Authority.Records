@@ -25,6 +25,7 @@ import { analyticsRoutes } from './features/analytics/routes';
 import { propertyRoutes } from './features/property/routes';
 import { vehicleRoutes } from './features/vehicles/routes';
 import { releaseRoutes } from './features/release/routes';
+import { userRoutes } from './features/users/routes';
 import { warrantRoutes } from './features/warrants/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
@@ -63,6 +64,7 @@ const routeTree = rootRoute.addChildren([
     ...analyticsRoutes,
     ...releaseRoutes,
     ...adminRoutes,
+    ...userRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);

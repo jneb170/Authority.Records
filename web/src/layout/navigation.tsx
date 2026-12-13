@@ -174,7 +174,7 @@ export const navigation: NavSection[] = [
       },
       { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
       { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
-      { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
+      { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], to: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
       { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },

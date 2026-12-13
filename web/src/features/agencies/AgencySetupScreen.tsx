@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { ArrowLeft, ArrowRight, Building2, Check } from 'lucide-react';
 import { Button } from '../../components/Button';
@@ -574,9 +575,9 @@ function SetupDone({
           </ul>
         </section>
         <div className={styles.actions}>
-          <a href="/admin/users" className={styles.primaryLink}>
+          <Link to="/admin/users" className={styles.primaryLink}>
             Add the first administrator on the Users page
-          </a>
+          </Link>
           <a href="/admin/agencies">Go to Agencies</a>
           <Button variant="secondary" onPress={onAnother}>
             Set up another agency
