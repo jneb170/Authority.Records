@@ -1,3 +1,4 @@
+using Modules.Records.UI.Pages.Account;
 using Modules.Records.UI.Services.Audit;
 using Modules.Records.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -234,6 +235,8 @@ app.MapStaticAssets();
 app.UseAuthentication();
 // Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
 app.UseMiddleware<SessionStateMiddleware>();
+// Roadmap 1.5 (D14): a session that must set a new password reaches only /account/set-password, before enrolment.
+app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
@@ -249,6 +252,14 @@ app.MapTestClock(app.Environment);
 app.MapWebApp();
 // The removed classic pages' addresses, each a redirect to its React screen with the page's policies (classic retirement A1).
 app.MapClassicRedirects();
+// Roadmap 1.5 (D15): the removed Blazor change-password page's address, still the header's link and in bookmarks, goes to
+// the Razor page that replaced it (which asks for a signed-in user). A temporary redirect, never cached.
+app.MapMethods(SetPasswordModel.OldPagePath, [HttpMethods.Get, HttpMethods.Head], (HttpContext context) =>
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Redirect(context.Request.PathBase + SetPasswordModel.PagePath);
+    })
+    .ExcludeFromDescription();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 

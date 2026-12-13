@@ -138,6 +138,12 @@ public static class AuthenticationActions
     /// <summary>The agency requires a second factor and the account has none, so no session was issued.</summary>
     public const string SecondFactorNotEnrolled = "SecondFactorNotEnrolled";
 
+    /// <summary>
+    /// The account must set a new password first (roadmap 1.5, D14: a temporary password, or a reset second factor), so the
+    /// API issued no session. The web app's sign-in issues one confined to <c>/account/set-password</c>, recorded as a sign-in.
+    /// </summary>
+    public const string PasswordChangeRequired = "PasswordChangeRequired";
+
     /// <summary>The user signed out.</summary>
     public const string SignOut = "SignOut";
 

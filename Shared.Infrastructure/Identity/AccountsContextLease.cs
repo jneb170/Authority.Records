@@ -33,6 +33,9 @@ public sealed class AccountsContextLease : IAsyncDisposable
     /// </summary>
     public UserManager<ApplicationUser> Users => _users ??= _scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
+    /// <summary>The lease's own scope, for a service that must work on the same context (the password rules, roadmap 1.5).</summary>
+    public IServiceProvider Services => _scope.ServiceProvider;
+
     public static AccountsContextLease Create(IServiceScopeFactory scopes) => new(scopes.CreateAsyncScope());
 
     public ValueTask DisposeAsync() => _scope.DisposeAsync();

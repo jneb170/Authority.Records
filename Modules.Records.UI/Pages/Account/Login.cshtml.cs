@@ -39,6 +39,13 @@ public class LoginModel : PageModel
         "Invalid email or password, or the account is locked. After repeated failed attempts an account " +
         "stays locked until an administrator unlocks it.";
 
+    /// <summary>
+    /// A temporary password whose 7 days have passed (roadmap 1.5, D14). Shown only once the password was right, so it tells
+    /// a guesser nothing a wrong password would not.
+    /// </summary>
+    public const string TemporaryPasswordExpiredMessage =
+        "This temporary password has expired. Ask your administrator to reset your password.";
+
     [BindProperty]
     public InputModel Input { get; set; } = default!;
 
@@ -91,6 +98,12 @@ public class LoginModel : PageModel
         // two-factor cookie that LoginMfa reads, and no application cookie yet.
         if (result.RequiresTwoFactor)
             return RedirectToPage("./LoginMfa", new { returnUrl });
+
+        if (ReferenceEquals(result, AuditingSignInManager.TemporaryPasswordExpired))
+        {
+            ModelState.AddModelError(string.Empty, TemporaryPasswordExpiredMessage);
+            return Page();
+        }
 
         // Deactivated accounts come back as NotAllowed (see ActiveUserConfirmation) and locked ones
         // as IsLockedOut. Identity returns both before checking the password, so all failures get

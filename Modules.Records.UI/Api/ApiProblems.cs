@@ -41,7 +41,8 @@ namespace Modules.Records.UI.Api;
 /// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
-/// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
+/// or a session that has not passed a required second factor (<c>mfa-required</c>), or whose account must set a new password
+/// first (<c>password-change-required</c>, roadmap 1.5, D14).</description></item>
 /// <item><term>403</term><description>A report, or a part of one, that needs a permission the reader lacks (roadmap 1.21:
 /// <c>report-needs-permission</c>, with <c>permission</c>): an area needs <c>location.read</c>, officer figures
 /// <c>reports.officer</c>, the juvenile split <c>restricted.juvenile</c>.</description></item>
@@ -104,6 +105,12 @@ public static class ApiProblems
     /// </summary>
     public const string ModuleSwitchedOffCode = "module-switched-off";
     public const string MfaRequiredCode = "mfa-required";
+
+    /// <summary>
+    /// 403 for an account that must set a new password first (roadmap 1.5, D14): its temporary password, or a reset second
+    /// factor. Sign-in issues no session; a session the web app's sign-in issued is confined to <c>/account/set-password</c>.
+    /// </summary>
+    public const string PasswordChangeRequiredCode = "password-change-required";
     public const string NotFoundCode = "not-found";
     public const string ConcurrencyCode = "concurrency";
 

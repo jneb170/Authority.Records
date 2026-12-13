@@ -14,6 +14,12 @@ namespace Modules.Records.UI.Setup;
 /// in the host's app.env). Once any user holds the Super role it does nothing, so it never
 /// resets a password or creates a second account; remove the settings after first sign-in.
 /// </para>
+/// <para>
+/// The configured password is temporary (roadmap 1.5, D14; CJIS IA-5 e): it sits in a file on the host, so the Super must
+/// choose their own at the first sign-in, within 7 days. If those 7 days pass before anyone signs in, a start with the same
+/// settings gives the configured password 7 more days (it still opens only the page that replaces it), since no other
+/// account can reset a Super's password.
+/// </para>
 /// </summary>
 public static class SuperUserBootstrapper
 {
@@ -55,9 +61,11 @@ public static class SuperUserBootstrapper
             return;
 
         var userMgr = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var now = (scope.ServiceProvider.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
         if ((await userMgr.GetUsersInRoleAsync(RoleNames.Super)).Count > 0)
         {
+            await RenewExpiredAsync(userMgr, email, password, now, logger);
             logger.LogInformation(
                 "A Super user already exists; skipping bootstrap. The Bootstrap__* settings can be removed.");
             return;
@@ -76,6 +84,8 @@ public static class SuperUserBootstrapper
                 IsActive = true,
             };
 
+            // Roadmap 1.5 (D14): on create only. A configured password is a default authenticator (IA-5 e).
+            TemporaryPasswords.Mark(user, now);
             var created = await userMgr.CreateAsync(user, password);
             if (!created.Succeeded)
             {
@@ -96,6 +106,30 @@ public static class SuperUserBootstrapper
         }
 
         logger.LogWarning(
-            "Bootstrapped Super user {Email}. Sign in, then remove the Bootstrap__* settings.", email);
+            "Bootstrapped Super user {Email}. Sign in and choose a new password within 7 days, then remove the Bootstrap__* settings.", email);
+    }
+
+    /// <summary>
+    /// The bootstrapped Super whose configured, temporary password expired before anyone signed in with it: 7 more days for
+    /// the same password, only while the settings still name it and it is still right, so nothing an operator had not already
+    /// configured starts working.
+    /// </summary>
+    private static async Task RenewExpiredAsync(
+        UserManager<ApplicationUser> userMgr, string email, string password, DateTime now, ILogger logger)
+    {
+        var user = await userMgr.FindByEmailAsync(email);
+        if (user is null || !TemporaryPasswords.HasExpired(user, now)
+            || !await userMgr.IsInRoleAsync(user, RoleNames.Super) || !await userMgr.CheckPasswordAsync(user, password))
+            return;
+
+        TemporaryPasswords.Mark(user, now);
+        var renewed = await userMgr.UpdateAsync(user);
+        if (renewed.Succeeded)
+            logger.LogWarning(
+                "The bootstrapped Super user {Email}'s temporary password had expired; it works for 7 more days. Sign in and choose a new password.",
+                email);
+        else
+            logger.LogError("The bootstrapped Super user's expired temporary password could not be renewed: {Errors}",
+                string.Join("; ", renewed.Errors.Select(e => e.Code)));
     }
 }

@@ -79,6 +79,14 @@ public sealed class MfaEnforcementMiddleware(RequestDelegate next, IOptions<Sign
             return false;
 
         var path = context.Request.Path;
+
+        // Roadmap 1.5 (D14): a session that must set a new password does that first, then enrols, so the page that sets it
+        // is open to it here (MustChangePasswordMiddleware, before this one, keeps it there). An unenrolled session without
+        // that need still enrols before anything else.
+        if (PasswordChangeReasons.Of(user) is not null
+            && path.StartsWithSegments(Pages.Account.SetPasswordModel.PagePath, StringComparison.OrdinalIgnoreCase))
+            return false;
+
         return !AllowedPaths.Concat(AuthApiEndpoints.SecondFactorExemptPaths)
             .Any(p => path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
     }
