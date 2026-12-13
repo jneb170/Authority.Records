@@ -70,6 +70,30 @@ public sealed class AuditingSignInManager(
     /// <summary>The credential step of a re-authentication: not a sign-in, but its checks count as one's (D5, D21).</summary>
     private const string Reauthentication = "a re-authentication";
 
+    /// <summary>
+    /// The <c>EventType</c> of the rows a user's own password change writes (roadmap 1.5, D15): its current-password check's
+    /// refusals, the end row of each other session it ends, and an expired temporary password's refusal.
+    /// </summary>
+    public const string SetPasswordStep = "SetPassword";
+
+    /// <summary>The credential step of a password change's current-password check: its failures count as a sign-in's (D15).</summary>
+    private const string PasswordChange = "a password change";
+
+    /// <summary>
+    /// The refusal of a temporary password that has expired (roadmap 1.5, D14), given only once the password was right: it is
+    /// <see cref="SignInResult.IsNotAllowed"/>, so a caller that does not know it refuses it as it refuses a deactivated
+    /// account, and a caller that does tells the user to ask an administrator for a new one.
+    /// </summary>
+    public static readonly SignInResult TemporaryPasswordExpired = new ExpiredTemporaryPassword();
+
+    private sealed class ExpiredTemporaryPassword : SignInResult
+    {
+        public ExpiredTemporaryPassword() => IsNotAllowed = true;
+    }
+
+    /// <summary>True while the cookie is issued again in the session where its user has just changed the password (D15).</summary>
+    private static readonly AsyncLocal<bool> PasswordJustChanged = new();
+
     private const string Password = "a password";
     private const string Authenticator = "a password and an authenticator code";
     private const string RecoveryCode = "a password and a recovery code";
@@ -148,7 +172,19 @@ public sealed class AuditingSignInManager(
         var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
         var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
         if (!result.Succeeded)
+        {
             await RecordRefusalAsync(user, result, wasLockedOut, "CheckPasswordSignIn", "wrong password");
+            return result;
+        }
+
+        // Roadmap 1.5 (D14): a temporary password works for its lifetime only. Told only once the password was right, so a
+        // guesser learns nothing a wrong password would not tell them, and the holder learns to ask for a new one.
+        if (TemporaryPasswords.HasExpired(user, clock.GetUtcNow().UtcDateTime))
+        {
+            await audit.RecordAsync(AuthenticationActions.NotAllowed, "CheckPasswordSignIn", user,
+                "Sign-in refused: the temporary password has expired; an administrator must reset it.");
+            return TemporaryPasswordExpired;
+        }
         return result;
     }
 
@@ -232,7 +268,8 @@ public sealed class AuditingSignInManager(
             var hadSecondFactor = SignInSecurityOptions.IsMultiFactorSession(current);
             var hasSecondFactor = additionalClaims.Any(c =>
                 c.Type == SignInSecurityOptions.AmrClaimType && c.Value == SignInSecurityOptions.MfaAmrValue);
-            if (await ReissueSessionAsync(sessionId, hadSecondFactor, hasSecondFactor) is not { } before)
+            var passwordChanged = PasswordJustChanged.Value;
+            if (await ReissueSessionAsync(sessionId, hadSecondFactor, hasSecondFactor, passwordChanged) is not { } before)
             {
                 // The session ended while this request ran (signed out in another tab, revoked): nothing to issue again.
                 Logger.LogWarning("A session was not issued again because the server no longer holds it open.");
@@ -241,6 +278,7 @@ public sealed class AuditingSignInManager(
 
             var message = (hadSecondFactor, hasSecondFactor) switch
             {
+                _ when passwordChanged => "Session issued again for the same sign-in, after its user changed the password.",
                 (false, true) => "Session issued again for the same sign-in, now with a second factor.",
                 (true, false) => "Session issued again for the same sign-in, now without a second factor.",
                 _ => "Session issued again for the same sign-in.",
@@ -323,14 +361,15 @@ public sealed class AuditingSignInManager(
     /// just proved (an authenticator enrolled with its code) is a re-authentication. Returns the session as it was before,
     /// or null when it is not open.
     /// </summary>
-    private async Task<SessionState?> ReissueSessionAsync(string sessionId, bool hadSecondFactor, bool hasSecondFactor)
+    private async Task<SessionState?> ReissueSessionAsync(string sessionId, bool hadSecondFactor, bool hasSecondFactor, bool passwordChanged)
     {
         var session = await sessions.FindAsync(sessionId);
         if (session is null || session.Ended)
             return null;
 
         var methods = session.AuthenticationMethods.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-        DateTime? authenticatedUtc = null;
+        // The user has just proved the current password and set a new one (D15, IA-11): the session's latest authentication.
+        DateTime? authenticatedUtc = passwordChanged ? clock.GetUtcNow().UtcDateTime : null;
         if (hasSecondFactor && !hadSecondFactor)
         {
             if (!methods.Contains(SessionMethods.Authenticator, StringComparer.Ordinal))
@@ -529,6 +568,51 @@ public sealed class AuditingSignInManager(
     }
 
     /// <summary>
+    /// Checks the current password of a user changing their own password in <paramref name="session"/> (roadmap 1.5, D15):
+    /// in the credential scope (<see cref="IsSigningIn"/>), so a wrong one counts toward the lockout as a sign-in's does and
+    /// the account-change audit skips what the check writes. A refusal writes its <see cref="AuthenticationActions.SignInFailed"/>,
+    /// <see cref="AuthenticationActions.LockedOut"/> or <see cref="AuthenticationActions.NotAllowed"/> row with
+    /// <see cref="SetPasswordStep"/>, in the session's sign-in agency's chain and with its <c>sid</c>. The change itself runs
+    /// after this returns, outside the scope, so its <c>Account</c> rows are written.
+    /// </summary>
+    public async Task<SignInResult> CheckCurrentPasswordAsync(ApplicationUser user, SessionState session, string password)
+    {
+        CredentialStep.Value = PasswordChange;
+        var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+
+        var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
+        if (!result.Succeeded)
+        {
+            await RecordSessionRefusalAsync(session, result, wasLockedOut, "Password change", "wrong current password",
+                secondStep: false, SetPasswordStep);
+            return result;
+        }
+
+        // Identity leaves the failed-attempt count of an account with a second factor for its second step to reset; this
+        // check is the whole proof.
+        if (UserManager.SupportsUserLockout && await UserManager.GetAccessFailedCountAsync(user) > 0)
+            await UserManager.ResetAccessFailedCountAsync(user);
+        return SignInResult.Success;
+    }
+
+    /// <summary>
+    /// Issues the cookie again in the current session after its user changed the password (roadmap 1.5, D15): the same
+    /// <c>sid</c>, the new security stamp and no forced-change claim, the session's second factor kept, and now as the
+    /// session's latest authentication (IA-11), recorded as <see cref="AuthenticationActions.SessionReissued"/>. Not
+    /// <see cref="SignInManager{TUser}.RefreshSignInAsync"/>: that authenticates the old cookie first, whose security stamp the
+    /// change has just replaced.
+    /// </summary>
+    public async Task ReissueAfterPasswordChangeAsync(ApplicationUser user)
+    {
+        PasswordJustChanged.Value = true;
+        var kept = Context.User.Claims
+            .Where(c => c.Type is SignInSecurityOptions.AmrClaimType or ClaimTypes.AuthenticationMethod)
+            .Select(c => new Claim(c.Type, c.Value))
+            .ToList();
+        await SignInWithClaimsAsync(user, new AuthenticationProperties { IsPersistent = false }, kept);
+    }
+
+    /// <summary>
     /// Gives back a recovery code a re-authentication spent when what it would restore could not be recorded, inside the
     /// credential scope as the check itself ran, so the account-change audit does not record it as the codes replaced.
     /// </summary>
@@ -539,7 +623,11 @@ public sealed class AuditingSignInManager(
     }
 
     private Task RecordReauthenticationRefusalAsync(
-        SessionState session, SignInResult result, bool wasLockedOut, string purpose, string wrong, bool secondStep)
+        SessionState session, SignInResult result, bool wasLockedOut, string purpose, string wrong, bool secondStep) =>
+        RecordSessionRefusalAsync(session, result, wasLockedOut, purpose, wrong, secondStep, ReauthenticateStep);
+
+    private Task RecordSessionRefusalAsync(
+        SessionState session, SignInResult result, bool wasLockedOut, string purpose, string wrong, bool secondStep, string step)
     {
         var (action, message) = result switch
         {
@@ -548,7 +636,7 @@ public sealed class AuditingSignInManager(
             { IsNotAllowed: true } => (AuthenticationActions.NotAllowed, $"{purpose} refused: the account may not sign in (deactivated)."),
             _ => (secondStep ? AuthenticationActions.SecondFactorFailed : AuthenticationActions.SignInFailed, $"{purpose} refused: {wrong}."),
         };
-        return audit.RecordAsync(action, ReauthenticateStep, session, message);
+        return audit.RecordAsync(action, step, session, message);
     }
 
     private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)

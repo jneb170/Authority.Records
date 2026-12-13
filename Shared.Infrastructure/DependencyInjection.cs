@@ -411,6 +411,8 @@ public static class DependencyInjection
         // row (locked or ended is refused), and the one rule for unlocking and re-authenticating.
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.ISessionGate, SessionGate>());
         services.AddScoped<SessionReauthenticator>();
+        // Roadmap 1.5 (D15): a user's own password change, for /account/set-password.
+        services.AddScoped<OwnPasswordChange>();
         // Classic B0 (D4 to D8): the agency each signed-in request works in, and the one way to change it.
         services.AddScoped<ActiveAgencySwitcher>();
         // Antiforgery tokens are bound to the session, not only the user (D22).

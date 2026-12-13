@@ -64,6 +64,16 @@ public interface ISessionStore
     Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Ends every open session of <paramref name="userId"/> for <paramref name="reason"/>, all but <paramref name="exceptSessionId"/>
+    /// when one is given (roadmap 1.5, D15 and D21: a password changed in one session ends the others at once). Each ends in a
+    /// conditional update of its own, as <see cref="EndAsync"/>, and only the sessions this call ended are returned, so the
+    /// caller writes one end row for each and never a second row for one another call ended meanwhile. Shared with PR 8's
+    /// deactivation and 1.6 PR 4b.
+    /// </summary>
+    Task<IReadOnlyList<SessionState>> EndUserSessionsAsync(
+        string userId, string reason, string? exceptSessionId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Records that the open session is now authenticated by <paramref name="methods"/>, and, when a factor was just proved,
     /// <paramref name="authenticatedUtc"/>. False when the session has no open row, so the caller issues no cookie for it.
     /// </summary>
@@ -242,6 +252,31 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedUtc, now).SetProperty(x => x.EndReason, reason), cancellationToken);
         Changed(sessionId);
         return ended == 1;
+    }
+
+    public async Task<IReadOnlyList<SessionState>> EndUserSessionsAsync(
+        string userId, string reason, string? exceptSessionId = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(userId))
+            return [];
+
+        List<SessionState> open;
+        await using (var accounts = AccountsContextLease.Create(scopes))
+        {
+            var rows = await accounts.Context.UserSessions.AsNoTracking()
+                .Where(s => s.UserId == userId && s.EndedUtc == null && s.Id != exceptSessionId)
+                .OrderBy(s => s.Id)
+                .ToListAsync(cancellationToken);
+            open = rows.Count == 0 ? [] : await WithAgenciesAsync(accounts.Context, rows, cancellationToken);
+        }
+
+        var ended = new List<SessionState>();
+        foreach (var session in open)
+        {
+            if (await EndAsync(session.Id, reason, cancellationToken))
+                ended.Add(session);
+        }
+        return ended;
     }
 
     public async Task<bool> AuthenticatedAsync(

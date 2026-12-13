@@ -668,6 +668,8 @@ public sealed class UserSessionTests : IDisposable
 
         public Task CreateAsync(UserSession session, CancellationToken cancellationToken = default) => inner.CreateAsync(session, cancellationToken);
         public Task<bool> EndAsync(string id, string reason, CancellationToken cancellationToken = default) => inner.EndAsync(id, reason, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> EndUserSessionsAsync(string userId, string reason, string? exceptSessionId = null, CancellationToken cancellationToken = default) =>
+            inner.EndUserSessionsAsync(userId, reason, exceptSessionId, cancellationToken);
         public Task<bool> AuthenticatedAsync(string id, string methods, DateTime? at, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(id, methods, at, cancellationToken);
         public Task<bool> SetActiveAgencyAsync(string id, string user, Guid agency, Guid? expected, CancellationToken cancellationToken = default) =>
@@ -878,6 +880,8 @@ public sealed class UserSessionTests : IDisposable
 
         public Task<bool> EndAsync(string sessionId, string reason, CancellationToken cancellationToken = default) =>
             FailEnd ? throw new InvalidOperationException("database is locked") : inner.EndAsync(sessionId, reason, cancellationToken);
+        public Task<IReadOnlyList<SessionState>> EndUserSessionsAsync(string userId, string reason, string? exceptSessionId = null, CancellationToken cancellationToken = default) =>
+            inner.EndUserSessionsAsync(userId, reason, exceptSessionId, cancellationToken);
 
         public Task<bool> AuthenticatedAsync(string sessionId, string methods, DateTime? authenticatedUtc, CancellationToken cancellationToken = default) =>
             inner.AuthenticatedAsync(sessionId, methods, authenticatedUtc, cancellationToken);

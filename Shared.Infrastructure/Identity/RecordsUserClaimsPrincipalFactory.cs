@@ -26,6 +26,12 @@ public sealed class RecordsUserClaimsPrincipalFactory
         if (!string.IsNullOrWhiteSpace(user.FullName))
             identity.AddClaim(new Claim(FullNameClaimType, user.FullName));
 
+        // Roadmap 1.5 (D14): while the account must set a new password, its session is confined to /account/set-password
+        // (MustChangePasswordMiddleware). From the account each time the principal is made, so the cookie issued again
+        // after the new password, and each re-check of the security stamp, follow it.
+        if (!string.IsNullOrEmpty(user.PasswordChangeRequired))
+            identity.AddClaim(new Claim(PasswordChangeReasons.ClaimType, user.PasswordChangeRequired));
+
         // Super users manage jurisdictions/admins only — no tenant context needed
         var roles = await UserManager.GetRolesAsync(user);
         if (roles.Contains(RoleNames.Super))
