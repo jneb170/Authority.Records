@@ -16,11 +16,10 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
-
-using Modules.Records.Application.Users;
 
 namespace Modules.Records.UI.Api;
 
