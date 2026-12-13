@@ -65,7 +65,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
 | `Common/Scopes/RecordScopeCheck.cs` | 29-100 | `EnsureCoversAsync` (35), `CoversAsync` (69) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
-| `Roles/UserRoleAssignmentRule.cs` | 34-204 | `Refusal` (106), `RefusesAccountTakeover` (149) | Who may give a role, and take one away (Q2's comparison). |
+| `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
 | `Abstractions/RecordAccess.cs` | 387-494 | `For` (387) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 676-715 | `ReadToDecide` (676) | And `WhereVisibleTo`. Digest. |
