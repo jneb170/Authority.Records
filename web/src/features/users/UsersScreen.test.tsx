@@ -353,6 +353,34 @@ describe('the users screen', () => {
     expect(screen.getByRole('dialog', { name: 'Edit Dana Rivera' })).toBeInTheDocument();
   });
 
+  it("shows the last-administrator refusal as the server words it, on the dialog's Save and for a delete", async () => {
+    // Roadmap 1.3 PR 7b: a role taken away, a deactivation or a deletion that would leave an agency with no administrator
+    // is refused (409 last-administrator); the screen shows the server's words, as for any other refusal.
+    const detail =
+      'North Police would be left with no administrator (an active user of the agency, with a home agency, who holds ' +
+      'admin.users and admin.roles there), so nothing was changed. Make another user an administrator there first.';
+    mock.update.mockRejectedValue(refusal(409, 'last-administrator', detail));
+    mock.remove.mockRejectedValue(refusal(409, 'last-administrator', detail));
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Edit Dana Rivera' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Dana Rivera' });
+    const email = within(dialog).getByRole('textbox', { name: /^Email/ });
+    await u.clear(email);
+    await u.type(email, 'dana.r@agency.example');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(detail)).toBeInTheDocument();
+    expect(email).toHaveValue('dana.r@agency.example');
+
+    await u.click(within(dialog).getByRole('button', { name: 'Delete user' }));
+    await u.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete User' })).getByRole('button', { name: 'Delete' }),
+    );
+    await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('u-dana'));
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText('User deleted.')).not.toBeInTheDocument();
+  });
+
   it('puts an address already in use on the e-mail field', async () => {
     mock.create.mockRejectedValue(
       new ApiProblem(400, {
