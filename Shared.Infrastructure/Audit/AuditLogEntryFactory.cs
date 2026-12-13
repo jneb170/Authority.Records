@@ -246,6 +246,15 @@ internal static partial class AuditLogEntryFactory
     private static bool IsLockOverridden(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
 
+    // A role in an audit row (1.3R, R24): its key, which settings and assignments hold, and the name the agency gave it, which
+    // people read. A default role keeping the code's name is named by its key alone, as every row before 1.3R was.
+    private static string RoleShown(string key, string? displayName)
+        => string.IsNullOrWhiteSpace(displayName) ? key : $"{key} (\"{displayName}\")";
+
+    // The restricted access a role change confirmed (1.3R, R10); nothing when none needed it.
+    private static string Confirmed(string[]? confirmed)
+        => confirmed is { Length: > 0 } ? $" Restricted access confirmed: {string.Join(", ", confirmed)}." : "";
+
     private static string Truncate(string value, int maxLength)
     {
         if (value.Length <= maxLength)
@@ -544,7 +553,8 @@ internal static partial class AuditLogEntryFactory
                     $"Print logo set ({(logo.ContentType == "image/png" ? "PNG" : "JPEG")}, {(logo.SizeBytes + 1023) / 1024} KB).");
         }
 
-        // A role change names what was added and removed, so the log alone shows who gave which powers (1.3).
+        // A role change names what was added and removed, so the log alone shows who gave which powers (1.3), the role by key
+        // and name, and the restricted access the request confirmed (1.3R, R10 and R24).
         if (domainEvent is AgencyRolePermissionsChangedDomainEvent role)
         {
             var parts = new List<string>();
@@ -553,8 +563,37 @@ internal static partial class AuditLogEntryFactory
             var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
             var reset = role.FollowsDefault ? " It now follows the default." : "";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
-                Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
+                Truncate($"Role {RoleShown(role.RoleName, role.DisplayName)} changed: {change}.{reset}{Confirmed(role.Confirmed)}",
+                    AuditMessageMaxLength));
         }
+
+        // Roles as data (1.3R, R24): a role made, renamed, retired or reinstated names its key and name.
+        if (domainEvent is AgencyRoleCreatedDomainEvent roleCreated)
+        {
+            var source = roleCreated.CopiedFrom is not null ? $", copied from {roleCreated.CopiedFrom}" : "";
+            var basis = roleCreated.BasedOn is not null ? $", based on {roleCreated.BasedOn}" : "";
+            var grants = roleCreated.Grants.Length > 0 ? string.Join(", ", roleCreated.Grants) : "nothing";
+            return new AuditLogMetadata("Warning", "Role", "Created",
+                Truncate($"Role {RoleShown(roleCreated.RoleName, roleCreated.DisplayName)} created{source}{basis}: holds {grants}.{Confirmed(roleCreated.Confirmed)}",
+                    AuditMessageMaxLength));
+        }
+        if (domainEvent is AgencyRoleRenamedDomainEvent renamed)
+        {
+            var parts = new List<string>();
+            if (renamed.PreviousDisplayName != renamed.DisplayName)
+                parts.Add($"name \"{RoleNames.DisplayName(renamed.RoleName, renamed.PreviousDisplayName)}\" to \"{RoleNames.DisplayName(renamed.RoleName, renamed.DisplayName)}\"");
+            if (renamed.PreviousDescription != renamed.Description)
+                parts.Add(renamed.Description is null ? "description cleared" : $"description set to \"{renamed.Description}\"");
+            return new AuditLogMetadata("Warning", "Role", "Renamed",
+                Truncate($"Role {renamed.RoleName} renamed: {string.Join("; ", parts)}.", AuditMessageMaxLength));
+        }
+        if (domainEvent is AgencyRoleRetiredDomainEvent retiredRole)
+            return new AuditLogMetadata("Warning", "Role", "Retired",
+                $"Role {RoleShown(retiredRole.RoleName, retiredRole.DisplayName)} retired: it grants nothing until reinstated.");
+        if (domainEvent is AgencyRoleReinstatedDomainEvent reinstated)
+            return new AuditLogMetadata("Warning", "Role", "Reinstated",
+                Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.DisplayName)} reinstated.{Confirmed(reinstated.Confirmed)}",
+                    AuditMessageMaxLength));
 
         // The upgrade to the default role set kept a role on its legacy basis (1.3 PR 6, D26): the row names what the agency
         // keeps beyond the new default, so the log shows why its role holds more than a new agency's.

@@ -104,4 +104,11 @@ public static class RoleNames
 
     /// <summary>What people read for <paramref name="role"/>; the key itself for a name that is not a role.</summary>
     public static string DisplayName(string role) => DisplayNames.GetValueOrDefault(role, role);
+
+    /// <summary>
+    /// What people read for an agency's role (roadmap 1.3R, R4): the name the agency gave it (<paramref name="agencyName"/>,
+    /// the row's <c>DisplayName</c>), else the code's.
+    /// </summary>
+    public static string DisplayName(string role, string? agencyName)
+        => string.IsNullOrWhiteSpace(agencyName) ? DisplayName(role) : agencyName;
 }
