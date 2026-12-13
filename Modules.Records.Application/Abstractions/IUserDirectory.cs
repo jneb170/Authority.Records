@@ -19,4 +19,9 @@ public interface IUserDirectory
 /// <summary>One user of the agency. <see cref="Roles"/> are their Identity roles, in <see cref="RoleNames.All"/> order.</summary>
 /// <param name="DisplayName">Their first and last name; without one, their email, sign-in name or id instead.</param>
 /// <param name="HasName">False when <paramref name="DisplayName"/> is not a name but that fallback, which may be an email.</param>
-public sealed record AgencyUserDto(Guid UserId, string DisplayName, string? Email, bool IsActive, IReadOnlyList<string> Roles, bool HasName = true);
+/// <param name="HasHomeAgency">
+/// False for a user with no home agency of their own, a member of the agency only (a jurisdiction admin, roadmap 1.26), whom
+/// only Super users manage (D37) and whom 1.3R's R14 does not count as the agency's administrator.
+/// </param>
+public sealed record AgencyUserDto(
+    Guid UserId, string DisplayName, string? Email, bool IsActive, IReadOnlyList<string> Roles, bool HasName = true, bool HasHomeAgency = true);

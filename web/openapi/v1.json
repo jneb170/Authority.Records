@@ -313,6 +313,59 @@
         ],
         "type": "object"
       },
+      "AgencyDirectoryUserDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasHomeAgency": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "primaryUnitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryUnitName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "email",
+          "isActive",
+          "hasHomeAgency",
+          "roles",
+          "primaryUnitId",
+          "primaryUnitName"
+        ],
+        "type": "object"
+      },
       "AgencyModuleDto": {
         "properties": {
           "dependsOn": {
@@ -8919,6 +8972,157 @@
           "label",
           "value",
           "filled"
+        ],
+        "type": "object"
+      },
+      "EffectiveAccessDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "hasHomeAgency": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "jurisdictionPowers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectivePermissionDto"
+            },
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scopesByUnit": {
+            "type": "boolean"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveUnitDto"
+            },
+            "type": "array"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "isActive",
+          "hasHomeAgency",
+          "roles",
+          "units",
+          "scopesByUnit",
+          "permissions",
+          "jurisdictionPowers"
+        ],
+        "type": "object"
+      },
+      "EffectivePermissionDto": {
+        "properties": {
+          "area": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "effectiveScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromRoles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSourceDto"
+            },
+            "type": "array"
+          },
+          "inEffect": {
+            "type": "boolean"
+          },
+          "module": {
+            "type": "string"
+          },
+          "moduleName": {
+            "type": "string"
+          },
+          "notInEffect": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "permission": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "throughUnits": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "permission",
+          "area",
+          "description",
+          "module",
+          "moduleName",
+          "scope",
+          "fromRoles",
+          "inEffect",
+          "effectiveScope",
+          "notInEffect",
+          "note",
+          "throughUnits"
+        ],
+        "type": "object"
+      },
+      "EffectiveUnitDto": {
+        "properties": {
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "supervises": {
+            "type": "boolean"
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unitId",
+          "name",
+          "isPrimary",
+          "supervises"
         ],
         "type": "object"
       },
@@ -20471,6 +20675,47 @@
       "OrgUnitKind": {
         "type": "integer"
       },
+      "PagedResultOfAgencyDirectoryUserDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgencyDirectoryUserDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfArrestDto": {
         "properties": {
           "firstItemNumber": {
@@ -21086,6 +21331,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfPermissionUserHolderDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionUserHolderDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfPropertyItemListItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -21414,6 +21700,124 @@
         ],
         "type": "object"
       },
+      "PermissionCatalogEntryDto": {
+        "properties": {
+          "area": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "moduleName": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restrictedAccess": {
+            "type": "boolean"
+          },
+          "scopable": {
+            "type": "boolean"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "permission",
+          "area",
+          "description",
+          "module",
+          "moduleName",
+          "scopable",
+          "scopes",
+          "requires",
+          "restrictedAccess"
+        ],
+        "type": "object"
+      },
+      "PermissionHoldersDto": {
+        "properties": {
+          "area": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "limitedToUnits": {
+            "type": "boolean"
+          },
+          "module": {
+            "type": "string"
+          },
+          "moduleEnabled": {
+            "type": "boolean"
+          },
+          "moduleName": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionRoleHolderDto"
+            },
+            "type": "array"
+          },
+          "scopesByUnit": {
+            "type": "boolean"
+          },
+          "users": {
+            "$ref": "#/components/schemas/PagedResultOfPermissionUserHolderDto"
+          }
+        },
+        "required": [
+          "permission",
+          "area",
+          "description",
+          "module",
+          "moduleName",
+          "moduleEnabled",
+          "limitedToUnits",
+          "scopesByUnit",
+          "roles",
+          "users"
+        ],
+        "type": "object"
+      },
+      "PermissionRoleHolderDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "scope"
+        ],
+        "type": "object"
+      },
       "PermissionScopeChoices": {
         "properties": {
           "permission": {
@@ -21429,6 +21833,59 @@
         "required": [
           "permission",
           "scopes"
+        ],
+        "type": "object"
+      },
+      "PermissionUserHolderDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "effectiveScope": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromRoles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSourceDto"
+            },
+            "type": "array"
+          },
+          "hasHomeAgency": {
+            "type": "boolean"
+          },
+          "inEffect": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "notInEffect": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "isActive",
+          "hasHomeAgency",
+          "fromRoles",
+          "scope",
+          "inEffect",
+          "effectiveScope",
+          "notInEffect"
         ],
         "type": "object"
       },
@@ -29961,6 +30418,25 @@
         },
         "required": [
           "permission",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "RoleSourceDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
           "scope"
         ],
         "type": "object"
@@ -52839,6 +53315,77 @@
         ]
       }
     },
+    "/api/v1/permissions": {
+      "get": {
+        "description": "In catalogue order, the same in every agency. module is the key of the module it belongs to (GET /api/v1/modules says which the agency uses); scopable is true when a role may hold it narrower than agency now, and scopes lists the scopes it may be held at, narrowest first; requires are the permissions it is held only together with; restrictedAccess marks a permission the agency administrator does not hold by default (D27).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionCatalogEntryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The permissions an agency's roles may hold, each with its module, description and the scopes it takes",
+        "tags": [
+          "Permissions"
+        ]
+      }
+    },
+    "/api/v1/permissions/{permission}/holders": {
+      "get": {
+        "description": "roles are the agency's roles that hold it, with their scope. users are a page of the agency's users whose roles hold it (by name, then id), each with the roles it comes from, its widest scope, and inEffect, what the server's own check answers for them today; notInEffect says why not (requirement-missing, module-switched-off, module-limited-to-units). moduleEnabled and limitedToUnits are the module's state in the agency. 400 for a permission that is not one an agency's roles hold.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "permission",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionHoldersDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The roles and users that hold a permission in the agency you work in",
+        "tags": [
+          "Permissions"
+        ]
+      }
+    },
     "/api/v1/personnel": {
       "get": {
         "responses": {
@@ -57120,6 +57667,45 @@
         ]
       }
     },
+    "/api/v1/users/directory": {
+      "get": {
+        "description": "For user pickers and the account review: every user whose home agency is this agency or who is a member of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, and includes a jurisdiction admin who is a member of it (hasHomeAgency false), whom only Super users manage. roles are the user's roles (a role is global to the user; what it grants is each agency's); primaryUnitId is the unit of their primary assignment today. Demo visitor accounts are left out. Needs admin.users.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAgencyDirectoryUserDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The users of the agency you work in, a page at a time, with their roles and primary unit",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
     "/api/v1/users/display-names": {
       "get": {
         "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
@@ -57261,6 +57847,38 @@
           }
         },
         "summary": "Save a user: names, e-mail, active, home agency, agencies and roles",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/access": {
+      "get": {
+        "description": "Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect is what the server's own check answers for them today, effectiveScope the scope as it applies (unit and division reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: requirement-missing (a permission it needs, D34), module-switched-off, or module-limited-to-units (the user is assigned to none of its units today; throughUnits names the units that cover them when they are). units are their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveAccessDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a user of the agency may do here today, permission by permission, for the account review",
         "tags": [
           "Users"
         ]
@@ -59715,6 +60333,9 @@
     },
     {
       "name": "Roles"
+    },
+    {
+      "name": "Permissions"
     },
     {
       "name": "Agency"
