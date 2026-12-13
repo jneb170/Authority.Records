@@ -157,6 +157,12 @@ public static class ApiProblems
     public const string ReportTooLargeCode = ReportTooLargeException.ErrorCode;
     public const string ReportNeedsPermissionCode = ReportNeedsPermissionException.ErrorCode;
 
+    /// <summary>A role change that widens restricted access without <c>confirmRestrictedAccess</c> (roadmap 1.3R, R10): 422 with <c>permissions</c>.</summary>
+    public const string ConfirmationRequiredCode = Modules.Records.Application.Roles.ConfirmationRequiredException.Code;
+
+    /// <summary>A change to a retired role (roadmap 1.3R, R5): 422; reinstate it first.</summary>
+    public const string RoleRetiredCode = Modules.Records.Application.Roles.RoleRetiredException.Code;
+
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
         IDictionary<string, object?>? extensions = null)
@@ -358,6 +364,14 @@ public static class ApiProblems
         // a valid change the agency's state refuses, as a save based on an old version is.
         LastAdministratorRefusedException last => Problem(StatusCodes.Status409Conflict, LastAdministratorRefusedException.Code,
             "Last administrator", last.Message),
+
+        // Roles as data (roadmap 1.3R): restricted access widened without the request's confirmation, named so a screen asks
+        // for it (R10); and a change to a retired role (R5).
+        Modules.Records.Application.Roles.ConfirmationRequiredException confirm => Problem(StatusCodes.Status422UnprocessableEntity,
+            ConfirmationRequiredCode, "Confirmation required", confirm.Message,
+            new Dictionary<string, object?> { ["permissions"] = confirm.Permissions }),
+        Modules.Records.Application.Roles.RoleRetiredException retired => Problem(StatusCodes.Status422UnprocessableEntity,
+            RoleRetiredCode, "Role retired", retired.Message),
 
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 

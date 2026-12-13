@@ -176,12 +176,46 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void The_name_and_description_an_agency_gives_a_role_are_readable_but_masked_in_its_messages()
+    {
+        // Roadmap 1.3R, R4: typed by the agency's administrator, as a report's name is.
+        var id = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        const string Key = "custom-abcdef123456";
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+
+        Assert.Equal($"Role {Key} (\"{Masked}\") created: holds nothing.",
+            Message(new AgencyRoleCreatedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, null, null, [], [])));
+        Assert.Equal($"Role {Key} renamed: name \"Reserve officer\" to \"{Masked}\"; description set to \"{Masked}\".",
+            Message(new AgencyRoleRenamedDomainEvent(id, Guid.NewGuid(), agency, Key, "Reserve officer", Typed, null, Typed)));
+        Assert.Equal($"Role {Key} (\"{Masked}\") retired: it grants nothing until reinstated.",
+            Message(new AgencyRoleRetiredDomainEvent(id, Guid.NewGuid(), agency, Key, Typed)));
+        Assert.Equal($"Role {Key} (\"{Masked}\") reinstated (confirmed as restricted access or limited to units: restricted.juvenile).",
+            Message(new AgencyRoleReinstatedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, ["restricted.juvenile"])));
+        Assert.Equal($"Role {Key} (\"{Masked}\") changed: added incident.read.",
+            Message(new AgencyRolePermissionsChangedDomainEvent(id, Guid.NewGuid(), agency, Key, ["incident.read"], [], false, Typed)));
+    }
+
+    [Fact]
+    public void A_role_changes_confirmation_is_named_ahead_of_a_list_too_long_for_the_message()
+    {
+        // Roadmap 1.3R, R10: the row names what was confirmed, however many permissions the change lists.
+        var many = Enumerable.Range(0, 60).Select(i => $"permission.number{i:D2}").ToArray();
+
+        var message = Message(new AgencyRolePermissionsChangedDomainEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", many, [], true, null, ["restricted.juvenile"]));
+
+        Assert.StartsWith("Role Records changed (confirmed as restricted access or limited to units: restricted.juvenile): added permission.number00", message);
+        Assert.True(message.Length <= 512, $"{message.Length} characters");
+    }
+
+    [Fact]
     public void No_typed_text_is_written_into_a_message_unmasked()
     {
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|RoleDisplayName|RoleDescription";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))

@@ -83,6 +83,24 @@ public sealed class ApiProblemsTests
     }
 
     [Fact]
+    public void A_role_change_needing_the_confirmation_or_to_a_retired_role_is_422_with_its_code()
+    {
+        // Roadmap 1.3R, R10 and R5.
+        var confirm = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
+            new Modules.Records.Application.Roles.ConfirmationRequiredException(["restricted.juvenile", "release.read"])));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, confirm.StatusCode);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, confirm.ProblemDetails.Extensions["code"]);
+        Assert.Equal("confirmation-required", ApiProblems.ConfirmationRequiredCode);
+        Assert.Equal(new[] { "restricted.juvenile", "release.read" }, (IReadOnlyList<string>)confirm.ProblemDetails.Extensions["permissions"]!);
+
+        var retired = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
+            new Modules.Records.Application.Roles.RoleRetiredException("Dispatcher")));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, retired.StatusCode);
+        Assert.Equal("role-retired", retired.ProblemDetails.Extensions["code"]);
+        Assert.Contains("Dispatcher is retired", retired.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public void ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage()
     {
         var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DbUpdateConcurrencyException("Entity 'Incident' row version 0x00AF")));

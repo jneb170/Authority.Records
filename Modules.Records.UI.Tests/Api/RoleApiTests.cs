@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Api;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -306,5 +307,69 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.True(paths.TryGetProperty("/api/v1/roles", out _));
         Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/grants", out _));
         Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/reset", out _));
+    }
+
+    // Roadmap 1.3R PR 3a: roles as data.
+
+    [Fact]
+    public async Task The_roles_list_names_each_roles_kind_and_a_key_the_agency_does_not_have_is_not_found()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid());
+        using var client = await host.SignedInAsync(admin);
+
+        foreach (var path in new[] { "/api/v1/roles", "/api/v1/roles?includeRetired=true" })
+        {
+            var roles = (await ApiRecords.JsonAsync(await client.GetAsync(path))).GetProperty("roles").EnumerateArray().ToList();
+            Assert.Equal(RoleNames.Agency, roles.Select(r => r.GetProperty("name").GetString()));
+            Assert.All(roles, r =>
+            {
+                Assert.Equal("Default", r.GetProperty("kind").GetString());
+                Assert.Equal(JsonValueKind.Null, r.GetProperty("basedOn").ValueKind);
+                Assert.False(r.GetProperty("isRetired").GetBoolean());
+            });
+        }
+
+        // A custom key the agency does not have is not found; a key no role can have is refused as invalid.
+        var missing = await Problem.ReadAsync(await PutGrantsAsync(client, "custom-zzzzzzzzzzzz", [], 0), HttpStatusCode.NotFound);
+        Assert.Equal(ApiProblems.NotFoundCode, Problem.Code(missing));
+        await Problem.ReadAsync(await client.PostAsync("/api/v1/roles/custom-zzzzzzzzzzzz/reset", new { expectedVersion = 0 }), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await PutGrantsAsync(client, "Ghost", [], 0), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Giving_a_permission_of_a_module_limited_to_units_needs_the_confirmation()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid());
+        using var client = await host.SignedInAsync(admin);
+        var unit = (await ApiRecords.JsonAsync(await client.PostAsync("/api/v1/units", new { name = $"Traffic {Guid.NewGuid():N}", kind = 0 }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ApiRecords.JsonAsync(await client.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}/units",
+            new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }));
+        var officer = await RoleAsync(client, RoleNames.Officer);
+        var version = officer.GetProperty("version").GetInt64();
+        var grants = GrantsWith(officer, (Permissions.CitationDelete, "agency"));
+
+        var refused = await Problem.ReadAsync(await PutGrantsAsync(client, RoleNames.Officer, grants, version), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(refused));
+        Assert.Equal([Permissions.CitationDelete], refused.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(version, (await RoleAsync(client, RoleNames.Officer)).GetProperty("version").GetInt64());
+
+        var saved = await ApiRecords.JsonAsync(await client.PutAsync($"/api/v1/roles/{RoleNames.Officer}/grants",
+            new { grants, expectedVersion = version, confirmRestrictedAccess = true }));
+        Assert.True(saved.GetProperty("version").GetInt64() > version);
+
+        // The reset takes it away again, which widens nothing and needs nothing.
+        await ResetAsync(client, RoleNames.Officer);
+
+        // A reset that gives a permission of the limited module back needs it too; a body without the field is refused.
+        officer = await RoleAsync(client, RoleNames.Officer);
+        version = (await ApiRecords.JsonAsync(await PutGrantsAsync(client, RoleNames.Officer,
+            GrantsWith(officer, (Permissions.CitationWrite, null)), officer.GetProperty("version").GetInt64()))).GetProperty("version").GetInt64();
+        var reset = await Problem.ReadAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset", new { expectedVersion = version }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(reset));
+        Assert.Equal([Permissions.CitationWrite], reset.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        await ApiRecords.JsonAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset",
+            new { expectedVersion = version, confirmRestrictedAccess = true }));
     }
 }

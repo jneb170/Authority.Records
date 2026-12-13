@@ -13,37 +13,57 @@ namespace Modules.Records.Application.Roles;
 /// (roadmap 1.3, D34, <see cref="PermissionCatalog.Requires"/>): a stored role that breaks the rule loses only the dependent
 /// permission until it is fixed.
 /// </summary>
+/// <remarks>
+/// Roles are data (roadmap 1.3R PR 3a, R12's first step): the checks walk the agency's active roles, default and custom
+/// (<see cref="ActiveRoles"/>), not the code's list. A retired role grants nothing, and a key the agency does not have holds
+/// nothing. Until 1.3R PR 5b nobody holds a custom role: membership is still the Identity roles, which only the default keys
+/// are.
+/// </remarks>
 internal sealed class AgencyRolePermissions(
     IApplicationDbContextFactory contexts,
     AgencyRoleCache cache,
     IAgencyModules modules) : IAgencyRolePermissions
 {
-    private static readonly HashSet<string> AgencyRoles = new(RoleNames.Agency, StringComparer.Ordinal);
+    private static readonly IReadOnlySet<string> Nothing = new HashSet<string>(StringComparer.Ordinal);
 
     public IReadOnlySet<string> For(Guid agencyId, string role)
     {
-        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
+        // Super holds its defaults everywhere, and with no agency every role holds its default (none for an unknown key).
+        if (agencyId == Guid.Empty || role == RoleNames.Super)
             return RolePermissions.For(role);
 
-        return cache.Get(agencyId, Load).Permissions.TryGetValue(role, out var stored) ? stored : RolePermissions.For(role);
+        var stored = cache.Get(agencyId, Load);
+        if (stored.Retired.Contains(role))
+            return Nothing;
+        if (stored.Permissions.TryGetValue(role, out var held))
+            return held;
+        return AgencyRoleNames.IsDefaultKey(role) ? RolePermissions.For(role) : Nothing;
     }
 
     // A role the agency never changed holds its default grants; a stored one holds every permission agency-wide unless the
     // row gives it a narrower scope.
     public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
     {
-        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
+        if (agencyId == Guid.Empty || role == RoleNames.Super)
             return RoleGrants.Defaults(role);
         // One read of the cache, so a change saved meanwhile cannot mix two versions of the role.
         var stored = cache.Get(agencyId, Load);
+        if (stored.Retired.Contains(role))
+            return NoScopes;
         if (!stored.Permissions.TryGetValue(role, out var permissions))
-            return RoleGrants.Defaults(role);
+            return AgencyRoleNames.IsDefaultKey(role) ? RoleGrants.Defaults(role) : NoScopes;
         var narrower = stored.Scopes.TryGetValue(role, out var scopes) ? scopes : NoScopes;
         return permissions.ToDictionary(
             p => p, p => narrower.TryGetValue(p, out var scope) ? scope : PermissionScope.Agency, StringComparer.Ordinal);
     }
 
     private static readonly IReadOnlyDictionary<string, PermissionScope> NoScopes = new Dictionary<string, PermissionScope>();
+
+    public IReadOnlyList<string> ActiveRoles(Guid agencyId)
+        => agencyId == Guid.Empty ? RoleNames.Agency : cache.Get(agencyId, Load).Active;
+
+    public string NameOf(Guid agencyId, string role)
+        => RoleNames.DisplayName(role, agencyId == Guid.Empty ? null : cache.Get(agencyId, Load).Names.GetValueOrDefault(role));
 
     // Asked on every query the Visibility filter runs, so it looks the permission up role by role rather than building
     // each role's grants.
@@ -52,7 +72,7 @@ internal sealed class AgencyRolePermissions(
         if (!IsGranted(agencyId, userId, permission, isInRole))
             return null;
         PermissionScope? widest = null;
-        foreach (var role in RoleNames.All)
+        foreach (var role in RolesIn(agencyId))
         {
             if (!isInRole(role) || ScopeIn(agencyId, role, permission) is not { } scope)
                 continue;
@@ -68,11 +88,15 @@ internal sealed class AgencyRolePermissions(
     // does not hold it.
     private PermissionScope? ScopeIn(Guid agencyId, string role, string permission)
     {
-        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
+        if (agencyId == Guid.Empty || role == RoleNames.Super)
             return RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null;
         var stored = cache.Get(agencyId, Load);
+        if (stored.Retired.Contains(role))
+            return null;
         if (!stored.Permissions.TryGetValue(role, out var held))
-            return RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null;
+            return AgencyRoleNames.IsDefaultKey(role) && RolePermissions.For(role).Contains(permission)
+                ? RolePermissions.ScopeFor(role, permission)
+                : null;
         if (!held.Contains(permission))
             return null;
         return stored.Scopes.TryGetValue(role, out var scopes) && scopes.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
@@ -91,7 +115,11 @@ internal sealed class AgencyRolePermissions(
            && PermissionCatalog.Requires(permission).All(required => HeldByRoles(agencyId, required, isInRole));
 
     private bool HeldByRoles(Guid agencyId, string permission, Func<string, bool> isInRole)
-        => RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
+        => RolesIn(agencyId).Any(role => isInRole(role) && For(agencyId, role).Contains(permission));
+
+    // The roles a check walks: Super, which holds its defaults everywhere, and the agency's active roles (every agency role
+    // when there is no agency).
+    private IEnumerable<string> RolesIn(Guid agencyId) => ActiveRoles(agencyId).Prepend(RoleNames.Super);
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
@@ -101,34 +129,60 @@ internal sealed class AgencyRolePermissions(
 
         // Filters off and the agency named explicitly: the result is cached for every user of the agency, so it
         // must not depend on the tenant of whoever happened to load it. Agency ids are unique across jurisdictions.
+        // Every row, those that follow their default included: a retired one grants nothing (1.3R, R5).
         var rows = lease.Context.AgencyRoles
             .IgnoreQueryFilters()
             .AsNoTracking()
-            // A role with a list of its own, or kept on its legacy basis (1.3 PR 6, D26); any other follows its default.
-            .Where(r => r.AgencyId == agencyId && !r.IsDeleted && (r.Permissions != null || r.Basis != null))
+            .Where(r => r.AgencyId == agencyId && !r.IsDeleted)
             .ToList();
 
         var roles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
         var scopes = new Dictionary<string, IReadOnlyDictionary<string, PermissionScope>>(StringComparer.Ordinal);
-        foreach (var row in rows.Where(r => AgencyRoles.Contains(r.RoleName)))
+        var retired = new HashSet<string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var custom = new List<string>();
+        // A row the code does not know (a key no longer a default role's, or a custom row whose key no custom role can have)
+        // holds nothing.
+        foreach (var row in rows.Where(AgencyRoleNames.Counts))
         {
+            if (row.DisplayName is { } name)
+                names[row.RoleName] = name;
+            if (row.IsRetired)
+            {
+                retired.Add(row.RoleName);
+                continue;
+            }
+            if (!AgencyRoleNames.IsDefaultKey(row.RoleName))
+                custom.Add(row.RoleName);
+            // A role with a list of its own (every custom role), or kept on its legacy basis (1.3 PR 6, D26); any other
+            // follows its default.
+            if (!row.IsCustomized && !row.IsLegacy)
+                continue;
             var grants = RoleGrants.Held(row);
             roles[row.RoleName] = new HashSet<string>(grants.Keys, StringComparer.Ordinal);
             scopes[row.RoleName] = grants.Where(g => g.Value != PermissionScope.Agency)
                 .ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
         }
-        return new StoredRoles(roles, scopes);
+        var active = RoleNames.Agency.Where(r => !retired.Contains(r))
+            .Concat(custom.Order(StringComparer.Ordinal))
+            .ToArray();
+        return new StoredRoles(roles, scopes, retired, active, names);
     }
 }
 
 /// <summary>
 /// One agency's stored roles: the permissions each holds, and those it holds at a scope narrower than agency (roadmap 1.3,
-/// PR 5). A role with no row, or one that follows its default, is absent from both and holds its default, at its default
-/// scopes (PR 6).
+/// PR 5). A default role with no row, or one that follows its default, is absent from both and holds its default, at its
+/// default scopes (PR 6). <see cref="Retired"/> are the roles that grant nothing (1.3R, R5), <see cref="Active"/> every
+/// other role of the agency (the default roles in <see cref="RoleNames.Agency"/> order, then the custom roles by key), and
+/// <see cref="Names"/> the names the agency gave its roles (R4).
 /// </summary>
 internal sealed record StoredRoles(
     IReadOnlyDictionary<string, IReadOnlySet<string>> Permissions,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<string, PermissionScope>> Scopes);
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, PermissionScope>> Scopes,
+    IReadOnlySet<string> Retired,
+    IReadOnlyList<string> Active,
+    IReadOnlyDictionary<string, string> Names);
 
 /// <summary>
 /// Each agency's stored roles, shared by every circuit and request. An entry is replaced when the agency's roles

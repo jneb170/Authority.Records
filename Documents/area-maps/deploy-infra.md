@@ -70,7 +70,7 @@ State that assumes one process (1.6I PR 8):
 | `Shared.Infrastructure/Outbox/OutboxProcessor.cs` | 44-62 | `RecordProgress` (44), `ExecuteAsync` (46), `HasRecentActivity` (54) | Polls only while this process saw recent activity. |
 | `Shared.Infrastructure/Maintenance/ApplicationActivityTracker.cs` | 3-30 | `HasRecentActivity` (11), `RecordActivity` (14) | Activity, in memory. |
 | `Shared.Infrastructure/Outbox/OutboxProcessorStatus.cs` | 9-16 | `LastProgressUtc` (14), `RecordProgress` (16) | What readiness reads; the model for 1.6I D21's status of every worker. |
-| `Modules.Records.Application/Roles/AgencyRolePermissions.cs` | 96-145 | `Invalidate` (96), `Lifetime` (142) | An agency's role permissions, cached five minutes, invalidated in this process only. |
+| `Modules.Records.Application/Roles/AgencyRolePermissions.cs` | 96-224 | `Invalidate` (124), `Lifetime` (196) | An agency's role permissions, cached five minutes, invalidated in this process only. |
 | `Modules.Records.Application/ModuleAccess/AgencyModules.cs` | 60-110 | `Invalidate` (60), `Lifetime` (108) | The same for modules. |
 | `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 63-63 | `Invalidate` (63) | The same for units and assignments. |
 | `Modules.Records.UI/Api/RecordsApi.cs` | 43-62 | `AddRateLimiter` (43) | The sign-in limit, counted per process and per client address. |
