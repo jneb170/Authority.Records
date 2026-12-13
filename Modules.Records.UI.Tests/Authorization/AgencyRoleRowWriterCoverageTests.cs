@@ -22,6 +22,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
         ["Shared.Infrastructure/Persistence/LegacyRoleBasis.cs"] = "Start-up step: keeps an agency's earlier role sets as legacy-basis rows so a release changes nobody's access.",
         ["Shared.Infrastructure/Persistence/EditedRoleDefaultsGrant.cs"] = "Start-up step: adds a new default grant to roles an agency already edited (shared by the evidence and NIBRS-submit steps), as the system.",
         ["Shared.Infrastructure/Persistence/EditedAdminAuditManageGrant.cs"] = "Start-up step: adds the audit-management grant to an edited Admin role, as the system.",
+        ["Shared.Infrastructure/Persistence/RetiredPermissionCleanup.cs"] = "Start-up step (classic A3b): takes a retired permission off the roles an agency edited, as the system, its change rows through the application; OneTimeDataStep drops the cache.",
         ["Shared.Infrastructure/Persistence/Migrations/EditedRoleGrant.cs"] = "Migration data step (raw SQL): grants a new permission to roles an agency already edited, with its change rows.",
         ["Shared.Infrastructure/Persistence/Migrations/RestrictedJuvenileGrant.cs"] = "Migration data step (raw SQL): grants the restricted-juvenile permissions to edited roles, with its change rows.",
         ["Shared.Infrastructure/Persistence/Migrations/ArrestReviewData.cs"] = "Migration data step (raw SQL): grants the arrest-review permissions to edited roles, with its change rows.",

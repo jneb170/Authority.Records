@@ -307,6 +307,30 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task Under_Enforce_the_sign_in_of_a_user_with_restricted_access_the_administrator_lacks_is_not_reset()
+    {
+        // A reset lets the administrator act as the user, with the access their role grants: D27's Warn mode records it as a
+        // grant, so Enforce refuses it, through the user service's own check (1.3 PR 7c). An officer's is reset as before.
+        var agency = await AgencyAsync("Enforce Resets Police");
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(adminAccount);
+        var clerk = await host.CreateUserAsync(RoleNames.Records, agency);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, SeparationRules.UserAdminRestricted, SeparationModes.Enforce)).StatusCode);
+
+        foreach (var route in new[] { "password-reset", "mfa-reset" })
+            Assert.Contains("you can't reset the sign-in of a user whose role Records grants restricted access", await RefusedAsync(
+                await admin.PostAsync($"/api/v1/users/{clerk.UserId}/{route}"), HttpStatusCode.Forbidden, SeparationOfDutiesRefusedException.Code));
+        using (var scope = host.Services.CreateScope())
+            Assert.Null((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(clerk.UserId.ToString()))!
+                .PasswordChangeRequired);
+        Assert.DoesNotContain(await host.AuditRowsOfAsync(adminAccount.UserId),
+            r => r.ActionType == UserRoleAssignmentRule.RestrictedAccessGivenAction);
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1/users/{officer.UserId}/password-reset")).StatusCode);
+    }
+
+    [Fact]
     public async Task Under_Warn_a_reactivation_that_gives_back_restricted_access_is_recorded_first_under_the_requests_correlation()
     {
         var agency = await AgencyAsync("Reactivate Police");

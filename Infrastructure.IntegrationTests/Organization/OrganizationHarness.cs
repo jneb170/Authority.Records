@@ -56,6 +56,7 @@ public abstract class OrganizationHarness : IDisposable
         services.AddLogging();
         services.AddSingleton(_actor);
         services.AddSingleton<IUserDirectory>(Directory);
+        services.AddSingleton<IUserRoleStore, Infrastructure.IntegrationTests.TestInfrastructure.NoAccountsRoleStore>();
         services.AddScoped<ITenantProvider>(sp => new ActorTenantProvider(sp.GetRequiredService<Actor>()));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, AgencyUser>();

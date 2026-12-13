@@ -379,7 +379,7 @@ Attacked before PR 3a (9 December), against classic B0, the classic retirement p
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2, 3a and 10 can start now; most of the rest waits for 1.3 PR 7.
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2, 3a and 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
