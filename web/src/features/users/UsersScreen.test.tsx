@@ -140,7 +140,10 @@ describe('the users screen', () => {
     const sam_ = await row('Sam Ortiz');
     expect(within(sam_).getByText('Officer, Records clerk')).toBeInTheDocument();
     expect(within(sam_).getByText('No')).toBeInTheDocument();
-    expect(sam_.className).not.toBe(dana_.className);
+    // Dimmed: its values muted and its name in italics.
+    expect(within(sam_).getByText('No')).toHaveClass('inactive');
+    expect(within(sam_).getByRole('button', { name: 'Edit Sam Ortiz' })).toHaveClass('inactiveName');
+    expect(within(dana_).getByText('Yes')).not.toHaveClass('inactive');
     expect(within(await row('Avery Admin')).getByText('(you)')).toBeInTheDocument();
     expect(screen.getByText('3 users')).toBeInTheDocument();
     expect(mock.list).toHaveBeenCalledWith(1, 50);
@@ -195,7 +198,9 @@ describe('the users screen', () => {
     expect(within(dialog).getByRole('textbox', { name: /^First name/ })).toHaveFocus();
     // An administrator never types a password (roadmap 1.5, D14): the form has no field for one.
     expect(dialog.querySelector('input[type=password]')).toBeNull();
-    expect(within(dialog).getByText('A temporary password is made for the new user and shown once when you save.')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('A temporary password is made for the new user and shown once when you save.'),
+    ).toBeInTheDocument();
 
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Enter the first name.')).toBeInTheDocument();

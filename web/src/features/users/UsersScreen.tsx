@@ -7,7 +7,7 @@
 //
 // A temporary password (a new user's, or a reset's) is shown once, in this screen's state only, with Copy, until Done;
 // leaving the screen forgets it too. It is in no query cache, URL, storage or log.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
@@ -15,6 +15,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DataTable, type DataColumn } from '../../components/DataTable';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -266,94 +267,95 @@ function UserTable({
 }) {
   const roleName = (name: string) => options.roles.find((r) => r.name === name)?.displayName ?? name;
   const agencyName = (id: string) => (isNoAgency(id) ? '—' : (options.agencies.find((a) => a.id === id)?.name ?? '—'));
+  // An inactive user's row is dimmed, its values muted and its name in italics, as the classic page did; Active says No.
+  const text = (u: ManagedUser, value: ReactNode) => (
+    <span className={u.isActive ? undefined : styles.inactive}>{value}</span>
+  );
+  const columns: DataColumn<ManagedUser>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (u) => (
+        <span className={styles.nameCell}>
+          <Button
+            variant="quiet"
+            className={u.isActive ? styles.nameButton : `${styles.nameButton} ${styles.inactiveName}`}
+            onPress={() => onEdit(u)}
+            isDisabled={busy}
+          >
+            <span className="sr-only">Edit</span> {u.fullName}
+          </Button>
+          {isSelf(u) && <span className={styles.you}>(you)</span>}
+        </span>
+      ),
+    },
+    { id: 'email', header: 'Email', cell: (u) => text(u, <span className={styles.email}>{u.email}</span>) },
+    { id: 'roles', header: 'Roles', cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
+    { id: 'agency', header: 'Primary agency', cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
+    { id: 'active', header: 'Active', cell: (u) => text(u, u.isActive ? 'Yes' : 'No') },
+    {
+      id: 'sign-in',
+      header: 'Sign-in',
+      cell: (u) => (
+        <span className={styles.cellActions}>
+          {u.isLockedOut ? (
+            <>
+              <span className={`${styles.badge} ${styles.badgeDanger}`}>Locked</span>
+              <Button onPress={() => onUnlock(u)} isDisabled={busy}>
+                Unlock <span className="sr-only">{u.fullName}</span>
+              </Button>
+            </>
+          ) : (
+            <span className={styles.muted}>OK</span>
+          )}
+          {isSelf(u) ? (
+            <a href="/account/set-password" className={styles.accountLink}>
+              Change your password
+            </a>
+          ) : (
+            <Button onPress={() => onAsk({ kind: 'password', user: u })} isDisabled={busy}>
+              Reset password <span className="sr-only">of {u.fullName}</span>
+            </Button>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: 'two-step',
+      header: 'Two-step',
+      cell: (u) =>
+        u.mfaEnabled ? (
+          <span className={styles.cellActions}>
+            <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
+            {isSelf(u) ? (
+              <a href="/account/mfa" className={styles.accountLink}>
+                Manage your two-step sign-in
+              </a>
+            ) : (
+              <Button onPress={() => onAsk({ kind: 'two-step', user: u })} isDisabled={busy}>
+                Reset <span className="sr-only">two-step sign-in of {u.fullName}</span>
+              </Button>
+            )}
+          </span>
+        ) : (
+          <span className={`${styles.badge} ${styles.badgeWarning}`}>Not set up</span>
+        ),
+    },
+    {
+      id: 'delete',
+      header: 'Delete',
+      cell: (u) => (
+        <Button variant="danger" onPress={() => onAsk({ kind: 'delete', user: u })} isDisabled={busy}>
+          Delete <span className="sr-only">{u.fullName}</span>
+        </Button>
+      ),
+    },
+  ];
   return (
-    <div className={styles.tableShell}>
-      <table className={styles.table}>
-        <caption className="sr-only">Users</caption>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
-            <th scope="col">Roles</th>
-            <th scope="col">Primary agency</th>
-            <th scope="col">Active</th>
-            <th scope="col">Sign-in</th>
-            <th scope="col">Two-step</th>
-            <th scope="col">
-              <span className="sr-only">Delete</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((u) => {
-            const self = isSelf(u);
-            return (
-              <tr key={u.id} className={u.isActive ? undefined : styles.inactiveRow}>
-                <th scope="row" className={styles.nameCell}>
-                  <Button variant="quiet" className={styles.nameButton} onPress={() => onEdit(u)} isDisabled={busy}>
-                    <span className="sr-only">Edit</span> {u.fullName}
-                  </Button>
-                  {self && <span className={styles.you}>(you)</span>}
-                </th>
-                <td data-label="Email" className={styles.email}>
-                  {u.email}
-                </td>
-                <td data-label="Roles">{u.roles.map(roleName).join(', ') || '—'}</td>
-                <td data-label="Primary agency">{agencyName(u.primaryAgencyId)}</td>
-                <td data-label="Active">{u.isActive ? 'Yes' : 'No'}</td>
-                <td data-label="Sign-in">
-                  <div className={styles.cellActions}>
-                    {u.isLockedOut ? (
-                      <>
-                        <span className={`${styles.badge} ${styles.badgeDanger}`}>Locked</span>
-                        <Button onPress={() => onUnlock(u)} isDisabled={busy}>
-                          Unlock <span className="sr-only">{u.fullName}</span>
-                        </Button>
-                      </>
-                    ) : (
-                      <span className={styles.muted}>OK</span>
-                    )}
-                    {self ? (
-                      <a href="/account/set-password" className={styles.accountLink}>
-                        Change your password
-                      </a>
-                    ) : (
-                      <Button onPress={() => onAsk({ kind: 'password', user: u })} isDisabled={busy}>
-                        Reset password <span className="sr-only">of {u.fullName}</span>
-                      </Button>
-                    )}
-                  </div>
-                </td>
-                <td data-label="Two-step">
-                  <div className={styles.cellActions}>
-                    {u.mfaEnabled ? (
-                      <>
-                        <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
-                        {self ? (
-                          <a href="/account/mfa" className={styles.accountLink}>
-                            Manage your two-step sign-in
-                          </a>
-                        ) : (
-                          <Button onPress={() => onAsk({ kind: 'two-step', user: u })} isDisabled={busy}>
-                            Reset <span className="sr-only">two-step sign-in of {u.fullName}</span>
-                          </Button>
-                        )}
-                      </>
-                    ) : (
-                      <span className={`${styles.badge} ${styles.badgeWarning}`}>Not set up</span>
-                    )}
-                  </div>
-                </td>
-                <td data-label="Delete">
-                  <Button variant="danger" onPress={() => onAsk({ kind: 'delete', user: u })} isDisabled={busy}>
-                    Delete <span className="sr-only">{u.fullName}</span>
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className={styles.list}>
+      <DataTable label="Users" columns={columns} rows={users} rowKey={(u) => u.id} />
     </div>
   );
 }
