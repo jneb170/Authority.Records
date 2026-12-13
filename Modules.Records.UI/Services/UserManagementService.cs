@@ -107,8 +107,8 @@ public sealed class UserManagementService(
     /// </summary>
     private async Task<HashSet<Guid>?> GetCallerAgencyIdsAsync(AccountsContextLease accounts)
     {
-        // Read through the caller resolver, never ITenantProvider: it depends on ActiveAgencyContext, which depends on this
-        // service, so injecting it would be a dependency cycle.
+        // Read through the caller resolver, the service's one reading of its caller (classic B1a): the circuit's state in a
+        // circuit, the request's user on /api.
         var caller = await callerResolver.GetAsync();
         if (caller.IsInRole(AgencyMembership.SuperRole))
             return null;
@@ -141,8 +141,7 @@ public sealed class UserManagementService(
             return null;
 
         var callerRoles = await GetCallerStoredRolesAsync(accounts);
-        // Resolved per call, not injected: the role permissions reach the database through contexts whose tenant
-        // provider depends on this service (see GetCallerAgencyIdsAsync).
+        // Resolved per call, in a scope of its own, as every lookup of this service is: it takes no context of its own.
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
@@ -534,6 +533,14 @@ public sealed class UserManagementService(
         var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return new PasswordReset(IdentityResult.Failed(new IdentityError { Description = "User not found." }), null);
+        // An administrator changes their own password on their password page, with their current one; a reset here would
+        // skip that check (roadmap 1.5, D15; the owner's ruling of 13 December, classic B1a).
+        if (user.Id == await GetCallerIdAsync())
+            return new PasswordReset(IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.OwnPasswordCode,
+                Description = Modules.Records.Application.Users.OwnPasswordResetRefusedException.Text,
+            }), null);
         if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return new PasswordReset(superOnly, null);
 

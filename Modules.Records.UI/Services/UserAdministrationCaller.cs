@@ -12,11 +12,10 @@ namespace Modules.Records.UI.Services;
 /// signed-in user, as the API's user context gives it (<see cref="ICurrentUserContext.BrowserUser"/>).
 /// </summary>
 /// <remarks>
-/// The user context is looked up in a scope of its own at each call, as the service's role-permission lookups are, never
-/// injected: in a circuit the user context's tenant provider depends on the active agency's context, which depends on the
-/// user service, so injecting it here would be a dependency cycle. The new scope's user context is the API's on an
-/// <c>/api</c> request (<c>RecordsApi.AddPrincipalOnlyTenancy</c> decides by the request's path), and reads the request's
-/// user.
+/// The user context is looked up at each call, in a scope of its own, as the service's role-permission lookups are, so the
+/// service takes no tenant or user context of its own and the circuit's one is never built for an API call. The new scope's
+/// user context is the API's on an <c>/api</c> request (<c>RecordsApi.AddPrincipalOnlyTenancy</c> decides by the request's
+/// path), and reads the request's user.
 /// </remarks>
 public sealed class UserAdministrationCaller(
     AuthenticationStateProvider authStateProvider,

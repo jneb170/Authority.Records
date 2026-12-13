@@ -19,6 +19,7 @@ namespace Modules.Records.Application.Users;
 /// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, and <c>OutsideAgency</c> about the agencies a body
 /// names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code is the same
 /// for each, the message says which);</item>
+/// <item><c>OwnPassword</c>: <see cref="OwnPasswordResetRefusedException"/> (403 <c>own-password-reset</c>);</item>
 /// <item><c>DemoAccount</c>: <see cref="DemoAccountRefusedException"/> (403 with the problem code <c>DemoAccount</c>, as the
 /// owner's ruling of 12 December names it);</item>
 /// <item><c>AuditUnavailable</c> (the Warn-mode row of restricted access given, D27, could not be written, so nothing was
@@ -48,6 +49,9 @@ public static class UserAccountRefusals
     public const string DemoAccountNotDeleted = "A demo account can't be deleted while the demo is on.";
 
     public const string DemoAccountAuthenticatorNotReset = "A demo account's authenticator app can't be reset while the demo is on.";
+
+    /// <summary>The user service's code for an administrator's reset of their own password (the owner's ruling of 13 December).</summary>
+    public const string OwnPasswordCode = "OwnPassword";
 
     /// <summary>Whose agencies an <c>OutsideAgency</c> refusal is about.</summary>
     public enum OutsideAgency
@@ -86,6 +90,8 @@ public static class UserAccountRefusals
             throw NotFound();
 
         var refusal = refusals[0];
+        if (refusal.Code == OwnPasswordCode)
+            throw new OwnPasswordResetRefusedException();
         if (refusal.Code == DemoAccountCode)
             throw new DemoAccountRefusedException(refusal.Message);
         if (refusal.Code == OutsideAgencyCode || Forbidden.Contains(refusal.Code))
@@ -119,14 +125,17 @@ public sealed class DemoAccountRefusedException(string message) : UnauthorizedAc
 /// <summary>
 /// An administrator may not reset their own password from user administration (the owner's ruling of 13 December, #700):
 /// the reset would sidestep the check of their current password that their own change asks for (roadmap 1.5, D15). They
-/// change it on their account's password page. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
+/// change it on their account's password page. The user service refuses it for the classic Users page too
+/// (<see cref="OwnPasswordCode"/>); the request refuses it first, before it looks the user up. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
 /// <c>setPasswordPath</c>.
 /// </summary>
-public sealed class OwnPasswordResetRefusedException()
-    : UnauthorizedAccessException(
-        "You can't reset your own password from user administration: that would skip the check of your current password. "
-        + "Change it on your password page (/account/set-password).")
+public sealed class OwnPasswordResetRefusedException() : UnauthorizedAccessException(Text)
 {
     /// <summary>The problem code of this refusal.</summary>
     public const string Code = "own-password-reset";
+
+    /// <summary>The refusal's text, which the classic Users page shows too.</summary>
+    public const string Text =
+        "You can't reset your own password from user administration: that would skip the check of your current password. "
+        + "Change it on your password page (/account/set-password).";
 }

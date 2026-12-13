@@ -70,6 +70,7 @@ public sealed class UserAdministrationRequestTests
     [InlineData(UserRoleAssignmentRule.OwnRolesCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
     [InlineData(UserRoleAssignmentRule.AccountTakeoverCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
     [InlineData(UserAccountRefusals.DemoAccountCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(DemoAccountRefusedException), "text")]
+    [InlineData(UserAccountRefusals.OwnPasswordCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(OwnPasswordResetRefusedException), OwnPasswordResetRefusedException.Text)]
     [InlineData(UserRoleAssignmentRule.AuditUnavailableCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(AuditUnavailableException), "text")]
     [InlineData(UserRoleAssignmentRule.UnknownRoleCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
     [InlineData("DuplicateUserName", UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
