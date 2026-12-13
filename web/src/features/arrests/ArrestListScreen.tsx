@@ -337,8 +337,8 @@ function Filters({
  * "Arrest #n deleted." with Undo, after the record's Delete (lifecycle.ts: the history entry's state, never the URL).
  * Shown once: the state is copied here and cleared from the history entry at once, so Back, Forward or a reload does
  * not say it again, and the notice takes focus so a screen reader reads it. Undo restores the arrest (arrest.delete,
- * which the delete needed too) and opens it. Until a deleted-arrests list exists, this is the only way back over the
- * API (spec, "Lifecycle").
+ * which the delete needed too) and opens it. Until this screen shows the deleted arrests (the API lists them:
+ * GET /arrests/deleted, 1.25 PR 8), this is its only way back (spec, "Lifecycle").
  */
 function DeletedNotice() {
   const inState = useRouterState({ select: (s) => s.location.state.arrestDeleted });
