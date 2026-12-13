@@ -6,6 +6,7 @@ using Modules.Records.Application.Roles;
 using Modules.Records.Application.Users;
 using Modules.Records.Application.Users.Commands.CreateUserAccount;
 using Modules.Records.Application.Users.Commands.DeleteUserAccount;
+using Modules.Records.Application.Users.Commands.ResetUserAuthenticator;
 using Modules.Records.Application.Users.Commands.ResetUserPassword;
 using Modules.Records.Application.Users.Commands.UpdateUserAccount;
 using Modules.Records.Application.Users.Queries.GetManageableUsers;
@@ -71,6 +72,7 @@ public sealed class UserAdministrationRequestTests
     [InlineData(UserRoleAssignmentRule.AccountTakeoverCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
     [InlineData(UserAccountRefusals.DemoAccountCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(DemoAccountRefusedException), "text")]
     [InlineData(UserAccountRefusals.OwnPasswordCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(OwnPasswordResetRefusedException), OwnPasswordResetRefusedException.Text)]
+    [InlineData(UserAccountRefusals.OwnAuthenticatorCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(OwnAuthenticatorResetRefusedException), OwnAuthenticatorResetRefusedException.Text)]
     [InlineData(UserRoleAssignmentRule.AuditUnavailableCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(AuditUnavailableException), "text")]
     [InlineData(UserRoleAssignmentRule.UnknownRoleCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
     [InlineData("DuplicateUserName", UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
@@ -102,6 +104,8 @@ public sealed class UserAdministrationRequestTests
             new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, ["NotARole"], []), default));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new ResetUserPasswordHandler(port, new Tenant(Guid.NewGuid())).Handle(new ResetUserPasswordCommand(id), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new ResetUserAuthenticatorHandler(port, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default));
 
         Assert.Empty(port.Calls);
     }
@@ -118,8 +122,18 @@ public sealed class UserAdministrationRequestTests
             new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, [RoleNames.Officer], []), default))).Message);
         Assert.Empty(port.Calls);
 
-        // Saved active, a demo account is edited as any other.
-        await new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, " A ", "B", "a@b.example", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
+        // Nor its e-mail address changed (the owner's ruling of 13 December, #702), whether it stays active or not.
+        Assert.Equal(UserAccountRefusals.DemoAccountEmailNotChanged, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
+            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", true, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(port.Calls);
+
+        // A change of letter case is a change too: the stored address would take it.
+        Assert.Equal(UserAccountRefusals.DemoAccountEmailNotChanged, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
+            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", $"{id:N}@AGENCY.example", true, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(port.Calls);
+
+        // Saved active with its address (surrounding spaces aside), a demo account is edited as any other.
+        await new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, " A ", "B", $" {id:N}@agency.example ", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
         Assert.Equal(["Update"], port.Calls);
         Assert.Equal("A", port.Saved!.FirstName);
         Assert.Equal([RoleNames.Officer], port.Saved.Roles);
@@ -131,6 +145,26 @@ public sealed class UserAdministrationRequestTests
         Assert.Contains("/account/set-password", refused.Message);
         Assert.IsAssignableFrom<UnauthorizedAccessException>(refused);
         Assert.Empty(own.Calls);
+    }
+
+    [Fact]
+    public async Task An_administrators_own_authenticator_app_is_not_reset_and_anyone_elses_e_mail_change_is_saved()
+    {
+        // The owner's ruling of 13 December (#702), as for their own password: refused before the user is even looked up.
+        var id = Guid.NewGuid();
+        var own = new Port { Manageable = User(id) };
+        var refused = await Assert.ThrowsAsync<OwnAuthenticatorResetRefusedException>(() =>
+            new ResetUserAuthenticatorHandler(own, new Tenant(id)).Handle(new ResetUserAuthenticatorCommand(id), default));
+        Assert.Contains("/account/mfa", refused.Message);
+        Assert.IsAssignableFrom<UnauthorizedAccessException>(refused);
+        Assert.Empty(own.Calls);
+
+        // Another user's is reset; and with the demo off, or for an account that is not a demo one, an e-mail change is saved.
+        await new ResetUserAuthenticatorHandler(own, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default);
+        Assert.Equal(["ResetAuthenticator"], own.Calls);
+        await new UpdateUserAccountHandler(own).Handle(new UpdateUserAccountCommand(id, "A", "B", "new@agency.example", true, Agency, [RoleNames.Officer], []), default);
+        Assert.Equal(["ResetAuthenticator", "Update"], own.Calls);
+        Assert.Equal("new@agency.example", own.Saved!.Email);
     }
 
     [Fact]

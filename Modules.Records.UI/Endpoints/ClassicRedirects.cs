@@ -65,7 +65,8 @@ public static class ClassicRedirects
 
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
-    /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page).
+    /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
+    /// Users page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -98,6 +99,8 @@ public static class ClassicRedirects
         // RecordNumber and its refusals named the incident; the row's IncidentRecordNumber keeps them naming it.
         new("/incidents/{IncidentRecordNumber:long}/case", "/app/cases/by-incident/{IncidentRecordNumber}",
             [Permissions.CaseRead, Permissions.IncidentRead]),
+        // The Users page (B1), with its admin.users policy; it read no query parameter, so none is passed on.
+        new("/admin/users", "/app/admin/users", [Permissions.AdminUsers]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

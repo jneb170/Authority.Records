@@ -5,9 +5,9 @@ using Modules.Records.Application.Users;
 namespace Modules.Records.UI.Services;
 
 /// <summary>
-/// The requests' way into user administration (classic B1a, <see cref="IUserAccountAdministration"/>): the same user service
-/// the classic Users page calls, so the page and <c>/api/v1/users</c> share one copy of every rule, and its caller is the
-/// signed-in user of the request (<see cref="UserAdministrationCaller"/>). It turns the service's answers into the port's:
+/// The requests' way into user administration (classic B1a, <see cref="IUserAccountAdministration"/>): the user service the
+/// classic Users page called (removed in classic B1b), so <c>/api/v1/users</c> keeps one copy of every rule, and its caller
+/// is the signed-in user of the request (<see cref="UserAdministrationCaller"/>). It turns the service's answers into the port's:
 /// an Identity refusal into a code and a text, a missing user into <see cref="UserAccountRefusals.NotFoundCode"/>. It decides
 /// nothing but whether the demo is on, as the service decides it for a reset.
 /// </summary>

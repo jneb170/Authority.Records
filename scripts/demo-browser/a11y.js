@@ -88,7 +88,7 @@ const DEFAULT_PAGES = [
   { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
   { route: '/admin/picklists' }, { route: '/admin/charges' }, { route: '/admin/test-data' },
   { route: '/account/set-password', admin: true, unthemed: true },
-  { route: '/admin/configurations', admin: true }, { route: '/admin/users', admin: true },
+  { route: '/admin/configurations', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
   { route: '/admin/location-settings', admin: true }, { route: '/admin/name-index-settings', admin: true },
   { route: '/admin/nicknames', admin: true },
@@ -149,6 +149,10 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/units', admin: true, clicks: ['button:has-text("New unit")'], waitFor: '[role="dialog"]', as: 'new unit dialog' },
     { route: '/app/admin/shifts', admin: true },
     { route: '/app/admin/shifts', admin: true, clicks: ['button:has-text("New shift")'], waitFor: '[role="dialog"]', as: 'new shift dialog' },
+    // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
+    { route: '/app/admin/users', admin: true },
+    { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },
+    { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
     // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
     { route: '/app/settings/shortcuts' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property

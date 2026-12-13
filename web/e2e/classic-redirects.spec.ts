@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
+  createUserOnUsersScreen,
   signInAsAdmin,
   signInAsSuper,
   signInAsVisitor,
@@ -196,34 +197,17 @@ test('a Super user lands on the jurisdictions page from either sign-in and from 
 });
 
 test('an Auditor signs in to the React app and reaches the logs from its menu', async ({ page, browser }) => {
-  // An Auditor of the demo agency, made by its administrator on the classic Users page (no API makes users), with the
-  // temporary password the page shows once (roadmap 1.5, D14); the Auditor's first sign-in sets their own.
+  // An Auditor of the demo agency, made by its administrator on the React Users screen (classic B1b), with the temporary
+  // password the screen shows once (roadmap 1.5, D14); the Auditor's first sign-in sets their own.
   await signInAsAdmin(page);
   const email = `auditor-${Date.now()}@e2e.authorityrecords.dev`;
   const password = 'Juniper-Canyon-Ledger-8';
-  await page.goto('/admin/users');
-  const form = page.locator('#users-email');
-  await expect(async () => {
-    if (!(await form.isVisible())) await page.getByRole('button', { name: /New User/ }).click();
-    await expect(form).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
-  // Blazor binds a field on change: each is left with Tab.
-  for (const [field, value] of [
-    ['#users-first-name', 'Avery'],
-    ['#users-last-name', 'Auditor'],
-    ['#users-email', email],
-  ] as const) {
-    await page.locator(field).fill(value);
-    await page.locator(field).press('Tab');
-  }
-  await page.locator('#users-primary-agency').selectOption({ label: 'Demo Police Department' });
-  await page.locator('#role_Auditor').check();
-  await page.getByRole('button', { name: /Save/ }).click();
-  await expect(page.getByText('User created successfully.')).toBeVisible();
-  await expect(page.getByText('The user must change it at first sign-in, within 7 days.')).toBeVisible();
-  const temporaryPassword = (await page.locator('#users-temporary-password').innerText()).trim();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.locator('#users-temporary-password')).toHaveCount(0);
+  const temporaryPassword = await createUserOnUsersScreen(page, {
+    firstName: 'Avery',
+    lastName: 'Auditor',
+    email,
+    role: 'Auditor',
+  });
 
   const auditorContext = await browser.newContext();
   const auditor = await auditorContext.newPage();
@@ -239,6 +223,19 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   noErrors();
   await auditorContext.close();
+});
+
+test("a signed-in administrator's classic Users address lands on the React Users screen", async ({ page }) => {
+  // Classic retirement B1: the page is removed and its address redirects, its admin.users policy kept; nothing the address
+  // carried is passed on.
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await page.goto('/admin/users?returnUrl=https://example.org');
+  await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+  const landed = new URL(page.url());
+  expect(landed.pathname).toBe('/app/admin/users');
+  expect(landed.searchParams.get('returnUrl')).toBeNull();
+  noErrors();
 });
 
 test('a signed-out visit to a classic list signs in on the server page and lands on the React screen', async ({

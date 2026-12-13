@@ -20,6 +20,7 @@ namespace Modules.Records.Application.Users;
 /// names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code is the same
 /// for each, the message says which);</item>
 /// <item><c>OwnPassword</c>: <see cref="OwnPasswordResetRefusedException"/> (403 <c>own-password-reset</c>);</item>
+/// <item><c>OwnAuthenticator</c>: <see cref="OwnAuthenticatorResetRefusedException"/> (403 <c>own-authenticator-reset</c>);</item>
 /// <item><c>DemoAccount</c>: <see cref="DemoAccountRefusedException"/> (403 with the problem code <c>DemoAccount</c>, as the
 /// owner's ruling of 12 December names it);</item>
 /// <item><c>AuditUnavailable</c> (the Warn-mode row of restricted access given, D27, could not be written, so nothing was
@@ -50,8 +51,17 @@ public static class UserAccountRefusals
 
     public const string DemoAccountAuthenticatorNotReset = "A demo account's authenticator app can't be reset while the demo is on.";
 
+    /// <summary>
+    /// A demo account's e-mail address, which is its user name, is not changed while the demo runs (the owner's ruling of
+    /// 13 December, #702): the shared account's is the address every visitor signs in with.
+    /// </summary>
+    public const string DemoAccountEmailNotChanged = "A demo account's e-mail address can't be changed while the demo is on.";
+
     /// <summary>The user service's code for an administrator's reset of their own password (the owner's ruling of 13 December).</summary>
     public const string OwnPasswordCode = "OwnPassword";
+
+    /// <summary>The user service's code for an administrator's reset of their own authenticator app (the owner's ruling of 13 December, #702).</summary>
+    public const string OwnAuthenticatorCode = "OwnAuthenticator";
 
     /// <summary>Whose agencies an <c>OutsideAgency</c> refusal is about.</summary>
     public enum OutsideAgency
@@ -92,6 +102,8 @@ public static class UserAccountRefusals
         var refusal = refusals[0];
         if (refusal.Code == OwnPasswordCode)
             throw new OwnPasswordResetRefusedException();
+        if (refusal.Code == OwnAuthenticatorCode)
+            throw new OwnAuthenticatorResetRefusedException();
         if (refusal.Code == DemoAccountCode)
             throw new DemoAccountRefusedException(refusal.Message);
         if (refusal.Code == OutsideAgencyCode || Forbidden.Contains(refusal.Code))
@@ -114,7 +126,7 @@ public static class UserAccountRefusals
 
 /// <summary>
 /// A demo account (the shared demo sign-in account or a demo visitor's) is not reset, deactivated or deleted while the demo
-/// runs (the owner's ruling of 12 December, #690). <c>/api/v1</c> answers 403 with the problem code <see cref="Code"/>.
+/// runs (the owner's ruling of 12 December, #690), nor its e-mail address changed (the owner's ruling of 13 December, #702). <c>/api/v1</c> answers 403 with the problem code <see cref="Code"/>.
 /// </summary>
 public sealed class DemoAccountRefusedException(string message) : UnauthorizedAccessException(message)
 {
@@ -125,8 +137,8 @@ public sealed class DemoAccountRefusedException(string message) : UnauthorizedAc
 /// <summary>
 /// An administrator may not reset their own password from user administration (the owner's ruling of 13 December, #700):
 /// the reset would sidestep the check of their current password that their own change asks for (roadmap 1.5, D15). They
-/// change it on their account's password page. The user service refuses it for the classic Users page too
-/// (<see cref="OwnPasswordCode"/>); the request refuses it first, before it looks the user up. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
+/// change it on their account's password page. The user service refuses it too (<see cref="OwnPasswordCode"/>); the
+/// request refuses it first, before it looks the user up. <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and
 /// <c>setPasswordPath</c>.
 /// </summary>
 public sealed class OwnPasswordResetRefusedException() : UnauthorizedAccessException(Text)
@@ -134,8 +146,26 @@ public sealed class OwnPasswordResetRefusedException() : UnauthorizedAccessExcep
     /// <summary>The problem code of this refusal.</summary>
     public const string Code = "own-password-reset";
 
-    /// <summary>The refusal's text, which the classic Users page shows too.</summary>
+    /// <summary>The refusal's text.</summary>
     public const string Text =
         "You can't reset your own password from user administration: that would skip the check of your current password. "
         + "Change it on your password page (/account/set-password).";
+}
+
+/// <summary>
+/// An administrator may not reset their own authenticator app from user administration (the owner's ruling of 13 December,
+/// #702), as they may not reset their own password there: the reset would skip the check of their second factor that their own
+/// two-step sign-in page asks for (CJIS IA-5 n). They reset it on that page. The user service refuses it too
+/// (<see cref="UserAccountRefusals.OwnAuthenticatorCode"/>); the request refuses it first, before it looks the user up.
+/// <c>/api/v1</c> answers 403 with the code <see cref="Code"/> and <c>mfaPath</c>.
+/// </summary>
+public sealed class OwnAuthenticatorResetRefusedException() : UnauthorizedAccessException(Text)
+{
+    /// <summary>The problem code of this refusal.</summary>
+    public const string Code = "own-authenticator-reset";
+
+    /// <summary>The refusal's text.</summary>
+    public const string Text =
+        "You can't reset your own authenticator app from user administration: that would skip the check of your second factor. "
+        + "Reset it on your two-step sign-in page (/account/mfa).";
 }

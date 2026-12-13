@@ -132,7 +132,7 @@ public sealed class UserManagementService(
     /// <summary>
     /// The refusal of giving each role in its agency (roadmap 1.3, D37, <see cref="UserRoleAssignmentRule"/>), or null
     /// when the caller holds, in each of those agencies, every permission the role grants there. Enforced here, server
-    /// side, for the Users page and the requests of classic B1a alike (1.3 PR 7 moves it into <c>SetUserRolesCommand</c>).
+    /// side, for the requests of classic B1a (1.3 PR 7 moves it into <c>SetUserRolesCommand</c>).
     /// </summary>
     private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
@@ -602,6 +602,14 @@ public sealed class UserManagementService(
         var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        // An administrator resets their own authenticator app on their two-step sign-in page, which asks for their second
+        // factor; a reset here would skip that check (CJIS IA-5 n; the owner's ruling of 13 December, classic B1b).
+        if (user.Id == await GetCallerIdAsync())
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.OwnAuthenticatorCode,
+                Description = Modules.Records.Application.Users.OwnAuthenticatorResetRefusedException.Text,
+            });
         if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 

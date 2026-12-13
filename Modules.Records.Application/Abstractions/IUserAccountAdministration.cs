@@ -3,10 +3,10 @@ using Modules.Records.Application.Users;
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
-/// User administration as the requests under <c>Users/</c> reach it (classic B1a): a port over the user service the
-/// classic Users page calls, so the page and the API share one copy of every rule (the agency boundary of #118, D27 own
-/// roles, D37 grants, Super-only users, account takeover, the Warn-mode row written before a change, the demo account's
-/// password). The caller is the signed-in user of the page's circuit or of the API request. A refusal comes back as a code
+/// User administration as the requests under <c>Users/</c> reach it (classic B1a): a port over the user service the classic
+/// Users page called (removed in classic B1b; the React Users screen sends these requests), so every rule has one copy (the
+/// agency boundary of #118, D27 own roles, D37 grants, Super-only users, account takeover, the Warn-mode row written before
+/// a change, the demo account's password). The caller is the signed-in user of the API request. A refusal comes back as a code
 /// and a text (<see cref="UserAccountRefusal"/>), never an Identity type, which this layer does not reference; the requests
 /// throw it (<see cref="UserAccountRefusals"/>), so the pipeline records it as refused.
 /// </summary>

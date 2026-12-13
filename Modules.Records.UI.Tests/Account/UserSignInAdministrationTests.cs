@@ -153,6 +153,26 @@ public sealed class UserSignInAdministrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ResetMfa_OfTheCallersOwnAccount_IsRefused_AndChangesNothing()
+    {
+        // The owner's ruling of 13 December (classic B1b, #702): one's own authenticator app is reset on one's two-step sign-in
+        // page, which asks for the second factor, so the service refuses it here, as it does one's own password.
+        var user = await _host.CreateUserAsync("own-app@example.test");
+        var before = await FindAsync(user.Id);
+        var self = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Role, AgencyMembership.SuperRole)], "test"));
+
+        var result = await Service(self).ResetMfaAsync(user.Id);
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((Modules.Records.Application.Users.UserAccountRefusals.OwnAuthenticatorCode,
+            Modules.Records.Application.Users.OwnAuthenticatorResetRefusedException.Text), (error.Code, error.Description));
+        var after = await FindAsync(user.Id);
+        Assert.Equal((before.SecurityStamp, before.TwoFactorEnabled, (string?)null),
+            (after.SecurityStamp, after.TwoFactorEnabled, after.PasswordChangeRequired));
+    }
+
+    [Fact]
     public async Task AdminOutsideTheUsersAgencies_IsRefused()
     {
         var user = await _host.CreateUserAsync("officer@example.test");

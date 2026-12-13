@@ -175,3 +175,14 @@ Answered by: the owner
 Source: #700
 
 - An administrator's self-reset from user administration is refused and points to /account/set-password (built in B1a, #702).
+
+## Owner decisions (13 December, about 09:27 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #702
+
+- **Q1, Q2 and Q6** (admin.users reach, delete and deactivate of a user who holds more, self-delete and self-deactivate) are 1.3's: see [1.3 rulings](1.3.md).
+- **Q3, a duplicate e-mail address.** The refusal of an address already in use (400 `validation` on `Email`) is accepted though it shows that the address exists: sign-in names are unique system-wide, only holders of `admin.users` see it, and the classic Users page did the same. Carried out: no code change; B1a's `UserAccountRefusals` keeps it, and the React Users screen (B1b) shows it on the field.
+- **Q4, one's own authenticator app.** An administrator's reset of their own authenticator app from user administration is refused, as their own password reset is: 403 `own-authenticator-reset` with `mfaPath` (`/account/mfa`, their two-step sign-in page, which checks their second factor). Carried out in B1b: `ResetUserAuthenticatorCommand`, `UserManagementService.ResetMfaAsync`, `ApiProblems`, and the React Users screen, which offers no Reset on the administrator's own row.
+- **Q5, a demo account's e-mail address.** An e-mail change of a demo account (the shared demo sign-in account and demo visitors' accounts, the set B1a's `DemoAccount` rule covers) is refused with 403 `DemoAccount` while the demo runs. Carried out in B1b: `UpdateUserAccountCommand`, which refuses any address other than the stored one (surrounding spaces aside), a change of letter case included.
+- **B1a's three deviations kept.** The options query (`GetUserAdministrationOptionsQuery`) is audited `Reference`, as the page's lookups were; the list leaves out jurisdiction administrators (no home agency) for an agency administrator, since every route answers 404 for them; and the `DemoAccount` problem code stays PascalCase, as the ruling of 12 December spells it. Carried out: no code change (B1a, #702).

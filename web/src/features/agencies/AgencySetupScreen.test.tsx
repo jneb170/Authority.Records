@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { SetupDefaults } from './api';
@@ -73,6 +74,12 @@ vi.mock('@tanstack/react-router', () => ({
     blocker.shouldBlock = shouldBlockFn;
     return { status: 'idle' };
   },
+  // The router's Link renders its path under the app's base (/app).
+  Link: ({ to, className, children }: { to: string; className?: string; children: ReactNode }) => (
+    <a href={`/app${to}`} className={className}>
+      {children}
+    </a>
+  ),
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -200,9 +207,10 @@ describe('the agency setup wizard', () => {
     });
     expect(screen.getByText(/Settings: State, Time zone\./)).toBeInTheDocument();
     expect(screen.getByText('2 picklists were given their default items.')).toBeInTheDocument();
+    // The React Users screen (classic B1b), reached inside the app.
     expect(screen.getByRole('link', { name: 'Add the first administrator on the Users page' })).toHaveAttribute(
       'href',
-      '/admin/users',
+      '/app/admin/users',
     );
     expect(blocker.shouldBlock()).toBe(false);
   });

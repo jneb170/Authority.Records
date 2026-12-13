@@ -79,7 +79,7 @@ screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic a
 
 | Page | What it does | React parity | Permissions | Depends on it | Disposition |
 |---|---|---|---|---|---|
-| `Admin/Users` | Accounts, roles, resets, lockouts | None (`api/users.ts` reads only) | AdminUsers | A11Y, NAV, packets 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8; `AgencySetupScreen.tsx:581` links it | PORT-THEN-REMOVE, L (access, passwords, 2FA) |
+| `Admin/Users` | Accounts, roles, resets, lockouts | Full (`UsersScreen`, B1b) | AdminUsers | A11Y, NAV, packets 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8; `AgencySetupScreen.tsx:581` links it | PORT-THEN-REMOVE, L (access, passwords, 2FA). Removed in B1b (#703): a row in `ClassicRedirects` |
 | `Admin/Roles` | Role permissions per agency | None; API exists (`RoleApiEndpoints`) | AdminRoles | NAV, `RolesPageScopeTests` | PORT-THEN-REMOVE, M: packet 1.3R-pr6 already does it |
 | `Admin/Agencies` | Agency list, edit, set up | Partial: guided setup `/app/agencies/setup` only | AdminAgencies; also AgencySetUp | A11Y, NAV, `AgencySetupScreen.tsx:190,584` | PORT-THEN-REMOVE, M |
 | `Admin/Configurations` | Agency settings, print logo, transfer | None; API exists (`ConfigurationApiEndpoints`) | AdminConfig | A11Y, SMOKE, NAV, `ConfigurationsPrintSectionsTests`, `AdministrativePanel.tsx:131` | PORT-THEN-REMOVE, L (settings catalogue is large) |
@@ -166,12 +166,12 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | Packet | Classic part today | To become React-only it needs |
 |---|---|---|
 | 1.3R-pr6 (roles screens) | Deletes `Roles.razor`, repoints NavMenu link | Drop the NavMenu line; add `/admin/roles` redirect; keep the delete |
-| 1.3-pr7, 1.3R-pr8a | Edit `Users.razor` (`SaveUserAsync`, role toggles) | Re-aim at the React Users screen (port B1); until then they would edit a page that is about to go |
+| ~~1.3-pr7, 1.3R-pr8a~~ | ~~Edit `Users.razor` (`SaveUserAsync`, role toggles)~~ | Done: both target the React Users screen (`web/src/features/users/`, B1b, #703) |
 | 1.3R-pr8b | `MainLayout.razor` role label | Drop the classic header edit; the React shell shows roles |
 | 1.3R-pr9 | `Agencies.razor` calls `SetUpAgencyCommand` | Drop the page mention; the new parameters go last anyway |
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
 | 1.5-pr6b (1.5-pr6a built; packet deleted, the hint left for 6b's page) | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
-| 1.5-pr7b, 1.5-pr8 | Blazor dialog on Users; Users table columns | React `ReauthenticatePrompt` only; React Users table |
+| ~~1.5-pr7b, 1.5-pr8~~ | ~~Blazor dialog on Users; Users table columns~~ | Done: React `ReauthenticatePrompt` only; the React Users table (B1b, #703) |
 | 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
@@ -203,7 +203,7 @@ bUnit test covered.
 | PR | Content | Packets unblocked | Size | Model / effort |
 |---|---|---|---|---|
 | ~~B0~~ | ~~The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency)~~ Built: #652 and #660 (B0a), #665 (B0b, the React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
-| B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users`. Packeted as B1a (the requests and `/api/v1/users`; built, #702, its packet deleted) and B1b (the screen and the removal, `classic-B1b.md`), after 1.5 PR 6b-1 (`Documents/rulings/1.5.md`) | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
+| ~~B1~~ | ~~Users screen: accounts, roles, resets, lockouts; removes `Admin/Users`. Packeted as B1a (the requests and `/api/v1/users`; built, #702, its packet deleted) and B1b (the screen and the removal, `classic-B1b.md`), after 1.5 PR 6b-1 (`Documents/rulings/1.5.md`)~~ Built: #702 (B1a, the requests and `/api/v1/users`) and #703 (B1b, the React screen at `/app/admin/users`; the page's address a `ClassicRedirects` row with its `admin.users` policy; two refusals the owner ruled on 13 December: an administrator's own authenticator app, a demo account's e-mail address) | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
 | B3 | Relationships screen (five record types) over 1.25 PR 13's routes (#698), `navigationUrl` to React routes; removes 5 pages | 1.12-pr2, 1.12-pr10 (2) | M | Opus high |
 | B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |

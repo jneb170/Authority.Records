@@ -18,7 +18,7 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Users: the names a record shows (<c>display-names</c>, for anyone who reads records), and user administration (classic
 /// B1a): the accounts an administrator manages, with <c>admin.users</c>. The administration routes send the requests under
-/// <c>Modules.Records.Application/Users</c>, which reach the same user service as the classic Users page, so every rule (the
+/// <c>Modules.Records.Application/Users</c>, which reach the user service the classic Users page called, so every rule (the
 /// agency boundary, own roles, giving only what one holds, Super-only users, account takeover, the demo accounts) is the
 /// service's and the requests', and these routes add none. Who the caller is stays at <c>GET /api/v1/auth/me</c>.
 /// </summary>
@@ -63,10 +63,11 @@ public static class UserApiEndpoints
         users.MapPut("/{id:guid}", UpdateAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save a user: names, e-mail, active, home agency, agencies and roles")
-            .WithDescription("Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are "
+            .WithDescription("Every field is replaced, as the Users screen's Save does: send back what you read, changed. Agencies that are "
                 + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
-                + "than you hold, or 403 DemoAccount for deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
+                + "than you hold, or 403 DemoAccount for deactivating a demo account or changing its e-mail address while the demo runs. "
+                + "A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
 
         users.MapPost("/{id:guid}/password-reset", ResetPasswordAsync)
@@ -91,8 +92,9 @@ public static class UserApiEndpoints
             })
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
-                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or 403 "
-                + "DemoAccount for a demo account while the demo runs. 404 as for GET.");
+                + "new password and set up a new app. 403 own-authenticator-reset for your own account (reset it on mfaPath, "
+                + "/account/mfa, which checks your second factor); 403 forbidden for a user whose roles grant more than you hold, or "
+                + "403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {
