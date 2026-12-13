@@ -78,9 +78,16 @@ public sealed class OwnPasswordChange(
     public async Task<ApplicationUser?> AccountAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default) =>
         await ReadOpenAsync(principal, cancellationToken) is { } session ? await Users.FindByIdAsync(session.UserId) : null;
 
-    /// <summary>True for the shared demo account (by its configured e-mail) and for demo visitors.</summary>
+    /// <summary>
+    /// True for the shared demo account (by its configured e-mail) and for demo visitors while the host runs the demo
+    /// (<c>Demo:Enabled</c>). With the demo off a demo account is an ordinary one, as <see cref="PasswordChangeReasons.Applying"/>
+    /// and the password rules treat it, so a reason it holds can be cleared here rather than confine it for good.
+    /// </summary>
     public async Task<bool> IsDemoAccountAsync(ApplicationUser user)
     {
+        if (!configuration.GetValue("Demo:Enabled", true))
+            return false;
+
         var demoEmail = DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
         return DemoUserMatching.IsDemoEmail(user.Email, demoEmail)
             || DemoUserMatching.IsDemoEmail(user.UserName, demoEmail)
@@ -129,7 +136,11 @@ public sealed class OwnPasswordChange(
 
         // A new password, not the one an administrator handed over or the one already in use (IA-5 e).
         if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+        {
+            await audit.RecordAsync(AuthenticationActions.NotAllowed, AuditingSignInManager.SetPasswordStep, session,
+                "Password change refused: the new password is the current one.");
             return OwnPasswordChangeResult.Of(OwnPasswordChangeOutcome.SamePassword);
+        }
 
         var (reason, expires, changed) = (user.PasswordChangeRequired, user.TemporaryPasswordExpiresUtc, user.PasswordChangedUtc);
         user.PasswordChangeRequired = null;

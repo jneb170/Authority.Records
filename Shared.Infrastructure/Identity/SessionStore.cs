@@ -263,10 +263,10 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
         List<SessionState> open;
         await using (var accounts = AccountsContextLease.Create(scopes))
         {
-            var rows = await accounts.Context.UserSessions.AsNoTracking()
-                .Where(s => s.UserId == userId && s.EndedUtc == null && s.Id != exceptSessionId)
-                .OrderBy(s => s.Id)
-                .ToListAsync(cancellationToken);
+            var query = accounts.Context.UserSessions.AsNoTracking().Where(s => s.UserId == userId && s.EndedUtc == null);
+            if (exceptSessionId is not null)
+                query = query.Where(s => s.Id != exceptSessionId);
+            var rows = await query.OrderBy(s => s.Id).ToListAsync(cancellationToken);
             open = rows.Count == 0 ? [] : await WithAgenciesAsync(accounts.Context, rows, cancellationToken);
         }
 

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.UI.Services;
@@ -182,6 +183,27 @@ public sealed class UserRoleAssignmentTests : IDisposable
         // A user whose roles grant nothing the caller lacks can still be helped.
         Assert.True((await Service(admin).ResetPasswordAsync(officer.Id)).Result.Succeeded);
         Assert.True((await Service(admin).ResetMfaAsync(officer.Id)).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_demo_accounts_password_is_not_reset_while_the_demo_is_on()
+    {
+        // Issue #91 and roadmap 1.5 D16: its password is public or it has none, a new one signs every visitor out, and the
+        // account could never clear the temporary password's reason, since its own change is refused too.
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var visitor = await UserAsync("visitor-1@a.test", [RoleNames.Officer], AgencyA);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.AddClaimAsync((await users.FindByIdAsync(visitor.Id))!, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+        }
+
+        var reset = await Service(admin).ResetPasswordAsync(visitor.Id);
+
+        Assert.Contains(reset.Result.Errors, e => e.Code == "DemoAccount");
+        Assert.Null(reset.TemporaryPassword);
+        using (var scope = _host.Provider.CreateScope())
+            Assert.Null((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(visitor.Id))!.PasswordChangeRequired);
     }
 
     [Fact]

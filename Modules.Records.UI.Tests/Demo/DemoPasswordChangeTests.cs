@@ -59,10 +59,28 @@ public sealed class DemoPasswordChangeTests : IDisposable
         Assert.True(await CheckPasswordAsync(user.Id, NewPassword));
     }
 
-    /// <summary>The user's own change, in a request of a session the server holds open for them.</summary>
-    private async Task<OwnPasswordChangeResult> ChangePasswordAsync(ApplicationUser user)
+    [Fact]
+    public async Task SharedDemoAccount_IsAnOrdinaryAccount_WithTheDemoOff()
     {
-        var sessionId = await Api.ApiTestHost.NewSessionAsync(_host.Provider, user);
+        // With the demo off a demo account is an ordinary one (D16), as the confinement and the password rules treat it:
+        // a reason it holds must be clearable here, or the account stays confined to /account/set-password for good.
+        using var host = new IdentityTestHost(new()
+        {
+            [DemoUserMatching.LoginEmailConfigKey] = "demo@example.test",
+            ["Demo:Enabled"] = "false",
+        });
+        var demo = await host.CreateUserAsync("demo@example.test");
+
+        var result = await ChangePasswordAsync(demo, host);
+
+        Assert.Equal(OwnPasswordChangeOutcome.Changed, result.Outcome);
+    }
+
+    /// <summary>The user's own change, in a request of a session the server holds open for them.</summary>
+    private async Task<OwnPasswordChangeResult> ChangePasswordAsync(ApplicationUser user, IdentityTestHost? on = null)
+    {
+        var host = on ?? _host;
+        var sessionId = await Api.ApiTestHost.NewSessionAsync(host.Provider, user);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, user.Id),
@@ -71,7 +89,7 @@ public sealed class DemoPasswordChangeTests : IDisposable
             new Claim(AuditClaims.SessionId, sessionId),
         ], IdentityConstants.ApplicationScheme));
 
-        using var scope = _host.CreateRequestScope();
+        using var scope = host.CreateRequestScope();
         scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext!.User = principal;
         return await scope.ServiceProvider.GetRequiredService<OwnPasswordChange>()
             .ChangeAsync(principal, IdentityTestHost.Password, NewPassword);

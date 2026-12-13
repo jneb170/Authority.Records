@@ -17,8 +17,8 @@ namespace Shared.Infrastructure.Identity;
 /// <see cref="AccountAuditInterceptor"/>, which reads <see cref="PasswordStep"/> to say which it was.
 /// </summary>
 /// <remarks>
-/// Every attempt also tells <see cref="AccountChangeWatch"/> that the account layer recorded it, so the administration
-/// proxy writes no second, <c>Admin</c>, row for a user changing their own password.
+/// Every attempt also tells <see cref="AccountChangeWatch"/> that the account layer recorded it, for a caller that watches
+/// (a user's own change is no longer an administration call since roadmap 1.5 PR 6b: <c>OwnPasswordChange</c> makes it).
 /// </remarks>
 public sealed class AuditingUserManager(
     IUserStore<ApplicationUser> store,

@@ -298,7 +298,7 @@ internal sealed class AccountChangeReader(
         {
             var until = changed[0].To as DateTime?;
             return until is { } end
-                ? $"Temporary password replaced; it expires at {end.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
+                ? $"Temporary password now expires at {end.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
                 : "Temporary password's expiry removed.";
         }
 

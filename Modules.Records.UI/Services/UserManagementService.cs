@@ -534,6 +534,17 @@ public sealed class UserManagementService(
 
         if (!await CanManageUserAsync(accounts, userId))
             return new PasswordReset(Refused(), null);
+
+        // While the demo runs, a demo account's password is public (or it has none) and is never changed: a new one would
+        // sign every demo visitor out (issue #91), and the account could never clear the temporary password's reason, since
+        // its own change is refused too (D16).
+        if (configuration.GetValue("Demo:Enabled", true) && await IsDemoAccountAsync(accounts, user))
+            return new PasswordReset(IdentityResult.Failed(new IdentityError
+            {
+                Code = "DemoAccount",
+                Description = "A demo account's password can't be reset while the demo is on.",
+            }), null);
+
         if (await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return new PasswordReset(takeover, null);
 

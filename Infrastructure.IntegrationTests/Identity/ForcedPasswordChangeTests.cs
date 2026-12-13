@@ -168,6 +168,27 @@ public sealed class ForcedPasswordChangeTests : IDisposable
     }
 
     [Fact]
+    public async Task The_store_ends_every_session_of_an_account_when_none_is_excepted_and_no_one_elses()
+    {
+        var user = await CreateUserAsync("officer@example.test");
+        var other = await CreateUserAsync("analyst@example.test");
+        await PasswordSignInAsync("officer@example.test", Password);
+        var first = SessionOf(Cookie())!;
+        await PasswordSignInAsync("officer@example.test", Password);
+        var second = SessionOf(Cookie())!;
+        await PasswordSignInAsync("analyst@example.test", Password);
+        var theirs = SessionOf(Cookie())!;
+
+        using var scope = _provider.CreateScope();
+        var ended = await scope.ServiceProvider.GetRequiredService<ISessionStore>()
+            .EndUserSessionsAsync(user.Id, SessionEndReasons.Deactivated);
+
+        Assert.Equal(new[] { first, second }.Order(StringComparer.Ordinal), ended.Select(s => s.Id).Order(StringComparer.Ordinal));
+        Assert.Null((await RowAsync(theirs)).EndedUtc);
+        Assert.Equal(other.Id, (await RowAsync(theirs)).UserId);
+    }
+
+    [Fact]
     public async Task A_change_by_choice_keeps_the_sessions_second_factor()
     {
         await CreateUserAsync("officer@example.test");
@@ -233,6 +254,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
         var session = Cookie()!;
 
         Assert.Equal(OwnPasswordChangeOutcome.SamePassword, (await ChangeAsync(session, Password, Password)).Outcome);
+        Assert.Contains(_audit.Entries, e => e.ActionType == AuthenticationActions.NotAllowed
+            && e.EventType == AuditingSignInManager.SetPasswordStep && e.Message.Contains("current one", StringComparison.Ordinal));
         var refused = await ChangeAsync(session, Password, "password");
 
         Assert.Equal(OwnPasswordChangeOutcome.Refused, refused.Outcome);
