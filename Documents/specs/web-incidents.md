@@ -77,7 +77,7 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
 | Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
 | Report persons | `/incidents/{id}/persons` (1.25 slice F, 13a) | on `master` (#387) |
-| Relationships, the map key | 1.25 slice F | planned |
+| Relationships, the map key | `/incidents/by-number/{n}/relationships` (1.25 PR 13); the map key in `/locations/map-settings` | on `master` (#698) |
 | The case on an incident | 1.25 slice D | planned |
 | NIBRS view, segments, administrative segment, clearance | `/incidents/{id}/nibrs` and its writes (1.2 PR 6a and 6b) | on `master` (#386, #390) |
 | NIBRS code lists and field rules | `GET /nibrs/code-lists` (1.2 PR 6c) | #494 |
