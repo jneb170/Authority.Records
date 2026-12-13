@@ -39,7 +39,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
 - the agency's modules
-- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`)
+- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `confirmRestrictedAccess` and the `confirmation-required` and `role-retired` codes)
 - the record prints and list exports
 - NIBRS
 - NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`; 6b: the work queue's submission kinds, `/nibrs/queue/submitted`, and the NIBRS views' `lastSubmission`)

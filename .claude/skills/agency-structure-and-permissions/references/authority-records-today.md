@@ -130,8 +130,15 @@ is a visible edit to that file.
 holds on Administration > Roles (`Pages/Admin/Roles.razor`, `admin.roles`, Admin by default). A changed
 role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
 a role never changed has no row, and a row whose `Permissions` is null (the agency chose the default
-again) follows the default, including permissions later added to it. `IAgencyRolePermissions` answers
-every check for the user's active agency from a cache that the command clears; the UI's
+again) follows the default, including permissions later added to it. Since 1.3R PR 3a's first part roles are data:
+a row has a `Kind` (`Default`, or `Custom` for a role the agency made, keyed `custom-` and twelve letters and digits,
+which always stores its grants and never follows a default), a name and description of the agency's own, a `BasedOn`
+default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the checks walk the agency's active roles
+(`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
+roles by assignment. The grants and reset requests over the API take custom roles and refuse a change that gives
+restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10; the Blazor
+page asks none). Creating, copying, renaming, retiring and reinstating roles is 1.3R PR 3a's second part.
+`IAgencyRolePermissions` answers every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
 `PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
 from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and

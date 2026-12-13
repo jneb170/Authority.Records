@@ -87,8 +87,7 @@ internal static class AgencyRoleWriter
 
         // A default role (with or without a row), or one of the agency's custom roles (1.3R, R1); any other key is not one of
         // the agency's roles.
-        var isDefault = AgencyRoleNames.IsDefaultKey(roleName);
-        if (isDefault ? false : row is null || !AgencyRoleNames.Counts(row))
+        if (!AgencyRoleNames.IsDefaultKey(roleName) && (row is null || !AgencyRoleNames.Counts(row)))
             throw new InvalidOperationException(RoleNotFound);
         if (row?.IsRetired == true)
             throw new RoleRetiredException(roleName);
