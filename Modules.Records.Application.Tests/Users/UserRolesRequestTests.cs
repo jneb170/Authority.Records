@@ -14,8 +14,10 @@ namespace Modules.Records.Application.Tests.Users;
 /// Roadmap 1.3 PR 7b: a user's roles through the role writer (<see cref="SetUserRolesCommand"/>, and the create and update
 /// requests through <see cref="UserRoleAssignment"/>), the last-administrator rule, and the owner's rulings of 13 December
 /// (#702): user administration reaches only the agencies where the caller holds <c>admin.users</c> (Q1); a user whose roles
-/// grant more than the caller holds is not deactivated or deleted (Q2); nor is the caller's own account (Q6). Each refusal is
-/// thrown before anything is written. The same cases run against the real host in <c>UserRolesApiTests</c>.
+/// grant more than the caller holds is not deactivated or deleted (Q2); nor is the caller's own account (Q6). And the ruling
+/// of about 14:29 (#705): such a user loses no role and is not reactivated, and a demo account's roles are not changed while
+/// the demo runs. Each refusal is thrown before anything is written. The same cases run against the real host in
+/// <c>UserRolesApiTests</c> and <c>UserAdministrationApiTests</c>.
 /// </summary>
 public sealed class UserRolesRequestTests
 {
@@ -26,17 +28,21 @@ public sealed class UserRolesRequestTests
     private static readonly Guid Other = Guid.Parse("50000000-0000-0000-0000-000000000003");
 
     /// <summary>The caller is Admin of North, the target an Officer of North; both agencies' roles hold their defaults.</summary>
-    private static UserAdministrationFakes Fakes(string[]? targetRoles = null, Guid[]? targetAgencies = null)
+    private static UserAdministrationFakes Fakes(string[]? targetRoles = null, Guid[]? targetAgencies = null, bool targetActive = true)
     {
         var f = new UserAdministrationFakes(Caller);
         f.AgencyNames.Names[North] = "North Agency";
         f.AgencyNames.Names[South] = "South Agency";
         f.Account(Caller, [RoleNames.Admin], [North]);
-        f.Account(Target, targetRoles ?? [RoleNames.Officer], targetAgencies ?? [North]);
-        f.Users.Manageable = new ManagedUserDto(Target, "target@agency.example", "Tara", "Get", "Tara Get", true, North,
+        f.Account(Target, targetRoles ?? [RoleNames.Officer], targetAgencies ?? [North], targetActive);
+        f.Users.Manageable = new ManagedUserDto(Target, "target@agency.example", "Tara", "Get", "Tara Get", targetActive, North,
             targetRoles ?? [RoleNames.Officer], [], false, true);
         return f;
     }
+
+    /// <summary>North's Admin role without case.supervise, which the InvestigationsSupervisor role grants.</summary>
+    private static void AdminLacksCaseSupervise(UserAdministrationFakes f) =>
+        f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.CaseSupervise).ToArray());
 
     private static SetUserRolesHandler SetRoles(UserAdministrationFakes f) =>
         new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
@@ -49,10 +55,6 @@ public sealed class UserRolesRequestTests
 
     private static UpdateUserAccountCommand Save(Guid id, string[] roles, bool isActive = true, Guid[]? agencies = null) =>
         new(id, "Tara", "Get", "target@agency.example", isActive, North, roles, agencies ?? []);
-
-    /// <summary>Command in North holds every permission Admin holds there but admin.roles: it reaches North, and is not one of its administrators.</summary>
-    private static void CommandManagesUsersOnly(UserAdministrationFakes f, Guid agency) =>
-        f.Permissions.Set(agency, RoleNames.Command, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AdminRoles).ToArray());
 
     [Fact]
     public async Task A_role_whose_permissions_the_caller_holds_is_given_after_the_check_and_the_users_sessions_end_with_it()
@@ -145,12 +147,13 @@ public sealed class UserRolesRequestTests
     [Fact]
     public async Task Taking_the_role_of_an_agencys_last_administrator_away_is_refused_naming_the_agency()
     {
-        // The caller manages users in North (Command, holding admin.users) but is not one of its administrators.
+        // The caller is a jurisdiction admin of North (Admin, no home agency): they hold what the target holds, as a role taken
+        // away needs (Q2's comparison, the ruling of about 14:29), and are not one of North's administrators (R14). A caller who
+        // holds what an administrator holds and has a home agency is one, so the rule stops them only in another agency.
         var f = Fakes(targetRoles: [RoleNames.Admin, RoleNames.Officer]);
-        f.Account(Caller, [RoleNames.Command], [North]);
-        CommandManagesUsersOnly(f, North);
+        f.Account(Caller, [RoleNames.Admin], [North], home: Guid.Empty);
 
-        // Neither a jurisdiction admin (no home agency) nor an inactive Admin counts.
+        // Neither another jurisdiction admin nor an inactive Admin counts.
         f.Account(Other, [RoleNames.Admin], [North], home: Guid.Empty);
         f.Account(Guid.Parse("50000000-0000-0000-0000-000000000004"), [RoleNames.Admin], [North], active: false);
 
@@ -168,15 +171,18 @@ public sealed class UserRolesRequestTests
     [Fact]
     public async Task The_rule_is_checked_in_each_agency_the_user_belongs_to_since_a_role_is_global()
     {
+        // The caller is a jurisdiction admin of both agencies (Admin, no home agency), so reaches each and holds what the target
+        // holds there (Q2's comparison) without counting as an administrator of either.
         var f = Fakes(targetRoles: [RoleNames.Admin, RoleNames.Officer], targetAgencies: [North, South]);
+        f.Account(Caller, [RoleNames.Admin], [North, South], home: Guid.Empty);
         f.Account(Other, [RoleNames.Admin], [North]);
 
-        // North keeps the caller and Other; South has the target alone.
+        // North keeps Other; South has the target alone.
         var refused = await Assert.ThrowsAsync<LastAdministratorRefusedException>(() =>
             SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default));
         Assert.StartsWith("South Agency would be left", refused.Message);
 
-        // A role taken away from someone who is not an administrator anywhere is always allowed.
+        // A role taken away from someone who is not an administrator anywhere, and holds nothing the caller does not, is allowed.
         f.Account(Target, [RoleNames.Records, RoleNames.Officer], [North, South]);
         await SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default);
         Assert.Single(f.Roles.RoleWrites);
@@ -226,7 +232,7 @@ public sealed class UserRolesRequestTests
     {
         // Q2: North's Admin no longer holds case.supervise, which the target's role does.
         var f = Fakes(targetRoles: [RoleNames.InvestigationsSupervisor]);
-        f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.CaseSupervise).ToArray());
+        AdminLacksCaseSupervise(f);
 
         Assert.Equal(UserRoleAssignmentRule.HoldsMore, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Update(f).Handle(Save(Target, [RoleNames.InvestigationsSupervisor], isActive: false), default))).Message);
@@ -243,6 +249,121 @@ public sealed class UserRolesRequestTests
         await Update(restricted).Handle(Save(Target, [RoleNames.InternalAffairs], isActive: false), default);
         await Delete(restricted).Handle(new DeleteUserAccountCommand(Target), default);
         Assert.Equal(["Update", "Delete"], restricted.Users.Calls);
+    }
+
+    [Fact]
+    public async Task No_role_is_taken_away_from_a_user_whose_roles_grant_more_than_the_caller_holds_restricted_access_aside()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705), narrowing D37's "removing a role is allowed": Q2's comparison,
+        // so Q2 is not side-stepped by taking away the role that holds more and then deactivating.
+        var f = Fakes(targetRoles: [RoleNames.InvestigationsSupervisor, RoleNames.Officer]);
+        AdminLacksCaseSupervise(f);
+
+        // The role that holds more and any other, through either request; the update is refused before the account is saved.
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default),
+                     () => SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.InvestigationsSupervisor]), default),
+                     () => Update(f).Handle(Save(Target, [RoleNames.Officer]), default),
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<UnauthorizedAccessException>(refused);
+            Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway, refusal.Message);
+        }
+        Assert.Empty(f.Users.Calls);
+        Assert.Empty(f.Roles.RoleWrites);
+
+        // Giving a role the caller holds, taking none away, is no removal.
+        await SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.InvestigationsSupervisor, RoleNames.Officer, RoleNames.Records]), default);
+        var given = Assert.Single(f.Roles.RoleWrites);
+        Assert.Empty(given.Removed);
+        Assert.Equal([RoleNames.Records], given.Added);
+
+        // Nor from one who also belongs to an agency the caller does not reach, whatever their roles grant: a role is global,
+        // so it would stop acting there too.
+        var elsewhere = Fakes(targetRoles: [RoleNames.Records, RoleNames.Officer], targetAgencies: [North, South]);
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            SetRoles(elsewhere).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default))).Message);
+        Assert.Empty(elsewhere.Roles.RoleWrites);
+
+        // Restricted access is a separate duty (D27): a user who holds only that beyond the caller loses a role.
+        var restricted = Fakes(targetRoles: [RoleNames.InternalAffairs, RoleNames.Officer]);
+        await SetRoles(restricted).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default);
+        Assert.Equal([RoleNames.InternalAffairs], Assert.Single(restricted.Roles.RoleWrites).Removed);
+
+        // Once the caller holds what the user holds, the role is taken away.
+        var held = Fakes(targetRoles: [RoleNames.InvestigationsSupervisor, RoleNames.Officer]);
+        await Update(held).Handle(Save(Target, [RoleNames.Officer]), default);
+        Assert.Equal([RoleNames.InvestigationsSupervisor], Assert.Single(held.Roles.RoleWrites).Removed);
+    }
+
+    [Fact]
+    public async Task A_user_whose_roles_grant_more_than_the_caller_holds_is_not_reactivated_restricted_access_aside()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705): reactivating gives back everything the user's roles grant.
+        var f = Fakes(targetRoles: [RoleNames.InvestigationsSupervisor], targetActive: false);
+        AdminLacksCaseSupervise(f);
+
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreReactivated, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Update(f).Handle(Save(Target, [RoleNames.InvestigationsSupervisor], isActive: true), default))).Message);
+        Assert.Empty(f.Users.Calls);
+
+        // Saving them still inactive is no reactivation.
+        await Update(f).Handle(Save(Target, [RoleNames.InvestigationsSupervisor], isActive: false), default);
+        Assert.Equal(["Update"], f.Users.Calls);
+
+        // Nor one who also belongs to an agency the caller does not reach.
+        var elsewhere = Fakes(targetAgencies: [North, South], targetActive: false);
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreReactivated, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Update(elsewhere).Handle(Save(Target, [RoleNames.Officer], isActive: true), default))).Message);
+        Assert.Empty(elsewhere.Users.Calls);
+
+        // Restricted access aside (D27), and a user the caller holds everything of, are reactivated.
+        var restricted = Fakes(targetRoles: [RoleNames.InternalAffairs], targetActive: false);
+        await Update(restricted).Handle(Save(Target, [RoleNames.InternalAffairs], isActive: true), default);
+        Assert.True(restricted.Users.Saved!.IsActive);
+        var held = Fakes(targetRoles: [RoleNames.InvestigationsSupervisor], targetActive: false);
+        await Update(held).Handle(Save(Target, [RoleNames.InvestigationsSupervisor], isActive: true), default);
+        Assert.True(held.Users.Saved!.IsActive);
+    }
+
+    [Fact]
+    public async Task A_demo_accounts_roles_are_not_changed_while_the_demo_runs_by_any_request_that_writes_them()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705): the role writer's check refuses it, so every request through it does.
+        var f = Fakes(targetRoles: [RoleNames.Officer, RoleNames.Records]);
+        f.Users.Demo = true;
+
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer]), default),
+                     () => SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer, RoleNames.Records, RoleNames.Supervisor]), default),
+                     () => Update(f).Handle(Save(Target, [RoleNames.Officer]), default),
+                     () => Update(f).Handle(Save(Target, [RoleNames.Officer, RoleNames.Records, RoleNames.Supervisor]), default),
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<DemoAccountRefusedException>(refused);
+            Assert.Equal(UserAccountRefusals.DemoAccountRolesNotChanged, refusal.Message);
+        }
+        Assert.Empty(f.Users.Calls);
+        Assert.Empty(f.Roles.RoleWrites);
+
+        // The same roles are no change, and the rest of the account is saved as for anyone.
+        await SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Records, RoleNames.Officer]), default);
+        await Update(f).Handle(Save(Target, [RoleNames.Officer, RoleNames.Records]) with { FirstName = "Renamed" }, default);
+        Assert.Equal(["Update"], f.Users.Calls);
+        Assert.Equal("Renamed", f.Users.Saved!.FirstName);
+        Assert.Empty(f.Roles.RoleWrites);
+
+        // A create gives no role to an account it made that is a demo account (one at the shared account's address while that
+        // account is missing): its second check refuses, and the account is removed again.
+        f.Users.Calls.Clear();
+        f.Users.OnCreate = id => f.Account(id, [], [North]);
+        var create = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant);
+        await Assert.ThrowsAsync<DemoAccountRefusedException>(() => create.Handle(
+            new CreateUserAccountCommand("Demo", "Account", "demo@agency.example", North, [RoleNames.Officer], []), default));
+        Assert.Equal(["Create", "Delete"], f.Users.Calls);
+        Assert.Empty(f.Roles.RoleWrites);
     }
 
     [Fact]

@@ -60,6 +60,13 @@ public static class UserAccountRefusals
     /// </summary>
     public const string DemoAccountEmailNotChanged = "A demo account's e-mail address can't be changed while the demo is on.";
 
+    /// <summary>
+    /// A demo account's roles are not changed while the demo runs (the owner's ruling of 13 December, about 14:29, #705): a
+    /// role given or taken away, by the role writer (<c>UserRoleAssignment</c>, every request that writes a user's roles) and
+    /// by the user service for a Super user. The shared account's roles are what every visitor signs in with.
+    /// </summary>
+    public const string DemoAccountRolesNotChanged = "A demo account's roles can't be changed while the demo is on.";
+
     /// <summary>An administrator's deactivation of their own account (the owner's ruling of 13 December, Q6, #702): 403.</summary>
     public const string OwnDeactivation =
         "You can't deactivate your own account. Ask another administrator to do it.";

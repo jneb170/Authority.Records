@@ -11,9 +11,12 @@ namespace Modules.Records.Application.Roles.Commands.SetUserRoles;
 /// role list sends them. For a user the caller manages (one "User not found." for anyone else), under the rules of
 /// <see cref="UserRoleAssignment"/>: nobody changes their own roles (D27); only the agency roles, spelled exactly; a role added
 /// only where the caller holds <c>admin.users</c> and every permission it grants, in each of the user's agencies (D37, the
-/// owner's Q1 of 13 December); restricted access given is recorded first (D27, Warn). Taking a role away is allowed unless it
-/// leaves one of the user's agencies with no administrator (<see cref="LastAdministratorRule"/>). A change ends the user's
-/// sessions. The update request of user administration (<c>PUT /api/v1/users/{id}</c>) gives its roles the same way.
+/// owner's Q1 of 13 December); restricted access given is recorded first (D27, Warn). Taking a role away is refused from a
+/// user whose roles grant more than the caller holds in their agencies (Q2's comparison, restricted access aside; the owner's
+/// ruling of 13 December, about 14:29, #705) and when it leaves one of the user's agencies with no administrator
+/// (<see cref="LastAdministratorRule"/>); a demo account's roles are not changed while the demo runs (403 <c>DemoAccount</c>,
+/// the same ruling). A change ends the user's sessions. The update request of user administration
+/// (<c>PUT /api/v1/users/{id}</c>) gives its roles the same way.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]

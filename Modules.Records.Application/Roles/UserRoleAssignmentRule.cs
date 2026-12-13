@@ -14,18 +14,22 @@ namespace Modules.Records.Application.Roles;
 /// assigner reaches that agency and their own roles grant there every permission the role grants there (D37, by
 /// role, before module switches and unit limits, as <see cref="IAgencyRolePermissions.GrantedBy"/>). So an assigner who does
 /// not reach one of the user's agencies cannot give them a role, until roles are assigned per agency (1.3R);</item>
-/// <item>taking a role away is allowed, unless it leaves an agency with no administrator (<see cref="LastAdministratorRule"/>);</item>
+/// <item>taking a role away is held to Q2's comparison (<see cref="HoldsMoreRoleTakenAway"/>; the owner's ruling of 13 December,
+/// about 14:29, #705, which narrows D37's "removing a role is allowed"), and refused when it leaves an agency with no
+/// administrator (<see cref="LastAdministratorRule"/>);</item>
 /// <item>resetting a user's password or authenticator app, or changing their email, lets the caller act as them, so it is
 /// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>); deactivating or
-/// deleting them is held to the same comparison (<see cref="HoldsMore"/>; the owner's ruling of 13 December, Q2);</item>
+/// deleting them is held to the same comparison (<see cref="HoldsMore"/>; the owner's ruling of 13 December, Q2), and so is
+/// reactivating them (<see cref="HoldsMoreReactivated"/>; the ruling of about 14:29);</item>
 /// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>);</item>
 /// <item>a user with no home agency (a jurisdiction admin) is managed by Super users only (<see cref="ManagedBySuperOnly"/>):
 /// they belong to every agency they set up, so an agency's own administrator would otherwise share an agency with them.</item>
 /// </list>
 /// The platform administrator (Super), outside every agency, sets agencies up and is not limited by the grant rule.
 /// Enforced for agency administrators by <c>UserRoleAssignment</c> (1.3 PR 7b: <c>SetUserRolesCommand</c>, and the create
-/// and update requests of user administration through it); the user service in the UI host keeps the agency, takeover and
-/// Super-only parts, and gives roles only for a Super user (the Super pages' jurisdiction admins).
+/// and update requests of user administration through it), which also refuses any change of a demo account's roles while the
+/// demo runs; the user service in the UI host keeps the agency, takeover and Super-only parts, and gives roles only for a
+/// Super user (the Super pages' jurisdiction admins), a demo account's never while the demo runs.
 /// </summary>
 public static class UserRoleAssignmentRule
 {
@@ -48,10 +52,30 @@ public static class UserRoleAssignmentRule
     /// <summary>
     /// Deactivating or deleting a user whose roles grant more than the caller holds in that user's agencies (the owner's
     /// ruling of 13 December, Q2, #702): the comparison of <see cref="RefusesAccountTakeover"/>. Unlocking is not held to it.
+    /// The code is also that of a role taken away from, or a reactivation of, such a user (the ruling of about 14:29, #705),
+    /// each with its own message.
     /// </summary>
     public const string HoldsMoreCode = "HoldsMore";
     public const string HoldsMore =
         "This user's roles grant permissions you don't hold in their agencies, so you can't deactivate or delete their account. "
+        + "Ask an administrator who holds them.";
+
+    /// <summary>
+    /// Taking a role away from a user whose roles grant more than the caller holds in that user's agencies (the owner's ruling
+    /// of 13 December, about 14:29, #705): <see cref="HoldsMoreCode"/>, the comparison of <see cref="HoldsMore"/>, so Q2 is not
+    /// side-stepped by taking away the role that holds more first, and a role taken away does not stop acting in an agency the
+    /// caller does not reach. It narrows D37's "removing a role is allowed".
+    /// </summary>
+    public const string HoldsMoreRoleTakenAway =
+        "This user's roles grant permissions you don't hold in their agencies, so you can't take a role away from them. "
+        + "Ask an administrator who holds them.";
+
+    /// <summary>
+    /// Reactivating a user whose roles grant more than the caller holds in that user's agencies (the owner's ruling of 13
+    /// December, about 14:29, #705): <see cref="HoldsMoreCode"/>, the comparison of <see cref="HoldsMore"/>.
+    /// </summary>
+    public const string HoldsMoreReactivated =
+        "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. "
         + "Ask an administrator who holds them.";
 
     public const string AccountTakeoverCode = "AccountTakeover";

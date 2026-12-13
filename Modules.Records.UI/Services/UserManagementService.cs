@@ -435,6 +435,17 @@ public sealed class UserManagementService(
         if ((toAdd.Count > 0 || toRemove.Count > 0) && await GetCallerAgencyIdsAsync(accounts) is not null)
             return RolesThroughRequest();
 
+        // Nor a Super user's change of a demo account's roles while the demo runs (the owner's ruling of 13 December, about
+        // 14:29, #705), as the role writer refuses an agency administrator's: the shared account's roles are what every visitor
+        // signs in with.
+        if ((toAdd.Count > 0 || toRemove.Count > 0) && configuration.GetValue("Demo:Enabled", true)
+            && await IsDemoAccountAsync(accounts, user))
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountCode,
+                Description = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountRolesNotChanged,
+            });
+
         // A Super user's role removal or deactivation (the Super pages, which list every user holding Admin) keeps each
         // agency's last administrator too (1.3 PR 7b, LastAdministratorRule), one at a time with the requests' own checks.
         // Never for an agency administrator, whose requests apply the rule and already hold the gate (taking it again here

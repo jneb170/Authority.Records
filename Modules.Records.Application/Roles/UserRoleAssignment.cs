@@ -17,10 +17,13 @@ namespace Modules.Records.Application.Roles;
 /// A change is checked (<see cref="CheckAsync"/>) before anything is written and then applied (<see cref="ApplyAsync"/>):
 /// the warning row of restricted access given first (D27's Warn mode; refused when it cannot be written), then the roles,
 /// removals first. The last-administrator rule is the caller's to apply between the two, with the account as it will be
-/// after the whole save (<see cref="LastAdministratorRule"/>).
+/// after the whole save (<see cref="LastAdministratorRule"/>). Every request that writes a user's roles checks through
+/// <see cref="CheckAsync"/>, so its refusals of a demo account's roles and of a role taken away from a user who holds more
+/// (the owner's ruling of 13 December, about 14:29, #705) hold on each of them.
 /// </remarks>
 public sealed class UserRoleAssignment(
     IUserRoleStore store,
+    IUserAccountAdministration users,
     IAgencyRolePermissions roles,
     ITenantProvider tenant,
     IAuditWriter auditWriter,
@@ -39,10 +42,12 @@ public sealed class UserRoleAssignment(
 
     /// <summary>
     /// Checks changing <paramref name="user"/>'s roles to <paramref name="desired"/>, which take effect in
-    /// <paramref name="agenciesAfter"/> (the agencies the user will belong to), and throws the refusal: nobody changes their
-    /// own roles (D27); only the agency roles, spelled exactly; a role added only where the caller reaches and holds every
-    /// permission it grants (D37, Q1). Writes nothing. Taking a role away is not limited here (see
-    /// <see cref="LastAdministratorRule"/>).
+    /// <paramref name="agenciesAfter"/> (the agencies the user will belong to), and throws the refusal: no change of a demo
+    /// account's roles while the demo runs (403 <c>DemoAccount</c>); nobody changes their own roles (D27); only the agency
+    /// roles, spelled exactly; a role added only where the caller reaches and holds every permission it grants (D37, Q1); a
+    /// role taken away only from a user whose roles grant, in each of the agencies they belong to now, nothing the caller does
+    /// not hold there (Q2's comparison, restricted access aside; the owner's ruling of 13 December, about 14:29, #705). Writes
+    /// nothing. The last-administrator rule is the caller's (<see cref="LastAdministratorRule"/>).
     /// </summary>
     public async Task<UserRoleChange> CheckAsync(
         UserRoleAccount user, IReadOnlyCollection<string> desired, IReadOnlyCollection<Guid> agenciesAfter,
@@ -53,6 +58,10 @@ public sealed class UserRoleAssignment(
         if (add.Count == 0 && remove.Count == 0)
             return new UserRoleChange(user, [], [], [], null);
 
+        // A demo account's roles are what its visitors sign in with (the shared account's, every visitor's); an account not
+        // made yet (a create's first check, Guid.Empty) is none, and the create's second check covers the account it made.
+        if (user.UserId != Guid.Empty && await users.IsProtectedDemoAccountAsync(user.UserId))
+            throw new DemoAccountRefusedException(UserAccountRefusals.DemoAccountRolesNotChanged);
         if (user.UserId == tenant.GetUserId())
             Refuse(UserRoleAssignmentRule.OwnRolesCode, UserRoleAssignmentRule.OwnRoles);
         if (UserRoleAssignmentRule.UnknownRoles(add) is { Count: > 0 } unknown)
@@ -63,6 +72,13 @@ public sealed class UserRoleAssignment(
         var grants = add.SelectMany(role => agencies.Select(agency => (role, agency))).ToList();
         if (UserRoleAssignmentRule.Refusal(roles, IsInRole(caller), reach, grants) is { } refusal)
             Refuse(UserRoleAssignmentRule.RoleNotHeldCode, refusal);
+
+        // A role taken away is held to Q2's comparison over every role the user holds now, in every agency they belong to now
+        // (a role is global, so it stops acting in each): one the caller does not reach, or where the user's roles grant what
+        // the caller's do not, refuses it, restricted access aside (D27) as for a deactivation.
+        if (remove.Count > 0
+            && UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
+            Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreRoleTakenAway);
 
         return new UserRoleChange(user, add, remove, grants, caller);
     }
@@ -89,15 +105,16 @@ public sealed class UserRoleAssignment(
     }
 
     /// <summary>
-    /// Refuses deactivating or deleting <paramref name="user"/> when their roles grant more than the caller holds in their
-    /// agencies (the owner's ruling of 13 December, Q2, #702): the comparison of the account-takeover rule, restricted access
-    /// aside as there (D27), so an administrator who does not hold restricted access can still end a records clerk's account.
+    /// Refuses deactivating, deleting or reactivating <paramref name="user"/> with <paramref name="message"/> when their roles
+    /// grant more than the caller holds in their agencies (the owner's ruling of 13 December, Q2, #702, and for a reactivation
+    /// the ruling of about 14:29, #705): the comparison of the account-takeover rule, restricted access aside as there (D27),
+    /// so an administrator who does not hold restricted access can still end a records clerk's account.
     /// </summary>
-    public async Task ThrowIfHoldsMoreAsync(UserRoleAccount user, CancellationToken cancellationToken)
+    public async Task ThrowIfHoldsMoreAsync(UserRoleAccount user, string message, CancellationToken cancellationToken)
     {
         var (caller, reach) = await CallerAsync(cancellationToken);
         if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
-            Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMore);
+            Refuse(UserRoleAssignmentRule.HoldsMoreCode, message);
     }
 
     /// <summary>Refuses an act on the caller's own account (the owner's ruling of 13 December, Q6, #702) with <paramref name="message"/>.</summary>

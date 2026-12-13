@@ -19,11 +19,13 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// was not made, so saving again gives them. The warning row is not written ahead of the account, since the account's own
 /// refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made. Deactivating is refused for one's own
 /// account and for a user whose roles grant more than the administrator holds (the owner's Q6 and Q2 of 13 December, #702),
-/// and so is a deactivation or a role taken away that leaves one of the user's agencies with no administrator
+/// and so are reactivating such a user and taking a role away from them (the owner's ruling of 13 December, about 14:29,
+/// #705), and a deactivation or a role taken away that leaves one of the user's agencies with no administrator
 /// (<see cref="LastAdministratorRule"/>).
 /// A demo account is not deactivated while the demo runs (the owner's ruling of 12 December), nor its e-mail address changed
 /// (the owner's ruling of 13 December, #702): any address other than the one stored, surrounding spaces aside, a change of
-/// letter case included (the stored address and user name would take the new casing).
+/// letter case included (the stored address and user name would take the new casing); nor its roles changed (the ruling of
+/// about 14:29, #705, by the role writer's check).
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -71,7 +73,13 @@ public sealed class UpdateUserAccountHandler(
         {
             // Not one's own account (Q6), nor one whose roles grant more than the administrator holds (Q2).
             assignment.ThrowIfOwnAccount(request.UserId, UserAccountRefusals.OwnDeactivation);
-            await assignment.ThrowIfHoldsMoreAsync(account, cancellationToken);
+            await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMore, cancellationToken);
+        }
+        else if (!current.IsActive && request.IsActive)
+        {
+            // Nor reactivated when their roles grant more (the owner's ruling of 13 December, about 14:29, #705): it would give
+            // back everything those roles grant.
+            await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMoreReactivated, cancellationToken);
         }
 
         // The roles are checked before anything is written, in every agency the user may belong to after the save: those they
