@@ -225,7 +225,7 @@ bUnit test covered.
 
 | PR | Content | Size | Model / effort |
 |---|---|---|---|
-| C1 | `/account/set-password` Razor Page replacing `ChangePassword.razor` (packet 1.5-pr6b) | M | Opus xhigh (authentication) |
+| ~~C1~~ | ~~`/account/set-password` Razor Page replacing `ChangePassword.razor` (packet 1.5-pr6b)~~ Built in 1.5 PR 6b-1 (#700): the page, forced and own changes; `ChangePassword.razor` deleted, `/account/change-password` redirects to the page (the header's link keeps that address) | M | Opus xhigh (authentication) |
 | C2 | `NotFound` as a static status page; delete `Routes.razor`, `App.razor`, `MainLayout`, `NavMenu`, `Components/`, `ViewModels/`, `Helpers/`, `Interop/`, the UI services, circuit plumbing; claims-only tenant and user providers for every request | L | Opus xhigh (tenant resolution, audit origin) |
 | C3 | Prune tests, `a11y.js`, docs (`ARCHITECTURE.md`, skills, `CLAUDE.md`), keep a small redirect map | M | Sonnet medium |
 
