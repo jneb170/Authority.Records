@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Roles.Queries.GetEffectiveAccess;
 /// for the CJIS account review (AC-2, AC-6): every agency permission their roles hold in the agency, with its scope, the roles
 /// it comes from, its module, and whether it reaches them today, worked out by the checks every request makes; and the
 /// jurisdiction-level powers their own roles give them. A user who is not one of the agency's users as
-/// <see cref="IUserDirectory"/> lists them (another agency's, a demo visitor account, or nobody) is "User not found." alike.
+/// <see cref="IUserDirectory"/> lists them, in the agency's jurisdiction (another agency's, another jurisdiction's member, a
+/// demo visitor account, or nobody) is "User not found." alike.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -89,7 +90,7 @@ public sealed class GetEffectiveAccessHandler(
         var agencyId = tenant.GetAgencyId();
         // Looked up among the agency's users as the directory lists them, so this read reaches exactly the users the directory
         // and the holders show: not another agency's, nor a demo visitor's.
-        var user = (await users.GetAgencyUsersAsync(agencyId, cancellationToken)).FirstOrDefault(u => u.UserId == request.UserId)
+        var user = (await AgencyUsers.ListAsync(users, tenant, cancellationToken)).FirstOrDefault(u => u.UserId == request.UserId)
                    ?? throw new InvalidOperationException(UserAccountRefusals.NotFoundMessage);
 
         var userRoles = user.Roles.ToHashSet(StringComparer.Ordinal);

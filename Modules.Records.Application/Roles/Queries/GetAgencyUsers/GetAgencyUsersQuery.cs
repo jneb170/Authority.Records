@@ -13,7 +13,8 @@ namespace Modules.Records.Application.Roles.Queries.GetAgencyUsers;
 /// each with their roles and the unit of their primary assignment today: the read for user pickers and the account review.
 /// Unlike <c>GetManageableUsersQuery</c> (classic B1a's <c>GET /users</c>, the users one may change), it lists the active
 /// agency's users only, and includes a jurisdiction admin who is a member of it (<c>HasHomeAgency</c> false), since they
-/// hold access there; demo visitor accounts and the shared demo sign-in account are left out (<see cref="IUserDirectory"/>).
+/// hold access there; demo visitor accounts and the shared demo sign-in account are left out (<see cref="IUserDirectory"/>),
+/// and so is a member of another jurisdiction, who cannot work in the agency (<c>AgencyUsers</c>).
 /// Every user on the page is named in the audit row.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
@@ -53,7 +54,7 @@ public sealed class GetAgencyUsersHandler(
     {
         var agencyId = tenant.GetAgencyId();
         // The directory orders by name alone; the id ends the order, so a page never repeats or skips a user whose name is another's.
-        var all = (await users.GetAgencyUsersAsync(agencyId, cancellationToken))
+        var all = (await AgencyUsers.ListAsync(users, tenant, cancellationToken))
             .OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(u => u.UserId)
             .ToList();

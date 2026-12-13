@@ -224,6 +224,8 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var row = (await host.AuditRowsOfAsync(admin.UserId))
             .First(r => r.RequestName == "GetPermissionHoldersQuery" && r.Outcome == AuditOutcomes.Succeeded);
         Assert.Equal(holding.Count, row.SubjectCount);
+        // The row keeps which permission's holders were read (an Admin query keeps its criteria).
+        Assert.Contains(Permissions.IncidentRead, row.Payload);
     }
 
     [Fact]
@@ -333,8 +335,16 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var (agency, _, client) = await NewAgencyAsync();
         var elsewhere = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
         var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
+        // A member from another jurisdiction (a membership only a Super user can give) cannot work in the agency.
+        var foreign = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
+        await host.AddMembershipAsync(foreign.UserId, agency);
 
-        foreach (var id in new[] { elsewhere.UserId, visitor.UserId, Guid.NewGuid() })
+        var directory = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/users/directory?pageSize=200"));
+        Assert.DoesNotContain(Items(directory), u => u.GetProperty("userId").GetGuid() == foreign.UserId);
+        var holders = await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/permissions/{Permissions.IncidentRead}/holders?pageSize=200"));
+        Assert.DoesNotContain(Items(holders.GetProperty("users")), u => u.GetProperty("userId").GetGuid() == foreign.UserId);
+
+        foreach (var id in new[] { elsewhere.UserId, visitor.UserId, foreign.UserId, Guid.NewGuid() })
         {
             var response = await client.GetAsync($"/api/v1/users/{id}/access");
             var body = await response.Content.ReadAsStringAsync();

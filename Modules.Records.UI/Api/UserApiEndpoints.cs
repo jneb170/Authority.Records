@@ -45,8 +45,8 @@ public static class UserApiEndpoints
 
         users.MapGet("/directory", DirectoryAsync)
             .WithSummary("The users of the agency you work in, a page at a time, with their roles and primary unit")
-            .WithDescription("For user pickers and the account review: every user whose home agency is this agency or who is a member "
-                + "of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, "
+            .WithDescription("For user pickers and the account review: every user of this agency's jurisdiction whose home agency is "
+                + "this agency or who is a member of it, active or not, by name then id. Unlike GET /users, the users you manage, it lists only this agency's users, "
                 + "and includes a jurisdiction admin who is a member of it (hasHomeAgency false), whom only Super users manage. "
                 + "roles are the user's roles (a role is global to the user; what it grants is each agency's); primaryUnitId is the "
                 + "unit of their primary assignment today. Demo visitor accounts are left out. Needs admin.users.");
@@ -57,11 +57,13 @@ public static class UserApiEndpoints
                 + "is what the server's own check answers for them today by their roles, the modules and their units (a deactivated "
                 + "account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division "
                 + "reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: "
-                + "requirement-missing (a permission it needs, D34), module-switched-off, or module-limited-to-units (its module, or "
-                + "one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they "
-                + "are). units are "
+                + "requirement-missing (a permission it needs, D34, or incident.read for a case permission: a case is read only with "
+                + "its incident), module-switched-off, module-limited-to-units (its module, or one it needs, is limited to units the "
+                + "user is not in today; throughUnits names the units that cover them when they are), or refused (the agency's roles "
+                + "or modules changed during the read). units are "
                 + "their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs "
-                + "admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them).");
+                + "admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them: home agency "
+                + "or member, of this agency's jurisdiction).");
 
         users.MapGet("/options", (ISender sender, CancellationToken ct) => sender.Send(new GetUserAdministrationOptionsQuery(), ct))
             .WithSummary("What the user form offers: the roles, and the jurisdiction's agencies with those you may grant")

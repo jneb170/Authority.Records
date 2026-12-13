@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Roles.Queries;
 
@@ -11,7 +12,10 @@ public sealed record RoleSourceDto(string Role, string DisplayName, string Scope
 /// </summary>
 public static class NotInEffectReasons
 {
-    /// <summary>A permission it needs (D34, <see cref="PermissionCatalog.Requires"/>) is held by none of the user's roles.</summary>
+    /// <summary>
+    /// A permission it needs is held by none of the user's roles: what it requires (D34, <see cref="PermissionCatalog.Requires"/>),
+    /// or, for a case permission, <c>incident.read</c>, without which no case is readable (<see cref="RecordAccess"/>).
+    /// </summary>
     public const string RequirementMissing = "requirement-missing";
 
     /// <summary>Its module, or a module that module needs, is switched off for the agency.</summary>
@@ -30,9 +34,11 @@ public static class NotInEffectReasons
 /// <summary>
 /// How a user holds one agency permission in an agency (roadmap 1.3, PR 7a): the roles it comes from with their scopes, the
 /// widest of them, and whether it reaches the user today. <see cref="InEffect"/> is the answer of the check every request and
-/// page makes (<see cref="IAgencyRolePermissions.IsGranted(Guid, Guid, string, Func{string, bool})"/>), so this read cannot say
-/// more or less than the server enforces; <see cref="NotInEffect"/> and <see cref="Note"/> only explain a refusal. It is about
-/// the roles, modules and units alone: an account that is deactivated (or locked out) signs in to nothing, whatever it says.
+/// page makes (<see cref="IAgencyRolePermissions.IsGranted(Guid, Guid, string, Func{string, bool})"/>), and for a case permission
+/// that check for <c>incident.read</c> as well, since <see cref="RecordAccess"/> lets nobody read a case without it; so this
+/// read says no more and no less than the server enforces. <see cref="NotInEffect"/> and <see cref="Note"/> only explain a
+/// refusal. It is about the roles, modules and units alone: an account that is deactivated (or locked out) signs in to nothing,
+/// whatever it says.
 /// </summary>
 internal sealed record HeldPermission(
     string Permission,
@@ -82,8 +88,9 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
             return null;
 
         bool IsInRole(string role) => userRoles.Contains(role);
-        var inEffect = roles.IsGranted(agencyId, userId, permission, IsInRole);
         var module = ModuleCatalog.ForPermission(permission);
+        var inEffect = roles.IsGranted(agencyId, userId, permission, IsInRole)
+                       && (ReadOnlyWith(module) is not { } alsoNeeds || roles.IsGranted(agencyId, userId, alsoNeeds, IsInRole));
         var limits = module is null ? [] : LimitsOf(agencyId, module);
         // The limited units that cover the user today, under every limit that applies: theirs, or one above a unit of theirs
         // (IAgencyModules.Allows).
@@ -103,6 +110,15 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
         var (reason, note) = WhyNot(agencyId, userId, userRoles, permission, module, limits);
         return new HeldPermission(permission, fromRoles, held, false, null, reason, note, throughUnits);
     }
+
+    /// <summary>
+    /// The read a module's records are seen only with, beyond its own permissions: <c>incident.read</c> for the Cases module,
+    /// because a case is the follow-up of one incident and shows it (<see cref="RecordAccess"/>: a case is readable only with
+    /// both). Null for every other module. A case permission held without it passes the request's check and then reaches no
+    /// case, so the reads count it as not in effect.
+    /// </summary>
+    private static string? ReadOnlyWith(ModuleInfo? module)
+        => module?.Key == ModuleCatalog.Cases ? Permissions.IncidentRead : null;
 
     /// <summary>
     /// The unit limits that apply to <paramref name="module"/>'s permissions, as <c>AgencyModules.Allows</c> applies them: its own
@@ -126,6 +142,10 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
         if (missing.Count > 0)
             return (NotInEffectReasons.RequirementMissing,
                 $"It needs {string.Join(" and ", missing)}, which none of the user's roles holds.");
+        if (ReadOnlyWith(module) is { } alsoNeeds
+            && !RoleNames.All.Any(role => userRoles.Contains(role) && roles.For(agencyId, role).Contains(alsoNeeds)))
+            return (NotInEffectReasons.RequirementMissing,
+                $"A case is read only with its incident: it needs {alsoNeeds}, which none of the user's roles holds.");
 
         // The module the agency switched off that keeps this one off, as AuthorizationBehavior names it (itself, or one it needs).
         if (module is not null && modules.CauseOf(agencyId, module) is { } off)
@@ -144,5 +164,24 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
         }
 
         return (NotInEffectReasons.Refused, "The agency's roles or modules changed while this was read; read it again.");
+    }
+}
+
+/// <summary>
+/// The users the access reads of roadmap 1.3 PR 7a cover: the agency's users as <see cref="IUserDirectory"/> lists them, who
+/// are of the agency's jurisdiction (the caller's), as classic B1a's user administration lists only its own jurisdiction's
+/// users (#118). A session works only in agencies of the account's own jurisdiction, so a member from another one, or an
+/// account with none, cannot work in the agency and is not one of its users here.
+/// </summary>
+internal static class AgencyUsers
+{
+    public static async Task<IReadOnlyList<AgencyUserDto>> ListAsync(IUserDirectory users, ITenantProvider tenant, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenant.GetJurisdictionId();
+        if (jurisdictionId == Guid.Empty)
+            return [];
+        return (await users.GetAgencyUsersAsync(tenant.GetAgencyId(), cancellationToken))
+            .Where(u => u.JurisdictionId == jurisdictionId)
+            .ToList();
     }
 }

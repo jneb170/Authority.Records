@@ -102,7 +102,7 @@ public sealed class GetPermissionHoldersHandler(
             .ToList();
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
-        var holders = (await users.GetAgencyUsersAsync(agencyId, cancellationToken))
+        var holders = (await AgencyUsers.ListAsync(users, tenant, cancellationToken))
             .Select(u => (User: u, Held: reading.Read(agencyId, u.UserId, u.Roles.ToHashSet(StringComparer.Ordinal), permission)))
             .Where(x => x.Held is not null)
             .Select(x => new PermissionUserHolderDto(

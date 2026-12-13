@@ -110,6 +110,31 @@ public sealed class UserAccessReadingTests
     }
 
     [Fact]
+    public void A_case_permission_without_incident_read_reaches_no_case_and_says_so()
+    {
+        // The request's check passes, but RecordAccess lets nobody read a case without incident.read.
+        var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
+        {
+            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency), (Permissions.CaseWork, PermissionScope.Agency)),
+        };
+        var reading = Reading(roles);
+
+        foreach (var permission in new[] { Permissions.CaseRead, Permissions.CaseWork })
+        {
+            var read = reading.Read(Agency, User, RolesOf(RoleNames.Officer), permission)!;
+            Assert.False(read.InEffect);
+            Assert.Null(read.EffectiveScope);
+            Assert.Equal(NotInEffectReasons.RequirementMissing, read.NotInEffect);
+            Assert.Equal("A case is read only with its incident: it needs incident.read, which none of the user's roles holds.", read.Note);
+        }
+
+        roles[RoleNames.Records] = Grants((Permissions.IncidentRead, PermissionScope.Own));
+        var withIncidents = Reading(roles).Read(Agency, User, RolesOf(RoleNames.Officer, RoleNames.Records), Permissions.CaseRead)!;
+        Assert.True(withIncidents.InEffect);
+        Assert.Equal(PermissionScope.Agency, withIncidents.EffectiveScope);
+    }
+
+    [Fact]
     public void A_module_switched_off_is_named_and_so_is_the_module_a_module_needs()
     {
         var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
@@ -154,7 +179,8 @@ public sealed class UserAccessReadingTests
         // Cases needs Incidents: a limit on Incidents keeps case.read from a user outside its units, as the check does.
         var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
         {
-            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency)),
+            // With incident.read, without which no case is read at all.
+            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency), (Permissions.IncidentRead, PermissionScope.Agency)),
         };
         var limited = new ModuleState { Limited = { [ModuleCatalog.Incidents] = [Squad] } };
 
@@ -177,7 +203,8 @@ public sealed class UserAccessReadingTests
         var other = Guid.Parse("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f");
         var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
         {
-            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency)),
+            // With incident.read, without which no case is read at all.
+            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency), (Permissions.IncidentRead, PermissionScope.Agency)),
         };
         var limited = new ModuleState { Limited = { [ModuleCatalog.Cases] = [Squad], [ModuleCatalog.Incidents] = [other] } };
 
