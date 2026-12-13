@@ -60,7 +60,7 @@ internal static class AgencyRoleWriter
         bool acrossJurisdictions,
         CancellationToken cancellationToken)
     {
-        var stored = acrossJurisdictions ? db.AgencyRoles.IgnoreQueryFilters() : db.AgencyRoles;
+        var stored = acrossJurisdictions ? db.AgencyRoles.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]) : db.AgencyRoles;
         var row = await stored
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
         if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
