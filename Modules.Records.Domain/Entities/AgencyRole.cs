@@ -6,10 +6,13 @@ namespace Modules.Records.Domain.Entities;
 
 /// <summary>
 /// One agency's version of a role: the permissions its members hold in that agency (roadmap 1.3, migration
-/// step 4). A role the agency has never changed has no row and holds the default bundle from code; a row whose
+/// step 4). A default role the agency has never changed has no row and holds the default bundle from code; a row whose
 /// <see cref="Permissions"/> is null has been reset and follows the default again, including permissions later
 /// added to it. A row on the legacy basis (<see cref="Basis"/>, 1.3 PR 6, D26) follows the default too, together with what
 /// the role held by default before the default role set, so an agency that had data then keeps the access it had.
+/// A custom role (<see cref="AgencyRoleKind.Custom"/>, roadmap 1.3R, R1 and R2) is a row the agency made: it always stores
+/// its grants and never follows a default. Either kind may carry a name and description of the agency's own and be retired
+/// (R4, R5); a retired role grants nothing.
 /// </summary>
 /// <remarks>
 /// The domain stores permission names as data and does not know the catalogue; the application layer checks
@@ -40,11 +43,48 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <summary>The longest stored basis.</summary>
     public const int BasisMaxLength = 16;
 
+    /// <summary>The longest role key: an Identity role's name (<c>AspNetRoles.Name</c>), which a default role's key is.</summary>
+    public const int KeyMaxLength = 256;
+
+    /// <summary>The longest name an agency gives a role (roadmap 1.3R, R4).</summary>
+    public const int DisplayNameMaxLength = 60;
+
+    /// <summary>The longest description an agency gives a role (roadmap 1.3R, R4).</summary>
+    public const int DescriptionMaxLength = 400;
+
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
 
-    /// <summary>The role's name, which is also the Identity role users are assigned to.</summary>
+    /// <summary>
+    /// The role's key, which never changes (roadmap 1.3R, R1): a default role's is its code name, which is also the Identity
+    /// role users are assigned to; a custom role's is <c>custom-</c> and twelve letters and digits, never an Identity role.
+    /// </summary>
     public string RoleName { get; private set; } = string.Empty;
+
+    /// <summary>A default role's or a custom one (R1, R2); set at creation and never changed.</summary>
+    public AgencyRoleKind Kind { get; private set; }
+
+    /// <summary>The name the agency gave the role (R4); null on a default role keeping the code's name.</summary>
+    public string? DisplayName { get; private set; }
+
+    /// <summary>The agency's description of the role (R4); null on a default role keeping the code's.</summary>
+    public string? Description { get; private set; }
+
+    /// <summary>
+    /// The default role a custom role was made from (R3): the default the source was, or was based on; null on a default role
+    /// and on a custom role made empty. Never a custom key.
+    /// </summary>
+    public string? BasedOn { get; private set; }
+
+    /// <summary>When the role was retired (R5); null while it is active. A retired role grants nothing and keeps its grants.</summary>
+    public DateTime? RetiredAtUtc { get; private set; }
+
+    /// <summary>
+    /// The default grants the row was last saved against, as stored (R9): a default role's own default, a custom role's
+    /// <see cref="BasedOn"/> default; null on a custom role based on none, and on a row last saved before 1.3R (read against
+    /// the defaults frozen as 1.3R shipped them).
+    /// </summary>
+    public string? DefaultsSeen { get; private set; }
 
     /// <summary>
     /// The grants the agency chose, sorted and space-separated: each a permission name, or a name and a scope
@@ -70,7 +110,7 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         RoleName = roleName;
     }
 
-    /// <summary>The first change an agency makes to <paramref name="roleName"/>; until then it holds the default.</summary>
+    /// <summary>The first change an agency makes to the default role <paramref name="roleName"/>; until then it holds the default.</summary>
     public static AgencyRole Create(Guid jurisdictionId, Guid agencyId, string roleName)
     {
         if (jurisdictionId == Guid.Empty)
@@ -83,11 +123,115 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         return new AgencyRole(jurisdictionId, agencyId, roleName.Trim());
     }
 
-    /// <summary>True when the agency changed this role and it no longer follows the default.</summary>
+    /// <summary>
+    /// A role the agency makes (roadmap 1.3R, R1 to R3), holding exactly <paramref name="grants"/>, which it always stores and
+    /// never exchanges for a default (R2). The application generates <paramref name="key"/>, checks the name (R4) and what the
+    /// creator may grant (D37, R10).
+    /// </summary>
+    /// <param name="basedOnDefaults">The grants of <paramref name="basedOn"/>'s default now, recorded as what the role was saved
+    /// against (R9); ignored when <paramref name="basedOn"/> is null.</param>
+    /// <param name="copiedFrom">The role whose grants were copied, for the audit row; null when made empty or from grants given.</param>
+    /// <param name="confirmed">The restricted-access permissions whose widening the request confirmed (R10), for the audit row.</param>
+    public static AgencyRole CreateCustom(
+        Guid jurisdictionId,
+        Guid agencyId,
+        string key,
+        string displayName,
+        string? description,
+        string? basedOn,
+        IReadOnlyCollection<string> grants,
+        IReadOnlyCollection<string>? basedOnDefaults,
+        string? copiedFrom = null,
+        IReadOnlyCollection<string>? confirmed = null)
+    {
+        ArgumentNullException.ThrowIfNull(grants);
+        var role = Create(jurisdictionId, agencyId, key);
+        if (role.RoleName.Length > KeyMaxLength)
+            throw new ArgumentException("A role key is at most 256 characters.", nameof(key));
+        role.Kind = AgencyRoleKind.Custom;
+        role.DisplayName = RequiredName(displayName);
+        role.Description = OptionalDescription(description);
+        role.BasedOn = string.IsNullOrWhiteSpace(basedOn) ? null : basedOn.Trim();
+        if (role.BasedOn is { Length: > KeyMaxLength })
+            throw new ArgumentException("A role key is at most 256 characters.", nameof(basedOn));
+
+        var chosen = Normalize(grants);
+        role.Permissions = Stored(chosen);
+        role.DefaultsSeen = role.BasedOn is null ? null : Stored(Normalize(basedOnDefaults ?? []));
+
+        role.AddDomainEvent(new AgencyRoleCreatedDomainEvent(
+            role.Id, jurisdictionId, agencyId, role.RoleName, role.DisplayName, role.BasedOn,
+            string.IsNullOrWhiteSpace(copiedFrom) ? null : copiedFrom.Trim(),
+            chosen.Order(StringComparer.Ordinal).ToArray(),
+            Sorted(confirmed)));
+        return role;
+    }
+
+    /// <summary>True when the agency made this role (R2).</summary>
+    public bool IsCustom => Kind == AgencyRoleKind.Custom;
+
+    /// <summary>True when the role is retired (R5): it grants nothing until reinstated.</summary>
+    public bool IsRetired => RetiredAtUtc is not null;
+
+    /// <summary>
+    /// True when the role no longer follows the default: the agency changed it, or made it (a custom role always stores its
+    /// grants, R2).
+    /// </summary>
     public bool IsCustomized => Permissions is not null;
+
+    /// <summary>
+    /// Gives the role the agency's own name and description (roadmap 1.3R, R4); the key and grants are unchanged. On a default
+    /// role a null or blank name or description restores the code's; a custom role always has a name. Records the name and
+    /// description before and after; a change that changes nothing records nothing. The application checks the name against
+    /// the agency's roles and the code's defaults.
+    /// </summary>
+    public void Rename(string? displayName, string? description)
+    {
+        var name = IsCustom ? RequiredName(displayName) : OptionalName(displayName);
+        var text = OptionalDescription(description);
+        if (name == DisplayName && text == Description)
+            return;
+
+        var previousName = DisplayName;
+        var previousDescription = Description;
+        DisplayName = name;
+        Description = text;
+        AddDomainEvent(new AgencyRoleRenamedDomainEvent(
+            Id, JurisdictionId, AgencyId, RoleName, previousName, DisplayName, previousDescription, Description));
+    }
+
+    /// <summary>
+    /// Retires the role (roadmap 1.3R, R5): it grants nothing and is offered nowhere, and keeps its grants and history. The
+    /// application refuses <c>Admin</c>, a role someone holds and one a setting names.
+    /// </summary>
+    public void Retire(DateTime retiredAtUtc)
+    {
+        if (IsRetired)
+            throw new InvalidOperationException("The role is already retired.");
+        if (retiredAtUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("A retirement is a UTC instant.", nameof(retiredAtUtc));
+        RetiredAtUtc = retiredAtUtc;
+        AddDomainEvent(new AgencyRoleRetiredDomainEvent(Id, JurisdictionId, AgencyId, RoleName, DisplayName));
+    }
+
+    /// <summary>
+    /// Reinstates a retired role (roadmap 1.3R, R5): it grants again what it kept. Reinstating a role someone holds is a grant
+    /// to them, which the application checks (D37, R10); <paramref name="confirmed"/> names the restricted-access permissions
+    /// the request confirmed, for the audit row.
+    /// </summary>
+    public void Reinstate(IReadOnlyCollection<string>? confirmed = null)
+    {
+        if (!IsRetired)
+            throw new InvalidOperationException("The role is not retired.");
+        RetiredAtUtc = null;
+        AddDomainEvent(new AgencyRoleReinstatedDomainEvent(Id, JurisdictionId, AgencyId, RoleName, DisplayName, Sorted(confirmed)));
+    }
 
     /// <summary>True when the role follows its default together with its legacy set (<see cref="Basis"/>, D26).</summary>
     public bool IsLegacy => Permissions is null && Basis == LegacyBasis;
+
+    /// <summary>The default grants the row was last saved against (R9), as stored; null when it records none.</summary>
+    public IReadOnlySet<string>? DefaultsSeenGrants => DefaultsSeen is null ? null : Parse(DefaultsSeen);
 
     /// <summary>
     /// Keeps a role that follows its default on its legacy basis (roadmap 1.3 PR 6, D26): from then on it holds its legacy
@@ -98,7 +242,7 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     public bool KeepOnLegacyBasis(IReadOnlyCollection<string> kept)
     {
         ArgumentNullException.ThrowIfNull(kept);
-        if (Permissions is not null || Basis is not null)
+        if (Permissions is not null || Basis is not null || IsCustom)
             return false;
         Basis = LegacyBasis;
         AddDomainEvent(new AgencyRoleKeptOnLegacyBasisDomainEvent(
@@ -122,18 +266,26 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     }
 
     /// <summary>
-    /// Gives the role exactly <paramref name="permissions"/>: grants, each a permission name or a name and a scope. Choosing
-    /// the default set, as a reset does, stores no list, so the role follows the default from then on. Records the grants
-    /// added and removed (a scope changed is the old grant removed and the new one added); a choice that changes nothing
-    /// records nothing. Refuses two grants of one permission.
+    /// Gives the role exactly <paramref name="permissions"/>: grants, each a permission name or a name and a scope. On a default
+    /// role, choosing the default set, as a reset does, stores no list, so the role follows the default from then on; a custom
+    /// role always stores its list, an empty one included, and never follows a default (roadmap 1.3R, R2). Records the grants
+    /// added and removed (a scope changed is the old grant removed and the new one added), and the default the row was saved
+    /// against (<see cref="DefaultsSeen"/>, R9); a choice that changes nothing records nothing. Refuses two grants of one
+    /// permission.
     /// </summary>
-    /// <param name="defaults">The role's default grants now.</param>
+    /// <param name="defaults">The role's default grants now: a custom role's <see cref="BasedOn"/> default (empty when based on
+    /// none), which it never follows.</param>
     /// <param name="fallback">
     /// What the role holds now while it follows its default: its default together with its legacy set for a role on the
     /// legacy basis (D26); <paramref name="defaults"/> when null. Any choice ends the legacy basis, apart from one that
     /// changes nothing.
     /// </param>
-    public void SetPermissions(IReadOnlyCollection<string> permissions, IReadOnlyCollection<string> defaults, IReadOnlyCollection<string>? fallback = null)
+    /// <param name="confirmed">The restricted-access permissions whose widening the request confirmed (R10), for the audit row.</param>
+    public void SetPermissions(
+        IReadOnlyCollection<string> permissions,
+        IReadOnlyCollection<string> defaults,
+        IReadOnlyCollection<string>? fallback = null,
+        IReadOnlyCollection<string>? confirmed = null)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -149,20 +301,18 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         if (wasLegacy && chosen.SetEquals(previous) && !chosen.SetEquals(defaultSet))
             return;
 
-        var stored = chosen.SetEquals(defaultSet) ? null : Join(chosen);
-        if (stored is not null && stored.Length > PermissionsMaxLength)
-            throw new ArgumentException("Too many permissions for one role.", nameof(permissions));
+        var stored = !IsCustom && chosen.SetEquals(defaultSet) ? null : Stored(chosen);
+        var added = chosen.Except(previous, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var removed = previous.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (added.Length == 0 && removed.Length == 0 && wasCustomized == (stored is not null) && !wasLegacy)
+            return;
 
         Permissions = stored;
         Basis = null;
-
-        var added = chosen.Except(previous, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        var removed = previous.Except(chosen, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        if (added.Length == 0 && removed.Length == 0 && wasCustomized == IsCustomized && !wasLegacy)
-            return;
+        DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
-            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized));
+            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed)));
     }
 
     private static HashSet<string> Normalize(IEnumerable<string> permissions)
@@ -183,6 +333,41 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 
     private static HashSet<string> Parse(string stored)
         => new(stored.Split(Separator, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+
+    // A list as stored, refused when it would not fit the column.
+    private static string Stored(IEnumerable<string> grants)
+    {
+        var stored = Join(grants);
+        if (stored.Length > PermissionsMaxLength)
+            throw new ArgumentException("Too many permissions for one role.", nameof(grants));
+        return stored;
+    }
+
+    private static string[] Sorted(IReadOnlyCollection<string>? permissions)
+        => permissions is null ? [] : permissions.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    private static string RequiredName(string? name)
+        => OptionalName(name) ?? throw new ArgumentException("A custom role has a name.", nameof(name));
+
+    private static string? OptionalName(string? name)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        if (trimmed.Length > DisplayNameMaxLength)
+            throw new ArgumentException($"A role's name is at most {DisplayNameMaxLength} characters.", nameof(name));
+        return trimmed;
+    }
+
+    private static string? OptionalDescription(string? description)
+    {
+        var trimmed = description?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        if (trimmed.Length > DescriptionMaxLength)
+            throw new ArgumentException($"A role's description is at most {DescriptionMaxLength} characters.", nameof(description));
+        return trimmed;
+    }
 
     private static string Join(IEnumerable<string> permissions)
         => string.Join(Separator, permissions.Order(StringComparer.Ordinal));

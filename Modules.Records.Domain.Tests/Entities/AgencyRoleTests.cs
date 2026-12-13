@@ -256,4 +256,223 @@ public sealed class AgencyRoleTests
         Assert.Empty(changed.Removed);
         Assert.True(changed.FollowsDefault);
     }
+
+    // Roadmap 1.3R PR 3a: roles as data.
+
+    private static readonly string[] PatrolDefaults = ["case.work", "incident.read", "incident.write@own"];
+
+    private static AgencyRole NewCustom(string? basedOn = "Officer", string[]? grants = null)
+        => AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-abcdef123456", "  Reserve officer ", " Part-time ",
+            basedOn, grants ?? ["incident.read", "incident.write@own"], PatrolDefaults, copiedFrom: "Officer");
+
+    [Fact]
+    public void A_row_stored_before_roles_as_data_is_a_default_role_with_none_of_the_new_columns()
+    {
+        var role = NewRole();
+
+        Assert.Equal(AgencyRoleKind.Default, role.Kind);
+        Assert.False(role.IsCustom);
+        Assert.False(role.IsRetired);
+        Assert.Null(role.DisplayName);
+        Assert.Null(role.Description);
+        Assert.Null(role.BasedOn);
+        Assert.Null(role.DefaultsSeen);
+        Assert.Null(role.DefaultsSeenGrants);
+    }
+
+    [Fact]
+    public void A_custom_role_stores_its_grants_its_names_and_the_default_it_was_made_against()
+    {
+        var role = NewCustom();
+
+        Assert.Equal(AgencyRoleKind.Custom, role.Kind);
+        Assert.True(role.IsCustom);
+        Assert.True(role.IsCustomized);
+        Assert.Equal("custom-abcdef123456", role.RoleName);
+        Assert.Equal("Reserve officer", role.DisplayName);
+        Assert.Equal("Part-time", role.Description);
+        Assert.Equal("Officer", role.BasedOn);
+        Assert.Equal("incident.read incident.write@own", role.Permissions);
+        Assert.Equal("case.work incident.read incident.write@own", role.DefaultsSeen);
+        var created = Assert.IsType<AgencyRoleCreatedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(role.Id, created.AgencyRoleId);
+        Assert.Equal("custom-abcdef123456", created.RoleName);
+        Assert.Equal("Reserve officer", created.DisplayName);
+        Assert.Equal("Officer", created.BasedOn);
+        Assert.Equal("Officer", created.CopiedFrom);
+        Assert.Equal(["incident.read", "incident.write@own"], created.Grants);
+        Assert.Empty(created.Confirmed);
+    }
+
+    [Fact]
+    public void A_custom_role_made_empty_stores_an_empty_list_and_records_no_default()
+    {
+        var role = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", "Volunteer", null, null, [], null,
+            confirmed: ["restricted.juvenile", "restricted.juvenile"]);
+
+        Assert.Equal(string.Empty, role.Permissions);
+        Assert.True(role.IsCustomized);
+        Assert.Empty(role.EffectiveGrants(Defaults));
+        Assert.Null(role.BasedOn);
+        Assert.Null(role.DefaultsSeen);
+        var created = Assert.IsType<AgencyRoleCreatedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Null(created.CopiedFrom);
+        Assert.Empty(created.Grants);
+        Assert.Equal(["restricted.juvenile"], created.Confirmed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void A_custom_role_has_a_name(string? name)
+        => Assert.Throws<ArgumentException>(() =>
+            AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", name!, null, null, [], null));
+
+    [Fact]
+    public void A_name_or_description_too_long_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001",
+            new string('a', AgencyRole.DisplayNameMaxLength + 1), null, null, [], null));
+        Assert.Throws<ArgumentException>(() => AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001",
+            "Volunteer", new string('a', AgencyRole.DescriptionMaxLength + 1), null, [], null));
+        Assert.Throws<ArgumentException>(() => NewRole().Rename(new string('a', AgencyRole.DisplayNameMaxLength + 1), null));
+    }
+
+    [Fact]
+    public void A_custom_role_given_its_default_set_keeps_it_as_its_own_list_and_never_follows_the_default()
+    {
+        var role = NewCustom();
+        role.ClearDomainEvents();
+
+        role.SetPermissions(PatrolDefaults, PatrolDefaults);
+
+        Assert.Equal("case.work incident.read incident.write@own", role.Permissions);
+        Assert.True(role.IsCustomized);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["case.work"], changed.Added);
+        Assert.False(changed.FollowsDefault);
+        Assert.Equal("Reserve officer", changed.DisplayName);
+
+        // A permission later added to the default does not reach it (R2).
+        Assert.False(role.EffectiveGrants([.. PatrolDefaults, "records.route"]).Contains("records.route"));
+    }
+
+    [Fact]
+    public void A_custom_role_left_holding_nothing_stores_an_empty_list()
+    {
+        var role = NewCustom();
+
+        role.SetPermissions([], PatrolDefaults);
+
+        Assert.Equal(string.Empty, role.Permissions);
+        Assert.True(role.IsCustomized);
+    }
+
+    [Fact]
+    public void Every_save_records_the_default_it_was_made_against()
+    {
+        var role = NewRole();
+
+        role.SetPermissions(["incident.read"], Defaults, confirmed: ["restricted.sensitive"]);
+        Assert.Equal("incident.read incident.write", role.DefaultsSeen);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["restricted.sensitive"], changed.Confirmed);
+        Assert.Null(changed.DisplayName);
+
+        // A later release added to the default: the next save is against that one, a reset too.
+        string[] later = [.. Defaults, "records.route"];
+        role.SetPermissions(["incident.read", "name.read"], later);
+        Assert.Equal("incident.read incident.write records.route", role.DefaultsSeen);
+        Assert.True(role.DefaultsSeenGrants!.SetEquals(later));
+        role.SetPermissions(later, later);
+        Assert.Null(role.Permissions);
+        Assert.Equal("incident.read incident.write records.route", role.DefaultsSeen);
+
+        // A custom role based on none records none.
+        var empty = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", "Volunteer", null, null, [], null);
+        empty.SetPermissions(["incident.read"], []);
+        Assert.Null(empty.DefaultsSeen);
+    }
+
+    [Fact]
+    public void A_save_that_changes_nothing_leaves_the_default_seen_as_it_was()
+    {
+        var role = NewRole();
+        role.SetPermissions(["incident.read"], Defaults);
+        role.ClearDomainEvents();
+
+        role.SetPermissions(["incident.read"], [.. Defaults, "records.route"]);
+
+        Assert.Equal("incident.read incident.write", role.DefaultsSeen);
+        Assert.Empty(role.DomainEvents);
+    }
+
+    [Fact]
+    public void A_custom_role_is_never_kept_on_the_legacy_basis()
+    {
+        var role = NewCustom();
+        role.ClearDomainEvents();
+
+        Assert.False(role.KeepOnLegacyBasis(["records.route"]));
+        Assert.Null(role.Basis);
+        Assert.Empty(role.DomainEvents);
+    }
+
+    [Fact]
+    public void Renaming_records_the_name_and_description_before_and_after_and_a_default_role_restores_the_codes()
+    {
+        var role = NewRole();
+
+        role.Rename("  Deputy ", "Sworn patrol");
+        var renamed = Assert.IsType<AgencyRoleRenamedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(("Officer", null, "Deputy", null, "Sworn patrol"),
+            (renamed.RoleName, renamed.PreviousDisplayName, renamed.DisplayName, renamed.PreviousDescription, renamed.Description));
+        Assert.Equal("Officer", role.RoleName);
+        Assert.Null(role.Permissions);
+
+        role.ClearDomainEvents();
+        role.Rename("Deputy", "Sworn patrol");
+        Assert.Empty(role.DomainEvents);
+
+        role.Rename(" ", null);
+        Assert.Null(role.DisplayName);
+        Assert.Null(role.Description);
+        renamed = Assert.IsType<AgencyRoleRenamedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(("Deputy", null, "Sworn patrol", null),
+            (renamed.PreviousDisplayName, renamed.DisplayName, renamed.PreviousDescription, renamed.Description));
+    }
+
+    [Fact]
+    public void A_custom_role_cannot_lose_its_name()
+        => Assert.Throws<ArgumentException>(() => NewCustom().Rename(null, "Part-time"));
+
+    [Fact]
+    public void Retiring_and_reinstating_keep_the_grants_and_record_the_key_and_name()
+    {
+        var role = NewCustom();
+        role.ClearDomainEvents();
+        var at = new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc);
+
+        role.Retire(at);
+        Assert.True(role.IsRetired);
+        Assert.Equal(at, role.RetiredAtUtc);
+        Assert.Equal("incident.read incident.write@own", role.Permissions);
+        var retired = Assert.IsType<AgencyRoleRetiredDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (retired.RoleName, retired.DisplayName));
+        Assert.Throws<InvalidOperationException>(() => role.Retire(at));
+
+        role.ClearDomainEvents();
+        role.Reinstate(["restricted.juvenile"]);
+        Assert.False(role.IsRetired);
+        Assert.Null(role.RetiredAtUtc);
+        var reinstated = Assert.IsType<AgencyRoleReinstatedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (reinstated.RoleName, reinstated.DisplayName));
+        Assert.Equal(["restricted.juvenile"], reinstated.Confirmed);
+        Assert.Throws<InvalidOperationException>(() => role.Reinstate());
+    }
+
+    [Fact]
+    public void A_retirement_is_a_utc_instant()
+        => Assert.Throws<ArgumentException>(() => NewRole().Retire(new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Local)));
 }
