@@ -422,6 +422,70 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.NotEqual(ImportRowKind.Refused, (await PreviewAsync(widen, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer).Kind);
     }
 
+    [Fact]
+    public async Task A_role_import_is_held_to_the_separation_rules_all_its_roles_together_and_a_retired_permission_is_left_out()
+    {
+        // Roadmap 1.3 PR 7c: the import's roles are checked together, before anything is saved, so a refusal keeps every role
+        // as it was. Classic A3b: a file from before demo.test-data was retired imports without it.
+        _tenant.AgencyId = AgencyB;
+        var document = await ExportAsync(new AdminUser());
+        var withApproval = document with
+        {
+            Roles =
+            [
+                new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer), Permissions.IncidentApprove, "demo.test-data"]),
+                new ExportedRole(RoleNames.Records, [.. RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.NameMerge)]),
+            ],
+        };
+        var preview = await PreviewAsync(withApproval, false);
+        var officerRow = preview.Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer);
+        Assert.Equal(ImportRowKind.Change, officerRow.Kind);
+        Assert.DoesNotContain("demo.test-data", officerRow.IncomingValue);
+
+        var refusing = new RefusingSeparation();
+        await Assert.ThrowsAsync<Modules.Records.Application.Roles.SeparationOfDutiesRefusedException>(() =>
+            ImportAsync(withApproval, preview.BaseFingerprint, false, separation: refusing));
+        var asked = Assert.Single(refusing.Asked);
+        Assert.Equal(AgencyB, asked.AgencyId);
+        Assert.Equal([RoleNames.Officer, RoleNames.Records], asked.Changes.Keys.Order(StringComparer.Ordinal));
+        Assert.Contains(Permissions.IncidentApprove, asked.Changes[RoleNames.Officer].After);
+        Assert.DoesNotContain(Permissions.IncidentApprove, asked.Changes[RoleNames.Officer].Before);
+        Assert.DoesNotContain("demo.test-data", asked.Changes[RoleNames.Officer].After);
+        Assert.DoesNotContain(Permissions.NameMerge, asked.Changes[RoleNames.Records].After);
+        await using (var read = CreateContext())
+            Assert.False(await read.AgencyRoles.AnyAsync(r => r.AgencyId == AgencyB && (r.RoleName == RoleNames.Officer || r.RoleName == RoleNames.Records)
+                                                              && r.Permissions != null && r.Permissions.Contains(Permissions.IncidentApprove)));
+
+        // Allowed, the roles are saved, the retired name not among them.
+        await ImportAsync(withApproval, preview.BaseFingerprint, false);
+        await using (var read = CreateContext())
+        {
+            var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+            Assert.Contains(Permissions.IncidentApprove, officer.Permissions!.Split(' '));
+            Assert.DoesNotContain("demo.test-data", officer.Permissions!.Split(' '));
+        }
+    }
+
+    /// <summary>Refuses every role change, recording what it was asked.</summary>
+    private sealed class RefusingSeparation : Modules.Records.Application.Roles.ISeparationOfDuties
+    {
+        public List<(Guid AgencyId, IReadOnlyDictionary<string, Modules.Records.Application.Roles.RolePermissionChange> Changes)> Asked { get; } = [];
+
+        public Task<Modules.Records.Application.Roles.AgencySeparation> ReadAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            new NoSeparation().ReadAsync(agencyId, cancellationToken);
+
+        public Task ThrowIfRoleChangesConflictAsync(
+            Guid agencyId, IReadOnlyDictionary<string, Modules.Records.Application.Roles.RolePermissionChange> changes,
+            CancellationToken cancellationToken = default)
+        {
+            Asked.Add((agencyId, changes));
+            throw new Modules.Records.Application.Roles.SeparationOfDutiesRefusedException("pair", "Refused for the test.");
+        }
+
+        public Task ThrowIfUserChangeConflictsAsync(UserRoleAccount before, UserRoleAccount after, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
     private async Task SetAsync(string key, string value, ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
@@ -446,10 +510,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
 
     private async Task<ConfigurationImportResult> ImportAsync(
         AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null,
-        ICurrentUserContext? user = null)
+        ICurrentUserContext? user = null, Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), user ?? new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 

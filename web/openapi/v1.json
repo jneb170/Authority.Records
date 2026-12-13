@@ -198,6 +198,33 @@
         ],
         "type": "object"
       },
+      "AddPermissionConflictRequest": {
+        "properties": {
+          "first": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "second": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "first",
+          "second"
+        ],
+        "type": "object"
+      },
       "AgencyChoiceResponse": {
         "properties": {
           "code": {
@@ -21577,6 +21604,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfSeparationUserConflictDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SeparationUserConflictDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfSupplementQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -21746,6 +21814,30 @@
           "scopes",
           "requires",
           "restrictedAccess"
+        ],
+        "type": "object"
+      },
+      "PermissionConflictDto": {
+        "properties": {
+          "first": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "second": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "first",
+          "second",
+          "mode"
         ],
         "type": "object"
       },
@@ -31012,6 +31104,176 @@
         ],
         "type": "object"
       },
+      "SeparationRoleConflictDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sideA": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sideB": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "role",
+          "displayName",
+          "sideA",
+          "sideB"
+        ],
+        "type": "object"
+      },
+      "SeparationRuleDto": {
+        "properties": {
+          "defaultMode": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rolesInConflict": {
+            "items": {
+              "$ref": "#/components/schemas/SeparationRoleConflictDto"
+            },
+            "type": "array"
+          },
+          "settingKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sideA": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sideB": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "usersInConflict": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "mode",
+          "defaultMode",
+          "modes",
+          "settingKey",
+          "sideA",
+          "sideB",
+          "rolesInConflict",
+          "usersInConflict"
+        ],
+        "type": "object"
+      },
+      "SeparationRuleModeDto": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "SeparationRulesDto": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/SeparationRuleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "SeparationUserConflictDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "hasHomeAgency": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sideA": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sideB": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "hasHomeAgency",
+          "roles",
+          "sideA",
+          "sideB"
+        ],
+        "type": "object"
+      },
       "SessionStatusResponse": {
         "properties": {
           "canUnlock": {
@@ -31451,6 +31713,20 @@
         },
         "required": [
           "decisions"
+        ],
+        "type": "object"
+      },
+      "SetSeparationRuleRequest": {
+        "properties": {
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "mode"
         ],
         "type": "object"
       },
@@ -53372,6 +53648,62 @@
         ]
       }
     },
+    "/api/v1/permission-conflicts": {
+      "post": {
+        "description": "Two of the permissions an agency's roles hold (GET /api/v1/permissions), in either order, and the mode (Warn when left out). Whoever holds both is in conflict; under Enforce a role or user save that adds to a conflict is refused. 400 for a permission that is not an agency permission, the same one twice, or a pair the agency already has. Answers the pair, with the id its rule has under /separation-rules.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPermissionConflictRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionConflictDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Keep two permissions apart in the agency",
+        "tags": [
+          "Separation of duties"
+        ]
+      }
+    },
+    "/api/v1/permission-conflicts/{id}": {
+      "delete": {
+        "description": "404 for a pair the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Stop keeping one of the agency's pairs apart",
+        "tags": [
+          "Separation of duties"
+        ]
+      }
+    },
     "/api/v1/permissions": {
       "get": {
         "description": "In catalogue order, the same in every agency. module is the key of the module it belongs to (GET /api/v1/modules says which the agency uses); scopable is true when a role may hold it narrower than agency now, and scopes lists the scopes it may be held at, narrowest first; requires are the permissions it is held only together with; restrictedAccess marks a permission the agency administrator does not hold by default (D27).",
@@ -57253,6 +57585,115 @@
         ]
       }
     },
+    "/api/v1/separation-rules": {
+      "get": {
+        "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeparationRulesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's separation-of-duties rules, with the roles and how many users are in conflict",
+        "tags": [
+          "Separation of duties"
+        ]
+      }
+    },
+    "/api/v1/separation-rules/{id}": {
+      "put": {
+        "description": "author-approver and closure-requester-approver are On or Off, and change the setting that holds them (ReportApprovalMode, CaseClosureApproval), which needs admin.config as well; user-admin-restricted and the agency's pairs are Off, Warn or Enforce. no-self-assignment always applies (400). Switching to Enforce changes no role or user: those in conflict stay listed, and a save that adds to a conflict is refused from then on. 404 for a pair the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSeparationRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeparationRuleModeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set the mode of a separation rule",
+        "tags": [
+          "Separation of duties"
+        ]
+      }
+    },
+    "/api/v1/separation-rules/{id}/users": {
+      "get": {
+        "description": "id is user-admin-restricted or the id of one of the agency's pairs. By name, then id, each with their roles and what they hold of each side; empty while the rule is Off. 400 for any other rule; 404 for a pair the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfSeparationUserConflictDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A page of the agency's active users in conflict under a rule that keeps permissions apart",
+        "tags": [
+          "Separation of duties"
+        ]
+      }
+    },
     "/api/v1/shifts": {
       "get": {
         "parameters": [
@@ -60428,6 +60869,9 @@
     },
     {
       "name": "Permissions"
+    },
+    {
+      "name": "Separation of duties"
     },
     {
       "name": "Agency"

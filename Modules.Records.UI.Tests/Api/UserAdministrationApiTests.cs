@@ -939,6 +939,59 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
         }
     }
 
+    [Fact]
+    public async Task A_demo_accounts_agencies_and_home_agency_are_not_changed_while_the_demo_is_on()
+    {
+        // The owner's ruling of 13 December, about 16:09 (Q4, #706): its agencies are where its visitors work. The administrator
+        // manages users in both agencies, so each change is theirs to make for any other account.
+        var agency = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency, name: "Demo Home Police", code: "DHP");
+        await host.EnsureAgencyAsync(second, name: "Demo Other Police", code: "DOP");
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, agency);
+        await host.AddMembershipAsync(administrator.UserId, second);
+        using var admin = await host.SignedInAsync(administrator);
+        admin.StateAgency(agency);
+        var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
+        var shared = await SharedDemoAccountAsync(agency);
+
+        foreach (var id in new[] { visitor.UserId, shared })
+        {
+            var current = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
+            var agencies = current.GetProperty("agencyIds").EnumerateArray().Select(a => a.GetGuid()).Where(a => a == agency).ToArray();
+            var home = current.GetProperty("primaryAgencyId").GetGuid();
+            object Saved(Guid primary, Guid[] memberships) => new
+            {
+                firstName = current.GetProperty("firstName").GetString(),
+                lastName = current.GetProperty("lastName").GetString(),
+                email = current.GetProperty("email").GetString(),
+                isActive = true,
+                primaryAgencyId = primary,
+                roles = RolesOf(current),
+                agencyIds = memberships,
+            };
+
+            var changes = new List<object> { Saved(home, [.. agencies, second]) };
+            if (home == agency)
+                changes.Add(Saved(second, agencies));
+            foreach (var change in changes)
+            {
+                var refused = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/users/{id}", change), HttpStatusCode.Forbidden);
+                Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAgenciesNotChanged),
+                    (Problem.Code(refused), refused.GetProperty("detail").GetString()));
+            }
+
+            // Recorded as refusals, naming the account; its agencies are as they were.
+            var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
+                .Where(r => r.AggregateId == id && r.RequestName == "UpdateUserAccountCommand" && r.Outcome == AuditOutcomes.Denied)
+                .ToList();
+            Assert.Equal(changes.Count, refusals.Count);
+            var after = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
+            Assert.Equal(home, after.GetProperty("primaryAgencyId").GetGuid());
+            Assert.DoesNotContain(second, after.GetProperty("agencyIds").EnumerateArray().Select(a => a.GetGuid()));
+        }
+    }
+
     private static string[] RolesOf(JsonElement user) =>
         user.GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray();
 
