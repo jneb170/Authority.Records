@@ -1,0 +1,44 @@
+using MediatR;
+using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// A record's related records over HTTP (1.25 slice F, the relationship graph): the same route on incidents, arrests,
+/// citations, names and locations, each sending the request the record pages' related-records panel sends
+/// (<c>RelationshipService</c>), with the record type fixed by the route.
+/// </summary>
+/// <remarks>
+/// <para>The query guards itself with <c>records.read</c> and reads the record, and each group, through the caller's
+/// visibility: a record they may not see (another agency's, a restricted one, a deleted one unless an incident they may
+/// restore, a type their roles do not read) is null, a 404 that does not tell it from a number not there, and a group
+/// they may see nothing of is left out, never sent empty. A victim with a pseudonym in force is shown by the pseudonym, and the free text about them with
+/// their details replaced, as on the page (roadmap 1.27).</para>
+/// <para>Each item's <c>navigationUrl</c> is the classic record page's address; a React client routes by
+/// <c>recordType</c> and <c>recordNumber</c> instead.</para>
+/// </remarks>
+internal static class RelationshipApiEndpoints
+{
+    public static RouteGroupBuilder MapRelationshipApi(this RouteGroupBuilder api)
+    {
+        Graph(api, "incidents", "Incidents", RecordRelationshipRecordTypes.Incident, "incident", "agency");
+        Graph(api, "arrests", "Arrests", RecordRelationshipRecordTypes.Arrest, "arrest", "agency");
+        Graph(api, "citations", "Citations", RecordRelationshipRecordTypes.Citation, "citation", "agency");
+        Graph(api, "names", "Names", RecordRelationshipRecordTypes.Name, "name", "jurisdiction");
+        Graph(api, "locations", "Locations", RecordRelationshipRecordTypes.Location, "location", "jurisdiction");
+        return api;
+    }
+
+    private static void Graph(RouteGroupBuilder api, string path, string tag, string recordType, string what, string scope) =>
+        api.MapGet($"/{path}/by-number/{{recordNumber:long}}/relationships",
+                async (long recordNumber, ISender sender, CancellationToken ct) =>
+                    await sender.Send(new GetRecordRelationshipsQuery(recordType, recordNumber), ct) is { } graph
+                        ? TypedResults.Ok(graph)
+                        : ApiProblems.NotFound(what, scope))
+            .WithTags(tag)
+            .Produces<RecordRelationshipsDto>()
+            .WithSummary($"The records related to the {what}, by its record number, in groups")
+            .WithDescription("Each group holds only what you may see, and a group with nothing you may see is left out. A victim "
+                + "with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by "
+                + "recordType and recordNumber.");
+}

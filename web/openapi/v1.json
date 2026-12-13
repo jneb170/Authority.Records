@@ -25541,6 +25541,110 @@
         ],
         "type": "object"
       },
+      "RecordRelationshipGroupDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRelationshipItemDto"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "items"
+        ],
+        "type": "object"
+      },
+      "RecordRelationshipItemDto": {
+        "properties": {
+          "navigationUrl": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "relationshipLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordNumber",
+          "title",
+          "subtitle",
+          "navigationUrl"
+        ],
+        "type": "object"
+      },
+      "RecordRelationshipSourceDto": {
+        "properties": {
+          "navigationUrl": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordNumber",
+          "title",
+          "subtitle",
+          "navigationUrl"
+        ],
+        "type": "object"
+      },
+      "RecordRelationshipsDto": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRelationshipGroupDto"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecordRelationshipSourceDto"
+          }
+        },
+        "required": [
+          "source",
+          "groups"
+        ],
+        "type": "object"
+      },
       "RecordReleaseRequestStepBody": {
         "properties": {
           "consequenceStated": {
@@ -37427,6 +37531,39 @@
         ]
       }
     },
+    "/api/v1/arrests/by-number/{recordNumber}/relationships": {
+      "get": {
+        "description": "Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRelationshipsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records related to the arrest, by its record number, in groups",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/by-number/{recordNumber}/report": {
       "post": {
         "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
@@ -41048,6 +41185,39 @@
         ]
       }
     },
+    "/api/v1/citations/by-number/{recordNumber}/relationships": {
+      "get": {
+        "description": "Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRelationshipsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records related to the citation, by its record number, in groups",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
     "/api/v1/citations/export": {
       "post": {
         "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
@@ -44355,6 +44525,39 @@
         "summary": "Print the report of the case on an incident (PDF), by the incident's record number",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/incidents/by-number/{recordNumber}/relationships": {
+      "get": {
+        "description": "Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRelationshipsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records related to the incident, by its record number, in groups",
+        "tags": [
+          "Incidents"
         ]
       }
     },
@@ -48051,6 +48254,39 @@
         ]
       }
     },
+    "/api/v1/locations/by-number/{recordNumber}/relationships": {
+      "get": {
+        "description": "Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRelationshipsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records related to the location, by its record number, in groups",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/export": {
       "post": {
         "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
@@ -49022,6 +49258,39 @@
           }
         },
         "summary": "One name, by its record number (the number in the Names pages' addresses)",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/by-number/{recordNumber}/relationships": {
+      "get": {
+        "description": "Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by the pseudonym. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRelationshipsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records related to the name, by its record number, in groups",
         "tags": [
           "Names"
         ]
@@ -58789,6 +59058,9 @@
       "name": "Evidence"
     },
     {
+      "name": "Locations"
+    },
+    {
       "name": "Modules"
     },
     {
@@ -58811,9 +59083,6 @@
     },
     {
       "name": "Victim pseudonyms"
-    },
-    {
-      "name": "Locations"
     },
     {
       "name": "Property"
