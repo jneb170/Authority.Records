@@ -25,7 +25,7 @@ public sealed class DeleteUserAccountHandler(IUserAccountAdministration users) :
     {
         _ = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         if (await users.IsProtectedDemoAccountAsync(request.UserId))
-            throw new UnauthorizedAccessException(UserAccountRefusals.DemoAccountNotDeleted);
+            throw new DemoAccountRefusedException(UserAccountRefusals.DemoAccountNotDeleted);
 
         UserAccountRefusals.ThrowIfAny(await users.DeleteAsync(request.UserId), UserAccountRefusals.OutsideAgency.IsTheUsers);
         return Unit.Value;

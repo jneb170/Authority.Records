@@ -283,6 +283,9 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         Assert.DoesNotContain(password, user.GetRawText());
         Assert.DoesNotContain(password, (await JsonAsync(await client.GetAsync("/api/v1/users?pageSize=200"))).GetRawText());
         Assert.Equal(0, await host.AuditRowsContainingAsync(password));
+        // The create's own row names the account it made, as the administration proxy's row did for the page.
+        var createRow = Assert.Single(await host.AuditRowsOfAsync(admin.UserId), r => r.RequestName == "CreateUserAccountCommand");
+        Assert.Equal((AuditOutcomes.Succeeded, AuditSubjects.User, id), (createRow.Outcome, createRow.RecordType, createRow.AggregateId));
 
         // The same for a reset's password, which signs the user out everywhere (a new stamp).
         var stampBefore = (await StoredAsync(id)).SecurityStamp;
@@ -768,32 +771,39 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
     {
         var agency = Guid.NewGuid();
         await host.EnsureAgencyAsync(agency, name: "Demo Police", code: "DEM");
-        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var administrator = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(administrator);
         var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
         var shared = await SharedDemoAccountAsync(agency);
 
         foreach (var id in new[] { visitor.UserId, shared })
         {
             var reset = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/users/{id}/password-reset"), HttpStatusCode.Forbidden);
-            Assert.Equal(("forbidden", "A demo account's password can't be reset while the demo is on."),
+            Assert.Equal(("DemoAccount", "A demo account's password can't be reset while the demo is on."),
                 (Problem.Code(reset), reset.GetProperty("detail").GetString()));
 
             // Nor its authenticator app: the reset would make it choose a new password, which its own change is refused.
             var mfa = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/users/{id}/mfa-reset"), HttpStatusCode.Forbidden);
-            Assert.Equal(("forbidden", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAuthenticatorNotReset),
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAuthenticatorNotReset),
                 (Problem.Code(mfa), mfa.GetProperty("detail").GetString()));
 
             var current = await JsonAsync(await admin.GetAsync($"/api/v1/users/{id}"));
             var deactivate = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: false)),
                 HttpStatusCode.Forbidden);
-            Assert.Equal(("forbidden", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeactivated),
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeactivated),
                 (Problem.Code(deactivate), deactivate.GetProperty("detail").GetString()));
 
             var delete = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/users/{id}"), HttpStatusCode.Forbidden);
-            Assert.Equal(("forbidden", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeleted),
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeleted),
                 (Problem.Code(delete), delete.GetProperty("detail").GetString()));
 
-            // Each refusal is recorded as one.
+            // Each refusal is recorded as one, naming the account, and changed nothing.
+            var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
+                .Where(r => r.AggregateId == id && r.RequestName is "ResetUserPasswordCommand" or "ResetUserAuthenticatorCommand"
+                    or "UpdateUserAccountCommand" or "DeleteUserAccountCommand")
+                .ToList();
+            Assert.Equal(4, refusals.Count);
+            Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
             using var scope = host.Services.CreateScope();
             var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(id.ToString());
             Assert.NotNull(user);

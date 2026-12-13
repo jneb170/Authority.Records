@@ -180,7 +180,8 @@ public sealed class AuditRequestRule
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo?> Items = new();
 
-    private static PropertyInfo? ItemsProperty(Type type) => Items.GetOrAdd(type, static t =>
+    /// <summary>The public <c>Items</c> sequence of <paramref name="type"/> (a page of a list), or null.</summary>
+    internal static PropertyInfo? ItemsProperty(Type type) => Items.GetOrAdd(type, static t =>
     {
         var property = t.GetProperty("Items", BindingFlags.Public | BindingFlags.Instance);
         return property is not null && typeof(IEnumerable).IsAssignableFrom(property.PropertyType) && property.PropertyType != typeof(string)

@@ -42,7 +42,7 @@ public sealed class UpdateUserAccountHandler(IUserAccountAdministration users) :
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         if (current.IsActive && !request.IsActive && await users.IsProtectedDemoAccountAsync(request.UserId))
-            throw new UnauthorizedAccessException(UserAccountRefusals.DemoAccountNotDeactivated);
+            throw new DemoAccountRefusedException(UserAccountRefusals.DemoAccountNotDeactivated);
 
         var refusals = await users.UpdateAsync(request.UserId, new UserAccountChanges(
             request.FirstName.Trim(),

@@ -28,7 +28,7 @@ public sealed class ResetUserAuthenticatorHandler(IUserAccountAdministration use
         // The reset marks the account to choose a new password at its next sign-in, which a demo account's own change is
         // refused (D16): every visitor would be stuck, as a password reset would leave them (the owner's ruling of 12 December).
         if (await users.IsProtectedDemoAccountAsync(request.UserId))
-            throw new UnauthorizedAccessException(UserAccountRefusals.DemoAccountAuthenticatorNotReset);
+            throw new DemoAccountRefusedException(UserAccountRefusals.DemoAccountAuthenticatorNotReset);
         UserAccountRefusals.ThrowIfAny(await users.ResetAuthenticatorAsync(request.UserId), UserAccountRefusals.OutsideAgency.IsTheUsers);
         return Unit.Value;
     }

@@ -69,7 +69,7 @@ public sealed class UserAdministrationRequestTests
     [InlineData(UserRoleAssignmentRule.RoleNotHeldCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
     [InlineData(UserRoleAssignmentRule.OwnRolesCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
     [InlineData(UserRoleAssignmentRule.AccountTakeoverCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
-    [InlineData(UserAccountRefusals.DemoAccountCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(UnauthorizedAccessException), "text")]
+    [InlineData(UserAccountRefusals.DemoAccountCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(DemoAccountRefusedException), "text")]
     [InlineData(UserRoleAssignmentRule.AuditUnavailableCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(AuditUnavailableException), "text")]
     [InlineData(UserRoleAssignmentRule.UnknownRoleCode, UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
     [InlineData("DuplicateUserName", UserAccountRefusals.OutsideAgency.IsTheUsers, typeof(ValidationException), null)]
@@ -111,9 +111,9 @@ public sealed class UserAdministrationRequestTests
         var id = Guid.NewGuid();
         var port = new Port { Manageable = User(id, isActive: true), Demo = true };
 
-        Assert.Equal(UserAccountRefusals.DemoAccountNotDeleted, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        Assert.Equal(UserAccountRefusals.DemoAccountNotDeleted, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
             new DeleteUserAccountHandler(port).Handle(new DeleteUserAccountCommand(id), default))).Message);
-        Assert.Equal(UserAccountRefusals.DemoAccountNotDeactivated, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        Assert.Equal(UserAccountRefusals.DemoAccountNotDeactivated, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
             new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, [RoleNames.Officer], []), default))).Message);
         Assert.Empty(port.Calls);
 

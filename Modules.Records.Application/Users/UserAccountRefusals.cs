@@ -16,9 +16,11 @@ namespace Modules.Records.Application.Users;
 /// <list type="bullet">
 /// <item>a user who is missing, in none of the caller's agencies, or managed by Super users only: one "User not found."
 /// (404 <c>not-found</c>) for all three, so an answer never tells a user who exists elsewhere from one who does not;</item>
-/// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, <c>DemoAccount</c>, and <c>OutsideAgency</c> about
-/// the agencies a body names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403
-/// <c>forbidden</c>; the code is the same for each, the message says which);</item>
+/// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, and <c>OutsideAgency</c> about the agencies a body
+/// names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code is the same
+/// for each, the message says which);</item>
+/// <item><c>DemoAccount</c>: <see cref="DemoAccountRefusedException"/> (403 with the problem code <c>DemoAccount</c>, as the
+/// owner's ruling of 12 December names it);</item>
 /// <item><c>AuditUnavailable</c> (the Warn-mode row of restricted access given, D27, could not be written, so nothing was
 /// changed): <see cref="AuditUnavailableException"/> (503 <c>audit-unavailable</c>);</item>
 /// <item><c>UnknownRole</c>, and Identity's refusal of the e-mail as a user name (taken, or not a valid one):
@@ -62,7 +64,6 @@ public static class UserAccountRefusals
         UserRoleAssignmentRule.RoleNotHeldCode,
         UserRoleAssignmentRule.OwnRolesCode,
         UserRoleAssignmentRule.AccountTakeoverCode,
-        DemoAccountCode,
     };
 
     /// <summary>Identity's refusals of the e-mail address, which is also the user name.</summary>
@@ -85,6 +86,8 @@ public static class UserAccountRefusals
             throw NotFound();
 
         var refusal = refusals[0];
+        if (refusal.Code == DemoAccountCode)
+            throw new DemoAccountRefusedException(refusal.Message);
         if (refusal.Code == OutsideAgencyCode || Forbidden.Contains(refusal.Code))
             throw new UnauthorizedAccessException(refusal.Message);
         if (refusal.Code == UserRoleAssignmentRule.AuditUnavailableCode)
@@ -101,6 +104,16 @@ public static class UserAccountRefusals
 
     private static ValidationException Invalid(IEnumerable<UserAccountRefusal> refusals, string property) =>
         new(refusals.Select(r => new ValidationFailure(property, r.Message) { ErrorCode = r.Code }).ToList());
+}
+
+/// <summary>
+/// A demo account (the shared demo sign-in account or a demo visitor's) is not reset, deactivated or deleted while the demo
+/// runs (the owner's ruling of 12 December, #690). <c>/api/v1</c> answers 403 with the problem code <see cref="Code"/>.
+/// </summary>
+public sealed class DemoAccountRefusedException(string message) : UnauthorizedAccessException(message)
+{
+    /// <summary>The problem code of this refusal, as the ruling names it.</summary>
+    public const string Code = "DemoAccount";
 }
 
 /// <summary>

@@ -302,7 +302,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     {
         if (typeof(IAuditSubjects).IsAssignableFrom(type))
             return true;
-        var items = type.GetProperty("Items", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)?.PropertyType;
+        var items = AuditRequestRule.ItemsProperty(type)?.PropertyType;
         return ItemsAreRecords(type) || (items is not null && ItemsAreRecords(items));
 
         static bool ItemsAreRecords(Type sequence) =>

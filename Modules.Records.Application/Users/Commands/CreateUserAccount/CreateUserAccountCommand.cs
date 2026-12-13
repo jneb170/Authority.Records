@@ -27,9 +27,10 @@ public sealed record CreateUserAccountCommand(
 /// The new account and its temporary password, shown once (D14): the answer carries it, no audit row, log or later read
 /// does. Its <see cref="object.ToString"/> leaves the password out.
 /// </summary>
-public sealed record CreatedUserAccount(Guid Id, string TemporaryPassword) : IAuditSubject
+public sealed record CreatedUserAccount(Guid Id, string TemporaryPassword) : IAuditSubjects
 {
-    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, Id);
+    /// <summary>The account made, so a create's row names it as the administration proxy's row did.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.User, Id)];
 
     private bool PrintMembers(System.Text.StringBuilder builder)
     {

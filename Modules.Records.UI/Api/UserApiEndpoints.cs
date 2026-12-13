@@ -66,15 +66,15 @@ public static class UserApiEndpoints
             .WithDescription("Every field is replaced, as the Users page's Save does: send back what you read, changed. Agencies that are "
                 + "not yours are kept as they are (sent back or left out alike), and so is a home agency outside them. 403 forbidden (the message says which) for "
                 + "a change of your own roles, a role or agency you cannot give, an e-mail change of a user whose roles grant more "
-                + "than you hold, or deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
+                + "than you hold, or 403 DemoAccount for deactivating a demo account while the demo runs. A change of roles, agencies or active ends "
                 + "the user's sessions. 404 as for GET.");
 
         users.MapPost("/{id:guid}/password-reset", ResetPasswordAsync)
             .WithSummary("Replace a user's password with a temporary one, shown once")
             .WithDescription("The user is signed out everywhere and sets their own password at the next sign-in, within 7 days. "
                 + "temporaryPassword is in this answer only. 403 own-password-reset for your own account (change it on "
-                + "setPasswordPath, /account/set-password, which checks your current password); 403 forbidden for a demo account "
-                + "while the demo runs, or a user whose roles grant more than you hold. 404 as for GET.");
+                + "setPasswordPath, /account/set-password, which checks your current password); 403 DemoAccount for a demo account "
+                + "while the demo runs; 403 forbidden for a user whose roles grant more than you hold. 404 as for GET.");
 
         users.MapPost("/{id:guid}/unlock", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -91,8 +91,8 @@ public static class UserApiEndpoints
             })
             .WithSummary("Turn off a user's authenticator app, for a lost or replaced phone")
             .WithDescription("Its key and recovery codes stop working and the user's sessions end; at the next sign-in they choose a "
-                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or a demo "
-                + "account while the demo runs. 404 as for GET.");
+                + "new password and set up a new app. 403 forbidden for a user whose roles grant more than you hold, or 403 "
+                + "DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         users.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -100,7 +100,7 @@ public static class UserApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithSummary("Delete a user's account")
-            .WithDescription("403 forbidden for a demo account while the demo runs. 404 as for GET.");
+            .WithDescription("403 DemoAccount for a demo account while the demo runs. 404 as for GET.");
 
         return users;
     }
