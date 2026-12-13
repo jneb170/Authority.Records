@@ -10,7 +10,6 @@ using Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromCitation;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromIncident;
 using Modules.Records.Application.Charges.Commands.UpdateCharge;
-using Modules.Records.Application.Charges.Queries.CountCharges;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByCitation;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
@@ -30,9 +29,6 @@ public sealed class ChargeService : IChargeService
 
     public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false, bool statuteFirst = true) =>
         _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical, includeOtherStates, statuteFirst));
-
-    public Task<int> CountAsync(bool includeInactive = false) =>
-        _sender.Send(new CountChargesQuery(includeInactive));
 
     public Task<Guid> CreateAsync(CreateChargeCommand command) =>
         _sender.Send(command);
@@ -54,9 +50,6 @@ public sealed class ChargeService : IChargeService
 
     public Task DeleteAsync(Guid chargeId) =>
         _sender.Send(new DeleteChargeCommand(chargeId));
-
-    public Task<ChargeSeedResult> SeedFromJsonAsync(string jsonContent) =>
-        _sender.Send(new SeedChargesCommand(jsonContent));
 
     public Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetChargesByIncidentQuery(incidentId));

@@ -1,5 +1,4 @@
-// The primary navigation: the same entries, order and permissions as the Blazor NavMenu (Test data, like there, only
-// where the demo is on)
+// The primary navigation: the same entries, order and permissions as the Blazor NavMenu
 // (Modules.Records.UI/Shared/NavMenu.razor). An entry with `to` is a screen in this app; one with `href` is still a
 // Blazor page, opened with a full page load (same cookie); the menu marks it with the external-link icon and a
 // visually hidden "(classic view)" (AppShell). When a module's React screen lands, its entry changes

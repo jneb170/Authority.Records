@@ -288,10 +288,6 @@ public static class DependencyInjection
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
 
         // -------------------------------------------------------
-        // Google Maps Places (test data generation)
-        // -------------------------------------------------------
-
-        // -------------------------------------------------------
         // Arrest Repository
         // -------------------------------------------------------
         services.AddScoped<IArrestRepository, EfArrestRepository>();

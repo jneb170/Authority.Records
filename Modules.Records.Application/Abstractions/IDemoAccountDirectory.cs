@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Abstractions;
 /// infrastructure over Identity, so the application layer stays free of it.
 /// </summary>
 /// <remarks>
-/// The all-visitors create cap counts only records these accounts created, so an Admin's test-data
+/// The all-visitors create cap counts only records these accounts created, so an Admin's bulk
 /// run, the demo seeder or a real user's records don't use up the visitors' allowance (#131).
 /// </remarks>
 public interface IDemoAccountDirectory

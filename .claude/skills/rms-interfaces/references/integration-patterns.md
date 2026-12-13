@@ -39,7 +39,7 @@ Every interface has the same parts. Name them explicitly in the design.
 | Configuration | Per agency: endpoint, credentials, mappings, schedule, on or off |
 
 Put the port in the application layer and the adapter, mapping and transport in
-infrastructure, the same split this project uses for `IGoogleMapsPlacesClient` and
+infrastructure, the same split this project uses for `IMugshotStorageService` and
 `IMugshotStorageService`. Supply an in-memory fake for tests and for the demo
 environment, which must never call a real outside system.
 

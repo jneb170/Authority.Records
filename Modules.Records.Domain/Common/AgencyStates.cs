@@ -116,7 +116,7 @@ public sealed record StateProfile(string Code)
 
     /// <summary>
     /// A charge catalog seed ships for this state (<c>Documents/charges.{state}.json</c>), offered on the
-    /// Test Data page. Only Texas has one.
+    /// demo seeder. Only Texas has one.
     /// </summary>
     public bool HasChargeSeed => IsTexas;
 

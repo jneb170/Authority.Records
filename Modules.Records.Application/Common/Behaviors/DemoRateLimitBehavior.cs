@@ -18,7 +18,7 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// <item>a rolling per-window cap on how many records the account may create; and</item>
 /// <item>a rolling per-window cap on how many records all demo visitors together may create in the
 /// jurisdiction, so fresh per-visitor quotas can't be used to flood the demo. Only records created
-/// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's test-data
+/// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's bulk
 /// run or the demo seeder doesn't use up the visitors' allowance (#131).</item>
 /// </list>
 /// </summary>
@@ -131,7 +131,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             return;
 
         // Count the window's records per creator, then keep only the creators that are demo
-        // accounts (#131): records made by an Admin's test-data run, the seeder or real users
+        // accounts (#131): records made by an Admin's bulk-made run, the seeder or real users
         // are not visitor traffic and must not lock visitors out.
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var perCreator = new Dictionary<Guid, int>();
