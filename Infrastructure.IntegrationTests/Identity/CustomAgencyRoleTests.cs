@@ -12,6 +12,7 @@ using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;

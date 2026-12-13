@@ -110,12 +110,6 @@ internal static class AgencyRoleWriter
             throw new UnauthorizedAccessException(
                 $"You can only give a role permissions you hold yourself, at a scope no wider than yours. You don't hold: {string.Join(", ", refused)}.");
 
-        // Restricted access, or a permission of a module limited to units, given or widened is confirmed in the request (1.3R,
-        // R10), and the change's audit row names it.
-        IReadOnlyList<string> confirmed = confirmRestrictedAccess is { } confirm
-            ? RestrictedAccessConfirmation.Require(modules, agencyId, widened, confirm)
-            : [];
-
         // Nor adds to a conflict the agency enforces, in the role or for anyone who holds it (D27, PR 7c), Super's reset
         // included. Locked permissions are held whatever the list says (RoleGrants.Held).
         await separation.ThrowIfRoleChangesConflictAsync(agencyId, new Dictionary<string, RolePermissionChange>
@@ -124,6 +118,12 @@ internal static class AgencyRoleWriter
                 current.Keys.ToHashSet(StringComparer.Ordinal),
                 chosen.Keys.Concat(RolePermissions.LockedFor(roleName)).ToHashSet(StringComparer.Ordinal)),
         }, cancellationToken);
+
+        // Restricted access, or a permission of a module limited to units, given or widened is confirmed in the request (1.3R,
+        // R10), and the change's audit row names it. Asked last, after every refusal a confirmation could not lift.
+        IReadOnlyList<string> confirmed = confirmRestrictedAccess is { } confirm
+            ? RestrictedAccessConfirmation.Require(modules, agencyId, widened, confirm)
+            : [];
 
         var storedDefaults = RoleGrants.Stored(defaults).ToArray();
         var grants = RoleGrants.Stored(chosen);
