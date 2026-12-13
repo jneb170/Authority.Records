@@ -24,7 +24,9 @@
 #   DEMO_ADMIN_PASSWORD password for admin@demo.authorityrecords.dev (default Orchard-Signal-Basalt-3)
 #   DEMO_SUPER_PASSWORD password for super@demo.authorityrecords.dev, the local Super user (default Granite-Meadow-Lantern-5),
 #                       made on a fresh database by the production bootstrap (Bootstrap__SuperUser*), as a host's
-#                       first start makes one; the end-to-end tests sign it in (classic retirement A1b).
+#                       first start makes one; the end-to-end tests sign it in (classic retirement A1b). Temporary
+#                       (roadmap 1.5, D14): the first sign-in sets the Super's own password, which the end-to-end
+#                       tests take from DEMO_SUPER_OWN_PASSWORD (web/e2e/helpers.ts, default Granite-Meadow-Lantern-6).
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
 #   Demo__Visitors__MaxNewAccountsPerHour  the cap on new visitor accounts an hour (default: production

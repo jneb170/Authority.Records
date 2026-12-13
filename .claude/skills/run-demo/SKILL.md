@@ -96,7 +96,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 | Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor and InvestigationsSupervisor (which screens and assigns cases since 1.3 PR 6), Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Orchard-Signal-Basalt-3`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
-| `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Granite-Meadow-Lantern-5`), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
+| `super@demo.authorityrecords.dev` | Password = `DEMO_SUPER_PASSWORD` (default `Granite-Meadow-Lantern-5`), a temporary one: the first sign-in goes to `/account/set-password` for the Super's own (the end-to-end tests set `DEMO_SUPER_OWN_PASSWORD`, default `Granite-Meadow-Lantern-6`, and use it from then on), then two-step sign-in; made on a fresh database by the production bootstrap (`Bootstrap__SuperUser*`, `scripts/run-local-demo.sh`). Lands on `/super/jurisdictions` | Super (no agency) |
 
 **Two-step sign-in is enforced for every account except the demo ones** (`Authentication:RequireMfa`,
 default true). After the admin's password, a fresh database sends you to `/account/mfa`: read the key
@@ -113,6 +113,11 @@ admin's password is refused). A `DEMO_ADMIN_PASSWORD` the rules refuse gives the
 warning in the log, and a refused `DEMO_SUPER_PASSWORD` stops the Super bootstrap; on a database made before the
 defaults changed (`Local-Admin-1!`, `Local-Super-1!`), start with `--fresh`. `Demo@1234` still works for the shared
 account only because the demo exempts it (D16).
+
+**Temporary passwords (roadmap 1.5 PR 6b-1).** The Users page no longer takes a typed password: "New User" and "Reset
+password" show a generated one once (`#users-temporary-password`), valid 7 days. Its first sign-in lands on
+`/account/set-password` (fields `Input.CurrentPassword`, `Input.NewPassword`, `Input.ConfirmPassword`, button "Set password
+and continue"), then two-step enrolment. The API refuses such an account's sign-in with 403 `password-change-required`.
 
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
