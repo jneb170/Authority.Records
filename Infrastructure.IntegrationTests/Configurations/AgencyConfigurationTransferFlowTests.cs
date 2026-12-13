@@ -515,6 +515,70 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             .Handle(new ExportAgencyConfigurationQuery(), CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_retired_role_is_left_as_it_is_whether_the_file_names_it_or_not_and_retiring_one_after_the_preview_is_a_change()
+    {
+        // Roadmap 1.3R PR 3a (R5): a retired role grants nothing and keeps its grants until reinstated, which is held to D37 and
+        // R10 for whoever holds it then; an import neither writes its grants nor resets it.
+        _tenant.AgencyId = AgencyA;
+        var document = await ExportAsync(new AdminUser());
+        var officerGrants = RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToList();
+        document = document with
+        {
+            Roles = [new ExportedRole(RoleNames.Officer, officerGrants), new ExportedRole(RoleNames.Records, [.. RolePermissions.For(RoleNames.Records)])],
+        };
+
+        _tenant.AgencyId = AgencyB;
+        var retiredAt = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        await using (var db = CreateContext())
+        {
+            var officer = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Officer);
+            officer.Retire(retiredAt);
+            // Changed and retired, and left out of the file: not reset.
+            var dispatcher = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Dispatcher);
+            dispatcher.SetPermissions([Permissions.IncidentRead], RolePermissions.For(RoleNames.Dispatcher));
+            dispatcher.Retire(retiredAt);
+            db.AgencyRoles.AddRange(officer, dispatcher);
+            await db.SaveChangesAsync();
+        }
+
+        var preview = await PreviewAsync(document, false);
+        var rows = preview.Rows.Where(r => r.Section == ConfigurationSections.Roles).ToDictionary(r => r.Key);
+        Assert.Equal(ImportRowKind.Skipped, rows[RoleNames.Officer].Kind);
+        Assert.Contains("Retired", rows[RoleNames.Officer].Reason);
+        Assert.Equal(ImportRowKind.Skipped, rows[RoleNames.Dispatcher].Kind);
+        Assert.NotEqual(ImportRowKind.Skipped, rows[RoleNames.Records].Kind);
+
+        await ImportAsync(document, preview.BaseFingerprint, false);
+        await using (var read = CreateContext())
+        {
+            var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+            Assert.Null(officer.Permissions);
+            Assert.True(officer.IsRetired);
+            var dispatcher = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Dispatcher);
+            Assert.Equal(Permissions.IncidentRead, dispatcher.Permissions);
+        }
+
+        // Retiring a role the preview planned to change makes the import stale: it is refused until previewed again.
+        // Records without a permission nothing else of it requires (D34), so the row is a change, not a refusal.
+        var recordsDefaults = RolePermissions.For(RoleNames.Records).Order(StringComparer.Ordinal).ToList();
+        var dropped = recordsDefaults.First(p => !RolePermissions.LockedFor(RoleNames.Records).Contains(p)
+            && PermissionCatalog.MissingRequirements(recordsDefaults.Where(q => q != p)) is null);
+        var records = document with { Roles = [new ExportedRole(RoleNames.Records, [.. recordsDefaults.Where(p => p != dropped)])] };
+        var planned = await PreviewAsync(records, false);
+        Assert.Equal(ImportRowKind.Change, planned.Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Records).Kind);
+        await using (var db = CreateContext())
+        {
+            var row = await db.AgencyRoles.SingleOrDefaultAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Records);
+            if (row is null)
+                db.AgencyRoles.Add(row = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Records));
+            row.Retire(retiredAt);
+            await db.SaveChangesAsync();
+        }
+        var stale = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(records, planned.BaseFingerprint, false));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+    }
+
     private async Task<ConfigurationImportPreview> PreviewAsync(
         AgencyConfigurationDocument document, bool changeStateAndTimeZone, ICurrentUserContext? user = null,
         Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
