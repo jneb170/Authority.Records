@@ -43,7 +43,7 @@ File name: `<item>-pr<N>.md` (for example `1.15-pr4.md`, `1.11-pr3a.md`). Under 
 **Spec:** [<spec title>](../specs/<file>.md), Progress line "PR <N>: …"
 **Base:** `<short sha>` (<date>)
 **Risk, model, effort:** <which `next-steps` rule matches and why> → <model> `<effort>`
-**Review:** <rounds per the ship skill's "Rounds and reviewers by risk">; <reviewer models>; `security-review` if on the `xhigh` list
+**Review:** <rounds per the ship skill's "Rounds and reviewers by risk">; <reviewer models>; `security-review` if on the `xhigh` list (a packet's "the spec's ... second reviewer" is read as the focus of the Opus `xhigh` round's brief, not a separate reviewer: `ship` skill, "Rounds and reviewers by risk")
 **Size:** <S, M or L, estimated>
 **Depends on:** <PRs that must be on `master` first>
 **Collides with:** <packets or running work that change the same shared files, and which files>
