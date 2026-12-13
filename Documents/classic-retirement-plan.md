@@ -71,8 +71,9 @@ Sizes S/M/L are for the port, not the removal.
 
 **Relationships (five pages, 16 to 29 lines each, all wrappers of `RecordRelationshipsPanel`)** are one port: one React
 screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic address in `navigationUrl` (served by
-1.25 PR 13's `/{type}/by-number/{n}/relationships`, #698, API only). Size M, one PR. **Names and locations have no `by-number` React route** (`routes.tsx` lists `/names/$nameId`,
-`/locations/$locationId` only), so a redirect from `/names/{recordNumber}` needs one added: S, in the first names port.
+1.25 PR 13's `/{type}/by-number/{n}/relationships`, #698, API only). Size M, one PR. **Names and locations have no
+`by-number` React route** (`routes.tsx` lists `/names/$nameId`, `/locations/$locationId` only), so a redirect from
+`/names/{recordNumber}` needs one added: S, in the first names port.
 
 ### Administration and super
 

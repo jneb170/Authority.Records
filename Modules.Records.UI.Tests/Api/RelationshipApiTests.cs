@@ -92,6 +92,19 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var seenByOutsider = await GraphAsync(outsider, "names", nameNumber);
         Assert.DoesNotContain(Items(seenByOutsider), i => i.GetProperty("recordType").GetString() == "Arrest");
 
+        // Another agency's citation.
+        await AssertHiddenAsync(outsider, "citations", await NumberAsync(supervisor, $"/api/v1/citations/{await CreateCitationAsync(supervisor)}"));
+
+        // A deleted name and a deleted location, in the jurisdiction's shared indexes.
+        var deletedName = await CreatePersonAsync(supervisor);
+        var deletedNameNumber = await NumberAsync(supervisor, $"/api/v1/names/{deletedName}");
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/names/{deletedName}")).StatusCode);
+        await AssertHiddenAsync(officer, "names", deletedNameNumber);
+        var deletedLocation = await CreateLocationAsync(supervisor);
+        var deletedLocationNumber = await NumberAsync(supervisor, $"/api/v1/locations/{deletedLocation}");
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/locations/{deletedLocation}")).StatusCode);
+        await AssertHiddenAsync(officer, "locations", deletedLocationNumber);
+
         // A restricted incident nobody granted the officer.
         var restricted = await CreateIncidentAsync(officer);
         var restrictedNumber = await NumberAsync(officer, $"/api/v1/incidents/{restricted}");
