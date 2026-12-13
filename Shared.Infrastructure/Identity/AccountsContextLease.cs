@@ -28,8 +28,9 @@ public sealed class AccountsContextLease : IAsyncDisposable
 
     /// <summary>
     /// The lease's user manager, whose store is <see cref="Context"/>. Raw Identity: it checks none of the rules on who may
-    /// change whom (D27, D37, the agency boundary) and writes no audit row, so a change to another user's account, roles
-    /// or agencies goes through <c>IUserManagementService</c>, never through this.
+    /// change whom (D27, D37, the agency boundary) and writes no audit row of its own, so a change to another user's account
+    /// or agencies goes through <c>IUserManagementService</c>, and to their roles through the role writer
+    /// (<see cref="UserRoleStore"/>, after <c>UserRoleAssignment</c>'s checks, roadmap 1.3 PR 7b), never through this directly.
     /// </summary>
     public UserManager<ApplicationUser> Users => _users ??= _scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 

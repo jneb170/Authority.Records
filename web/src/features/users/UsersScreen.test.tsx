@@ -430,7 +430,7 @@ describe('the users screen', () => {
     expect(mock.update).not.toHaveBeenCalled();
   });
 
-  it("shows the administrator's own roles but does not offer to change them", async () => {
+  it("shows the administrator's own roles and active state but does not offer to change them, nor to delete the account", async () => {
     const u = userEvent.setup();
     show();
     await u.click(within(await row('Avery Admin')).getByRole('button', { name: 'Edit Avery Admin' }));
@@ -442,6 +442,14 @@ describe('the users screen', () => {
     await u.click(officer);
     expect(officer).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    // Nor to deactivate or delete their own account (the owner's ruling of 13 December, Q6), which the server refuses.
+    expect(
+      within(dialog).getByText("You can't deactivate or delete your own account: another administrator does that."),
+    ).toBeInTheDocument();
+    const active = within(dialog).getByRole('checkbox', { name: 'Active' });
+    await u.click(active);
+    expect(active).toBeChecked();
+    expect(within(dialog).queryByRole('button', { name: 'Delete user' })).not.toBeInTheDocument();
     // Anyone else's roles are offered.
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await u.click(within(await row('Sam Ortiz')).getByRole('button', { name: 'Edit Sam Ortiz' }));
@@ -449,6 +457,7 @@ describe('the users screen', () => {
     expect(within(other).queryByText(/You can't change your own roles/)).not.toBeInTheDocument();
     await u.click(within(other).getByRole('checkbox', { name: 'Administrator' }));
     expect(within(other).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    expect(within(other).getByRole('button', { name: 'Delete user' })).toBeInTheDocument();
   });
 
   it("asks before resetting two-step sign-in, in the classic page's words, and resets it", async () => {

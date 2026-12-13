@@ -129,6 +129,11 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             (await admin.PutAsync($"/api/v1/users/{target.UserId}/roles", RolesBody(RoleNames.Officer, RoleNames.Supervisor))).StatusCode);
         Assert.Equal([RoleNames.Officer, RoleNames.Supervisor], await RolesOfAsync(target.UserId));
         Assert.NotEqual(stamp, (await StoredAsync(target.UserId))!.SecurityStamp);
+        // The role writer's change is in the account audit under the administrator, joined to the request's own row.
+        var rows = await host.AuditRowsOfAsync(adminAccount.UserId);
+        var granted = Assert.Single(rows, r => r.ActionType == AccountActions.RoleGranted);
+        Assert.Equal((AuditCategories.Account, AuditSources.Api), (granted.Category, granted.Source));
+        Assert.Contains(rows, r => r.Id != granted.Id && r.CorrelationId == granted.CorrelationId && r.Category != AuditCategories.Account);
 
         // Nobody changes their own roles (D27).
         Assert.Equal(UserRoleAssignmentRule.OwnRoles, await RefusedAsync(
@@ -276,7 +281,8 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         using (var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency)))
             Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsync(url)).StatusCode);
 
-        using var super = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Super, Guid.Empty));
+        var superAccount = await host.CreateUserAsync(RoleNames.Super, Guid.Empty);
+        using var super = await host.SignedInAsync(superAccount);
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
             await super.SendAsync(HttpMethod.Post, url, null, withToken: false), HttpStatusCode.BadRequest)));
         Assert.Equal(HttpStatusCode.NotFound, (await super.PostAsync($"/api/v1/agencies/{Guid.NewGuid()}/roles/{RoleNames.Command}/reset")).StatusCode);
@@ -286,12 +292,17 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         Assert.Equal(RoleNames.Command, (await JsonOfAsync(reset)).GetProperty("role").GetString());
 
-        // The agency's Command role follows its default again, audit.read included.
+        // The agency's Command role follows its default again, audit.read included, read as every request reads it (the
+        // reset drops the agency's cached roles itself).
         using var scope = host.Services.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        roles.Invalidate(agency);
         Assert.Contains(Permissions.AuditRead, roles.For(agency, RoleNames.Command));
         Assert.Equal(RolePermissions.For(RoleNames.Command).Where(p => !Permissions.IsJurisdictionLevel(p)).Order(StringComparer.Ordinal),
             roles.For(agency, RoleNames.Command).Order(StringComparer.Ordinal));
+
+        // Its row names the agency (Super works in none), and the role's change is recorded in that agency's trail.
+        var rows = await host.AuditRowsOfAsync(superAccount.UserId);
+        Assert.Single(rows, r => r.Category != AuditCategories.Change && r.AggregateId == agency);
+        Assert.Contains(rows, r => r.Category == AuditCategories.Change && r.AgencyId == agency);
     }
 }

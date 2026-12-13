@@ -138,6 +138,33 @@ public sealed class UserManagementService(
         return UserRoleAssignmentRule.Reach(rolePermissions, callerRoles.Contains, agencies).ToHashSet();
     }
 
+    /// <summary>
+    /// The refusal of a change that leaves one of the user's agencies with no administrator (<see cref="LastAdministratorRule"/>),
+    /// or null: the user with <paramref name="roles"/> and <paramref name="isActive"/>, their agencies as they are.
+    /// </summary>
+    private async Task<IdentityResult?> LastAdministratorRefusalAsync(string userId, IReadOnlyCollection<string> roles, bool isActive)
+    {
+        using var scope = serviceScopeFactory.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IUserRoleStore>();
+        if (!Guid.TryParse(userId, out var id) || await store.FindAsync(id) is not { } before)
+            return null;
+        try
+        {
+            await LastAdministratorRule.ThrowIfLeftWithoutAsync(
+                store,
+                scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
+                scope.ServiceProvider.GetRequiredService<IAgencyDirectory>(),
+                before,
+                before with { Roles = roles.ToList(), IsActive = isActive },
+                CancellationToken.None);
+            return null;
+        }
+        catch (LastAdministratorRefusedException refused)
+        {
+            return IdentityResult.Failed(new IdentityError { Code = LastAdministratorRule.Code, Description = refused.Message });
+        }
+    }
+
     /// <summary>The refusal of a role change an agency administrator sent to the service rather than the role writer.</summary>
     private static IdentityResult RolesThroughRequest() =>
         IdentityResult.Failed(new IdentityError
@@ -407,6 +434,16 @@ public sealed class UserManagementService(
         // update request calls after this save; here only a Super user changes roles (the Super pages' jurisdiction admins).
         if ((toAdd.Count > 0 || toRemove.Count > 0) && await GetCallerAgencyIdsAsync(accounts) is not null)
             return RolesThroughRequest();
+
+        // A Super user's role removal or deactivation (the Super pages, which list every user holding Admin) keeps each
+        // agency's last administrator too (1.3 PR 7b, LastAdministratorRule), one at a time with the requests' own checks.
+        // Never for an agency administrator, whose requests apply the rule and already hold the gate (taking it again here
+        // would wait on itself): their role changes are refused above, and their deactivation is checked by the request.
+        using var serialized = (toRemove.Count > 0 || (user.IsActive && !isActive)) && await GetCallerAgencyIdsAsync(accounts) is null
+            ? await LastAdministratorRule.SerializeAsync(CancellationToken.None)
+            : null;
+        if (serialized is not null && await LastAdministratorRefusalAsync(userId, desiredRoles, isActive) is { } lastAdministrator)
+            return lastAdministrator;
 
         // Changing the email a password reset goes to lets the caller take the account over (D37).
         if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase)

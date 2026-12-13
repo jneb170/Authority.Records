@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Roles;
 /// <remarks>
 /// <para>
 /// Checked today only, on the paths 1.3 PR 7b builds (the owner's ruling of 13 December, #702): taking a role away
-/// (<c>SetUserRolesCommand</c>, and the update request through it), deactivating and deleting a user. A standing role is
+/// (<c>SetUserRolesCommand</c>, and the update request through it), deactivating and deleting a user, and a Super user's role
+/// removal or deactivation through the user service (the classic Super pages). A standing role is
 /// global and an account is active or deleted for every agency at once, so each agency the user belongs to is checked, not
 /// only the one the caller works in. Removing a user from an agency, a change of their home agency, a change of a role's
 /// grants, a reset (Super's included), dates, and an advisory lock in the accounts database are 1.3R PR 5b's.

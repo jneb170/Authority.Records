@@ -304,7 +304,14 @@ export function UserDialog({
               </p>
             )}
           </fieldset>
-          {user && <CheckboxField label="Active" isSelected={values.isActive} onChange={set('isActive')} />}
+          {user && (
+            <CheckboxField label="Active" isSelected={values.isActive} onChange={set('isActive')} isReadOnly={isSelf} />
+          )}
+          {user && isSelf && (
+            <p className={styles.note}>
+              You can't deactivate or delete your own account: another administrator does that.
+            </p>
+          )}
           {!user && (
             <p className={styles.note}>A temporary password is made for the new user and shown once when you save.</p>
           )}
@@ -317,7 +324,7 @@ export function UserDialog({
           )}
           {other !== undefined && <ProblemMessage error={other} action="Could not save the user" />}
           <div className={styles.dialogActions}>
-            {user && onDelete && (
+            {user && onDelete && !isSelf && (
               <Button
                 variant="danger"
                 className={styles.deleteButton}

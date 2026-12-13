@@ -39,6 +39,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         {
             services.AddSingleton<IAgencyRolePermissions>(_grants);
             services.AddSingleton<IAuditWriter>(_audit);
+            services.AddScoped<IUserRoleStore, UserRoleStore>();
+            services.AddScoped<IAgencyDirectory, AgencyDirectory>();
         });
     }
 
@@ -205,6 +207,31 @@ public sealed class UserRoleAssignmentTests : IDisposable
         using var scope = _host.Provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         return await users.GetSecurityStampAsync((await users.FindByIdAsync(user.Id))!);
+    }
+
+    [Fact]
+    public async Task A_Super_users_role_removal_keeps_an_agencys_last_administrator()
+    {
+        // The Super pages list every user holding Admin, an agency's own administrators included, and take it away through the
+        // service: the last-administrator rule holds there too (1.3 PR 7b).
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            auth.Agencies.Add(Agency.CreateWithId(AgencyA, JurisdictionId, "Alpha Police", "ALP"));
+            await auth.SaveChangesAsync();
+        }
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var last = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+
+        var refused = await UpdateAsync(super, last, [RoleNames.Officer]);
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal(LastAdministratorRule.Code, error.Code);
+        Assert.StartsWith("Alpha Police would be left with no administrator", error.Description);
+        Assert.Equal([RoleNames.Admin], await RolesOfAsync(last));
+
+        await UserAsync("admin2@a.test", [RoleNames.Admin], AgencyA);
+        Assert.True((await UpdateAsync(super, last, [RoleNames.Officer])).Succeeded);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(last));
     }
 
     [Fact]
