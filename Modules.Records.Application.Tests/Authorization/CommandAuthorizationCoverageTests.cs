@@ -44,11 +44,12 @@ public sealed class CommandAuthorizationCoverageTests
     public void Every_query_requires_a_known_permission(Type query) => Every_command_requires_a_known_permission(query);
 
     /// <summary>
-    /// Super's requests: the cross-jurisdiction audit log and its integrity status (reads), and acknowledging an alert on a
-    /// log the agencies share (roadmap 1.4 PR 5e, D20). Each needs a super.* permission only Super holds.
+    /// Super's requests: the cross-jurisdiction audit log and its integrity status (reads), acknowledging an alert on a
+    /// log the agencies share (roadmap 1.4 PR 5e, D20), and resetting an agency's role to its default (roadmap 1.3 PR 7b). Each
+    /// needs a super.* permission only Super holds.
     /// </summary>
     private static readonly string[] SuperRequests =
-        ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand"];
+        ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand", "ResetAgencyRoleAsSuperCommand"];
 
     [Theory]
     [MemberData(nameof(Queries))]
@@ -77,8 +78,9 @@ public sealed class CommandAuthorizationCoverageTests
     [MemberData(nameof(Commands))]
     public void No_command_admits_Super(Type command)
     {
-        // Super provisions jurisdictions; it has no agency records access of its own. Its one command acknowledges an alert on
-        // a log the agencies share, which no agency may silence (D20), and only Super holds its permission.
+        // Super provisions jurisdictions; it has no agency records access of its own. Its commands acknowledge an alert on a log
+        // the agencies share, which no agency may silence (D20), and reset an agency's role to its default, which gives back a
+        // permission nobody in the agency can (roadmap 1.3 PR 7b, D37); only Super holds their permissions.
         var roles = RolePermissions.RolesWith(PermissionOf(command) ?? "");
         if (SuperRequests.Contains(command.Name))
             Assert.Equal([RoleNames.Super], roles);

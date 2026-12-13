@@ -353,6 +353,34 @@ describe('the users screen', () => {
     expect(screen.getByRole('dialog', { name: 'Edit Dana Rivera' })).toBeInTheDocument();
   });
 
+  it("shows the last-administrator refusal as the server words it, on the dialog's Save and for a delete", async () => {
+    // Roadmap 1.3 PR 7b: a role taken away, a deactivation or a deletion that would leave an agency with no administrator
+    // is refused (409 last-administrator); the screen shows the server's words, as for any other refusal.
+    const detail =
+      'North Police would be left with no administrator (an active user of the agency, with a home agency, who holds ' +
+      'admin.users and admin.roles there), so nothing was changed. Make another user an administrator there first.';
+    mock.update.mockRejectedValue(refusal(409, 'last-administrator', detail));
+    mock.remove.mockRejectedValue(refusal(409, 'last-administrator', detail));
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Edit Dana Rivera' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Dana Rivera' });
+    const email = within(dialog).getByRole('textbox', { name: /^Email/ });
+    await u.clear(email);
+    await u.type(email, 'dana.r@agency.example');
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(detail)).toBeInTheDocument();
+    expect(email).toHaveValue('dana.r@agency.example');
+
+    await u.click(within(dialog).getByRole('button', { name: 'Delete user' }));
+    await u.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete User' })).getByRole('button', { name: 'Delete' }),
+    );
+    await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('u-dana'));
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText('User deleted.')).not.toBeInTheDocument();
+  });
+
   it('puts an address already in use on the e-mail field', async () => {
     mock.create.mockRejectedValue(
       new ApiProblem(400, {
@@ -402,7 +430,7 @@ describe('the users screen', () => {
     expect(mock.update).not.toHaveBeenCalled();
   });
 
-  it("shows the administrator's own roles but does not offer to change them", async () => {
+  it("shows the administrator's own roles and active state but does not offer to change them, nor to delete the account", async () => {
     const u = userEvent.setup();
     show();
     await u.click(within(await row('Avery Admin')).getByRole('button', { name: 'Edit Avery Admin' }));
@@ -414,6 +442,14 @@ describe('the users screen', () => {
     await u.click(officer);
     expect(officer).not.toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    // Nor to deactivate or delete their own account (the owner's ruling of 13 December, Q6), which the server refuses.
+    expect(
+      within(dialog).getByText("You can't deactivate or delete your own account: another administrator does that."),
+    ).toBeInTheDocument();
+    const active = within(dialog).getByRole('checkbox', { name: 'Active' });
+    await u.click(active);
+    expect(active).toBeChecked();
+    expect(within(dialog).queryByRole('button', { name: 'Delete user' })).not.toBeInTheDocument();
     // Anyone else's roles are offered.
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await u.click(within(await row('Sam Ortiz')).getByRole('button', { name: 'Edit Sam Ortiz' }));
@@ -421,6 +457,7 @@ describe('the users screen', () => {
     expect(within(other).queryByText(/You can't change your own roles/)).not.toBeInTheDocument();
     await u.click(within(other).getByRole('checkbox', { name: 'Administrator' }));
     expect(within(other).getByRole('checkbox', { name: 'Administrator' })).toBeChecked();
+    expect(within(other).getByRole('button', { name: 'Delete user' })).toBeInTheDocument();
   });
 
   it("asks before resetting two-step sign-in, in the classic page's words, and resets it", async () => {

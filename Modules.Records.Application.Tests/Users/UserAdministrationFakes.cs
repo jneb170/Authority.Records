@@ -1,0 +1,163 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Roles;
+using Modules.Records.Application.Users;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Tests.Users;
+
+/// <summary>
+/// The ports of user administration as the requests under <c>Users/</c> and <c>SetUserRolesCommand</c> see them (roadmap 1.3
+/// PR 7b), each answering as told and recording what was asked of it, so a test sees the order of the checks and that a
+/// refusal wrote nothing.
+/// </summary>
+internal sealed class UserAdministrationFakes
+{
+    public static readonly Guid Jurisdiction = Guid.Parse("10000000-0000-0000-0000-000000000001");
+
+    public UserAdministrationFakes(Guid callerId) => Tenant = new FixedTenant(callerId);
+
+    public FixedTenant Tenant { get; }
+    public Port Users { get; } = new();
+    public Store Roles { get; } = new();
+    public PerAgencyRoles Permissions { get; } = new();
+    public Agencies AgencyNames { get; } = new();
+    public Writer Audit { get; } = new();
+
+    public UserRoleAssignment Assignment() =>
+        new(Roles, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, NullLogger<UserRoleAssignment>.Instance);
+
+    /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
+    public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)
+    {
+        var account = new UserRoleAccount(id, Jurisdiction, home ?? agencies.FirstOrDefault(), active, roles, agencies);
+        Roles.Accounts[id] = account;
+        return account;
+    }
+
+    internal sealed class FixedTenant(Guid userId) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Jurisdiction;
+        public Guid GetAgencyId() => Guid.Empty;
+        public Guid GetUserId() => userId;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>The user administration port, answering as told.</summary>
+    internal sealed class Port : IUserAccountAdministration
+    {
+        public ManagedUserDto? Manageable { get; set; }
+        public bool Demo { get; set; }
+        public IReadOnlyList<ManagedUserDto> All { get; set; } = [];
+        public List<string> Calls { get; } = [];
+        public UserAccountChanges? Saved { get; private set; }
+        public NewUserAccount? Created { get; private set; }
+        public Guid CreatedId { get; set; } = Guid.Parse("20000000-0000-0000-0000-000000000002");
+        public Action<Guid>? OnCreate { get; set; }
+        public IReadOnlyList<UserAccountRefusal> DeleteRefusals { get; set; } = [];
+
+        public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
+        public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
+        public Task<IReadOnlyList<string>> GetAssignableRolesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId) => Task.FromResult<IReadOnlyList<UserAgencyOptionDto>>([]);
+        public Task<bool> IsProtectedDemoAccountAsync(Guid userId) => Task.FromResult(Demo);
+
+        public Task<UserAccountCreation> CreateAsync(NewUserAccount account)
+        {
+            Created = account;
+            OnCreate?.Invoke(CreatedId);
+            return Done(new UserAccountCreation([], CreatedId, "Harbor-Lantern-Quiet-42"), "Create");
+        }
+
+        public Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes)
+        {
+            Saved = changes;
+            return Done<IReadOnlyList<UserAccountRefusal>>([], "Update");
+        }
+
+        public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
+        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
+        public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
+        public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done(DeleteRefusals, "Delete");
+
+        private Task<T> Done<T>(T answer, string call)
+        {
+            Calls.Add(call);
+            return Task.FromResult(answer);
+        }
+    }
+
+    /// <summary>The role writer's store: accounts by id, and each role write it was asked for.</summary>
+    internal sealed class Store : IUserRoleStore
+    {
+        public Dictionary<Guid, UserRoleAccount> Accounts { get; } = [];
+        public List<(Guid UserId, string[] Removed, string[] Added)> RoleWrites { get; } = [];
+
+        public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Accounts.GetValueOrDefault(userId));
+
+        public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserRoleAccount>>(Accounts.Values.Where(a => a.Agencies.Contains(agencyId)).ToList());
+
+        public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+            Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default)
+        {
+            RoleWrites.Add((userId, remove.ToArray(), add.ToArray()));
+            if (Accounts.TryGetValue(userId, out var account))
+                Accounts[userId] = account with { Roles = account.Roles.Except(remove).Concat(add).ToList() };
+            return Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);
+        }
+    }
+
+    /// <summary>
+    /// Each agency's roles: the code's defaults unless a test changes one there, and always the permissions a role keeps
+    /// whatever the agency chooses (<see cref="RolePermissions.LockedFor"/>: Admin's admin.users and admin.roles).
+    /// </summary>
+    internal sealed class PerAgencyRoles : IAgencyRolePermissions
+    {
+        private readonly Dictionary<(Guid, string), IReadOnlySet<string>> _changed = [];
+
+        public void Set(Guid agencyId, string role, params string[] permissions) =>
+            _changed[(agencyId, role)] = permissions.ToHashSet(StringComparer.Ordinal);
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) =>
+            _changed.TryGetValue((agencyId, role), out var changed)
+                ? changed.Union(RolePermissions.LockedFor(role)).ToHashSet(StringComparer.Ordinal)
+                : RolePermissions.For(role);
+
+        public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
+            IsGranted(agencyId, permission, isInRole);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
+            RoleNames.All.Where(isInRole).Any(role => For(agencyId, role).Contains(permission));
+
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    internal sealed class Agencies : IAgencyDirectory
+    {
+        public Dictionary<Guid, string> Names { get; } = [];
+
+        public Task<AgencyListing?> FindAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Names.TryGetValue(agencyId, out var name) ? new AgencyListing(agencyId, Jurisdiction, name, "AG", true) : null);
+
+        public Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) => Task.FromResult<string?>("TX");
+        public Task<bool> IsCodeInUseAsync(Guid jurisdictionId, string code, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task CreateAsync(Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    internal sealed class Writer : IAuditWriter
+    {
+        public List<AuditAccessEntry> Entries { get; } = [];
+        public bool Fail { get; set; }
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            if (Fail)
+                throw new InvalidOperationException("The audit store is down.");
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+}

@@ -42,9 +42,15 @@ follows the home agency). The classic pages work on the same value (D19): the he
 `Modules.Records.Application/Abstractions/RoleNames.cs`: `Super`, `Admin`, `Command`, `Supervisor`,
 `Officer`, `Investigator`, `Dispatcher`, `Records`, `Analyst` (`RoleNames.Agency` is all but `Super`). Ensured on every start by `SuperUserBootstrapper`
 (and by the development seeding in `Modules.Records.UI/Program.cs`). Users get them
-through `UserManagementService`, reached by the requests under `Modules.Records.Application/Users` behind `/api/v1/users`
-(classic B1a, through `IUserAccountAdministration`) from the React Users screen at `/app/admin/users` (classic B1b; the
-classic Users page is removed and its address redirects there). `Records` was added for records
+through one copy of the rule, `UserRoleAssignment` (roadmap 1.3 PR 7b: D27, D37, the warning row of restricted access
+given), written by the role writer `IUserRoleStore` (`Shared.Infrastructure/Identity/UserRoleStore.cs`): `SetUserRolesCommand`
+at `PUT /api/v1/users/{id}/roles`, and the create and update requests under `Modules.Records.Application/Users` behind
+`/api/v1/users`, whose other fields `UserManagementService` saves (classic B1a, through `IUserAccountAdministration`), from
+the React Users screen at `/app/admin/users` (classic B1b; the classic Users page is removed and its address redirects
+there). User administration reaches only the agencies where the caller holds `admin.users`; a role taken away, a
+deactivation or a deletion that would leave an agency with no administrator is refused (`LastAdministratorRule`), and so
+is deactivating or deleting oneself or a user who holds more (the owner's rulings of 13 December). A Super user resets an
+agency's role to its default (`POST /api/v1/agencies/{agencyId}/roles/{role}/reset`). `Records` was added for records
 unit staff; today it can reach exactly what `Officer` and `Dispatcher` can, and nothing
 gives it the merge, release or sealing duties the permission model assigns to it.
 

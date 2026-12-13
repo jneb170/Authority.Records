@@ -581,22 +581,22 @@ in the image, `Shared.Infrastructure/Identity/BannedPasswords/` (`passwords.txt.
 The list applies to passwords set from then on: a change, a reset or a new account. Passwords already set are compared
 again at their next sign-in once roadmap 1.5 PR 6b ships (D14's `Listed`); until then a refresh does not reach them.
 
-### Restore an agency's role to its default (not yet exercised)
+### Restore an agency's role to its default
 
 Under D37 (`Documents/specs/1.3-permissions-remaining.md`) nobody gives a role a permission they
 do not hold, so if an agency takes a permission away from every role (an administrator who
 unticks `audit.read` everywhere, by mistake or on purpose), nobody in the agency can give it
-back, and Super holds no `admin.roles`. Until 1.3 PR 7 adds a Super-only reset, an operator
-restores the role: take a snapshot, then delete that agency's row for the role from
-`"AgencyRoles"` in the records database (`docker compose exec db psql -U postgres -d authority_app`, then
-`DELETE FROM "AgencyRoles" WHERE "AgencyId" = '<agency id>' AND "RoleName" = '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
-recommended default. Record who asked, why, and the row's `Permissions` value before deleting
-it; the audit trail keeps the role's earlier changes. Deleting the row of a role on its legacy basis (`"Basis"` =
-`Legacy`, roadmap 1.3 PR 6) puts it on today's default, which may be narrower than what it held: say so to whoever asked.
+back. Since 1.3 PR 7b a Super user resets the role: `POST /api/v1/agencies/<agency id>/roles/<role>/reset`
+(signed in as Super, with the antiforgery token; no body; `ResetAgencyRoleAsSuperCommand`, `super.jurisdictions`).
+The role then follows its recommended default, scopes included, and the change is in the audit trail like any
+role change. Record who asked and why. Resetting a role on its legacy basis (`"Basis"` = `Legacy`, roadmap 1.3
+PR 6) puts it on today's default, which may be narrower than what it held: say so to whoever asked. The manual
+restore (a snapshot, then deleting the agency's row for the role from `"AgencyRoles"` in the records database
+and restarting the app) is for an instance where no Super user can sign in.
 An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
 took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
-log names each) is restored this way if the agency asks. Likewise an agency whose Records or records supervisor role was
+log names each) is restored this way (Super's reset) if the agency asks. Likewise an agency whose Records or records supervisor role was
 edited before roadmap 1.15 PR 3 gets `nibrs.submit` (the monthly NIBRS submission) from the start-up step
 `EditedRecordsRoleNibrsSubmitGrant`, once, where the role holds `nibrs.report` and the agency never took `nibrs.submit`
 off it.

@@ -1,0 +1,48 @@
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// The user-role writer of roadmap 1.3 PR 7b: a user's roles and agencies as the accounts store holds them, and the one
+/// write of a person's roles by another person (<c>SetUserRolesCommand</c>, and the create and update requests of user
+/// administration through it). Implemented over Identity in infrastructure, beside <see cref="IUserDirectory"/>, so the
+/// application layer stays free of it. It decides nothing: the rules are <c>UserRoleAssignment</c>'s and
+/// <c>LastAdministratorRule</c>'s.
+/// </summary>
+public interface IUserRoleStore
+{
+    /// <summary>The account as stored (its roles read now, not from anyone's sign-in), or null when there is none.</summary>
+    Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every account of <paramref name="agencyId"/> that could be one of its administrators: whose home agency it is or
+    /// who is a member, of the agency's own jurisdiction (a session works only in agencies of the account's jurisdiction),
+    /// active or not. Unlike <see cref="IUserDirectory"/> it keeps the shared demo sign-in account, a lasting account; it
+    /// leaves out a demo visitor's account (by its claim), which the demo removes when the visit ends. Empty for an agency
+    /// that is not there.
+    /// </summary>
+    Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes <paramref name="remove"/> away from the user and then gives <paramref name="add"/>, removals first, so a
+    /// failure part-way never leaves a role the checks did not cover; then rotates the user's security stamp, last and even
+    /// after a failure, so every session signed in before the change ends on its next check and carries no old roles (D37).
+    /// Empty when it was done; otherwise what Identity refused, as code and text.
+    /// </summary>
+    Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+        Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A user's account as the role rules read it.</summary>
+/// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>
+/// <param name="Roles">Their Identity roles, as stored.</param>
+/// <param name="Agencies">Every agency they belong to: their home agency (when they have one) and their memberships.</param>
+public sealed record UserRoleAccount(
+    Guid UserId,
+    Guid? JurisdictionId,
+    Guid HomeAgencyId,
+    bool IsActive,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<Guid> Agencies)
+{
+    /// <summary>Whether the account holds <paramref name="role"/>, spelled exactly.</summary>
+    public bool IsInRole(string role) => Roles.Contains(role, StringComparer.Ordinal);
+}

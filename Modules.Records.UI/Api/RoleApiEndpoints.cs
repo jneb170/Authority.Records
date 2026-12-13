@@ -1,6 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRole;
+using Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
@@ -8,7 +9,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The agency's roles with the scope of each grant (roadmap 1.3, PR 5), for the roles screens of 1.3R. Every route needs
-/// <c>admin.roles</c>, which belongs to a core module that cannot be switched off. A change gives a role only what the editor
+/// <c>admin.roles</c>, which belongs to a core module that cannot be switched off, but Super's reset of an agency's role
+/// (<c>/agencies/{agencyId}/roles/{role}/reset</c>, roadmap 1.3 PR 7b), which needs <c>super.jurisdictions</c>. A change gives a role only what the editor
 /// holds, at a scope no wider than theirs (D37), and a scope narrower than agency only where it is enforced; the requests
 /// decide all of it, and these routes add no rule of their own.
 /// </summary>
@@ -44,6 +46,16 @@ public static class RoleApiEndpoints
             .WithSummary("Put a role back to its recommended default")
             .WithDescription("The role then follows the default, scopes included, and gets permissions later added to it. A reset "
                 + "grants whatever it adds or widens, so you must hold that yourself (403, forbidden). Answers the role's new version.");
+
+        // Super's reset of any agency's role (roadmap 1.3 PR 7b): outside every agency, so the agency is the route's.
+        api.MapPost("/agencies/{agencyId:guid}/roles/{role}/reset", async (Guid agencyId, string role, ISender sender, CancellationToken ct) =>
+                new AgencyRoleVersionResponse(role, await sender.Send(new ResetAgencyRoleAsSuperCommand(agencyId, role), ct)))
+            .WithTags("Roles")
+            .WithSummary("Super: put one of an agency's roles back to its recommended default")
+            .WithDescription("For a permission no role of the agency still holds, which nobody in the agency can give back (D37). "
+                + "The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever "
+                + "the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an "
+                + "agency that is not there; 400 for a role that is not one of the agency roles. Answers the role's new version.");
 
         return roles;
     }

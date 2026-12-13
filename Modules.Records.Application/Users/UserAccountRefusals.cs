@@ -16,9 +16,12 @@ namespace Modules.Records.Application.Users;
 /// <list type="bullet">
 /// <item>a user who is missing, in none of the caller's agencies, or managed by Super users only: one "User not found."
 /// (404 <c>not-found</c>) for all three, so an answer never tells a user who exists elsewhere from one who does not;</item>
-/// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, and <c>OutsideAgency</c> about the agencies a body
-/// names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code is the same
-/// for each, the message says which);</item>
+/// <item><c>RoleNotHeld</c>, <c>OwnRoles</c>, <c>AccountTakeover</c>, <c>HoldsMore</c>, and <c>OutsideAgency</c> about the
+/// agencies a body names: <see cref="UnauthorizedAccessException"/> with the Users page's text (403 <c>forbidden</c>; the code
+/// is the same for each, the message says which), as are an administrator's deactivation and deletion of their own account
+/// (<see cref="OwnDeactivation"/>, <see cref="OwnDeletion"/>);</item>
+/// <item>a change that would leave an agency with no administrator: <see cref="LastAdministratorRefusedException"/> (409
+/// <c>last-administrator</c>), thrown by the requests themselves;</item>
 /// <item><c>OwnPassword</c>: <see cref="OwnPasswordResetRefusedException"/> (403 <c>own-password-reset</c>);</item>
 /// <item><c>OwnAuthenticator</c>: <see cref="OwnAuthenticatorResetRefusedException"/> (403 <c>own-authenticator-reset</c>);</item>
 /// <item><c>DemoAccount</c>: <see cref="DemoAccountRefusedException"/> (403 with the problem code <c>DemoAccount</c>, as the
@@ -57,6 +60,14 @@ public static class UserAccountRefusals
     /// </summary>
     public const string DemoAccountEmailNotChanged = "A demo account's e-mail address can't be changed while the demo is on.";
 
+    /// <summary>An administrator's deactivation of their own account (the owner's ruling of 13 December, Q6, #702): 403.</summary>
+    public const string OwnDeactivation =
+        "You can't deactivate your own account. Ask another administrator to do it.";
+
+    /// <summary>An administrator's deletion of their own account (the owner's ruling of 13 December, Q6, #702): 403.</summary>
+    public const string OwnDeletion =
+        "You can't delete your own account. Ask another administrator to do it.";
+
     /// <summary>The user service's code for an administrator's reset of their own password (the owner's ruling of 13 December).</summary>
     public const string OwnPasswordCode = "OwnPassword";
 
@@ -78,6 +89,7 @@ public static class UserAccountRefusals
         UserRoleAssignmentRule.RoleNotHeldCode,
         UserRoleAssignmentRule.OwnRolesCode,
         UserRoleAssignmentRule.AccountTakeoverCode,
+        UserRoleAssignmentRule.HoldsMoreCode,
     };
 
     /// <summary>Identity's refusals of the e-mail address, which is also the user name.</summary>

@@ -95,56 +95,58 @@ public sealed class UserAdministrationRequestTests
     [Fact]
     public async Task A_user_out_of_reach_is_not_found_before_anything_else_is_checked_or_done()
     {
-        var port = new Port { Manageable = null, Demo = true };
+        var f = Fakes(manageable: null, demo: true);
         var id = Guid.NewGuid();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new DeleteUserAccountHandler(port).Handle(new DeleteUserAccountCommand(id), default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new UpdateUserAccountHandler(port).Handle(
+            Delete(f).Handle(new DeleteUserAccountCommand(id), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Update(f).Handle(
             new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, ["NotARole"], []), default));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ResetUserPasswordHandler(port, new Tenant(Guid.NewGuid())).Handle(new ResetUserPasswordCommand(id), default));
+            new ResetUserPasswordHandler(f.Users, new Tenant(Guid.NewGuid())).Handle(new ResetUserPasswordCommand(id), default));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ResetUserAuthenticatorHandler(port, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default));
+            new ResetUserAuthenticatorHandler(f.Users, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default));
 
-        Assert.Empty(port.Calls);
+        Assert.Empty(f.Users.Calls);
+        Assert.Empty(f.Roles.RoleWrites);
     }
 
     [Fact]
     public async Task A_demo_account_is_not_deleted_or_deactivated_and_an_administrators_own_password_is_not_reset()
     {
         var id = Guid.NewGuid();
-        var port = new Port { Manageable = User(id, isActive: true), Demo = true };
+        var f = Fakes(User(id, isActive: true), demo: true);
 
         Assert.Equal(UserAccountRefusals.DemoAccountNotDeleted, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
-            new DeleteUserAccountHandler(port).Handle(new DeleteUserAccountCommand(id), default))).Message);
+            Delete(f).Handle(new DeleteUserAccountCommand(id), default))).Message);
         Assert.Equal(UserAccountRefusals.DemoAccountNotDeactivated, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
-            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, [RoleNames.Officer], []), default))).Message);
-        Assert.Empty(port.Calls);
+            Update(f).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", false, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(f.Users.Calls);
 
         // Nor its e-mail address changed (the owner's ruling of 13 December, #702), whether it stays active or not.
         Assert.Equal(UserAccountRefusals.DemoAccountEmailNotChanged, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
-            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", true, Agency, [RoleNames.Officer], []), default))).Message);
-        Assert.Empty(port.Calls);
+            Update(f).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", true, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(f.Users.Calls);
 
         // A change of letter case is a change too: the stored address would take it.
         Assert.Equal(UserAccountRefusals.DemoAccountEmailNotChanged, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
-            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", $"{id:N}@AGENCY.example", true, Agency, [RoleNames.Officer], []), default))).Message);
-        Assert.Empty(port.Calls);
+            Update(f).Handle(new UpdateUserAccountCommand(id, "A", "B", $"{id:N}@AGENCY.example", true, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(f.Users.Calls);
 
-        // Saved active with its address (surrounding spaces aside), a demo account is edited as any other.
-        await new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, " A ", "B", $" {id:N}@agency.example ", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
-        Assert.Equal(["Update"], port.Calls);
-        Assert.Equal("A", port.Saved!.FirstName);
-        Assert.Equal([RoleNames.Officer], port.Saved.Roles);
+        // Saved active with its address (surrounding spaces aside), a demo account is edited as any other; its roles, the same
+        // ones sent twice, are not written.
+        await Update(f).Handle(new UpdateUserAccountCommand(id, " A ", "B", $" {id:N}@agency.example ", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
+        Assert.Equal(["Update"], f.Users.Calls);
+        Assert.Equal("A", f.Users.Saved!.FirstName);
+        Assert.Empty(f.Roles.RoleWrites);
 
         // Their own password is refused before the user is even looked up.
-        var own = new Port { Manageable = User(id, isActive: true) };
+        var own = Fakes(User(id, isActive: true));
         var refused = await Assert.ThrowsAsync<OwnPasswordResetRefusedException>(() =>
-            new ResetUserPasswordHandler(own, new Tenant(id)).Handle(new ResetUserPasswordCommand(id), default));
+            new ResetUserPasswordHandler(own.Users, new Tenant(id)).Handle(new ResetUserPasswordCommand(id), default));
         Assert.Contains("/account/set-password", refused.Message);
         Assert.IsAssignableFrom<UnauthorizedAccessException>(refused);
-        Assert.Empty(own.Calls);
+        Assert.Empty(own.Users.Calls);
     }
 
     [Fact]
@@ -152,19 +154,19 @@ public sealed class UserAdministrationRequestTests
     {
         // The owner's ruling of 13 December (#702), as for their own password: refused before the user is even looked up.
         var id = Guid.NewGuid();
-        var own = new Port { Manageable = User(id) };
+        var own = Fakes(User(id));
         var refused = await Assert.ThrowsAsync<OwnAuthenticatorResetRefusedException>(() =>
-            new ResetUserAuthenticatorHandler(own, new Tenant(id)).Handle(new ResetUserAuthenticatorCommand(id), default));
+            new ResetUserAuthenticatorHandler(own.Users, new Tenant(id)).Handle(new ResetUserAuthenticatorCommand(id), default));
         Assert.Contains("/account/mfa", refused.Message);
         Assert.IsAssignableFrom<UnauthorizedAccessException>(refused);
-        Assert.Empty(own.Calls);
+        Assert.Empty(own.Users.Calls);
 
         // Another user's is reset; and with the demo off, or for an account that is not a demo one, an e-mail change is saved.
-        await new ResetUserAuthenticatorHandler(own, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default);
-        Assert.Equal(["ResetAuthenticator"], own.Calls);
-        await new UpdateUserAccountHandler(own).Handle(new UpdateUserAccountCommand(id, "A", "B", "new@agency.example", true, Agency, [RoleNames.Officer], []), default);
-        Assert.Equal(["ResetAuthenticator", "Update"], own.Calls);
-        Assert.Equal("new@agency.example", own.Saved!.Email);
+        await new ResetUserAuthenticatorHandler(own.Users, new Tenant(Guid.NewGuid())).Handle(new ResetUserAuthenticatorCommand(id), default);
+        Assert.Equal(["ResetAuthenticator"], own.Users.Calls);
+        await Update(own).Handle(new UpdateUserAccountCommand(id, "A", "B", "new@agency.example", true, Agency, [RoleNames.Officer], []), default);
+        Assert.Equal(["ResetAuthenticator", "Update"], own.Users.Calls);
+        Assert.Equal("new@agency.example", own.Users.Saved!.Email);
     }
 
     [Fact]
@@ -173,8 +175,9 @@ public sealed class UserAdministrationRequestTests
         var a = Guid.Parse("00000000-0000-0000-0000-00000000000a");
         var b = Guid.Parse("00000000-0000-0000-0000-00000000000b");
         var c = Guid.Parse("00000000-0000-0000-0000-00000000000c");
-        var port = new Port { All = [User(b, last: "Smith"), User(c, last: "adams"), User(a, last: "Smith")] };
-        var handler = new GetManageableUsersHandler(port, new Tenant(Guid.NewGuid()));
+        var f = Fakes(manageable: null);
+        f.Users.All = [User(b, last: "Smith"), User(c, last: "adams"), User(a, last: "Smith")];
+        var handler = new GetManageableUsersHandler(f.Users, new Tenant(Guid.NewGuid()));
 
         var first = await handler.Handle(new GetManageableUsersQuery(1, 2), default);
         var last = await handler.Handle(new GetManageableUsersQuery(5, 2), default);
@@ -193,6 +196,26 @@ public sealed class UserAdministrationRequestTests
         Assert.DoesNotContain("Orchard-Window-Brisk-17", new UserPasswordReset([], "Orchard-Window-Brisk-17").ToString());
     }
 
+    /// <summary>The administrator making the requests: Admin of the agency, so they reach it and hold what Officer grants.</summary>
+    private static readonly Guid CallerId = Guid.Parse("30000000-0000-0000-0000-000000000003");
+
+    private static UserAdministrationFakes Fakes(ManagedUserDto? manageable, bool demo = false)
+    {
+        var f = new UserAdministrationFakes(CallerId);
+        f.Users.Manageable = manageable;
+        f.Users.Demo = demo;
+        f.Account(CallerId, [RoleNames.Admin], [Agency]);
+        if (manageable is not null)
+            f.Account(manageable.Id, manageable.Roles.ToArray(), [Agency], manageable.IsActive);
+        return f;
+    }
+
+    private static DeleteUserAccountHandler Delete(UserAdministrationFakes f) =>
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+
+    private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
+        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+
     private static ManagedUserDto User(Guid id, bool isActive = true, string last = "Tester") =>
         new(id, $"{id:N}@agency.example", "First", last, $"First {last}", isActive, Agency, [RoleNames.Officer], [], false, true);
 
@@ -202,40 +225,5 @@ public sealed class UserAdministrationRequestTests
         public Guid GetAgencyId() => Agency;
         public Guid GetUserId() => userId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
-    }
-
-    /// <summary>The port, answering as told and recording the changes asked of it.</summary>
-    private sealed class Port : IUserAccountAdministration
-    {
-        public ManagedUserDto? Manageable { get; init; }
-        public bool Demo { get; init; }
-        public IReadOnlyList<ManagedUserDto> All { get; init; } = [];
-        public List<string> Calls { get; } = [];
-        public UserAccountChanges? Saved { get; private set; }
-
-        public Task<IReadOnlyList<ManagedUserDto>> ListManageableAsync(Guid jurisdictionId) => Task.FromResult(All);
-        public Task<ManagedUserDto?> FindManageableAsync(Guid userId) => Task.FromResult(Manageable);
-        public Task<IReadOnlyList<string>> GetAssignableRolesAsync() => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId) => Task.FromResult<IReadOnlyList<UserAgencyOptionDto>>([]);
-        public Task<bool> IsProtectedDemoAccountAsync(Guid userId) => Task.FromResult(Demo);
-
-        public Task<UserAccountCreation> CreateAsync(NewUserAccount account) => Done(new UserAccountCreation([], Guid.NewGuid(), "Harbor-Lantern-Quiet-42"), "Create");
-
-        public Task<IReadOnlyList<UserAccountRefusal>> UpdateAsync(Guid userId, UserAccountChanges changes)
-        {
-            Saved = changes;
-            return Done<IReadOnlyList<UserAccountRefusal>>([], "Update");
-        }
-
-        public Task<UserPasswordReset> ResetPasswordAsync(Guid userId) => Done(new UserPasswordReset([], "Harbor-Lantern-Quiet-42"), "ResetPassword");
-        public Task<IReadOnlyList<UserAccountRefusal>> UnlockAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Unlock");
-        public Task<IReadOnlyList<UserAccountRefusal>> ResetAuthenticatorAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "ResetAuthenticator");
-        public Task<IReadOnlyList<UserAccountRefusal>> DeleteAsync(Guid userId) => Done<IReadOnlyList<UserAccountRefusal>>([], "Delete");
-
-        private Task<T> Done<T>(T answer, string call)
-        {
-            Calls.Add(call);
-            return Task.FromResult(answer);
-        }
     }
 }
