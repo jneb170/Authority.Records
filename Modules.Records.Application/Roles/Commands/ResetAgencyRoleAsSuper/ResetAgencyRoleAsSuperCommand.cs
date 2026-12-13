@@ -34,6 +34,7 @@ public sealed class ResetAgencyRoleAsSuperValidator : AbstractValidator<ResetAge
 
 public sealed class ResetAgencyRoleAsSuperHandler(
     IApplicationDbContext db,
+    ITenantProvider tenant,
     IAgencyDirectory agencies,
     IAgencyRolePermissions roles) : IRequestHandler<ResetAgencyRoleAsSuperCommand, long>
 {
@@ -43,8 +44,11 @@ public sealed class ResetAgencyRoleAsSuperHandler(
     {
         var agency = await agencies.FindAsync(request.AgencyId, cancellationToken)
                      ?? throw new InvalidOperationException(AgencyNotFound);
+
+        // Super works in no jurisdiction: this request works in the agency's, so the role is read and its change saved and
+        // recorded there, as background work names its jurisdiction.
+        tenant.SetJurisdictionId(agency.JurisdictionId);
         return await Commands.AgencyRoleWriter.WriteAsync(db, agency.JurisdictionId, agency.Id, roles, editorIsInRole: null,
-            request.RoleName, _ => RoleGrants.Defaults(request.RoleName), expectedVersion: null, acrossJurisdictions: true,
-            cancellationToken);
+            request.RoleName, _ => RoleGrants.Defaults(request.RoleName), expectedVersion: null, cancellationToken);
     }
 }

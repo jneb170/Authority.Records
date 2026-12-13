@@ -103,19 +103,21 @@ public sealed class UserRolesRequestTests
     [Fact]
     public async Task User_administration_reaches_only_the_agencies_where_the_caller_holds_admin_users()
     {
-        // Q1: the caller belongs to South too, where their Admin role does not hold admin.users, so South is out of their reach:
-        // a role given to a user who also belongs to South is refused there, as for an agency they are not in.
+        // Q1: the caller (Command, which manages users in North) belongs to South too, where Command keeps its default and
+        // does not hold admin.users, so South is out of their reach: a role given to a user who also belongs to South is
+        // refused there, as for an agency they are not in. (Admin always holds admin.users, RolePermissions.LockedFor.)
+        Assert.DoesNotContain(Permissions.AdminUsers, RolePermissions.For(RoleNames.Command));
         var f = Fakes(targetAgencies: [North, South]);
-        f.Account(Caller, [RoleNames.Admin], [North, South], home: North);
-        f.Permissions.Set(South, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AdminUsers).ToArray());
+        f.Account(Caller, [RoleNames.Command], [North, South], home: North);
+        f.Permissions.Set(North, RoleNames.Command, RolePermissions.For(RoleNames.Admin).ToArray());
 
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer, RoleNames.Records]), default));
         Assert.Contains("an agency where you don't manage users", refused.Message);
         Assert.Empty(f.Roles.RoleWrites);
 
-        // Where they hold admin.users in both, the same role is given.
-        f.Permissions.Set(South, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToArray());
+        // Where they manage users in both, the same role is given.
+        f.Permissions.Set(South, RoleNames.Command, RolePermissions.For(RoleNames.Admin).ToArray());
         await SetRoles(f).Handle(new SetUserRolesCommand(Target, [RoleNames.Officer, RoleNames.Records]), default);
         Assert.Single(f.Roles.RoleWrites);
     }

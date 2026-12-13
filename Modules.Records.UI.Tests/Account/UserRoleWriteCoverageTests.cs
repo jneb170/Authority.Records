@@ -5,8 +5,8 @@ namespace Modules.Records.UI.Tests.Account;
 
 /// <summary>
 /// Roadmap 1.3, D27 and D37: nobody changes their own roles, and nobody gives a role whose permissions they do not hold.
-/// The rule is <c>UserRoleAssignmentRule</c>; until 1.3 PR 7 fronts user administration with a MediatR request, it is
-/// enforced by <c>UserManagementService</c>, the only place a person changes another person's roles. This guard fails
+/// The rule is <c>UserRoleAssignmentRule</c>, enforced for agency administrators by <c>UserRoleAssignment</c> before the role
+/// writer (<c>UserRoleStore</c>, 1.3 PR 7b) writes, and by <c>UserManagementService</c> for the Super pages' role changes. This guard fails
 /// when any other code adds an Identity role to a user, so a new entry point (an endpoint, an import, a page) cannot
 /// quietly skip the rule: route it through the user administration service, or add it below with the reason it needs
 /// no check (seeding, the demo, start-up).
@@ -16,7 +16,8 @@ public sealed partial class UserRoleWriteCoverageTests
     /// <summary>Where roles may be added, relative to the solution root, and why.</summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
     {
-        ["Modules.Records.UI/Services/UserManagementService.cs"] = "User administration: applies UserRoleAssignmentRule (D27, D37).",
+        ["Shared.Infrastructure/Identity/UserRoleStore.cs"] = "The role writer of user administration (1.3 PR 7b): UserRoleAssignment applies UserRoleAssignmentRule (D27, D37) and LastAdministratorRule before it writes.",
+        ["Modules.Records.UI/Services/UserManagementService.cs"] = "User administration: roles only for a Super user (the Super pages' jurisdiction admins); an agency administrator's go through the role writer.",
         ["Modules.Records.UI/Program.cs"] = "Start-up: the platform administrator and the first agency administrator, from configuration.",
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: the first Super account on a fresh database, from the host's configuration, once.",
         ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Demo seeding: the demo agency's accounts, at start-up.",

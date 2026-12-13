@@ -109,7 +109,10 @@ internal sealed class UserAdministrationFakes
         }
     }
 
-    /// <summary>Each agency's roles: the code's defaults unless a test changes one there.</summary>
+    /// <summary>
+    /// Each agency's roles: the code's defaults unless a test changes one there, and always the permissions a role keeps
+    /// whatever the agency chooses (<see cref="RolePermissions.LockedFor"/>: Admin's admin.users and admin.roles).
+    /// </summary>
     internal sealed class PerAgencyRoles : IAgencyRolePermissions
     {
         private readonly Dictionary<(Guid, string), IReadOnlySet<string>> _changed = [];
@@ -118,7 +121,9 @@ internal sealed class UserAdministrationFakes
             _changed[(agencyId, role)] = permissions.ToHashSet(StringComparer.Ordinal);
 
         public IReadOnlySet<string> For(Guid agencyId, string role) =>
-            _changed.TryGetValue((agencyId, role), out var changed) ? changed : RolePermissions.For(role);
+            _changed.TryGetValue((agencyId, role), out var changed)
+                ? changed.Union(RolePermissions.LockedFor(role)).ToHashSet(StringComparer.Ordinal)
+                : RolePermissions.For(role);
 
         public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
             IsGranted(agencyId, permission, isInRole);

@@ -16,11 +16,12 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Tests.Account;
 
 /// <summary>
-/// Roadmap 1.3, D27 and D37 for the Users page: nobody changes their own roles, and nobody gives a user a role whose
-/// permissions they do not hold, in each agency the user belongs to. Roles are global to the user while what a role
-/// grants is each agency's, so agency A's administrator cannot make a user who also belongs to agency B an Admin in B.
-/// Taking a role away is allowed. Enforced by <see cref="UserManagementService"/>, for the page and for the requests of classic
-/// B1a alike (<c>UserAdministrationApiTests</c> runs each case once through <c>/api/v1/users</c>).
+/// Roadmap 1.3, D27 and D37 in the user service (<see cref="UserManagementService"/>), what stays there since 1.3 PR 7b moved
+/// role changes to the role writer: nobody changes their own roles; an agency added to a user is a grant of their roles there;
+/// resetting a user's sign-in is held to the account-takeover rule, with the restricted-access warning; Super-only users; and
+/// an agency administrator's role change is refused here. The role cases themselves (D37 per agency, the reach of Q1, wider
+/// scopes, taking a role away, stale sessions, the warning row of a role given, the last administrator) moved to the command:
+/// <c>UserRolesRequestTests</c> and, against the real host, <c>UserAdministrationApiTests</c> and <c>UserRolesApiTests</c>.
 /// </summary>
 public sealed class UserRoleAssignmentTests : IDisposable
 {
@@ -57,59 +58,6 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
-    public async Task A_role_granting_a_permission_the_assigner_lacks_in_the_agency_is_refused()
-    {
-        // Agency A took audit.read from its administrators; the Command role still grants it there.
-        _grants.Set(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead));
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
-
-        var refused = await UpdateAsync(admin, officer, [RoleNames.Officer, RoleNames.Command]);
-
-        var error = Assert.Single(refused.Errors);
-        Assert.Equal(UserRoleAssignmentRule.RoleNotHeldCode, error.Code);
-        Assert.Contains("The Command role grants permissions you don't hold: audit.read.", error.Description);
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer));
-
-        // Nor on a new user.
-        var (created, _) = await Service(admin).CreateAsync("New", "User", "new@a.test", IdentityTestHost.Password,
-            JurisdictionId, AgencyA, [RoleNames.Command], [AgencyA]);
-        Assert.Contains(created.Errors, e => e.Code == UserRoleAssignmentRule.RoleNotHeldCode);
-        using var scope = _host.Provider.CreateScope();
-        Assert.Null(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync("new@a.test"));
-    }
-
-    [Fact]
-    public async Task A_role_for_a_user_who_also_belongs_to_an_agency_the_assigner_is_not_in_is_refused()
-    {
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var shared = await UserAsync("shared@a.test", [RoleNames.Officer], AgencyA, AgencyB);
-
-        var refused = await UpdateAsync(admin, shared, [RoleNames.Officer, RoleNames.Admin], agencies: [AgencyA]);
-
-        var error = Assert.Single(refused.Errors);
-        Assert.Equal(UserRoleAssignmentRule.RoleNotHeldCode, error.Code);
-        Assert.Contains("an agency you are not in", error.Description);
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared));
-    }
-
-    [Fact]
-    public async Task A_role_whose_permissions_the_assigner_holds_in_each_of_the_users_agencies_is_given()
-    {
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA, AgencyB);
-        var shared = await UserAsync("shared@a.test", [RoleNames.Officer], AgencyA, AgencyB);
-
-        var result = await UpdateAsync(admin, shared, [RoleNames.Officer, RoleNames.Supervisor], agencies: [AgencyA, AgencyB]);
-
-        Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(e => e.Description)));
-        Assert.Equal(new[] { RoleNames.Officer, RoleNames.Supervisor }.Order(StringComparer.Ordinal), (await RolesOfAsync(shared)).Order(StringComparer.Ordinal));
-
-        // But not the platform administrator's role, which is not an agency role and is never given here.
-        var super = await UpdateAsync(admin, shared, [RoleNames.Officer, RoleNames.Supervisor, RoleNames.Super], agencies: [AgencyA, AgencyB]);
-        Assert.Contains(super.Errors, e => e.Code == UserRoleAssignmentRule.UnknownRoleCode);
-    }
-
-    [Fact]
     public async Task Adding_an_agency_gives_the_users_roles_there_and_is_held_to_the_same_rule()
     {
         // Agency B's administrators do not hold audit.read; the analyst's role there still grants it.
@@ -122,45 +70,6 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.Contains(refused.Errors, e => e.Code == UserRoleAssignmentRule.RoleNotHeldCode);
         Assert.Equal([AgencyA], await AgenciesOfAsync(commander));
     }
-
-    [Fact]
-    public async Task A_role_that_reads_wider_than_the_assigner_is_refused()
-    {
-        // Roadmap 1.3, PR 5 (D37 for user roles): agency A's administrators read incidents at own scope only, so they may not
-        // give a role that reads them agency-wide, nor reset the sign-in of someone who holds one.
-        _grants.Narrow(AgencyA, RoleNames.Admin, Permissions.IncidentRead, PermissionScope.Own);
-        var admin = await UserAsync("admin@own.test", [RoleNames.Admin], AgencyA);
-        var officer = await UserAsync("officer@own.test", [RoleNames.Dispatcher], AgencyA);
-
-        var refused = await UpdateAsync(admin, officer, [RoleNames.Officer], agencies: [AgencyA]);
-
-        var error = Assert.Single(refused.Errors);
-        Assert.Equal(UserRoleAssignmentRule.RoleNotHeldCode, error.Code);
-        Assert.Contains("incident.read at agency scope (you hold it at own)", error.Description);
-        Assert.Equal([RoleNames.Dispatcher], await RolesOfAsync(officer));
-        Assert.True(UserRoleAssignmentRule.RefusesAccountTakeover(_grants, r => r == RoleNames.Admin, new HashSet<Guid> { AgencyA },
-            [RoleNames.Officer], [AgencyA]));
-
-        // A role that reads them no wider than the administrator does is given.
-        _grants.Narrow(AgencyA, RoleNames.Officer, Permissions.IncidentRead, PermissionScope.Own);
-        Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer], agencies: [AgencyA])).Succeeded);
-    }
-
-    [Fact]
-    public async Task Taking_a_role_away_is_allowed_whatever_the_assigner_holds_or_the_user_belongs_to()
-    {
-        _grants.Set(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead));
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var shared = await UserAsync("shared@a.test", [RoleNames.Officer, RoleNames.Command], AgencyA, AgencyB);
-
-        var result = await UpdateAsync(admin, shared, [RoleNames.Officer], agencies: [AgencyA]);
-
-        Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(e => e.Description)));
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared));
-        Assert.Equal(new[] { AgencyA, AgencyB }.Order(), (await AgenciesOfAsync(shared)).Order()); // agency B's assignment is kept
-    }
-
-    // ---- helpers ----
 
     [Fact]
     public async Task Resetting_the_sign_in_of_a_user_whose_roles_grant_more_than_the_caller_holds_is_refused()
@@ -263,29 +172,9 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
-    public async Task An_administrator_whose_roles_were_taken_away_cannot_go_on_giving_them_from_an_open_session()
+    public async Task A_change_of_agencies_ends_the_users_open_sessions_and_a_rename_does_not()
     {
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
-        var openTab = Service(admin); // signed in, and still holding Admin in that session
-
-        using (var scope = _host.Provider.CreateScope())
-        {
-            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            var stored = (await users.FindByIdAsync(admin.Id))!;
-            await users.RemoveFromRoleAsync(stored, RoleNames.Admin);
-            await users.AddToRoleAsync(stored, RoleNames.Officer);
-        }
-
-        var refused = await openTab.UpdateAsync(officer.Id, officer.FirstName, officer.LastName, officer.Email!, isActive: true,
-            officer.AgencyId, [RoleNames.Officer, RoleNames.Supervisor], [AgencyA]);
-        Assert.Contains(refused.Errors, e => e.Code == UserRoleAssignmentRule.RoleNotHeldCode);
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer));
-    }
-
-    [Fact]
-    public async Task A_change_of_roles_or_agencies_ends_the_users_open_sessions()
-    {
+        // A change of roles ends them too, through the role writer (UserRolesApiTests).
         var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA, AgencyB);
         var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
         var before = await StampOfAsync(officer);
@@ -293,12 +182,22 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer], firstName: "Renamed")).Succeeded);
         Assert.Equal(before, await StampOfAsync(officer)); // a rename changes no access
 
-        Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
-        var afterRole = await StampOfAsync(officer);
-        Assert.NotEqual(before, afterRole);
+        Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer], [AgencyA, AgencyB])).Succeeded);
+        Assert.NotEqual(before, await StampOfAsync(officer));
+    }
 
-        Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer, RoleNames.Supervisor], [AgencyA, AgencyB])).Succeeded);
-        Assert.NotEqual(afterRole, await StampOfAsync(officer));
+    [Fact]
+    public async Task An_agency_administrators_role_change_is_refused_here_since_roles_go_through_the_role_writer()
+    {
+        // Roadmap 1.3 PR 7b: the service gives roles only for a Super user (the Super pages' jurisdiction admins); an agency
+        // administrator's go through UserRoleAssignment and the role writer (SetUserRolesCommand, and the update request).
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
+
+        var refused = await UpdateAsync(admin, officer, [RoleNames.Officer, RoleNames.Records]);
+        Assert.Contains(refused.Errors, e => e.Code == "RolesThroughRequest");
+        Assert.Contains((await UpdateAsync(admin, officer, [])).Errors, e => e.Code == "RolesThroughRequest");
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer));
     }
 
     private async Task<string?> StampOfAsync(ApplicationUser user)
@@ -306,79 +205,6 @@ public sealed class UserRoleAssignmentTests : IDisposable
         using var scope = _host.Provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         return await users.GetSecurityStampAsync((await users.FindByIdAsync(user.Id))!);
-    }
-
-    [Fact]
-    public async Task The_restricted_access_warning_is_joined_to_the_administration_call_that_gave_it()
-    {
-        // Roadmap 1.4, PR 4b part 2: the administration proxy sets the call's caller around it (AccountAuditContext);
-        // the warning row takes the call's correlation id, as its Account rows do, so the two read together.
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var clerk = await UserAsync("clerk@a.test", [RoleNames.Officer], AgencyA);
-        var call = Guid.NewGuid();
-
-        IdentityResult given;
-        using (AccountAuditContext.Begin(new AccountAuditContext.Caller(
-                   (Guid.NewGuid(), AgencyA, Guid.Parse(admin.Id)), WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId, call)))
-            given = await UpdateAsync(admin, clerk, [RoleNames.Records]);
-
-        Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
-        var row = Assert.Single(_audit.Entries);
-        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, row.ActionType);
-        Assert.Equal(call, row.CorrelationId);
-    }
-
-    [Fact]
-    public async Task An_administrator_gives_a_role_that_opens_restricted_access_they_do_not_hold_under_Ds27_default()
-    {
-        // Records holds protection-order.confidential, which Admin never does by default (restricted access, D27): user
-        // administration and restricted access are separate duties, so under D27's default mode (Warn) the grant stands.
-        Assert.Contains(Permissions.ProtectionOrderConfidential, RolePermissions.For(RoleNames.Records));
-        Assert.DoesNotContain(Permissions.ProtectionOrderConfidential, RolePermissions.For(RoleNames.Admin));
-        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
-        var clerk = await UserAsync("clerk@a.test", [RoleNames.Officer], AgencyA);
-
-        var given = await UpdateAsync(admin, clerk, [RoleNames.Records]);
-
-        Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
-        Assert.Equal([RoleNames.Records], await RolesOfAsync(clerk));
-
-        // The access audit is the control in Warn mode: a warning row naming who gave which role, to whom, and what.
-        var row = Assert.Single(_audit.Entries);
-        Assert.Equal((AuditCategories.Account, UserRoleAssignmentRule.RestrictedAccessGivenAction, "Warning", AgencyA),
-            (row.Category, row.ActionType, row.Severity, row.AgencyId!.Value));
-        Assert.Equal(Guid.Parse(admin.Id), row.UserId);
-        // Where the administrator was: the caller's own origin, not System from a scope that knows no request (AU-3).
-        Assert.Equal((WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId), (row.Source, row.ClientAddress, row.SessionId));
-        Assert.Contains(clerk.Id, row.Payload);
-        Assert.Contains(Permissions.ProtectionOrderConfidential, row.Message);
-        Assert.Contains(RoleNames.Records, row.Message);
-
-        // A grant the audit trail cannot record is not made (fail closed).
-        var second = await UserAsync("clerk2@a.test", [RoleNames.Officer], AgencyA);
-        _audit.Fail = true;
-        var unrecorded = await UpdateAsync(admin, second, [RoleNames.Records]);
-        Assert.Contains(unrecorded.Errors, e => e.Code == UserRoleAssignmentRule.AuditUnavailableCode);
-        Assert.Equal([RoleNames.Officer], await RolesOfAsync(second));
-        _audit.Fail = false;
-
-        // A grant of roles whose permissions the administrator holds writes no such row.
-        _audit.Entries.Clear();
-        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Investigator])).Succeeded);
-        Assert.Empty(_audit.Entries);
-
-        // Supervisor sees juvenile and sensitive records (roadmap 1.3, D16), which Admin does not by default: giving it
-        // is giving restricted access, so it is recorded the same way.
-        Assert.Contains(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Supervisor));
-        Assert.DoesNotContain(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Admin));
-        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
-        var supervisorRow = Assert.Single(_audit.Entries);
-        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, supervisorRow.ActionType);
-        Assert.Contains(Permissions.RestrictedJuvenile, supervisorRow.Message);
-
-        // Still never to themselves (D27), whatever the role opens.
-        Assert.Contains((await UpdateAsync(admin, admin, [RoleNames.Admin, RoleNames.Records])).Errors,
-            e => e.Code == UserRoleAssignmentRule.OwnRolesCode);
     }
 
     [Fact]

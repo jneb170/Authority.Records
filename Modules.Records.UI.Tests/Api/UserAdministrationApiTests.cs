@@ -411,7 +411,7 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
 
         var refused = await ForbiddenAsync(await admin.PutAsync($"/api/v1/users/{shared.UserId}",
             Save(shared, mine, [RoleNames.Officer, RoleNames.Admin], agencies: [])));
-        Assert.Contains("an agency you are not in", refused);
+        Assert.Contains("an agency where you don't manage users", refused);
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(shared.UserId));
         // The agency outside the administrator's is kept as it was.
         Assert.Contains(theirs, await MembershipsAsync(shared.UserId));
@@ -629,9 +629,12 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
     [Fact]
     public async Task Delete_removes_the_account_and_its_memberships_and_a_visitor_account_with_the_demo_off_is_an_ordinary_one()
     {
+        // The administrator manages users in both of the officer's agencies: one who manages users in only one of them is
+        // refused, as the officer's role grants there what they do not hold (Q2 of 13 December; UserRolesApiTests).
         var agency = await AgencyAsync("Delete Police");
         var other = await AgencyAsync("Kept Police");
-        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency));
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency, other));
+        admin.StateAgency(agency);
         var officer = await UserAsync(RoleNames.Officer, agency, other);
         // This host runs with the demo off (Demo:Enabled=false): a visitor's account is managed like any other.
         var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
@@ -716,10 +719,12 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
             await accounts.SaveChangesAsync();
         }
 
-        var refused = await ForbiddenAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
+        // Without Admin as stored they hold admin.users nowhere, so user administration reaches no agency of theirs (Q1 of
+        // 13 December): the officer is one "not found", on the account's route and the roles' alike, and nothing changes.
+        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
             Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])));
-
-        Assert.Contains("grants permissions you don't hold", refused);
+        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}/roles",
+            new { roles = new[] { RoleNames.Officer, RoleNames.Supervisor } }));
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer.UserId));
     }
 

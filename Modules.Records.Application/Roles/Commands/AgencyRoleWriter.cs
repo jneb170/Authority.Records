@@ -37,17 +37,17 @@ internal static class AgencyRoleWriter
             throw new InvalidOperationException("Choose an agency before changing its roles.");
 
         return WriteAsync(db, tenant.GetJurisdictionId(), agencyId, roles, currentUser.IsInRole, roleName, choose, expectedVersion,
-            acrossJurisdictions: false, cancellationToken);
+            cancellationToken);
     }
 
     /// <summary>
     /// Gives <paramref name="roleName"/> of <paramref name="agencyId"/> the grants <paramref name="choose"/> makes, as the
-    /// overload above, for any agency: Super's reset (roadmap 1.3 PR 7b), which works outside every agency and jurisdiction.
+    /// overload above, for any agency: Super's reset (roadmap 1.3 PR 7b), which works outside every agency. The context must
+    /// work in <paramref name="jurisdictionId"/> (the tenant's jurisdiction), as its query filter and its save's rows do.
     /// </summary>
     /// <param name="editorIsInRole">The editor's roles, held to D37; null for Super, who may grant anything (D37) and holds no
     /// agency role to compare with.</param>
     /// <param name="expectedVersion">The version the change was based on; null to change whatever is stored now.</param>
-    /// <param name="acrossJurisdictions">Read the role whatever the context's jurisdiction (Super's).</param>
     public static async Task<long> WriteAsync(
         IApplicationDbContext db,
         Guid jurisdictionId,
@@ -57,11 +57,9 @@ internal static class AgencyRoleWriter
         string roleName,
         Func<IReadOnlyDictionary<string, PermissionScope>, IReadOnlyDictionary<string, PermissionScope>> choose,
         long? expectedVersion,
-        bool acrossJurisdictions,
         CancellationToken cancellationToken)
     {
-        var stored = acrossJurisdictions ? db.AgencyRoles.IgnoreQueryFilters([QueryFilterNames.Jurisdiction]) : db.AgencyRoles;
-        var row = await stored
+        var row = await db.AgencyRoles
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
         if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
             throw new InvalidOperationException(ChangedMeanwhile);
