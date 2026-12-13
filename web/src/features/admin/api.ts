@@ -1,9 +1,10 @@
 // The agency's structure for its administrator (roadmap 1.3R, PR 2; Modules.Records.UI/Api/OrganizationApiEndpoints.cs):
-// units, shifts, who is assigned where, a unit's default restriction (RestrictionApiEndpoints.cs), and the reads the
-// unit-scope readiness panel needs (R25). The structure needs admin.org, a unit's default restriction record.restrict,
-// the roles admin.roles; reading the units, shifts and settings needs config.read. The server refuses every request on
-// its own. Each change takes its body as one object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess)
-// changes no call site. Dates are agency-local calendar dates (`yyyy-MM-dd`).
+// units, shifts, who is assigned where, a unit's default restriction (RestrictionApiEndpoints.cs), the reads the
+// unit-scope readiness panel needs (R25), and the agency's modules (ModuleApiEndpoints.cs). The structure needs
+// admin.org, a unit's default restriction record.restrict, the roles and the modules admin.roles; reading the units,
+// shifts and settings needs config.read. The server refuses every request on its own. Each change takes its body as one
+// object, so a field added to a body (1.3R PR 4's confirmRestrictedAccess) changes no call site. Dates are agency-local
+// calendar dates (`yyyy-MM-dd`).
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
@@ -20,6 +21,11 @@ export type UpdateUnitRequest = components['schemas']['UpdateOrgUnitRequest'];
 export type CreateShiftRequest = components['schemas']['ShiftRequest'];
 export type UpdateShiftRequest = components['schemas']['UpdateShiftRequest'];
 export type SetDefaultRestrictionRequest = components['schemas']['SetUnitDefaultRestrictionRequest'];
+export type AssignUserRequest = components['schemas']['AssignUserRequest'];
+export type EndAssignmentRequest = components['schemas']['EndAssignmentRequest'];
+export type AgencyModule = components['schemas']['AgencyModuleDto'];
+export type SetModuleRequest = components['schemas']['SetAgencyModuleRequest'];
+export type SetModuleUnitsRequest = components['schemas']['SetModuleUnitsRequest'];
 
 export const adminKeys = {
   all: ['admin'] as const,
@@ -27,6 +33,9 @@ export const adminKeys = {
   members: (unitId: string, on: string, beneath: boolean) => ['admin', 'units', unitId, 'members', on, beneath] as const,
   shifts: ['admin', 'shifts'] as const,
   personnel: ['admin', 'personnel'] as const,
+  // Under personnel: a change of assignments refreshes the list's primary units with the same invalidation.
+  assignments: (userId: string) => ['admin', 'personnel', userId, 'assignments'] as const,
+  modules: ['admin', 'modules'] as const,
   settings: ['admin', 'settings'] as const,
   roles: ['admin', 'roles'] as const,
 };
@@ -60,6 +69,20 @@ export const shiftsQuery = queryOptions({
 export const personnelQuery = queryOptions({
   queryKey: adminKeys.personnel,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/personnel', { signal })),
+});
+
+/** Every assignment of a user in the agency, cancelled ones included (admin.org). */
+export const userAssignmentsQuery = (userId: string) =>
+  queryOptions({
+    queryKey: adminKeys.assignments(userId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/personnel/{userId}/assignments', { params: { path: { userId } }, signal })),
+  });
+
+/** Every module, with whether the agency uses it and the units it is limited to (admin.roles). */
+export const modulesQuery = queryOptions({
+  queryKey: adminKeys.modules,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/modules', { signal })),
 });
 
 /** Every setting the agency can change, with its value (config.read): the readiness panel reads OrganizationScope. */
@@ -100,3 +123,26 @@ export const deactivateShift = (id: string) =>
 
 export const reactivateShift = (id: string) =>
   unwrap(() => api.POST('/api/v1/shifts/{id}/reactivate', { params: { path: { id } } }));
+
+/** Assigns a user to a unit from a date (nobody changes their own assignments); answers the assignment's id. */
+export const assignUser = (userId: string, body: AssignUserRequest) =>
+  unwrap(() => api.POST('/api/v1/personnel/{userId}/assignments', { params: { path: { userId } }, body }));
+
+/** Ends an assignment on a date, its last day (a past date too, while the assignment has not ended before today). */
+export const endAssignment = (id: string, body: EndAssignmentRequest) =>
+  unwrap(() => api.POST('/api/v1/assignments/{id}/end', { params: { path: { id } }, body }));
+
+/** Cancels an assignment that starts today or later; it stays in the history as cancelled. */
+export const cancelAssignment = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/assignments/{id}', { params: { path: { id } } }));
+
+/** Switches a module on or off for the agency, from the version the list returned; answers the new version. */
+export const setModule = (key: string, body: SetModuleRequest) =>
+  unwrap(() => api.PUT('/api/v1/modules/{key}', { params: { path: { key } }, body }));
+
+/**
+ * Limits a module to members of some units (and of the units beneath them), or lifts the limit; limited with no unit
+ * hides it from everyone. From the version the list returned; answers the new version.
+ */
+export const setModuleUnits = (key: string, body: SetModuleUnitsRequest) =>
+  unwrap(() => api.PUT('/api/v1/modules/{key}/units', { params: { path: { key } }, body }));

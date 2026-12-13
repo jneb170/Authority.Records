@@ -6,9 +6,11 @@
 import type { ReactNode } from 'react';
 import {
   BarChart3,
+  Blocks,
   BookOpen,
   ClipboardCheck,
   Clock,
+  Contact,
   Briefcase,
   Building,
   Building2,
@@ -170,6 +172,9 @@ export const navigation: NavSection[] = [
       // New screens: React only (1.3R, R19). The agency's structure stays with admin.org (R23).
       { label: 'Units', icon: icon(Network), anyOf: [Permissions.adminOrg], to: '/admin/units' },
       { label: 'Shifts', icon: icon(Clock), anyOf: [Permissions.adminOrg], to: '/admin/shifts' },
+      { label: 'Personnel', icon: icon(Contact), anyOf: [Permissions.adminOrg], to: '/admin/personnel' },
+      // The agency's modules and their unit limits stay with admin.roles (R23).
+      { label: 'Modules', icon: icon(Blocks), anyOf: [Permissions.adminRoles], to: '/admin/modules' },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       {

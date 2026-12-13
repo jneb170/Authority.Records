@@ -1,5 +1,5 @@
-/* The administration screens of 1.3R (UnitsScreen.tsx, UnitPanel.tsx, UnitScopeReadiness.tsx, ShiftsScreen.tsx).
-   Tokens only (web/src/theme/tokens.css). */
+/* The administration screens of 1.3R (UnitsScreen.tsx, UnitPanel.tsx, UnitScopeReadiness.tsx, ShiftsScreen.tsx,
+   PersonnelScreen.tsx, PersonScreen.tsx, ModulesScreen.tsx). Tokens only (web/src/theme/tokens.css). */
 .note {
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
@@ -174,7 +174,21 @@
   list-style: disc;
 }
 
-/* The shifts: one card each. */
+/* A section of the person screen (unit assignments; 1.3R PR 7 adds its own beside it). */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+/* A value the list has none for (no primary unit today), said in words, not left blank. */
+.missing {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+/* The shifts, a person's assignments and the modules: one card each. */
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
@@ -194,6 +208,11 @@
   background: var(--color-surface);
 }
 
+/* An assignment ended or cancelled, or a module that is off: kept in the list, quieter than the rest. */
+.past {
+  background: var(--color-surface-sunken);
+}
+
 .cardTitle {
   margin: 0;
   font-size: var(--font-size-400);
@@ -209,6 +228,31 @@
   margin: 0;
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+}
+
+.cardText {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The units a module can be limited to, indented by depth (a computed padding on each). */
+.unitChoices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.unitChoices legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+.unitChoice {
+  min-width: 0;
 }
 
 .inlineIcon {
