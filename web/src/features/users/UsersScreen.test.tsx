@@ -352,6 +352,27 @@ describe('the users screen', () => {
         'Ask an administrator who holds them.',
     ],
     ["a demo account's roles", 'DemoAccount', "A demo account's roles can't be changed while the demo is on."],
+    // Roadmap 1.3 PR 7c: the separation of duties an agency enforces, and the owner's rulings of 13 December, about 16:09
+    // (#706: Q3 a reactivation, Q4 a demo account's agencies).
+    [
+      'a grant of restricted access under Enforce',
+      'separation-of-duties',
+      'This agency enforces "User administration and restricted access", so you can\'t give restricted access you don\'t ' +
+        'hold yourself: the Records role grants restricted.juvenile.',
+    ],
+    [
+      'a reactivation under Enforce',
+      'separation-of-duties',
+      'This agency enforces "User administration and restricted access", so you can\'t reactivate a user whose role ' +
+        "Records grants restricted access you don't hold (restricted.juvenile).",
+    ],
+    [
+      'a conflict of duties under Enforce',
+      'separation-of-duties',
+      'An agency of this user enforces "User administration and restricted access", so they can\'t hold admin.roles, ' +
+        'admin.users together with restricted.juvenile there.',
+    ],
+    ["a demo account's agencies", 'DemoAccount', "A demo account's agencies can't be changed while the demo is on."],
   ])('shows the refusal of %s as the server words it and keeps what was typed', async (_what, code, detail) => {
     mock.update.mockRejectedValue(refusal(403, code, detail));
     const u = userEvent.setup();

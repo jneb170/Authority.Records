@@ -37,7 +37,8 @@ public sealed class ResetAgencyRoleAsSuperHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     IAgencyDirectory agencies,
-    IAgencyRolePermissions roles) : IRequestHandler<ResetAgencyRoleAsSuperCommand, long>
+    IAgencyRolePermissions roles,
+    ISeparationOfDuties separation) : IRequestHandler<ResetAgencyRoleAsSuperCommand, long>
 {
     public const string AgencyNotFound = "Agency not found.";
 
@@ -49,7 +50,7 @@ public sealed class ResetAgencyRoleAsSuperHandler(
         // Super works in no jurisdiction: this request works in the agency's, so the role is read and its change saved and
         // recorded there, as background work names its jurisdiction.
         tenant.SetJurisdictionId(agency.JurisdictionId);
-        return await Commands.AgencyRoleWriter.WriteAsync(db, agency.JurisdictionId, agency.Id, roles, editorIsInRole: null,
+        return await Commands.AgencyRoleWriter.WriteAsync(db, agency.JurisdictionId, agency.Id, roles, separation, editorIsInRole: null,
             request.RoleName, _ => RoleGrants.Defaults(request.RoleName), expectedVersion: null, cancellationToken);
     }
 }

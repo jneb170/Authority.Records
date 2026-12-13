@@ -16,8 +16,9 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// every rule is checked before anything is written, and the roles are written after the account. Only what no check can
 /// foresee fails between the two (the warning row of restricted access given that cannot be written, 503; a change by
 /// someone else meanwhile; a store error): the account is then saved and the roles are not, and the refusal says the grant
-/// was not made, so saving again gives them. The warning row is not written ahead of the account, since the account's own
-/// refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made. Deactivating is refused for one's own
+/// was not made, so saving again gives them. The warning row of a role given is not written ahead of the account, since the
+/// account's own refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made;
+/// a reactivation's is (below), since the account's save is the grant. Deactivating is refused for one's own
 /// account and for a user whose roles grant more than the administrator holds (the owner's Q6 and Q2 of 13 December, #702),
 /// and so are reactivating such a user and taking a role away from them (the owner's ruling of 13 December, about 14:29,
 /// #705), and a deactivation or a role taken away that leaves one of the user's agencies with no administrator
@@ -25,7 +26,11 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// A demo account is not deactivated while the demo runs (the owner's ruling of 12 December), nor its e-mail address changed
 /// (the owner's ruling of 13 December, #702): any address other than the one stored, surrounding spaces aside, a change of
 /// letter case included (the stored address and user name would take the new casing); nor its roles changed (the ruling of
-/// about 14:29, #705, by the role writer's check).
+/// about 14:29, #705, by the role writer's check); nor its agencies or home agency (the ruling of about 16:09, Q4).
+/// The agency's separation rules apply to the whole change (roadmap 1.3 PR 7c, D27): no conflict an agency of the user's
+/// enforces is added to, by roles, agencies or a reactivation; and a reactivation that gives back restricted access the
+/// administrator does not hold is recorded first as the warning row of D27's Warn mode, or refused where an agency enforces
+/// the rule (the ruling of about 16:09, Q3), as a role given is.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -62,20 +67,25 @@ public sealed class UpdateUserAccountHandler(
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         var deactivating = current.IsActive && !request.IsActive;
+        var reactivating = !current.IsActive && request.IsActive;
         var emailChanged = !string.Equals(current.Email, request.Email.Trim(), StringComparison.Ordinal);
-        if ((deactivating || emailChanged) && await users.IsProtectedDemoAccountAsync(request.UserId))
-            throw new DemoAccountRefusedException(deactivating
-                ? UserAccountRefusals.DemoAccountNotDeactivated
-                : UserAccountRefusals.DemoAccountEmailNotChanged);
-
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
+        var (caller, reach) = await assignment.CallerAsync(cancellationToken);
+        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
+        var agenciesChanged = AgenciesChange(account, current, request.PrimaryAgencyId, requestedAgencies, reach);
+        if ((deactivating || emailChanged || agenciesChanged) && await users.IsProtectedDemoAccountAsync(request.UserId))
+            throw new DemoAccountRefusedException(
+                deactivating ? UserAccountRefusals.DemoAccountNotDeactivated
+                : emailChanged ? UserAccountRefusals.DemoAccountEmailNotChanged
+                : UserAccountRefusals.DemoAccountAgenciesNotChanged);
+
         if (deactivating)
         {
             // Not one's own account (Q6), nor one whose roles grant more than the administrator holds (Q2).
             assignment.ThrowIfOwnAccount(request.UserId, UserAccountRefusals.OwnDeactivation);
             await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMore, cancellationToken);
         }
-        else if (!current.IsActive && request.IsActive)
+        else if (reactivating)
         {
             // Nor reactivated when their roles grant more (the owner's ruling of 13 December, about 14:29, #705): it would give
             // back everything those roles grant.
@@ -85,15 +95,31 @@ public sealed class UpdateUserAccountHandler(
         // The roles are checked before anything is written, in every agency the user may belong to after the save: those they
         // belong to now and those the body adds where the administrator holds admin.users (one outside is refused by the save).
         var desiredRoles = UserAccountInputRules.Roles(request.Roles);
-        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
-        var (_, reach) = await assignment.CallerAsync(cancellationToken);
         var agenciesAfter = account.Agencies
             .Concat(requestedAgencies.Append(request.PrimaryAgencyId).Where(reach.Contains))
             .Distinct()
             .ToList();
         var change = await assignment.CheckAsync(account, desiredRoles, agenciesAfter, cancellationToken);
+
+        // The separation rules over the whole change (PR 7c): the roles the user keeps, given back by a reactivation in the
+        // agencies they belong to now and given in each agency added (a role given is CheckAsync's), are refused where an
+        // agency enforces user-admin-restricted; and no conflict an agency enforces is added to.
+        var kept = account.Roles.Intersect(desiredRoles, StringComparer.Ordinal).ToList();
+        var givenBack = reactivating ? Grants(kept, account.Agencies) : [];
+        await assignment.ThrowIfRestrictedAccessEnforcedAsync(caller, givenBack, RestrictedAccessGrant.Reactivation, cancellationToken);
+        await assignment.ThrowIfRestrictedAccessEnforcedAsync(
+            caller, Grants(kept, agenciesAfter.Except(account.Agencies)), RestrictedAccessGrant.RoleGiven, cancellationToken);
+        await assignment.ThrowIfConflictsAsync(
+            account, change.After with { IsActive = request.IsActive, Agencies = agenciesAfter }, cancellationToken);
+
         await LastAdministratorRule.ThrowIfLeftWithoutAsync(
             store, roles, agencies, account, change.After with { IsActive = request.IsActive }, cancellationToken);
+
+        // A reactivation that gives back restricted access the administrator does not hold is recorded first, as a role given
+        // is (D27's Warn mode; the owner's ruling of 13 December, about 16:09, Q3): before the save, so the grant is never made
+        // unrecorded; a refusal of the save after it leaves a warning about a reactivation not made, which errs on the side of
+        // the record.
+        await assignment.RecordRestrictedAccessGivenAsync(caller, request.UserId, givenBack, RestrictedAccessGrant.Reactivation, cancellationToken);
 
         var refusals = await users.UpdateAsync(request.UserId, new UserAccountChanges(
             request.FirstName.Trim(),
@@ -115,5 +141,29 @@ public sealed class UpdateUserAccountHandler(
         }
 
         return Unit.Value;
+    }
+
+    /// <summary>Each of <paramref name="roleNames"/> in each of <paramref name="agencyIds"/>.</summary>
+    private static List<(string Role, Guid AgencyId)> Grants(IEnumerable<string> roleNames, IEnumerable<Guid> agencyIds)
+    {
+        var agencyList = agencyIds.Where(a => a != Guid.Empty).Distinct().ToList();
+        return roleNames.SelectMany(role => agencyList.Select(agency => (role, agency))).ToList();
+    }
+
+    /// <summary>
+    /// Whether the save changes the user's agencies or home agency, as the user service will apply it: the agencies the caller
+    /// reaches are replaced by those the body names there (one the body names outside them, that the user is not in, is refused
+    /// by the service, so it counts as a change), the others are kept; the home agency changes only when it is one the caller
+    /// reaches.
+    /// </summary>
+    private static bool AgenciesChange(
+        UserRoleAccount account, ManagedUserDto current, Guid requestedHome, IReadOnlyCollection<Guid> requested, IReadOnlySet<Guid> reach)
+    {
+        if (account.HomeAgencyId != requestedHome && reach.Contains(account.HomeAgencyId))
+            return true;
+        var memberships = current.AgencyIds.ToHashSet();
+        if (requested.Any(a => !reach.Contains(a) && !memberships.Contains(a)))
+            return true;
+        return !requested.Where(reach.Contains).ToHashSet().SetEquals(memberships.Where(reach.Contains));
     }
 }

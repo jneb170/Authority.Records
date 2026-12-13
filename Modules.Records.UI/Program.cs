@@ -345,6 +345,11 @@ await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsy
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));
+// Once (classic A3b, the owner's ruling of 13 December, about 15:34): the retired demo.test-data taken off the roles an agency
+// edited that still store it, each with its change row written through the application, so after the audit key ring.
+await Shared.Infrastructure.Persistence.RetiredPermissionCleanup.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RetiredPermissionCleanup)));
 
 {
     using var scope = app.Services.CreateScope();

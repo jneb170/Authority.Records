@@ -28,6 +28,8 @@ namespace Modules.Records.Application.Users;
 /// owner's ruling of 12 December names it; a demo account's roles too, by the ruling of 13 December, about 14:29);</item>
 /// <item><c>AuditUnavailable</c> (the Warn-mode row of restricted access given, D27, could not be written, so nothing was
 /// changed): <see cref="AuditUnavailableException"/> (503 <c>audit-unavailable</c>);</item>
+/// <item><c>SeparationOfDuties</c> (an agency enforces the separation of user administration from restricted access, 1.3 PR
+/// 7c): <see cref="SeparationOfDutiesRefusedException"/> (403 <c>separation-of-duties</c>);</item>
 /// <item><c>UnknownRole</c>, and Identity's refusal of the e-mail as a user name (taken, or not a valid one):
 /// <see cref="ValidationException"/> on <c>Roles</c> or <c>Email</c> (400 <c>validation</c>);</item>
 /// <item>Identity's concurrency failure: <see cref="DbUpdateConcurrencyException"/> (409 <c>concurrency</c>);</item>
@@ -66,6 +68,12 @@ public static class UserAccountRefusals
     /// by the user service for a Super user. The shared account's roles are what every visitor signs in with.
     /// </summary>
     public const string DemoAccountRolesNotChanged = "A demo account's roles can't be changed while the demo is on.";
+
+    /// <summary>
+    /// A demo account's agencies and home agency are not changed while the demo runs (the owner's ruling of 13 December, about
+    /// 16:09, Q4): by the update request and by the user service for a Super user. Its agencies are where its visitors work.
+    /// </summary>
+    public const string DemoAccountAgenciesNotChanged = "A demo account's agencies can't be changed while the demo is on.";
 
     /// <summary>An administrator's deactivation of their own account (the owner's ruling of 13 December, Q6, #702): 403.</summary>
     public const string OwnDeactivation =
@@ -129,6 +137,8 @@ public static class UserAccountRefusals
             throw new UnauthorizedAccessException(refusal.Message);
         if (refusal.Code == UserRoleAssignmentRule.AuditUnavailableCode)
             throw new AuditUnavailableException(refusal.Message);
+        if (refusal.Code == UserRoleAssignmentRule.SeparationOfDutiesCode)
+            throw new SeparationOfDutiesRefusedException(SeparationRules.UserAdminRestricted, refusal.Message);
         if (refusal.Code == UserRoleAssignmentRule.UnknownRoleCode)
             throw Invalid(refusals.Where(r => r.Code == UserRoleAssignmentRule.UnknownRoleCode), "Roles");
         if (refusals.Any(r => AboutTheEmail.Contains(r.Code)))

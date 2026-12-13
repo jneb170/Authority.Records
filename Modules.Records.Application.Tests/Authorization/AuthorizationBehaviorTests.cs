@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -32,7 +31,7 @@ using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
-/// <summary>Issue #125: role-guarded and demo-only requests are enforced in the pipeline.</summary>
+/// <summary>Issue #125: role-guarded requests are enforced in the pipeline.</summary>
 public sealed class AuthorizationBehaviorTests
 {
     [Theory]
@@ -52,15 +51,6 @@ public sealed class AuthorizationBehaviorTests
         Assert.True(await Run(new RebuildReadModelsCommand(), RoleNames.Admin));
     }
 
-    [Fact]
-    public async Task Test_data_is_refused_outside_demo_mode_even_for_admin()
-    {
-        var command = new DemoOnlyProbe();
-
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(command, RoleNames.Admin, demo: false));
-        Assert.True(await Run(command, RoleNames.Supervisor, demo: true));
-    }
-
     [Theory]
     [InlineData(RoleNames.Admin)]
     [InlineData(RoleNames.Supervisor)]
@@ -72,26 +62,26 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.InternalAffairs)]
     public async Task Agency_staff_can_read_records(string role)
     {
-        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role, demo: false));
-        Assert.True(await Run(new GetIncidentByIdQuery(Guid.NewGuid()), role, demo: false));
-        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), role, demo: false));
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role));
+        Assert.True(await Run(new GetIncidentByIdQuery(Guid.NewGuid()), role));
+        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), role));
     }
 
     [Fact]
     public async Task A_dispatcher_looks_up_names_but_reads_no_reports_by_default()
     {
         // The default role set (roadmap 1.3 PR 6): a dispatcher reads the shared indices, not incidents.
-        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Dispatcher, demo: false));
-        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Dispatcher, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Dispatcher));
+        Assert.True(await Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Dispatcher));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Dispatcher));
     }
 
     [Fact]
     public async Task An_auditor_reads_no_records()
     {
-        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Auditor, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Auditor, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Auditor, demo: false));
+        Assert.True(await Run(new GetPicklistItemsQuery(PicklistTypes.Sex), RoleNames.Auditor));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), RoleNames.Auditor));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SearchNamesQuery(NameContains: "x"), RoleNames.Auditor));
     }
 
     [Theory]
@@ -99,21 +89,21 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Super)]
     public async Task Records_queries_are_refused_without_an_agency_role(string role)
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetMugshotContentQuery(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetPicklistItemsQuery(PicklistTypes.Sex), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetIncidentByIdQuery(Guid.NewGuid()), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetMugshotContentQuery(Guid.NewGuid()), role));
     }
 
     [Fact]
     public async Task Audit_logs_are_limited_to_their_administrators()
     {
         var search = new AuditLogSearchRequest();
-        Assert.True(await Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Admin, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Supervisor, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Super, demo: false));
+        Assert.True(await Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Admin));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Supervisor));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetJurisdictionAuditLogsQuery(search), RoleNames.Super));
 
-        Assert.True(await Run(new GetSuperAuditLogsQuery(search), RoleNames.Super, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetSuperAuditLogsQuery(search), RoleNames.Admin, demo: false));
+        Assert.True(await Run(new GetSuperAuditLogsQuery(search), RoleNames.Super));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetSuperAuditLogsQuery(search), RoleNames.Admin));
     }
 
     [Theory]
@@ -121,9 +111,9 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Super)]
     public async Task Records_commands_are_refused_without_an_agency_role(string role)
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), role));
     }
 
     [Theory]
@@ -133,20 +123,20 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Records)]
     public async Task Record_writers_can_create_and_edit_records(string role)
     {
-        Assert.True(await Run(SampleCreateName(), role, demo: false));
-        Assert.True(await Run(new AcquireArrestLockCommand(Guid.NewGuid()), role, demo: false));
-        Assert.True(await Run(new CloseIncidentCommand(Guid.NewGuid()), role, demo: false));
+        Assert.True(await Run(SampleCreateName(), role));
+        Assert.True(await Run(new AcquireArrestLockCommand(Guid.NewGuid()), role));
+        Assert.True(await Run(new CloseIncidentCommand(Guid.NewGuid()), role));
     }
 
     [Fact]
     public async Task Dispatcher_is_read_only()
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), RoleNames.Dispatcher, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleChargeOnIncident(), RoleNames.Dispatcher, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Dispatcher, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleCreateName(), RoleNames.Dispatcher));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new AcquireArrestLockCommand(Guid.NewGuid()), RoleNames.Dispatcher));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(SampleChargeOnIncident(), RoleNames.Dispatcher));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Dispatcher));
         // Reading a picklist seeds its defaults on first use, which every reader must be able to trigger.
-        Assert.True(await Run(new SeedDefaultPicklistItemsCommand(PicklistTypes.Sex), RoleNames.Dispatcher, demo: false));
+        Assert.True(await Run(new SeedDefaultPicklistItemsCommand(PicklistTypes.Sex), RoleNames.Dispatcher));
     }
 
     [Theory]
@@ -155,12 +145,12 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Dispatcher)]
     public async Task Only_supervisors_and_admins_delete_or_restore_records(string role)
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new RestoreIncidentCommand(Guid.NewGuid()), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNarrativeCommand(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new RestoreIncidentCommand(Guid.NewGuid()), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNarrativeCommand(Guid.NewGuid()), role));
 
-        Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Supervisor, demo: false));
-        Assert.True(await Run(new RestoreIncidentCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
+        Assert.True(await Run(new SoftDeleteIncidentCommand(Guid.NewGuid()), RoleNames.Supervisor));
+        Assert.True(await Run(new RestoreIncidentCommand(Guid.NewGuid()), RoleNames.Admin));
     }
 
     [Theory]
@@ -169,11 +159,11 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Dispatcher)]
     public async Task Only_supervisors_and_admins_void_incidents_or_list_deleted_ones(string role)
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), role, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), role));
 
-        Assert.True(await Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Supervisor, demo: false));
-        Assert.True(await Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), RoleNames.Admin, demo: false));
+        Assert.True(await Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Supervisor));
+        Assert.True(await Run(new GetDeletedIncidentsQuery(Guid.NewGuid()), RoleNames.Admin));
     }
 
     [Fact]
@@ -202,19 +192,19 @@ public sealed class AuthorizationBehaviorTests
     [InlineData(RoleNames.Records)]
     public async Task Only_admins_and_supervisors_manage_picklists(string role)
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), role, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SetPicklistSettingCommand(PicklistTypes.Sex, true), role, demo: false));
-        Assert.True(await Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), RoleNames.Supervisor, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), role));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SetPicklistSettingCommand(PicklistTypes.Sex, true), role));
+        Assert.True(await Run(new CreatePicklistItemCommand(PicklistTypes.Sex, "X", "X", 1), RoleNames.Supervisor));
     }
 
     [Fact]
     public async Task Only_admins_manage_the_charge_catalog_and_jurisdiction_settings()
     {
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Supervisor, demo: false));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new UpdateJurisdictionHotkeysCommand(null, null, null, null), RoleNames.Supervisor, demo: false));
-        Assert.True(await Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Admin, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Supervisor));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new UpdateJurisdictionHotkeysCommand(null, null, null, null), RoleNames.Supervisor));
+        Assert.True(await Run(new DeleteChargeCommand(Guid.NewGuid()), RoleNames.Admin));
         // Officers still attach charges to their own records.
-        Assert.True(await Run(SampleChargeOnIncident(), RoleNames.Officer, demo: false));
+        Assert.True(await Run(SampleChargeOnIncident(), RoleNames.Officer));
     }
 
     [Fact]
@@ -223,7 +213,7 @@ public sealed class AuthorizationBehaviorTests
         // Records holds name.merge but not name.delete: the check follows the permission each request names.
         Assert.True(RolePermissions.For(RoleNames.Records).Contains(Permissions.NameMerge));
         Assert.False(RolePermissions.For(RoleNames.Records).Contains(Permissions.NameDelete));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records, demo: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records));
     }
 
     private static CreateNameCommand SampleCreateName() =>
@@ -288,7 +278,7 @@ public sealed class AuthorizationBehaviorTests
     {
         // An Officer cannot void an incident whatever the modules; with incidents switched off, the refusal says that.
         var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() =>
-            Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer, demo: false,
+            Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer,
                 modules: new SwitchedOff(ModuleCatalog.Incidents)));
         Assert.Equal(ModuleCatalog.Incidents, off.Module.Key);
         Assert.Equal(ModuleCatalog.Incidents, off.Cause.Key);
@@ -304,27 +294,26 @@ public sealed class AuthorizationBehaviorTests
                 (await Assert.ThrowsAsync<UnauthorizedAccessException>(run)).Message); // exactly this type, not the module's
 
         // The module is on: the user's role lacks the permission.
-        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer, demo: false));
+        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer));
         // A core module (names) is never switched off, whatever is stored for it.
-        await RoleRefusal(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records, demo: false,
+        await RoleRefusal(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records,
             modules: new SwitchedOff(ModuleCatalog.Names)));
         // No active agency (Super, or before one is chosen): no agency switched anything off.
-        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Super, demo: false,
+        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Super,
             modules: new SwitchedOff(ModuleCatalog.Incidents), tenant: new NoAgency()));
     }
 
     private static readonly Guid Agency = Guid.NewGuid();
 
-    private static object[] Arguments(string role, bool demo, IAgencyModules? modules, ITenantProvider? tenant) =>
-        [new UserInRole(role), Options.Create(new DemoModeOptions { Enabled = demo }), modules ?? new SwitchedOff(),
-            tenant ?? new FixedAgency(Agency)];
+    private static object[] Arguments(string role, IAgencyModules? modules, ITenantProvider? tenant) =>
+        [new UserInRole(role), modules ?? new SwitchedOff(), tenant ?? new FixedAgency(Agency)];
 
     private static async Task<bool> Run(
-        IRequest request, string role, bool demo = true, IAgencyModules? modules = null, ITenantProvider? tenant = null)
+        IRequest request, string role, IAgencyModules? modules = null, ITenantProvider? tenant = null)
     {
         var reached = false;
         var behaviorType = typeof(AuthorizationBehavior<,>).MakeGenericType(request.GetType(), typeof(Unit));
-        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, demo, modules, tenant))!;
+        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, modules, tenant))!;
         RequestHandlerDelegate<Unit> next = _ => { reached = true; return Task.FromResult(Unit.Value); };
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;
@@ -332,20 +321,15 @@ public sealed class AuthorizationBehaviorTests
 
     /// <summary>Runs the behavior; returns true when it let the request through to the handler.</summary>
     private static async Task<bool> Run<TResponse>(
-        IRequest<TResponse> request, string role, bool demo = true, IAgencyModules? modules = null, ITenantProvider? tenant = null)
+        IRequest<TResponse> request, string role, IAgencyModules? modules = null, ITenantProvider? tenant = null)
     {
         var reached = false;
         var behaviorType = typeof(AuthorizationBehavior<,>).MakeGenericType(request.GetType(), typeof(TResponse));
-        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, demo, modules, tenant))!;
+        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, modules, tenant))!;
         RequestHandlerDelegate<TResponse> next = _ => { reached = true; return Task.FromResult(default(TResponse)!); };
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;
     }
-
-    /// <summary>A request of the demo-only kind (no request in the product is one since the test-data page went).</summary>
-    [DemoOnly]
-    [RequiresPermission(Permissions.DemoTestData)]
-    private sealed record DemoOnlyProbe : IRequest;
 
     private sealed class UserInRole(string role) : ICurrentUserContext
     {

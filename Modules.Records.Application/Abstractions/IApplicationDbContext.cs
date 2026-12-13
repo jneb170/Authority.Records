@@ -128,6 +128,8 @@ public interface IApplicationDbContext
     DbSet<AgencyRole> AgencyRoles { get; }
     /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
     DbSet<AgencyModule> AgencyModules { get; }
+    /// <summary>The pairs of permissions an agency keeps apart (roadmap 1.3 PR 7c, D27); one row per pair.</summary>
+    DbSet<PermissionConflict> PermissionConflicts { get; }
 
     /// <summary>The agency's structure (roadmap 1.3): units, shifts and each user's dated assignments.</summary>
     DbSet<OrgUnit> OrgUnits { get; }

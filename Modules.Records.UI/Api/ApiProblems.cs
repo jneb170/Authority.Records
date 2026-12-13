@@ -258,6 +258,10 @@ public static class ApiProblems
         // A demo account, protected while the demo runs (the owner's ruling of 12 December, classic B1a), by the code it names.
         DemoAccountRefusedException demo => Problem(StatusCodes.Status403Forbidden, DemoAccountRefusedException.Code, "Forbidden", demo.Message),
 
+        // A save refused by a separation rule the agency enforces (roadmap 1.3 PR 7c, D27), naming the rule.
+        SeparationOfDutiesRefusedException separated => Problem(StatusCodes.Status403Forbidden, SeparationOfDutiesRefusedException.Code,
+            "Forbidden", separated.Message, new Dictionary<string, object?> { ["rule"] = separated.Rule }),
+
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
             IsOurs(denied) ? denied.Message : "You don't have permission to do this."),

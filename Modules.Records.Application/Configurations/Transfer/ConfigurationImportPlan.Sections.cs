@@ -47,8 +47,11 @@ internal static partial class ConfigurationImportPlan
             }
             named.Add(name);
 
-            // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24).
-            var entries = (role.Permissions ?? []).Select(p => p.Trim()).ToList();
+            // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24). A permission
+            // retired since the file was written (Permissions.Retired) is left out, as nobody holds it, so an older file still imports.
+            var entries = (role.Permissions ?? []).Select(p => p.Trim())
+                .Where(p => !Permissions.Retired.Contains(PermissionScopes.PermissionOf(p)))
+                .ToList();
             var unknown = entries.Where(p => !Permissions.Agency.Contains(PermissionScopes.PermissionOf(p))).Order(StringComparer.Ordinal).ToList();
             if (unknown.Count > 0)
             {

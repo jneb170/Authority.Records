@@ -516,6 +516,16 @@ public static class ConfigurationKeys
     public const string OrganizationScope = "OrganizationScope";
 
     /// <summary>
+    /// D27's separation of user administration from restricted access, the <c>user-admin-restricted</c> rule (roadmap 1.3 PR
+    /// 7c). One of <see cref="SeparationModes"/>: "Warn" (default) lists the roles and users that hold <c>admin.users</c> or
+    /// <c>admin.roles</c> together with a restricted-access permission, and records first, as a warning row, a grant of
+    /// restricted access the administrator does not hold; "Enforce" refuses a role or user save that adds to such a conflict,
+    /// and refuses the grant the row would record, so no agency administrator gives restricted access they lack (D37 leaves
+    /// it to Super, who has no path to an agency user's roles yet); "Off" does neither.
+    /// </summary>
+    public const string UserAdminRestrictedMode = "UserAdminRestrictedMode";
+
+    /// <summary>
     /// Who approves suspending or closing a case. One of <see cref="CaseClosureApprovalModes"/>:
     /// "Supervisor" (default) means the investigator asks and a supervisor who is not working the
     /// case approves or returns the request; "SelfApproval" lets the investigator suspend or close

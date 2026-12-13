@@ -10,7 +10,8 @@ namespace Modules.Records.Application.Roles.Commands;
 /// (<c>SetAgencyRolePermissionsCommand</c>), the grants with their scopes (<c>SetAgencyRoleGrantsCommand</c>) and a reset to
 /// the default (<c>ResetAgencyRoleCommand</c>). One rule for all three (roadmap 1.3, D37 and PR 5): the editor may give a role
 /// only what they hold themselves, and at a scope no wider than they hold it; removing a permission or narrowing its scope
-/// is always allowed. The code's defaults set an agency up; Super holds no <c>admin.roles</c>.
+/// is always allowed. The code's defaults set an agency up; Super holds no <c>admin.roles</c>. And no save, Super's reset
+/// included, adds to a conflict the agency enforces (roadmap 1.3 PR 7c, D27, <see cref="ISeparationOfDuties"/>).
 /// </summary>
 internal static class AgencyRoleWriter
 {
@@ -27,6 +28,7 @@ internal static class AgencyRoleWriter
         ITenantProvider tenant,
         IAgencyRolePermissions roles,
         ICurrentUserContext currentUser,
+        ISeparationOfDuties separation,
         string roleName,
         Func<IReadOnlyDictionary<string, PermissionScope>, IReadOnlyDictionary<string, PermissionScope>> choose,
         long expectedVersion,
@@ -36,8 +38,8 @@ internal static class AgencyRoleWriter
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Choose an agency before changing its roles.");
 
-        return WriteAsync(db, tenant.GetJurisdictionId(), agencyId, roles, currentUser.IsInRole, roleName, choose, expectedVersion,
-            cancellationToken);
+        return WriteAsync(db, tenant.GetJurisdictionId(), agencyId, roles, separation, currentUser.IsInRole, roleName, choose,
+            expectedVersion, cancellationToken);
     }
 
     /// <summary>
@@ -53,12 +55,16 @@ internal static class AgencyRoleWriter
         Guid jurisdictionId,
         Guid agencyId,
         IAgencyRolePermissions roles,
+        ISeparationOfDuties separation,
         Func<string, bool>? editorIsInRole,
         string roleName,
         Func<IReadOnlyDictionary<string, PermissionScope>, IReadOnlyDictionary<string, PermissionScope>> choose,
         long? expectedVersion,
         CancellationToken cancellationToken)
     {
+        // The separation check below and the save run under the gate the user saves share (roadmap 1.3 PR 7c), so a user given
+        // this role meanwhile, with the other side of a conflict, is either seen by the check or checked after this save.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyRoles
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
         if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
@@ -77,6 +83,15 @@ internal static class AgencyRoleWriter
         if (refused.Count > 0)
             throw new UnauthorizedAccessException(
                 $"You can only give a role permissions you hold yourself, at a scope no wider than yours. You don't hold: {string.Join(", ", refused)}.");
+
+        // Nor adds to a conflict the agency enforces, in the role or for anyone who holds it (D27, PR 7c), Super's reset
+        // included. Locked permissions are held whatever the list says (RoleGrants.Held).
+        await separation.ThrowIfRoleChangesConflictAsync(agencyId, new Dictionary<string, RolePermissionChange>
+        {
+            [roleName] = new(
+                current.Keys.ToHashSet(StringComparer.Ordinal),
+                chosen.Keys.Concat(RolePermissions.LockedFor(roleName)).ToHashSet(StringComparer.Ordinal)),
+        }, cancellationToken);
 
         var defaults = RoleGrants.StoredDefaults(roleName).ToArray();
         var grants = RoleGrants.Stored(chosen);

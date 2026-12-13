@@ -83,10 +83,11 @@ public sealed class SetAgencyRoleGrantsHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     IAgencyRolePermissions roles,
-    ICurrentUserContext currentUser) : IRequestHandler<SetAgencyRoleGrantsCommand, long>
+    ICurrentUserContext currentUser,
+    ISeparationOfDuties separation) : IRequestHandler<SetAgencyRoleGrantsCommand, long>
 {
     public Task<long> Handle(SetAgencyRoleGrantsCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.WriteAsync(db, tenant, roles, currentUser, request.RoleName,
+        => AgencyRoleWriter.WriteAsync(db, tenant, roles, currentUser, separation, request.RoleName,
             _ => request.Grants.ToDictionary(
                 g => g.Permission,
                 g => PermissionScopes.TryParse(g.Scope, out var scope) ? scope : throw new InvalidOperationException("Validated."),

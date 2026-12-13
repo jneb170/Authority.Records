@@ -88,7 +88,6 @@ export const Permissions = {
   adminOrg: 'admin.org',
   adminNameIndex: 'admin.name-index',
   auditRead: 'audit.read',
-  demoTestData: 'demo.test-data',
   // Jurisdiction-level: held by a jurisdiction admin (Admin with no home agency), never by an agency role.
   agencySetUp: 'jurisdiction.agency-setup',
   superJurisdictions: 'super.jurisdictions',

@@ -2,7 +2,7 @@
 // when editing), as the classic Users page's form had them, and an existing user's Delete, which asks first. The agencies offered are those the administrator may grant
 // (`canGrant`); a user's agencies outside them are named and kept as they are. The server is the authority on every rule
 // (own roles, giving only what one holds, taking a role from or reactivating a user who holds more, account takeover, a
-// demo account's e-mail and roles): a refusal is shown as it comes, on
+// demo account's e-mail, roles and agencies, the agency's separation of duties): a refusal is shown as it comes, on
 // its field for a 400 `validation`, else whole, and what was typed stays. Save (and its shortcut) sends; Cancel, Escape
 // and Release ask first when something was changed, and so does leaving the page.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';

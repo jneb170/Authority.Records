@@ -19,7 +19,10 @@ namespace Modules.Records.Application.Roles;
 /// removals first. The last-administrator rule is the caller's to apply between the two, with the account as it will be
 /// after the whole save (<see cref="LastAdministratorRule"/>). Every request that writes a user's roles checks through
 /// <see cref="CheckAsync"/>, so its refusals of a demo account's roles and of a role taken away from a user who holds more
-/// (the owner's ruling of 13 December, about 14:29, #705) hold on each of them.
+/// (the owner's ruling of 13 December, about 14:29, #705) hold on each of them, and so do the agency's separation rules
+/// (roadmap 1.3 PR 7c, D27, <see cref="ISeparationOfDuties"/>): under <see cref="SeparationRules.UserAdminRestricted"/>'s
+/// Enforce a grant of restricted access the caller does not hold is refused rather than recorded, and no user is left
+/// holding both sides of a rule an agency of theirs enforces.
 /// </remarks>
 public sealed class UserRoleAssignment(
     IUserRoleStore store,
@@ -28,6 +31,7 @@ public sealed class UserRoleAssignment(
     ITenantProvider tenant,
     IAuditWriter auditWriter,
     IAuditOrigin origin,
+    ISeparationOfDuties separation,
     ILogger<UserRoleAssignment> logger)
 {
     /// <summary>
@@ -46,8 +50,10 @@ public sealed class UserRoleAssignment(
     /// account's roles while the demo runs (403 <c>DemoAccount</c>); nobody changes their own roles (D27); only the agency
     /// roles, spelled exactly; a role added only where the caller reaches and holds every permission it grants (D37, Q1); a
     /// role taken away only from a user whose roles grant, in each of the agencies they belong to now, nothing the caller does
-    /// not hold there (Q2's comparison, restricted access aside; the owner's ruling of 13 December, about 14:29, #705). Writes
-    /// nothing. The last-administrator rule is the caller's (<see cref="LastAdministratorRule"/>).
+    /// not hold there (Q2's comparison, restricted access aside; the owner's ruling of 13 December, about 14:29, #705); and,
+    /// where an agency enforces them (roadmap 1.3 PR 7c), no restricted access given that the caller does not hold and no
+    /// conflict of duties added (<see cref="SeparationOfDutiesRefusedException"/>, 403). Writes nothing. The last-administrator
+    /// rule is the caller's (<see cref="LastAdministratorRule"/>).
     /// </summary>
     public async Task<UserRoleChange> CheckAsync(
         UserRoleAccount user, IReadOnlyCollection<string> desired, IReadOnlyCollection<Guid> agenciesAfter,
@@ -80,7 +86,12 @@ public sealed class UserRoleAssignment(
             && UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, UserRoleAssignmentRule.HoldsMoreRoleTakenAway);
 
-        return new UserRoleChange(user, add, remove, grants, caller);
+        // The agency's separation rules (PR 7c): restricted access the caller does not hold is refused where the agency
+        // enforces user-admin-restricted (Warn records it in ApplyAsync), and so is a conflict the change adds to.
+        await ThrowIfRestrictedAccessEnforcedAsync(caller, grants, RestrictedAccessGrant.RoleGiven, cancellationToken);
+        var change = new UserRoleChange(user, add, remove, grants, caller);
+        await separation.ThrowIfUserChangeConflictsAsync(user, change.After with { Agencies = agencies }, cancellationToken);
+        return change;
     }
 
     /// <summary>
@@ -93,11 +104,7 @@ public sealed class UserRoleAssignment(
         if (!change.IsChange)
             return;
 
-        var notRecorded = await RestrictedAccessGivenAudit.WriteAsync(
-            auditWriter, roles, IsInRole(change.Caller), (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
-            change.User.UserId.ToString("D"), change.Grants, signInReset: false, logger);
-        if (notRecorded is not null)
-            throw new AuditUnavailableException(notRecorded);
+        await RecordRestrictedAccessGivenAsync(change.Caller, change.User.UserId, change.Grants, RestrictedAccessGrant.RoleGiven, cancellationToken);
 
         UserAccountRefusals.ThrowIfAny(
             await store.SetRolesAsync(change.User.UserId, change.Remove, change.Add, cancellationToken),
@@ -116,6 +123,43 @@ public sealed class UserRoleAssignment(
         if (UserRoleAssignmentRule.RefusesAccountTakeover(roles, IsInRole(caller), reach, user.Roles, user.Agencies))
             Refuse(UserRoleAssignmentRule.HoldsMoreCode, message);
     }
+
+    /// <summary>
+    /// Refuses <paramref name="grants"/> (each a role and an agency where it would take effect) where the agency enforces
+    /// <see cref="SeparationRules.UserAdminRestricted"/> and they give restricted access the caller does not hold there (403,
+    /// <see cref="SeparationOfDutiesRefusedException"/>). Writes nothing. <paramref name="caller"/> is the caller as stored
+    /// (<see cref="CallerAsync"/>).
+    /// </summary>
+    public async Task ThrowIfRestrictedAccessEnforcedAsync(
+        UserRoleAccount? caller, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
+        CancellationToken cancellationToken)
+    {
+        if (await RestrictedAccessGivenAudit.EnforcedRefusalAsync(roles, separation, IsInRole(caller), grants, kind, cancellationToken)
+            is { } refused)
+            throw refused;
+    }
+
+    /// <summary>
+    /// Records <paramref name="grants"/> to <paramref name="userId"/> with the warning row of restricted access given where the
+    /// agency's mode is Warn (<see cref="RestrictedAccessGivenAudit"/>), before anything is saved; refused where it enforces
+    /// the rule (403) or when a row cannot be written (503 <c>audit-unavailable</c>), and then nothing may be saved.
+    /// </summary>
+    public async Task RecordRestrictedAccessGivenAsync(
+        UserRoleAccount? caller, Guid userId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, RestrictedAccessGrant kind,
+        CancellationToken cancellationToken)
+    {
+        if (await RestrictedAccessGivenAudit.WriteAsync(
+                auditWriter, roles, separation, IsInRole(caller), (tenant.GetJurisdictionId(), tenant.GetUserId()), origin,
+                userId.ToString("D"), grants, kind, logger, cancellationToken) is { } refused)
+            throw refused;
+    }
+
+    /// <summary>
+    /// Refuses a change of a user's account from <paramref name="before"/> to <paramref name="after"/> (roles, agencies, active)
+    /// that adds to a conflict of duties an agency of theirs enforces (roadmap 1.3 PR 7c). Writes nothing.
+    /// </summary>
+    public Task ThrowIfConflictsAsync(UserRoleAccount before, UserRoleAccount after, CancellationToken cancellationToken) =>
+        separation.ThrowIfUserChangeConflictsAsync(before, after, cancellationToken);
 
     /// <summary>Refuses an act on the caller's own account (the owner's ruling of 13 December, Q6, #702) with <paramref name="message"/>.</summary>
     public void ThrowIfOwnAccount(Guid userId, string message)

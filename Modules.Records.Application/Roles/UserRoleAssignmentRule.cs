@@ -45,6 +45,12 @@ public static class UserRoleAssignmentRule
 
     public const string AuditUnavailableCode = "AuditUnavailable";
 
+    /// <summary>
+    /// The user service's code for a grant refused because an agency enforces the separation of user administration from
+    /// restricted access (roadmap 1.3 PR 7c, <see cref="SeparationRules.UserAdminRestricted"/>).
+    /// </summary>
+    public const string SeparationOfDutiesCode = "SeparationOfDuties";
+
     public const string ManagedBySuperOnlyCode = "ManagedBySuperOnly";
     public const string ManagedBySuperOnly =
         "A user with no home agency (a jurisdiction admin) is managed by Super users only.";
@@ -184,9 +190,10 @@ public static class UserRoleAssignmentRule
 
             // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
             // restricted access are separate duties, so the administrator who gives a records clerk their role need not
-            // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn): until 1.3 PR 7c adds the
-            // setting, Warn applies, and the grant is recorded first. Never for the assigner's own roles (D27, refused
-            // before this) nor outside the assigner's agencies (above).
+            // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn; 1.3 PR 7c's
+            // UserAdminRestrictedMode): Warn records the grant first, Enforce refuses it, both in UserRoleAssignment and
+            // RestrictedAccessGivenAudit. Never for the assigner's own roles (D27, refused before this) nor outside the
+            // assigner's agencies (above).
             foreach (var missingGrant in RoleGrants.NotHeldBy(
                          roles.GrantsFor(agencyId, role).Where(g => !RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds))
             {

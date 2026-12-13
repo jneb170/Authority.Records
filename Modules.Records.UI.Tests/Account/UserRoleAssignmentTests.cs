@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Demo;
 using Shared.Infrastructure.Identity;
@@ -34,6 +35,9 @@ public sealed class UserRoleAssignmentTests : IDisposable
     private readonly CapturingAuditWriter _audit = new();
     private readonly IdentityTestHost _host;
 
+    /// <summary>Each agency's <c>user-admin-restricted</c> mode (Warn unless a test sets one), which the real checks read.</summary>
+    private readonly Dictionary<Guid, string> _restrictedModes = [];
+
     public UserRoleAssignmentTests()
     {
         _host = new IdentityTestHost(configure: services =>
@@ -42,6 +46,10 @@ public sealed class UserRoleAssignmentTests : IDisposable
             services.AddSingleton<IAuditWriter>(_audit);
             services.AddScoped<IUserRoleStore, UserRoleStore>();
             services.AddScoped<IAgencyDirectory, AgencyDirectory>();
+            // The separation checks of roadmap 1.3 PR 7c, over the modes a test sets (no records database here).
+            services.AddScoped<ISeparationOfDuties>(sp => new SeparationOfDuties(_grants, sp.GetRequiredService<IUserRoleStore>(),
+                (agency, _) => Task.FromResult(new AgencySeparation(agency,
+                    [SeparationRules.UserAdminRestrictedIn(_restrictedModes.GetValueOrDefault(agency, SeparationModes.Warn))]))));
         });
     }
 
@@ -72,6 +80,47 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
         Assert.Contains(refused.Errors, e => e.Code == UserRoleAssignmentRule.RoleNotHeldCode);
         Assert.Equal([AgencyA], await AgenciesOfAsync(commander));
+    }
+
+    [Fact]
+    public async Task Under_Enforce_an_agency_added_to_a_user_whose_role_holds_restricted_access_the_caller_lacks_is_refused()
+    {
+        // Roadmap 1.3 PR 7c: the agency grant D27's Warn mode records is refused where the agency added enforces
+        // user-admin-restricted, before anything is saved; where it warns, it is recorded and made.
+        Assert.Contains(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Supervisor));
+        var admin = await UserAsync("admin@ab.test", [RoleNames.Admin], AgencyA, AgencyB);
+        var supervisor = await UserAsync("sergeant@a.test", [RoleNames.Supervisor], AgencyA);
+        _restrictedModes[AgencyB] = SeparationModes.Enforce;
+
+        var refused = await UpdateAsync(admin, supervisor, [RoleNames.Supervisor], agencies: [AgencyA, AgencyB]);
+
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal(UserRoleAssignmentRule.SeparationOfDutiesCode, error.Code);
+        Assert.Contains("you can't give restricted access you don't hold yourself", error.Description);
+        Assert.Equal([AgencyA], await AgenciesOfAsync(supervisor));
+        Assert.Empty(_audit.Entries);
+
+        _restrictedModes[AgencyB] = SeparationModes.Warn;
+        Assert.True((await UpdateAsync(admin, supervisor, [RoleNames.Supervisor], agencies: [AgencyA, AgencyB])).Succeeded);
+        Assert.Equal(AgencyB, Assert.Single(_audit.Entries).AgencyId);
+    }
+
+    [Fact]
+    public async Task Under_Off_a_sign_in_reset_of_a_user_with_restricted_access_writes_no_warning_and_under_Enforce_is_refused()
+    {
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var supervisor = await UserAsync("sergeant@a.test", [RoleNames.Supervisor], AgencyA);
+
+        _restrictedModes[AgencyA] = SeparationModes.Off;
+        Assert.True((await Service(admin).ResetPasswordAsync(supervisor.Id)).Result.Succeeded);
+        Assert.Empty(_audit.Entries);
+
+        _restrictedModes[AgencyA] = SeparationModes.Enforce;
+        var refused = (await Service(admin).ResetPasswordAsync(supervisor.Id)).Result;
+        Assert.Equal(UserRoleAssignmentRule.SeparationOfDutiesCode, Assert.Single(refused.Errors).Code);
+        Assert.Contains(UserRoleAssignmentRule.SeparationOfDutiesCode,
+            (await Service(admin).ResetMfaAsync(supervisor.Id)).Errors.Select(e => e.Code));
+        Assert.Empty(_audit.Entries);
     }
 
     [Fact]
@@ -271,6 +320,33 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.True((await Service(super, demoOff).UpdateAsync(visitor.Id, visitor.FirstName, visitor.LastName, visitor.Email!,
             isActive: true, visitor.AgencyId, [RoleNames.Officer], [visitor.AgencyId])).Succeeded);
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(visitor));
+    }
+
+    [Fact]
+    public async Task A_Super_user_does_not_change_a_demo_accounts_agencies_while_the_demo_is_on()
+    {
+        // The owner's ruling of 13 December, about 16:09 (Q4): the service refuses it for any caller, here a Super user (the
+        // Super pages' path), before anything is written. The host's demo is on (Demo:Enabled unset).
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var visitor = await UserAsync("visitor-3@a.test", [RoleNames.Officer], AgencyA);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.AddClaimAsync((await users.FindByIdAsync(visitor.Id))!, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+        }
+
+        foreach (var (home, agencies) in new[] { (AgencyA, new[] { AgencyA, AgencyB }), (AgencyB, new[] { AgencyB }) })
+        {
+            var error = Assert.Single((await Service(super).UpdateAsync(visitor.Id, visitor.FirstName, visitor.LastName, visitor.Email!,
+                isActive: true, home, [RoleNames.Officer], agencies)).Errors);
+            Assert.Equal((Modules.Records.Application.Users.UserAccountRefusals.DemoAccountCode,
+                    Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAgenciesNotChanged),
+                (error.Code, error.Description));
+        }
+        Assert.Equal([AgencyA], await AgenciesOfAsync(visitor));
+
+        // Its agencies as they are, the rest of the account is changed as before.
+        Assert.True((await UpdateAsync(super, visitor, [RoleNames.Officer], firstName: "Renamed")).Succeeded);
     }
 
     [Fact]

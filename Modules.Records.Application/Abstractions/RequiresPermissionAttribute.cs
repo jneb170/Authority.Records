@@ -12,13 +12,6 @@ public sealed class RequiresPermissionAttribute(string permission) : Attribute
     public string Permission { get; } = permission;
 }
 
-/// <summary>
-/// The request generates fake records and is refused unless the host runs in demo mode
-/// (<c>Demo:Enabled</c>), so it can never write test data into a real agency's records (#125).
-/// </summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class DemoOnlyAttribute : Attribute;
-
 /// <summary>Whether the host runs as the public demo. Bound from <c>Demo:Enabled</c> by the UI host.</summary>
 public sealed class DemoModeOptions
 {

@@ -589,10 +589,16 @@ unticks `audit.read` everywhere, by mistake or on purpose), nobody in the agency
 back. Since 1.3 PR 7b a Super user resets the role: `POST /api/v1/agencies/<agency id>/roles/<role>/reset`
 (signed in as Super, with the antiforgery token; no body; `ResetAgencyRoleAsSuperCommand`, `super.jurisdictions`).
 The role then follows its recommended default, scopes included, and the change is in the audit trail like any
-role change. Record who asked and why. Resetting a role on its legacy basis (`"Basis"` = `Legacy`, roadmap 1.3
+role change. Record who asked and why. Under separation of duties (1.3 PR 7c), when the agency's `user-admin-restricted`
+rule or one of its own permission pairs is on Enforce, a reset that adds to a conflict (the default gives the role a
+restricted-access permission while one of its users also administers users or roles, or both sides of a pair) is refused
+with 403 `separation-of-duties` and changes nothing; the response's `rule` names the rule. The agency then takes the
+other side away first, or switches the rule to Warn (its own `admin.roles` holder, through `PUT /api/v1/separation-rules/<id>`,
+recorded as a setting change) and back after the reset. Resetting a role on its legacy basis (`"Basis"` = `Legacy`, roadmap 1.3
 PR 6) puts it on today's default, which may be narrower than what it held: say so to whoever asked. The manual
 restore (a snapshot, then deleting the agency's row for the role from `"AgencyRoles"` in the records database
-and restarting the app) is for an instance where no Super user can sign in.
+and restarting the app) is for an instance where no Super user can sign in; it skips the separation check, so under
+Enforce confirm first that no user of the agency would then hold both sides of a rule it enforces.
 An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
 took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the

@@ -1,7 +1,7 @@
 // User administration for the Users screen (classic B1b), over classic B1a's routes (Modules.Records.UI/Api/UserApiEndpoints.cs,
 // admin.users): the users the administrator manages, a page at a time; what the form offers; and the changes. Every rule
 // (the agency boundary, own roles, giving only what one holds, account takeover, the demo accounts, one's own password and
-// authenticator app) is the server's, and a refusal comes back as a problem the screen shows as it comes.
+// authenticator app, the agency's separation of duties) is the server's, and a refusal comes back as a problem the screen shows as it comes.
 //
 // A create and a password reset answer the temporary password once (roadmap 1.5, D14). They are plain calls, never a
 // TanStack mutation or query, whose caches would keep the answer: the screen holds the password in its own state until the
