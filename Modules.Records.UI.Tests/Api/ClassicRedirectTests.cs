@@ -42,6 +42,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/cases", "/app/cases" },
         { "/names/create", "/app/names/new" },
         { "/incidents/10005/case", "/app/cases/by-incident/10005" },
+        { "/admin/users", "/app/admin/users" },
     };
 
     [Theory]
@@ -121,6 +122,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/locations?q=Main&returnUrl=//example.org", "/app/locations")]
     [InlineData("/names/create?last=Doe", "/app/names/new")]
     [InlineData("/incidents/10005/case?queue=open&returnUrl=//example.org", "/app/cases/by-incident/10005")]
+    [InlineData("/admin/users?returnUrl=//example.org&page=2", "/app/admin/users")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -188,6 +190,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/arrests?status=Open")]
     [InlineData("/")]
     [InlineData("/incidents/10005/case")]
+    [InlineData("/admin/users")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -272,6 +275,27 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(AuditSources.Web, row.Source);
         var payload = JsonDocument.Parse(row.Payload).RootElement;
         Assert.Equal([Permissions.IncidentWrite], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
+    }
+
+    [Fact]
+    public async Task The_users_address_refuses_a_role_without_admin_users_as_the_page_did_and_tells_it_nothing()
+    {
+        // Classic retirement B1: the Users page's policy is admin.users, and its row keeps it. An officer is refused with the
+        // role message, as the page refused them, recorded once by the route; the answer names no user and no screen.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, await NewAgencyAsync());
+        using var client = await host.SignedInAsync(officer);
+
+        var refused = await client.GetAsync("/admin/users?x=query-marker");
+
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Assert.Equal("/account/access-denied", new Uri(Site, refused.Headers.Location!).AbsolutePath);
+        Assert.DoesNotContain("/app/admin/users", refused.Headers.Location!.OriginalString);
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal(("GET /admin/users", AuditOutcomes.Denied), (row.RequestName, row.Outcome));
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal([Permissions.AdminUsers], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
         Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
     }

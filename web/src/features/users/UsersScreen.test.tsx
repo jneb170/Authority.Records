@@ -193,6 +193,9 @@ describe('the users screen', () => {
     await u.click(await screen.findByRole('button', { name: /New user/ }));
     const dialog = await screen.findByRole('dialog', { name: 'New user' });
     expect(within(dialog).getByRole('textbox', { name: /^First name/ })).toHaveFocus();
+    // An administrator never types a password (roadmap 1.5, D14): the form has no field for one.
+    expect(dialog.querySelector('input[type=password]')).toBeNull();
+    expect(within(dialog).getByText('A temporary password is made for the new user and shown once when you save.')).toBeInTheDocument();
 
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Enter the first name.')).toBeInTheDocument();

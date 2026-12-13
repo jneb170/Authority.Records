@@ -566,7 +566,10 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         await ServedAsync(client, citation, mugshot);
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
-        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/admin/users")).StatusCode);
+        // The Users page is the React screen since classic retirement B1: its address redirects there, its policy kept.
+        var users = await admin.GetAsync("/admin/users");
+        Assert.Equal(HttpStatusCode.Redirect, users.StatusCode);
+        Assert.Equal("/app/admin/users", users.Headers.Location?.OriginalString);
         await SentHomeAsync(client);
 
         await host.SetAgencyActiveAsync(harbor, false);

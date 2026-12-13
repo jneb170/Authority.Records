@@ -181,15 +181,6 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
-                <AuthorizeView Policy="@Permissions.AdminUsers" Context="navAdminUsersAuth">
-                    <NavLink class="nav-link" href="admin/users" @onclick="OnNavClicked" title="Users">
-                        <i class="bi bi-person-lines-fill"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Users</span>
-                            <span class="nav-label-short">Users</span>
-                        </span>
-                    </NavLink>
-                </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.AdminRoles" Context="navAdminRolesAuth">
                     <NavLink class="nav-link" href="admin/roles" @onclick="OnNavClicked" title="Roles">
                         <i class="bi bi-shield-lock-fill"></i>

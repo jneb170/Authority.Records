@@ -304,3 +304,40 @@ export async function focusInView(field: Locator): Promise<void> {
   });
   await field.focus();
 }
+
+/** A user the Users screen opens (classic B1b): the role is its name as the dialog shows it ("Auditor", "Patrol officer"). */
+export interface NewUser {
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+}
+
+/**
+ * Opens an account on the React Users screen as the signed-in administrator, in the demo agency with one role, and returns
+ * the temporary password the screen shows once (roadmap 1.5, D14), after pressing Done, which takes it off the screen.
+ */
+export async function createUserOnUsersScreen(page: Page, user: NewUser): Promise<string> {
+  await page.goto('/app/admin/users');
+  await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+  await page.getByRole('button', { name: /New user/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'New user' });
+  await dialog.getByRole('textbox', { name: /^First name/ }).fill(user.firstName);
+  await dialog.getByRole('textbox', { name: /^Last name/ }).fill(user.lastName);
+  await dialog.getByRole('textbox', { name: /^Email/ }).fill(user.email);
+  await dialog.getByRole('button', { name: /Primary agency/ }).click();
+  await page.getByRole('option', { name: 'Demo Police Department', exact: true }).click();
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const role = dialog.getByRole('checkbox', { name: user.role, exact: true });
+  await role.focus();
+  await page.keyboard.press('Space');
+  await expect(role).toBeChecked();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('User created successfully.')).toBeVisible();
+  const shown = page.getByRole('region', { name: `Temporary password for ${user.firstName} ${user.lastName}` });
+  await expect(shown.getByText('The user must change it at first sign-in, within 7 days.')).toBeVisible();
+  const password = (await shown.getByLabel('Temporary password').innerText()).trim();
+  await shown.getByRole('button', { name: 'Done' }).click();
+  await expect(shown).toHaveCount(0);
+  return password;
+}
