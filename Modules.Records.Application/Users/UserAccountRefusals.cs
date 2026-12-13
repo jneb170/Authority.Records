@@ -25,7 +25,7 @@ namespace Modules.Records.Application.Users;
 /// <item><c>OwnPassword</c>: <see cref="OwnPasswordResetRefusedException"/> (403 <c>own-password-reset</c>);</item>
 /// <item><c>OwnAuthenticator</c>: <see cref="OwnAuthenticatorResetRefusedException"/> (403 <c>own-authenticator-reset</c>);</item>
 /// <item><c>DemoAccount</c>: <see cref="DemoAccountRefusedException"/> (403 with the problem code <c>DemoAccount</c>, as the
-/// owner's ruling of 12 December names it);</item>
+/// owner's ruling of 12 December names it; a demo account's roles too, by the ruling of 13 December, about 14:29);</item>
 /// <item><c>AuditUnavailable</c> (the Warn-mode row of restricted access given, D27, could not be written, so nothing was
 /// changed): <see cref="AuditUnavailableException"/> (503 <c>audit-unavailable</c>);</item>
 /// <item><c>UnknownRole</c>, and Identity's refusal of the e-mail as a user name (taken, or not a valid one):
@@ -145,7 +145,8 @@ public static class UserAccountRefusals
 
 /// <summary>
 /// A demo account (the shared demo sign-in account or a demo visitor's) is not reset, deactivated or deleted while the demo
-/// runs (the owner's ruling of 12 December, #690), nor its e-mail address changed (the owner's ruling of 13 December, #702). <c>/api/v1</c> answers 403 with the problem code <see cref="Code"/>.
+/// runs (the owner's ruling of 12 December, #690), nor its e-mail address changed (the owner's ruling of 13 December, #702),
+/// nor its roles (the ruling of about 14:29, #705). <c>/api/v1</c> answers 403 with the problem code <see cref="Code"/>.
 /// </summary>
 public sealed class DemoAccountRefusedException(string message) : UnauthorizedAccessException(message)
 {
