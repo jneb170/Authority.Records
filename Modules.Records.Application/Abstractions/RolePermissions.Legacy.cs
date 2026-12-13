@@ -60,11 +60,20 @@ public static partial class RolePermissions
             [RoleNames.Analyst] = Set([.. LegacyReads, "records.export", .. LegacyReportBuilding]),
         };
 
+    /// <summary>The frozen sets above less the permissions retired since (<see cref="Permissions.Retired"/>), which nobody holds.</summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LegacyHeld =
+        LegacyByRole.ToDictionary(
+            r => r.Key,
+            r => (IReadOnlySet<string>)r.Value.Where(p => !Permissions.Retired.Contains(p)).ToHashSet(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
     /// <summary>
     /// What <paramref name="role"/> held by default just before the default role set (roadmap 1.3 PR 6, D26), every grant
     /// agency-wide: a role an agency with data kept on its legacy basis holds this together with its current default, so
     /// nobody's access in an existing agency shrinks. Empty for a role that did not exist then (<see cref="RoleNames.BeforeDefaultRoleSet"/>).
+    /// A permission retired since (<see cref="Permissions.Retired"/>: <c>demo.test-data</c>, classic A3b) is left out, so a
+    /// legacy role saved as it stands keeps its basis rather than recording the removal of a permission nobody holds.
     /// </summary>
     public static IReadOnlySet<string> Legacy(string role)
-        => LegacyByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
+        => LegacyHeld.TryGetValue(role, out var permissions) ? permissions : EmptySet;
 }

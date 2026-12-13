@@ -449,7 +449,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 
@@ -506,5 +506,20 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     {
         public Task<string?> GetNameAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<string?>(agencyId == AgencyA ? "Agency A" : "Agency B");
+    }
+
+    /// <summary>No separation rule enforced (the import's own rules are tested here; its separation check in SeparationRulesTests).</summary>
+    private sealed class NoSeparation : Modules.Records.Application.Roles.ISeparationOfDuties
+    {
+        public Task<Modules.Records.Application.Roles.AgencySeparation> ReadAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Modules.Records.Application.Roles.AgencySeparation(agencyId,
+                [Modules.Records.Application.Roles.SeparationRules.UserAdminRestrictedIn(SeparationModes.Warn)]));
+
+        public Task ThrowIfRoleChangesConflictAsync(
+            Guid agencyId, IReadOnlyDictionary<string, Modules.Records.Application.Roles.RolePermissionChange> changes,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ThrowIfUserChangeConflictsAsync(UserRoleAccount before, UserRoleAccount after, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }

@@ -25,8 +25,24 @@ internal sealed class UserAdministrationFakes
     public Agencies AgencyNames { get; } = new();
     public Writer Audit { get; } = new();
 
+    /// <summary>
+    /// Each agency's mode of <see cref="SeparationRules.UserAdminRestricted"/> (Warn, the default, unless a test sets one) and
+    /// its pairs, which <see cref="Separation"/> checks with the real rules.
+    /// </summary>
+    public Dictionary<Guid, string> RestrictedModes { get; } = [];
+    public Dictionary<Guid, List<(string First, string Second, string Mode)>> Pairs { get; } = [];
+
+    /// <summary>The separation checks of roadmap 1.3 PR 7c over <see cref="RestrictedModes"/> and <see cref="Pairs"/>.</summary>
+    public ISeparationOfDuties Separation() => new SeparationOfDuties(Permissions, Roles, (agencyId, _) =>
+    {
+        List<ConflictRule> rules = [SeparationRules.UserAdminRestrictedIn(RestrictedModes.GetValueOrDefault(agencyId, "Warn"))];
+        rules.AddRange(Pairs.GetValueOrDefault(agencyId, []).Select((p, i) => new ConflictRule(
+            $"pair-{i}", $"{p.First} and {p.Second}", new HashSet<string>([p.First]), new HashSet<string>([p.Second]), p.Mode, Guid.Empty)));
+        return Task.FromResult(new AgencySeparation(agencyId, rules));
+    });
+
     public UserRoleAssignment Assignment() =>
-        new(Roles, Users, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, NullLogger<UserRoleAssignment>.Instance);
+        new(Roles, Users, Permissions, Tenant, Audit, SystemAuditOrigin.Instance, Separation(), NullLogger<UserRoleAssignment>.Instance);
 
     /// <summary>An account in the store, with every agency it belongs to; its home agency is the first unless told otherwise.</summary>
     public UserRoleAccount Account(Guid id, string[] roles, Guid[] agencies, bool active = true, Guid? home = null)

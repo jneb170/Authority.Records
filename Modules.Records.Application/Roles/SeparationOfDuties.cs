@@ -10,9 +10,29 @@ namespace Modules.Records.Application.Roles;
 /// <c>PermissionConflicts</c>, what each role holds from <see cref="IAgencyRolePermissions"/>, and the accounts from
 /// <see cref="IUserRoleStore"/>. Transient, on its own context, as every handler's.
 /// </summary>
-public sealed class SeparationOfDuties(IApplicationDbContext db, IAgencyRolePermissions roles, IUserRoleStore store) : ISeparationOfDuties
+public sealed class SeparationOfDuties : ISeparationOfDuties
 {
-    public async Task<AgencySeparation> ReadAsync(Guid agencyId, CancellationToken cancellationToken = default)
+    private readonly IAgencyRolePermissions roles;
+    private readonly IUserRoleStore store;
+    private readonly Func<Guid, CancellationToken, Task<AgencySeparation>> read;
+
+    public SeparationOfDuties(IApplicationDbContext db, IAgencyRolePermissions roles, IUserRoleStore store)
+        : this(roles, store, (agencyId, ct) => ReadFromAsync(db, agencyId, ct))
+    {
+    }
+
+    /// <summary>The checks over rules read by <paramref name="read"/>: for tests, which set each agency's rules.</summary>
+    internal SeparationOfDuties(IAgencyRolePermissions roles, IUserRoleStore store, Func<Guid, CancellationToken, Task<AgencySeparation>> read)
+    {
+        this.roles = roles;
+        this.store = store;
+        this.read = read;
+    }
+
+    public Task<AgencySeparation> ReadAsync(Guid agencyId, CancellationToken cancellationToken = default) => read(agencyId, cancellationToken);
+
+    /// <summary>The agency's rules as stored: the mode from its settings, its pairs from <c>PermissionConflicts</c>.</summary>
+    private static async Task<AgencySeparation> ReadFromAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var mode = SeparationRules.ModeOf(SeparationRules.Find(SeparationRules.UserAdminRestricted)!, settings);

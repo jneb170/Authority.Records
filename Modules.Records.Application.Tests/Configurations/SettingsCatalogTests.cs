@@ -8,6 +8,7 @@ using Modules.Records.Application.Cases;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -139,6 +140,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.VehicleDuplicateMatch)]
     [InlineData(ConfigurationKeys.VehicleDuplicateVinMatch)]
     [InlineData(ConfigurationKeys.OrganizationScope)]
+    [InlineData(ConfigurationKeys.UserAdminRestrictedMode)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     [InlineData(ConfigurationKeys.ReportAmendmentMode)]
@@ -165,6 +167,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.VehicleDuplicateMatch => VehicleDuplicateMatchModes.All,
             ConfigurationKeys.VehicleDuplicateVinMatch => VehicleDuplicateVinMatchModes.All,
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
+            ConfigurationKeys.UserAdminRestrictedMode => SeparationModes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             ConfigurationKeys.ReportAmendmentMode => ReportAmendmentModes.All,
@@ -247,6 +250,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CaseSolvabilityThreshold, null }, { ConfigurationKeys.CaseSolvabilityThreshold, "5" }, { ConfigurationKeys.CaseSolvabilityThreshold, "-1" },
         { ConfigurationKeys.CaseClosureApproval, null }, { ConfigurationKeys.CaseClosureApproval, "SelfApproval" }, { ConfigurationKeys.CaseClosureApproval, "Anyone" },
         { ConfigurationKeys.OrganizationScope, null }, { ConfigurationKeys.OrganizationScope, " Units " }, { ConfigurationKeys.OrganizationScope, "Divisions" },
+        { ConfigurationKeys.UserAdminRestrictedMode, null }, { ConfigurationKeys.UserAdminRestrictedMode, " Enforce " }, { ConfigurationKeys.UserAdminRestrictedMode, "Off" }, { ConfigurationKeys.UserAdminRestrictedMode, "Strict" },
         { ConfigurationKeys.IncidentRequiredFields, null }, { ConfigurationKeys.IncidentRequiredFields, "charge,location" }, { ConfigurationKeys.IncidentRequiredFields, "None" }, { ConfigurationKeys.IncidentRequiredFields, "Weather" },
         { ConfigurationKeys.CitationIssueRequiredFields, null }, { ConfigurationKeys.CitationIssueRequiredFields, "VehiclePlate" }, { ConfigurationKeys.CitationIssueRequiredFields, "None" }, { ConfigurationKeys.CitationIssueRequiredFields, "Weather" },
         { ConfigurationKeys.CitationMinimumDaysToAppearance, null }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "21" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "3" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "90" },
@@ -454,6 +458,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ExportMaxRows:
                 return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
             case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);
+            // The separation checks read it (roadmap 1.3 PR 7c), with no user store needed for the mode.
+            case ConfigurationKeys.UserAdminRestrictedMode:
+                return (await new Modules.Records.Application.Roles.SeparationOfDuties(db, new NoRoles(), new NoAccounts()).ReadAsync(agencyId, ct)).UserAdminRestrictedMode;
             case ConfigurationKeys.ReportApprovalRequired:
             {
                 var required = new List<string>();
@@ -967,5 +974,22 @@ public sealed class SettingsCatalogTests
         var notice = view.Areas.SelectMany(a => a.Settings).Single(s => s.Key == ConfigurationKeys.CitationFineAlternativesNotice);
         Assert.Equal(Modules.Records.Application.Configurations.Queries.GetAgencySettings.SettingStatus.Refused, notice.Status);
         Assert.Null(notice.EffectiveValue);
+    }
+
+    private sealed class NoRoles : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => new HashSet<string>();
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => false;
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    private sealed class NoAccounts : IUserRoleStore
+    {
+        public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
+        public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
+        public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
+            Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);
     }
 }

@@ -285,9 +285,6 @@ public static class Permissions
     /// </summary>
     public const string AuditManage = "audit.manage";
 
-    /// <summary>Generate fake records. Refused outside demo mode whoever holds it.</summary>
-    public const string DemoTestData = "demo.test-data";
-
     // Jurisdiction-level powers of the Super role, outside any agency.
     public const string SuperAuditRead = "super.audit-read";
 
@@ -336,9 +333,17 @@ public static class Permissions
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead, AuditManage,
-        DemoTestData,
         SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp,
     ];
+
+    /// <summary>
+    /// Permissions that no longer exist, which a role stored before they went may still name: <c>demo.test-data</c>, the
+    /// removed Test Data page's (classic A3, #707; removed with the demo-only request check in classic A3b, the owner's ruling of
+    /// 13 December, about 15:34). Nobody holds one (<c>RoleGrants.Held</c> keeps agency permissions only); a start-up step
+    /// drops them from the roles that store them (<c>RetiredPermissionCleanup</c>), and a configuration file that names one
+    /// imports without it. A retired name is never reused.
+    /// </summary>
+    public static readonly IReadOnlySet<string> Retired = new HashSet<string>(["demo.test-data"], StringComparer.Ordinal);
 
     /// <summary>The permissions an agency may give its roles: every one but the jurisdiction-level ones.</summary>
     public static readonly IReadOnlyList<string> Agency = All.Where(p => !IsJurisdictionLevel(p)).ToArray();

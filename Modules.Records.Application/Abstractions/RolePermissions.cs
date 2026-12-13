@@ -51,7 +51,6 @@ public static partial class RolePermissions
         Permissions.IncidentApprove, Permissions.IncidentClear, Permissions.NibrsReport,
         Permissions.ArrestDelete, Permissions.ArrestApprove, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
         Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.ChargeSeed, Permissions.AdminPicklists,
-        Permissions.DemoTestData,
         // Moving a record to another unit (1.3, D38): supervisory once scopes apply, so not an officer's.
         Permissions.RecordsRoute,
     ];
