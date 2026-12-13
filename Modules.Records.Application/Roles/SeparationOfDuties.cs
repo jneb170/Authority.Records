@@ -65,7 +65,7 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
             foreach (var (roleName, change) in changes)
                 if (rule.AddsTo(change.Before, change.After))
                     throw new SeparationOfDutiesRefusedException(rule.Id,
-                        $"This agency enforces \"{rule.Title}\", so the {RoleNames.DisplayName(roleName)} role can't hold "
+                        $"This agency enforces \"{rule.Title}\", so the {roles.NameOf(agencyId, roleName)} role can't hold "
                         + $"{ConflictRule.Describe(rule.ConflictIn(change.After)!.Value)}.");
 
         // The changed roles' holders, each with every change applied and their other roles as they are: an active account of
@@ -75,7 +75,7 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
             .ToList();
         // The changed roles in RoleNames.All order, so the refusal reads the same whatever order they came in.
         var names = RoleNames.All.Where(changes.ContainsKey).Concat(changes.Keys.Where(k => !RoleNames.All.Contains(k)))
-            .Select(RoleNames.DisplayName).ToList();
+            .Select(role => roles.NameOf(agencyId, role)).ToList();
         var changed = names.Count == 1 ? $"the {names[0]} role" : $"one of the {string.Join(", ", names)} roles";
         foreach (var rule in enforced)
         {

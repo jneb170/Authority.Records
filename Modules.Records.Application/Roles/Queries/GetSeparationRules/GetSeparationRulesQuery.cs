@@ -111,12 +111,15 @@ internal static class SeparationConflictReading
     public static async Task<IReadOnlyList<AgencyUserDto>> UsersAsync(IUserDirectory users, ITenantProvider tenant, CancellationToken cancellationToken)
         => (await AgencyUsers.ListAsync(users, tenant, cancellationToken)).Where(u => u.IsActive).ToList();
 
-    /// <summary>The agency roles that hold both sides of <paramref name="rule"/>, in <see cref="RoleNames.All"/> order.</summary>
+    /// <summary>
+    /// The agency's active roles that hold both sides of <paramref name="rule"/>, in <see cref="IAgencyRolePermissions.ActiveRoles"/>
+    /// order (custom ones included, by the names the agency gave them, 1.3R PR 3a).
+    /// </summary>
     public static IReadOnlyList<SeparationRoleConflictDto> Roles(ConflictRule rule, Guid agencyId, IAgencyRolePermissions roles) =>
-        RoleNames.Agency
+        roles.ActiveRoles(agencyId)
             .Select(role => (Role: role, Conflict: rule.ConflictIn(roles.For(agencyId, role))))
             .Where(x => x.Conflict is not null)
-            .Select(x => new SeparationRoleConflictDto(x.Role, RoleNames.DisplayName(x.Role), x.Conflict!.Value.A, x.Conflict.Value.B))
+            .Select(x => new SeparationRoleConflictDto(x.Role, roles.NameOf(agencyId, x.Role), x.Conflict!.Value.A, x.Conflict.Value.B))
             .ToList();
 
     /// <summary>The users of <paramref name="agencyUsers"/> whose roles hold both sides of <paramref name="rule"/>, each with what they hold of each.</summary>

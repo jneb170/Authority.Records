@@ -74,6 +74,10 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.True(roles.For(AgencyA, Reserve).SetEquals([Permissions.IncidentRead, Permissions.IncidentWrite]));
         Assert.Equal(PermissionScope.Own, roles.GrantsFor(AgencyA, Reserve)[Permissions.IncidentWrite]);
         Assert.Empty(roles.For(AgencyB, Reserve));
+        // The reads and refusals name it as the agency does (a permission's holders, the separation rules' roles).
+        Assert.Equal("Reserve officer", roles.NameOf(AgencyA, Reserve));
+        Assert.Equal(Reserve, roles.NameOf(AgencyB, Reserve));
+        Assert.Equal("Patrol officer", roles.NameOf(AgencyA, RoleNames.Officer));
 
         // The checks walk the agency's roles, so whoever holds it (from 1.3R PR 5b, by assignment) holds what it grants, in
         // that agency only. Today nobody can: no custom key is an Identity role.
@@ -219,7 +223,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
 
         var messages = await RoleMessagesAsync();
         Assert.Equal(2, messages.Count);
-        Assert.EndsWith("Restricted access confirmed: restricted.juvenile.", messages[0]);
+        Assert.StartsWith("Role Officer changed (restricted access confirmed: restricted.juvenile): added restricted.juvenile", messages[0]);
         Assert.DoesNotContain("confirmed", messages[1]);
     }
 
@@ -240,7 +244,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.Null((await RowAsync(RoleNames.Command)).Permissions);
         var message = (await RoleMessagesAsync()).Last();
         Assert.Contains("It now follows the default.", message);
-        Assert.EndsWith("Restricted access confirmed: restricted.sensitive.", message);
+        Assert.StartsWith("Role Command changed (restricted access confirmed: restricted.sensitive): added restricted.sensitive", message);
     }
 
     [Fact]

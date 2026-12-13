@@ -84,7 +84,7 @@ public sealed class AgencyRoleNamesTests
         var officer = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), RoleNames.Officer);
         Assert.True(RoleGrants.DefaultsSeen(officer).SetEquals(RolePermissions.AsOfRoleEditor(RoleNames.Officer)));
 
-        officer.SetPermissions(["incident.read"], ["incident.read", "records.route"]);
+        officer.SetPermissions(["incident.read"], ["incident.read", "records.route"], savedByEditor: true);
         Assert.True(RoleGrants.DefaultsSeen(officer).SetEquals(["incident.read", "records.route"]));
 
         var empty = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-abcdef123456", "Volunteer", null, null, [], null);

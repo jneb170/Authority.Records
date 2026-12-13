@@ -37,7 +37,7 @@ public sealed class AgencyRolesAsDataTests
         var insertedLater = await AddRoleAsync(database, agency, RoleNames.Supervisor, "incident.read");
 
         Assert.Equal(new string?[] { "Default", "Default", "Default" },
-            database.Query($"SELECT \"Kind\" FROM \"AgencyRoles\" WHERE \"AgencyId\" = '{agency}' ORDER BY \"RoleName\""));
+            database.Query($"SELECT \"Kind\" FROM \"AgencyRoles\" WHERE \"AgencyId\" = '{agency}'"));
 
         await using var read = database.CreateAppContext();
         var rows = await read.AgencyRoles.IgnoreQueryFilters().AsNoTracking()
@@ -80,8 +80,9 @@ public sealed class AgencyRolesAsDataTests
             await db.SaveChangesAsync();
         }
 
+        // Compared in an order of the test's own, not the database collation's.
         Assert.Equal(new string?[] { "Custom", "Custom", "Default" },
-            database.Query($"SELECT \"Kind\" FROM \"AgencyRoles\" WHERE \"AgencyId\" = '{database.AgencyId}' ORDER BY \"RoleName\""));
+            database.Query($"SELECT \"Kind\" FROM \"AgencyRoles\" WHERE \"AgencyId\" = '{database.AgencyId}'").Order(StringComparer.Ordinal));
 
         await using var read = database.CreateAppContext();
         var rows = await read.AgencyRoles.IgnoreQueryFilters().AsNoTracking()

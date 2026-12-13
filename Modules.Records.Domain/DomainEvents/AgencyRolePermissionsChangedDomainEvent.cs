@@ -14,6 +14,6 @@ public sealed record AgencyRolePermissionsChangedDomainEvent(
     string[] Added,
     string[] Removed,
     bool FollowsDefault,
-    string? DisplayName = null,
+    string? RoleDisplayName = null,
     string[]? Confirmed = null)
     : DomainEvent;

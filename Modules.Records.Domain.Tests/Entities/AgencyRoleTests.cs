@@ -297,7 +297,7 @@ public sealed class AgencyRoleTests
         var created = Assert.IsType<AgencyRoleCreatedDomainEvent>(Assert.Single(role.DomainEvents));
         Assert.Equal(role.Id, created.AgencyRoleId);
         Assert.Equal("custom-abcdef123456", created.RoleName);
-        Assert.Equal("Reserve officer", created.DisplayName);
+        Assert.Equal("Reserve officer", created.RoleDisplayName);
         Assert.Equal("Officer", created.BasedOn);
         Assert.Equal("Officer", created.CopiedFrom);
         Assert.Equal(["incident.read", "incident.write@own"], created.Grants);
@@ -352,7 +352,7 @@ public sealed class AgencyRoleTests
         var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
         Assert.Equal(["case.work"], changed.Added);
         Assert.False(changed.FollowsDefault);
-        Assert.Equal("Reserve officer", changed.DisplayName);
+        Assert.Equal("Reserve officer", changed.RoleDisplayName);
 
         // A permission later added to the default does not reach it (R2).
         Assert.False(role.EffectiveGrants([.. PatrolDefaults, "records.route"]).Contains("records.route"));
@@ -374,35 +374,47 @@ public sealed class AgencyRoleTests
     {
         var role = NewRole();
 
-        role.SetPermissions(["incident.read"], Defaults, confirmed: ["restricted.sensitive"]);
+        role.SetPermissions(["incident.read"], Defaults, confirmed: ["restricted.sensitive"], savedByEditor: true);
         Assert.Equal("incident.read incident.write", role.DefaultsSeen);
         var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
         Assert.Equal(["restricted.sensitive"], changed.Confirmed);
-        Assert.Null(changed.DisplayName);
+        Assert.Null(changed.RoleDisplayName);
 
         // A later release added to the default: the next save is against that one, a reset too.
         string[] later = [.. Defaults, "records.route"];
-        role.SetPermissions(["incident.read", "name.read"], later);
+        role.SetPermissions(["incident.read", "name.read"], later, savedByEditor: true);
         Assert.Equal("incident.read incident.write records.route", role.DefaultsSeen);
         Assert.True(role.DefaultsSeenGrants!.SetEquals(later));
-        role.SetPermissions(later, later);
+        role.SetPermissions(later, later, savedByEditor: true);
         Assert.Null(role.Permissions);
         Assert.Equal("incident.read incident.write records.route", role.DefaultsSeen);
 
         // A custom role based on none records none.
         var empty = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", "Volunteer", null, null, [], null);
-        empty.SetPermissions(["incident.read"], []);
+        empty.SetPermissions(["incident.read"], [], savedByEditor: true);
         Assert.Null(empty.DefaultsSeen);
+    }
+
+    [Fact]
+    public void A_change_no_editor_saw_the_defaults_for_leaves_the_default_seen_as_it_was()
+    {
+        // A data step, the demo or an import: what the row was last saved against stays, so what the default gained since is
+        // still shown as pending (R9).
+        var role = NewRole();
+        role.SetPermissions(["incident.read", "name.read"], [.. Defaults, "records.route"]);
+
+        Assert.Null(role.DefaultsSeen);
+        Assert.Single(role.DomainEvents);
     }
 
     [Fact]
     public void A_save_that_changes_nothing_leaves_the_default_seen_as_it_was()
     {
         var role = NewRole();
-        role.SetPermissions(["incident.read"], Defaults);
+        role.SetPermissions(["incident.read"], Defaults, savedByEditor: true);
         role.ClearDomainEvents();
 
-        role.SetPermissions(["incident.read"], [.. Defaults, "records.route"]);
+        role.SetPermissions(["incident.read"], [.. Defaults, "records.route"], savedByEditor: true);
 
         Assert.Equal("incident.read incident.write", role.DefaultsSeen);
         Assert.Empty(role.DomainEvents);
@@ -427,7 +439,7 @@ public sealed class AgencyRoleTests
         role.Rename("  Deputy ", "Sworn patrol");
         var renamed = Assert.IsType<AgencyRoleRenamedDomainEvent>(Assert.Single(role.DomainEvents));
         Assert.Equal(("Officer", null, "Deputy", null, "Sworn patrol"),
-            (renamed.RoleName, renamed.PreviousDisplayName, renamed.DisplayName, renamed.PreviousDescription, renamed.Description));
+            (renamed.RoleName, renamed.PreviousRoleDisplayName, renamed.RoleDisplayName, renamed.PreviousRoleDescription, renamed.RoleDescription));
         Assert.Equal("Officer", role.RoleName);
         Assert.Null(role.Permissions);
 
@@ -440,7 +452,7 @@ public sealed class AgencyRoleTests
         Assert.Null(role.Description);
         renamed = Assert.IsType<AgencyRoleRenamedDomainEvent>(Assert.Single(role.DomainEvents));
         Assert.Equal(("Deputy", null, "Sworn patrol", null),
-            (renamed.PreviousDisplayName, renamed.DisplayName, renamed.PreviousDescription, renamed.Description));
+            (renamed.PreviousRoleDisplayName, renamed.RoleDisplayName, renamed.PreviousRoleDescription, renamed.RoleDescription));
     }
 
     [Fact]
@@ -459,7 +471,7 @@ public sealed class AgencyRoleTests
         Assert.Equal(at, role.RetiredAtUtc);
         Assert.Equal("incident.read incident.write@own", role.Permissions);
         var retired = Assert.IsType<AgencyRoleRetiredDomainEvent>(Assert.Single(role.DomainEvents));
-        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (retired.RoleName, retired.DisplayName));
+        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (retired.RoleName, retired.RoleDisplayName));
         Assert.Throws<InvalidOperationException>(() => role.Retire(at));
 
         role.ClearDomainEvents();
@@ -467,7 +479,7 @@ public sealed class AgencyRoleTests
         Assert.False(role.IsRetired);
         Assert.Null(role.RetiredAtUtc);
         var reinstated = Assert.IsType<AgencyRoleReinstatedDomainEvent>(Assert.Single(role.DomainEvents));
-        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (reinstated.RoleName, reinstated.DisplayName));
+        Assert.Equal(("custom-abcdef123456", "Reserve officer"), (reinstated.RoleName, reinstated.RoleDisplayName));
         Assert.Equal(["restricted.juvenile"], reinstated.Confirmed);
         Assert.Throws<InvalidOperationException>(() => role.Reinstate());
     }

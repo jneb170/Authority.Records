@@ -130,7 +130,7 @@ internal static class AgencyRoleWriter
         if (row is null)
         {
             row = AgencyRole.Create(jurisdictionId, agencyId, roleName);
-            row.SetPermissions(grants, storedDefaults, confirmed: confirmed);
+            row.SetPermissions(grants, storedDefaults, confirmed: confirmed, savedByEditor: true);
 
             // Choosing the default for a role never changed changes nothing, and needs no row.
             if (!row.IsCustomized)
@@ -140,7 +140,7 @@ internal static class AgencyRoleWriter
         else
         {
             // A role on its legacy basis (1.3 PR 6, D26) holds its legacy set as well: a change is recorded against that.
-            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed);
+            row.SetPermissions(grants, storedDefaults, RoleGrants.StoredFallback(row), confirmed, savedByEditor: true);
         }
 
         try

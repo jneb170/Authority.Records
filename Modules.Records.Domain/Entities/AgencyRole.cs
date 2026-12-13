@@ -269,8 +269,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// Gives the role exactly <paramref name="permissions"/>: grants, each a permission name or a name and a scope. On a default
     /// role, choosing the default set, as a reset does, stores no list, so the role follows the default from then on; a custom
     /// role always stores its list, an empty one included, and never follows a default (roadmap 1.3R, R2). Records the grants
-    /// added and removed (a scope changed is the old grant removed and the new one added), and the default the row was saved
-    /// against (<see cref="DefaultsSeen"/>, R9); a choice that changes nothing records nothing. Refuses two grants of one
+    /// added and removed (a scope changed is the old grant removed and the new one added), and on an editor's save the default
+    /// the row was saved against (<see cref="DefaultsSeen"/>, R9); a choice that changes nothing records nothing. Refuses two grants of one
     /// permission.
     /// </summary>
     /// <param name="defaults">The role's default grants now: a custom role's <see cref="BasedOn"/> default (empty when based on
@@ -281,11 +281,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// changes nothing.
     /// </param>
     /// <param name="confirmed">The restricted-access permissions whose widening the request confirmed (R10), for the audit row.</param>
+    /// <param name="savedByEditor">True for an editor's save, made against the default shown to them, which moves
+    /// <see cref="DefaultsSeen"/> to <paramref name="defaults"/> (R9); false for a change no editor saw the defaults for (a
+    /// data step, the demo, an import), which leaves what the row was last saved against.</param>
     public void SetPermissions(
         IReadOnlyCollection<string> permissions,
         IReadOnlyCollection<string> defaults,
         IReadOnlyCollection<string>? fallback = null,
-        IReadOnlyCollection<string>? confirmed = null)
+        IReadOnlyCollection<string>? confirmed = null,
+        bool savedByEditor = false)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -309,7 +313,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 
         Permissions = stored;
         Basis = null;
-        DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
+        if (savedByEditor)
+            DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
             Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed)));

@@ -9,5 +9,5 @@ public sealed record AgencyRoleRetiredDomainEvent(
     Guid JurisdictionId,
     Guid AgencyId,
     string RoleName,
-    string? DisplayName)
+    string? RoleDisplayName)
     : DomainEvent;

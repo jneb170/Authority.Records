@@ -9,6 +9,6 @@ public sealed record AgencyRoleReinstatedDomainEvent(
     Guid JurisdictionId,
     Guid AgencyId,
     string RoleName,
-    string? DisplayName,
+    string? RoleDisplayName,
     string[] Confirmed)
     : DomainEvent;

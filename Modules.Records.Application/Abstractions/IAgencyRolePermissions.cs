@@ -28,6 +28,13 @@ public interface IAgencyRolePermissions
     IReadOnlyList<string> ActiveRoles(Guid agencyId) => RoleNames.Agency;
 
     /// <summary>
+    /// What people read for <paramref name="role"/> in <paramref name="agencyId"/> (roadmap 1.3R, R4): the name the agency gave
+    /// it, else the code's (the key itself for a key that is not a default role). This default implementation answers the
+    /// code's; <c>AgencyRolePermissions</c> reads the agency's.
+    /// </summary>
+    string NameOf(Guid agencyId, string role) => RoleNames.DisplayName(role);
+
+    /// <summary>
     /// True when a role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> in
     /// the agency, and the permission's module is enabled there (<see cref="IAgencyModules"/>).
     /// </summary>

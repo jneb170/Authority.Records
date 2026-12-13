@@ -95,10 +95,11 @@ public sealed class GetPermissionHoldersHandler(
         var permission = request.Permission;
         var reading = new UserAccessReading(roles, modules, organization);
 
-        var roleHolders = RoleNames.Agency
+        // The agency's active roles, custom ones included, by the names it gave them (1.3R PR 3a).
+        var roleHolders = roles.ActiveRoles(agencyId)
             .Select(role => (Role: role, Held: roles.GrantsFor(agencyId, role).TryGetValue(permission, out var scope) ? scope : (PermissionScope?)null))
             .Where(r => r.Held is not null)
-            .Select(r => new PermissionRoleHolderDto(r.Role, RoleNames.DisplayName(r.Role), PermissionScopes.NameOf(r.Held!.Value)))
+            .Select(r => new PermissionRoleHolderDto(r.Role, roles.NameOf(agencyId, r.Role), PermissionScopes.NameOf(r.Held!.Value)))
             .ToList();
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
