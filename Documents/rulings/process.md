@@ -177,3 +177,14 @@ Source: #694 and #695
 - **#695 Q1.** The `ARCHITECTURE.md` map is accepted at about 30 KB, with "Record restrictions" moved to `Documents/architecture/record-restrictions.md`.
 - **#695 Q2.** About 88 citations of `ARCHITECTURE.md` sections in older specs and documents are left; they land on the pointers and are fixed when each spec is next built.
 - **#695 Q3.** Packets that list a plain "ARCHITECTURE.md" among docs to update are left; the build-packets README says what that means.
+
+## Owner decisions (13 December, about 06:50 UTC)
+
+Answered by: the owner
+Source: owner in chat (no PR)
+
+- **Context cap.** A builder compacts at about 300K tokens or hands over at a review-round boundary. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **Security review in a sub-agent.** The builder runs `security-review` inside a sub-agent and continues in the same turn; if it still ends the turn, push first. Carried out in: `.claude/skills/ship/SKILL.md` (step 3), `Documents/conductor-runs.md` ("`lean`" 3).
+- **No separate second reviewer on high-risk PRs.** Its access-, custody- or audit focus is folded into the Opus `xhigh` round's brief. Carried out in: `.claude/skills/ship/SKILL.md` ("Rounds and reviewers by risk"), `Documents/build-packets/README.md`, `Documents/conductor-runs.md` (`lean` 3).
+- **No duplicate self-review.** The self code-review is skipped when three independent rounds follow. Carried out in: `.claude/skills/ship/SKILL.md` (step 3).
+- **Test output summary only.** Full runs and `scripts/test-affected.py` print per-project counts and failing tests' first error lines; the log is read for a failure only. Carried out in: `.claude/skills/ship/SKILL.md` (step 2), `Documents/conductor-runs.md` ("Context hygiene" 6).
