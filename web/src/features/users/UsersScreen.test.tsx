@@ -338,6 +338,20 @@ describe('the users screen', () => {
       'DemoAccount',
       "A demo account's e-mail address can't be changed while the demo is on.",
     ],
+    // Roadmap 1.3 PR 7b-2, the owner's rulings of 13 December, about 14:29 (#705).
+    [
+      'a role taken away from a user who holds more',
+      'forbidden',
+      "This user's roles grant permissions you don't hold in their agencies, so you can't take a role away from them. " +
+        'Ask an administrator who holds them.',
+    ],
+    [
+      'a reactivation of a user who holds more',
+      'forbidden',
+      "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. " +
+        'Ask an administrator who holds them.',
+    ],
+    ["a demo account's roles", 'DemoAccount', "A demo account's roles can't be changed while the demo is on."],
   ])('shows the refusal of %s as the server words it and keeps what was typed', async (_what, code, detail) => {
     mock.update.mockRejectedValue(refusal(403, code, detail));
     const u = userEvent.setup();

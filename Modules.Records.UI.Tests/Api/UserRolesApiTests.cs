@@ -14,7 +14,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// <summary>
 /// Roadmap 1.3 PR 7b against the real host: <c>PUT /api/v1/users/{id}/roles</c> (<c>SetUserRolesCommand</c>), the
 /// last-administrator rule on it and on the account's deactivation and deletion, the owner's rulings of 13 December (#702:
-/// Q1 the reach of <c>admin.users</c>, Q2 a user who holds more, Q6 one's own account), and Super's reset of an agency's role
+/// Q1 the reach of <c>admin.users</c>, Q2 a user who holds more, Q6 one's own account; about 14:29, #705: a role taken away
+/// and a reactivation held to Q2's comparison), and Super's reset of an agency's role
 /// (<c>POST /api/v1/agencies/{agencyId}/roles/{role}/reset</c>). Each test makes agencies of its own, with every role it uses
 /// stored as its default list, so a change to one never reaches another test.
 /// </summary>
@@ -56,6 +57,22 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         using var scope = host.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         return [.. (await users.GetRolesAsync((await users.FindByIdAsync(userId.ToString()))!)).Order(StringComparer.Ordinal)];
+    }
+
+    private async Task AddRoleAsync(Guid userId, string role)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(userId.ToString()))!, role)).Succeeded);
+    }
+
+    private async Task DeactivateAsync(Guid userId)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await users.FindByIdAsync(userId.ToString()))!;
+        user.IsActive = false;
+        Assert.True((await users.UpdateAsync(user)).Succeeded);
     }
 
     private async Task<ApplicationUser?> StoredAsync(Guid userId)
@@ -267,6 +284,51 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(UserAccountRefusals.OwnDeletion, await RefusedAsync(
             await admin.DeleteAsync($"/api/v1/users/{adminAccount.UserId}"), HttpStatusCode.Forbidden, "forbidden"));
         Assert.NotNull(await StoredAsync(adminAccount.UserId));
+    }
+
+    [Fact]
+    public async Task A_user_who_holds_more_loses_no_role_and_is_not_reactivated_until_the_administrator_holds_it_too()
+    {
+        // The owner's ruling of 13 December, about 14:29 (#705): the supervisor's role grants case.supervise, which the
+        // administrator does not hold, so no role is taken away from them by either request, nor are they reactivated.
+        var agency = await AgencyAsync("Keeps Police");
+        await GrantAsync(agency, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.CaseSupervise));
+        var adminAccount = await UserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(adminAccount);
+        var supervisor = await UserAsync(RoleNames.InvestigationsSupervisor, agency);
+        await AddRoleAsync(supervisor.UserId, RoleNames.Officer);
+
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway, await RefusedAsync(
+            await admin.PutAsync($"/api/v1/users/{supervisor.UserId}/roles", RolesBody(RoleNames.Officer)),
+            HttpStatusCode.Forbidden, "forbidden"));
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreRoleTakenAway, await RefusedAsync(
+            await admin.PutAsync($"/api/v1/users/{supervisor.UserId}", Save(supervisor, agency, [RoleNames.InvestigationsSupervisor])),
+            HttpStatusCode.Forbidden, "forbidden"));
+        Assert.Equal([RoleNames.InvestigationsSupervisor, RoleNames.Officer], await RolesOfAsync(supervisor.UserId));
+        Assert.Equal(RoleNames.InvestigationsSupervisor, (await StoredAsync(supervisor.UserId))!.FirstName); // the update saved nothing
+
+        await DeactivateAsync(supervisor.UserId);
+        Assert.Equal(UserRoleAssignmentRule.HoldsMoreReactivated, await RefusedAsync(
+            await admin.PutAsync($"/api/v1/users/{supervisor.UserId}",
+                Save(supervisor, agency, [RoleNames.InvestigationsSupervisor, RoleNames.Officer])),
+            HttpStatusCode.Forbidden, "forbidden"));
+        Assert.False((await StoredAsync(supervisor.UserId))!.IsActive);
+
+        // Each refusal is recorded as one, naming the user.
+        var rows = (await host.AuditRowsOfAsync(adminAccount.UserId))
+            .Where(r => r.AggregateId == supervisor.UserId && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand")
+            .ToList();
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
+
+        // Once the administrator holds what the supervisor holds, both are made.
+        await GrantAsync(agency, RoleNames.Admin, RolePermissions.For(RoleNames.Admin));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/users/{supervisor.UserId}",
+            Save(supervisor, agency, [RoleNames.InvestigationsSupervisor, RoleNames.Officer]))).StatusCode);
+        Assert.True((await StoredAsync(supervisor.UserId))!.IsActive);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/users/{supervisor.UserId}/roles", RolesBody(RoleNames.Officer))).StatusCode);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(supervisor.UserId));
     }
 
     [Fact]
