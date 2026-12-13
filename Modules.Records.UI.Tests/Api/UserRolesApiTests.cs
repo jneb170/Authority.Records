@@ -163,8 +163,8 @@ public sealed class UserRolesApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             await admin.PutAsync($"/api/v1/users/{target.UserId}/roles", RolesBody(RoleNames.Officer, RoleNames.InvestigationsSupervisor)),
             HttpStatusCode.Forbidden, "forbidden"));
 
-        // Taking a role away is allowed from a user whose roles grant nothing the administrator lacks, as the target's Officer
-        // role does not (the ruling of about 14:29, #705, holds it to Q2's comparison; the refusal is tested below).
+        // Taking Supervisor away is allowed: the target's roles, Officer and Supervisor, compared together, grant nothing the
+        // administrator lacks (the ruling of about 14:29, #705, holds it to Q2's comparison; the refusal is tested below).
         Assert.Equal(HttpStatusCode.NoContent,
             (await admin.PutAsync($"/api/v1/users/{target.UserId}/roles", RolesBody(RoleNames.Officer))).StatusCode);
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(target.UserId));

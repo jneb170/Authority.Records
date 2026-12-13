@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
@@ -261,6 +262,15 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var ordinary = await UserAsync("officer-2@a.test", [RoleNames.Officer], AgencyA);
         Assert.True((await UpdateAsync(super, ordinary, [RoleNames.Officer, RoleNames.Records])).Succeeded);
         Assert.Equal([RoleNames.Officer, RoleNames.Records], (await RolesOfAsync(ordinary)).Order(StringComparer.Ordinal));
+
+        // With the demo off, a visitor's account is an ordinary one.
+        var demoOff = new ConfigurationBuilder()
+            .AddConfiguration(_host.Configuration)
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Demo:Enabled"] = "false" })
+            .Build();
+        Assert.True((await Service(super, demoOff).UpdateAsync(visitor.Id, visitor.FirstName, visitor.LastName, visitor.Email!,
+            isActive: true, visitor.AgencyId, [RoleNames.Officer], [visitor.AgencyId])).Succeeded);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(visitor));
     }
 
     [Fact]
@@ -386,8 +396,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         return auth.UserAgencies.Where(ua => ua.UserId == user.Id).Select(ua => ua.AgencyId).ToList();
     }
 
-    /// <summary>The service as <paramref name="caller"/>, signed in with their roles.</summary>
-    private UserManagementService Service(ApplicationUser caller)
+    /// <summary>The service as <paramref name="caller"/>, signed in with their roles, under the host's configuration unless given.</summary>
+    private UserManagementService Service(ApplicationUser caller, IConfiguration? configuration = null)
     {
         var scope = _host.Provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -396,7 +406,7 @@ public sealed class UserRoleAssignmentTests : IDisposable
             [new Claim(ClaimTypes.NameIdentifier, caller.Id), .. roles.Select(r => new Claim(ClaimTypes.Role, r))], "test"));
         return new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _host.Configuration,
+            configuration ?? _host.Configuration,
             new UserAdministrationCaller(new FixedAuthState(principal), new Microsoft.AspNetCore.Http.HttpContextAccessor(),
                 scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()),
             WebOrigin,
