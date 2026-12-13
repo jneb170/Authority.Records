@@ -23,16 +23,16 @@ internal static class RelationshipApiEndpoints
 {
     public static RouteGroupBuilder MapRelationshipApi(this RouteGroupBuilder api)
     {
-        Graph(api, "incidents", "Incidents", RecordRelationshipRecordTypes.Incident, "incident", "agency");
-        Graph(api, "arrests", "Arrests", RecordRelationshipRecordTypes.Arrest, "arrest", "agency");
-        Graph(api, "citations", "Citations", RecordRelationshipRecordTypes.Citation, "citation", "agency");
-        Graph(api, "names", "Names", RecordRelationshipRecordTypes.Name, "name", "jurisdiction");
-        Graph(api, "locations", "Locations", RecordRelationshipRecordTypes.Location, "location", "jurisdiction");
+        Graph(api, "/incidents/by-number/{recordNumber:long}/relationships", "Incidents", RecordRelationshipRecordTypes.Incident, "incident", "agency");
+        Graph(api, "/arrests/by-number/{recordNumber:long}/relationships", "Arrests", RecordRelationshipRecordTypes.Arrest, "arrest", "agency");
+        Graph(api, "/citations/by-number/{recordNumber:long}/relationships", "Citations", RecordRelationshipRecordTypes.Citation, "citation", "agency");
+        Graph(api, "/names/by-number/{recordNumber:long}/relationships", "Names", RecordRelationshipRecordTypes.Name, "name", "jurisdiction");
+        Graph(api, "/locations/by-number/{recordNumber:long}/relationships", "Locations", RecordRelationshipRecordTypes.Location, "location", "jurisdiction");
         return api;
     }
 
-    private static void Graph(RouteGroupBuilder api, string path, string tag, string recordType, string what, string scope) =>
-        api.MapGet($"/{path}/by-number/{{recordNumber:long}}/relationships",
+    private static void Graph(RouteGroupBuilder api, string route, string tag, string recordType, string what, string scope) =>
+        api.MapGet(route,
                 async (long recordNumber, ISender sender, CancellationToken ct) =>
                     await sender.Send(new GetRecordRelationshipsQuery(recordType, recordNumber), ct) is { } graph
                         ? TypedResults.Ok(graph)
