@@ -255,7 +255,7 @@ internal static partial class AuditLogEntryFactory
     // The restricted access a role change confirmed (1.3R, R10), ahead of the lists so truncation never cuts it; nothing when
     // none needed it.
     private static string Confirmed(string[]? confirmed)
-        => confirmed is { Length: > 0 } ? $" (restricted access confirmed: {string.Join(", ", confirmed)})" : "";
+        => confirmed is { Length: > 0 } ? $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed)})" : "";
 
     private static string Truncate(string value, int maxLength)
     {

@@ -7,7 +7,7 @@ namespace Modules.Records.Application.Roles;
 /// </summary>
 public sealed class ConfirmationRequiredException(IReadOnlyList<string> permissions)
     : InvalidOperationException(
-        $"This change gives restricted access: {string.Join(", ", permissions)}. Confirm it to save the change.")
+        $"This change gives restricted access, or access to a module limited to some units: {string.Join(", ", permissions)}. Confirm it to save the change.")
 {
     /// <summary>The problem code of this refusal.</summary>
     public const string Code = "confirmation-required";

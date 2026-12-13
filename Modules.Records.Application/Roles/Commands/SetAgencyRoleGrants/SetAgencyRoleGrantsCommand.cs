@@ -16,13 +16,16 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 /// grants (R2). Restricted access, or a permission of a module limited to units, given or widened needs
 /// <paramref name="ConfirmRestrictedAccess"/> (R10).
 /// </summary>
+/// <param name="ConfirmRestrictedAccess">The R10 confirmation: true or false from the HTTP API, which always sends one; null
+/// only from the Blazor Roles page (its "Use the Default" followed by a change), which asks none, until 1.3R PR 6 replaces
+/// the page and this becomes a plain <c>bool</c>.</param>
 [RequiresPermission(Permissions.AdminRoles)]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyRoleGrantsCommand(
     string RoleName,
     IReadOnlyList<RoleGrantInput> Grants,
     long ExpectedVersion,
-    bool ConfirmRestrictedAccess = false) : IRequest<long>;
+    bool? ConfirmRestrictedAccess = null) : IRequest<long>;
 
 /// <summary>One grant: a permission of the catalogue, and the scope it is held at (<c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c> or <c>agency</c>).</summary>
 public sealed record RoleGrantInput(string Permission, string Scope);

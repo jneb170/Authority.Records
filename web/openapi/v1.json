@@ -57537,7 +57537,7 @@
     },
     "/api/v1/roles/{role}/grants": {
       "put": {
-        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed. A scope a permission does not take is refused (400). Grants equal to the default reset the role. Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
+        "description": "Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no wider than you hold them (403, forbidden, naming them); removing a permission or narrowing its scope is always allowed. A scope a permission does not take is refused (400). On a default role, grants equal to the default reset it (a custom role always keeps its own list). Answers the role's new version; a change based on an old version is refused (422, refused): reload and try again. Giving or widening a restricted-access permission, or one of a module limited to units, needs confirmRestrictedAccess: true (otherwise 422, confirmation-required, naming them in permissions). 404 for a key the agency does not have; 422, role-retired, for a retired role.",
         "parameters": [
           {
             "in": "path",

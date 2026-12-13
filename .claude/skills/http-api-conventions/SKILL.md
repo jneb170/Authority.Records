@@ -275,6 +275,8 @@ in the remarks on `ApiProblems`:
 | 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
+| 422 | `confirmation-required` | A role change that gives or widens restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess: true` (roadmap 1.3R, R10), with `permissions` naming each: nothing changed |
+| 422 | `role-retired` | A change to a retired role (roadmap 1.3R, R5): reinstate it first |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
 | 429 | `demo-limit`, `rate-limited`, `audit-lookup-limit` | The demo quota; the sign-in limit; an identifier lookup in the audit log past the agency's hourly limit for each user, or switched off (1.4 PR 6b2), with `limit` and `retryAfterSeconds` |
 | 500 | `server-error` | Anything else, logged with the trace id |

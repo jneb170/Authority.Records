@@ -360,5 +360,16 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         // The reset takes it away again, which widens nothing and needs nothing.
         await ResetAsync(client, RoleNames.Officer);
+
+        // A reset that gives a permission of the limited module back needs it too; a body without the field is refused.
+        officer = await RoleAsync(client, RoleNames.Officer);
+        version = (await ApiRecords.JsonAsync(await PutGrantsAsync(client, RoleNames.Officer,
+            GrantsWith(officer, (Permissions.CitationWrite, null)), officer.GetProperty("version").GetInt64()))).GetProperty("version").GetInt64();
+        var reset = await Problem.ReadAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset", new { expectedVersion = version }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(reset));
+        Assert.Equal([Permissions.CitationWrite], reset.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        await ApiRecords.JsonAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset",
+            new { expectedVersion = version, confirmRestrictedAccess = true }));
     }
 }

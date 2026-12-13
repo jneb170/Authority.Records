@@ -98,6 +98,12 @@ public sealed class CustomAgencyRoleTests : IDisposable
 
         ActAs(RoleNames.Admin, AgencyB);
         Assert.DoesNotContain(await Send(new GetAgencyRolesQuery()), r => r.Name == Reserve);
+        // Another agency's custom key is not one of this agency's roles: not found, to change or to reset.
+        var elsewhere = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAgencyRoleGrantsCommand(
+            Reserve, [new RoleGrantInput(Permissions.IncidentRead, "agency")], listed.Version, ConfirmRestrictedAccess: false)));
+        Assert.Equal("Role not found.", elsewhere.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ResetAgencyRoleCommand(Reserve, listed.Version, false)));
+        Assert.Equal(Permissions.IncidentRead + " " + Permissions.IncidentWrite + "@own", (await RowAsync(Reserve)).Permissions);
     }
 
     [Fact]
@@ -210,8 +216,9 @@ public sealed class CustomAgencyRoleTests : IDisposable
         List<RoleGrantInput> withJuvenile =
             [.. officer.Grants.Select(g => new RoleGrantInput(g.Permission, g.Scope)), new(Permissions.RestrictedJuvenile, "agency")];
 
+        // The HTTP API always sends the confirmation, false when its body leaves it out.
         var refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() =>
-            Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer, withJuvenile, officer.Version)));
+            Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer, withJuvenile, officer.Version, ConfirmRestrictedAccess: false)));
         Assert.Equal([Permissions.RestrictedJuvenile], refused.Permissions);
         Assert.Null(await RowOrNullAsync(RoleNames.Officer));
 
@@ -219,11 +226,11 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.Contains(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
 
         // Taking it away again widens nothing, so needs nothing.
-        await Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer, withJuvenile.SkipLast(1).ToList(), version));
+        await Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer, withJuvenile.SkipLast(1).ToList(), version, ConfirmRestrictedAccess: false));
 
         var messages = await RoleMessagesAsync();
         Assert.Equal(2, messages.Count);
-        Assert.StartsWith("Role Officer changed (restricted access confirmed: restricted.juvenile): added restricted.juvenile", messages[0]);
+        Assert.StartsWith("Role Officer changed (confirmed as restricted access or limited to units: restricted.juvenile): added restricted.juvenile", messages[0]);
         Assert.DoesNotContain("confirmed", messages[1]);
     }
 
@@ -235,7 +242,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
         var command = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Command);
         var version = await Send(new SetAgencyRoleGrantsCommand(RoleNames.Command,
             command.Grants.Where(g => g.Permission != Permissions.RestrictedSensitive).Select(g => new RoleGrantInput(g.Permission, g.Scope)).ToList(),
-            command.Version));
+            command.Version, ConfirmRestrictedAccess: false));
 
         var refused = await Assert.ThrowsAsync<ConfirmationRequiredException>(() => Send(new ResetAgencyRoleCommand(RoleNames.Command, version, false)));
         Assert.Equal([Permissions.RestrictedSensitive], refused.Permissions);
@@ -244,7 +251,7 @@ public sealed class CustomAgencyRoleTests : IDisposable
         Assert.Null((await RowAsync(RoleNames.Command)).Permissions);
         var message = (await RoleMessagesAsync()).Last();
         Assert.Contains("It now follows the default.", message);
-        Assert.StartsWith("Role Command changed (restricted access confirmed: restricted.sensitive): added restricted.sensitive", message);
+        Assert.StartsWith("Role Command changed (confirmed as restricted access or limited to units: restricted.sensitive): added restricted.sensitive", message);
     }
 
     [Fact]
@@ -254,11 +261,16 @@ public sealed class CustomAgencyRoleTests : IDisposable
         ActAs(RoleNames.Admin, AgencyA);
         var officer = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Officer);
 
-        // The page's save and its "Use the Default" send no confirmation (null): nothing is checked or recorded as confirmed.
+        // The page's three saves send no confirmation (null): its save, its "Use the Default", and "Use the Default" followed
+        // by a change. Nothing is checked or recorded as confirmed.
         var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Officer, [.. officer.Permissions, Permissions.RestrictedJuvenile], officer.Version));
         Assert.Contains(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
-        Assert.DoesNotContain("confirmed", (await RoleMessagesAsync()).Single());
-        await Send(new ResetAgencyRoleCommand(RoleNames.Officer, version));
+        version = await Send(new ResetAgencyRoleCommand(RoleNames.Officer, version));
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
+        await Send(new SetAgencyRoleGrantsCommand(RoleNames.Officer,
+            [.. officer.Grants.Select(g => new RoleGrantInput(g.Permission, g.Scope)), new(Permissions.RestrictedJuvenile, "agency")], version));
+        Assert.Contains(Permissions.RestrictedJuvenile, Roles().For(AgencyA, RoleNames.Officer));
+        Assert.All(await RoleMessagesAsync(), m => Assert.DoesNotContain("confirmed", m));
     }
 
     // The agency's Admin role, edited directly (as an earlier release or another path could have), to hold restricted access

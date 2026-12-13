@@ -190,7 +190,7 @@ public sealed class TypedTextAuditTests
             Message(new AgencyRoleRenamedDomainEvent(id, Guid.NewGuid(), agency, Key, "Reserve officer", Typed, null, Typed)));
         Assert.Equal($"Role {Key} (\"{Masked}\") retired: it grants nothing until reinstated.",
             Message(new AgencyRoleRetiredDomainEvent(id, Guid.NewGuid(), agency, Key, Typed)));
-        Assert.Equal($"Role {Key} (\"{Masked}\") reinstated (restricted access confirmed: restricted.juvenile).",
+        Assert.Equal($"Role {Key} (\"{Masked}\") reinstated (confirmed as restricted access or limited to units: restricted.juvenile).",
             Message(new AgencyRoleReinstatedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, ["restricted.juvenile"])));
         Assert.Equal($"Role {Key} (\"{Masked}\") changed: added incident.read.",
             Message(new AgencyRolePermissionsChangedDomainEvent(id, Guid.NewGuid(), agency, Key, ["incident.read"], [], false, Typed)));
@@ -205,7 +205,7 @@ public sealed class TypedTextAuditTests
         var message = Message(new AgencyRolePermissionsChangedDomainEvent(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", many, [], true, null, ["restricted.juvenile"]));
 
-        Assert.StartsWith("Role Records changed (restricted access confirmed: restricted.juvenile): added permission.number00", message);
+        Assert.StartsWith("Role Records changed (confirmed as restricted access or limited to units: restricted.juvenile): added permission.number00", message);
         Assert.True(message.Length <= 512, $"{message.Length} characters");
     }
 
