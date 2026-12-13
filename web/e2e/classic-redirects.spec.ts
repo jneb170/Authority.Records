@@ -200,7 +200,7 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   // temporary password the page shows once (roadmap 1.5, D14); the Auditor's first sign-in sets their own.
   await signInAsAdmin(page);
   const email = `auditor-${Date.now()}@e2e.authorityrecords.dev`;
-  const ownPassword = 'Juniper-Canyon-Ledger-8';
+  const password = 'Juniper-Canyon-Ledger-8';
   await page.goto('/admin/users');
   const form = page.locator('#users-email');
   await expect(async () => {
@@ -228,7 +228,7 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   const auditorContext = await browser.newContext();
   const auditor = await auditorContext.newPage();
   const noErrors = watchForErrors(auditor);
-  await signInWithPassword(auditor, email, temporaryPassword, undefined, ownPassword);
+  await signInWithPassword(auditor, email, temporaryPassword, undefined, password);
 
   // The root sent them into the React app, to the first screen they can read there: My shortcuts (config.read; the
   // plan's finding 9), the menu's first entry an Auditor holds.

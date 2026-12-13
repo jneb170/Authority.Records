@@ -24,7 +24,6 @@ public sealed partial class PasswordLiteralsTests : IDisposable
     {
         ["Demo@1234"] = "the shared demo account's published password, exempt only while the demo runs (D16)",
         ["DemoAdmin@1234"] = "the demo admin's legacy default, which the seeder looks for to replace; never set",
-        ["short"] = "a reset that must be refused (AdminServiceAuditProxyTests)",
         ["passwordpassword"] = "a listed password the password tests refuse",
         ["ILoveMyFamily"] = "a listed password the password tests refuse",
         ["Local-Admin-1!"] = "the old local demo default, which DemoSeederPasswordTests shows the seeder refuses",
