@@ -230,6 +230,21 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>
+    /// Test arrangement only: sets a (deleted) arrest's status as stored, for an arrest deleted before only a draft could be
+    /// (the owner's rule of 26 November 2026), which a restore still brings back.
+    /// </summary>
+    public async Task SetArrestStatusAsync(Guid arrestId, Modules.Records.Domain.Common.RecordStatus status)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Arrests SET Status = $status WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$status", (int)status);
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page.</summary>
     public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions)
     {

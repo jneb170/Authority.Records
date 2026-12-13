@@ -214,23 +214,42 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         using var client = await SignedInAsync(DemoEmail);
         var runs = 0;
 
-        foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
+        // The deleted list (1.25 PR 8) reads the arrests themselves, not the read model: each sort and filter both ways
+        // too, over two deleted drafts of the officer's (the seed deletes none), deleted by the demo supervisor.
+        using (var officer = await SignedInAsync(OfficerEmail))
         {
-            foreach (var descending in BothWays)
+            foreach (var arrestedAt in new[] { "2026-11-01T10:00:00", "2026-11-02T09:00:00" })
             {
-                var items = PageItems(await GetOkAsync(client, $"/api/v1/arrests?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
-                Assert.NotEmpty(items);
-                if (ArrestSortKeys.TryGetValue(sort, out var key))
-                    AssertOrdered(items.Select(key), descending, $"arrests sorted by {sort}");
+                var created = await ReadOkAsync(await officer.PostAsync("/api/v1/arrests",
+                    new { nameId = await CreateNameAsync(officer, "Deletedsweep"), arrestedAt }), "arrest to delete", HttpStatusCode.Created);
+                Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/arrests/{created.GetProperty("id").GetGuid()}")).StatusCode);
+            }
+        }
+
+        foreach (var route in new[] { "/api/v1/arrests", "/api/v1/arrests/deleted" })
+        {
+            foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
+            {
+                foreach (var descending in BothWays)
+                {
+                    var items = PageItems(await GetOkAsync(client, $"{route}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                    Assert.NotEmpty(items);
+                    if (ArrestSortKeys.TryGetValue(sort, out var key))
+                        AssertOrdered(items.Select(key), descending, $"{route} sorted by {sort}");
+                    runs++;
+                }
+            }
+
+            foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
+            {
+                AssertRows(PageItems(await GetOkAsync(client, $"{route}?{query}")).Count, expectRows, $"{route} {label}");
                 runs++;
             }
         }
 
-        foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
-        {
-            AssertRows(PageItems(await GetOkAsync(client, $"/api/v1/arrests?{query}")).Count, expectRows, $"arrests {label}");
-            runs++;
-        }
+        // The deleted list's text filters lower-case both sides too, and its status is matched by its name.
+        Assert.NotEmpty(PageItems(await GetOkAsync(client, "/api/v1/arrests/deleted?suspectContains=dELETEDSWEEP&status=dRAF")));
+        runs++;
 
         var sample = PageItems(await GetOkAsync(client, "/api/v1/arrests")).First(a => a.TryGetProperty("suspectName", out var s) && s.ValueKind == JsonValueKind.String);
         var suspect = sample.GetProperty("suspectName").GetString()!.Split(',')[0].Trim();
@@ -239,7 +258,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?status={Uri.EscapeDataString(MixCase(sample.GetProperty("status").GetString()!))}")));
         runs += 2;
 
-        output.WriteLine($"Arrest list: {runs} requests.");
+        output.WriteLine($"Arrest list and deleted list: {runs} requests.");
     }
 
     [PostgresFact]

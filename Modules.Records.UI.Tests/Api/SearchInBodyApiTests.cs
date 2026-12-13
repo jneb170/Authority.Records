@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// 1.25 PR 15: what a person types into a search box never has to travel in a URL, where proxy logs, browser history and
-/// Referer headers keep it. The incident search and the arrest, name and location lists each have a POST form that takes
+/// Referer headers keep it. The incident search and the arrest, deleted-arrest (1.25 PR 8), name and location lists each have a POST form that takes
 /// the GET's parameters as its body and answers exactly as the GET does, under the same permission, limits and
 /// antiforgery rule as every other POST.
 /// </summary>
@@ -157,19 +157,27 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Equal(byGet, (await JsonAsync(await officer.PostAsync(post, new { }))).GetRawText());
         }
 
+        // The deleted arrests' form needs the GET's arrest.delete, which a supervisor holds.
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        await DeleteArrestAsync(supervisor);
+        var deleted = (await JsonAsync(await supervisor.GetAsync("/api/v1/arrests/deleted"))).GetRawText();
+        Assert.Equal(deleted, (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search"))).GetRawText());
+        Assert.Equal(deleted, (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", new { }))).GetRawText());
+
         var newest = await JsonAsync(await officer.PostAsync("/api/v1/incidents/search", new { q = "  " }));
         Assert.Equal(1, newest.GetProperty("page").GetProperty("totalCount").GetInt32());
         Assert.Equal(ListPaging.DefaultPageSize, newest.GetProperty("page").GetProperty("pageSize").GetInt32());
     }
 
     [Theory]
-    [InlineData("/api/v1/incidents/search")]
-    [InlineData("/api/v1/arrests/search")]
-    [InlineData("/api/v1/names/search")]
-    [InlineData("/api/v1/locations/search")]
-    public async Task APostSearch_KeepsThePageLimit_AndNeedsTheAntiforgeryToken(string path)
+    [InlineData("/api/v1/incidents/search", RoleNames.Officer)]
+    [InlineData("/api/v1/arrests/search", RoleNames.Officer)]
+    [InlineData("/api/v1/arrests/deleted/search", RoleNames.Supervisor)]
+    [InlineData("/api/v1/names/search", RoleNames.Officer)]
+    [InlineData("/api/v1/locations/search", RoleNames.Officer)]
+    public async Task APostSearch_KeepsThePageLimit_AndNeedsTheAntiforgeryToken(string path, string role)
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(role));
 
         var tooBig = await Problem.ReadAsync(await officer.PostAsync(path, new { pageSize = ListPaging.MaxPageSize + 1 }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(tooBig));
@@ -188,7 +196,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
                 .Where(p => p is not (Permissions.IncidentRead or Permissions.ArrestRead or Permissions.NameRead or Permissions.LocationRead)).ToArray());
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
 
-        foreach (var path in new[] { "/api/v1/incidents/search", "/api/v1/arrests/search", "/api/v1/names/search", "/api/v1/locations/search" })
+        foreach (var path in new[] { "/api/v1/incidents/search", "/api/v1/arrests/search", "/api/v1/arrests/deleted/search", "/api/v1/names/search", "/api/v1/locations/search" })
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await limited.PostAsync(path, new { }), HttpStatusCode.Forbidden)));
     }
 
@@ -203,6 +211,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         {
             ("/api/v1/incidents/search", "IncidentSearchParameters"),
             ("/api/v1/arrests/search", "ArrestListParameters"),
+            ("/api/v1/arrests/deleted/search", "ArrestListParameters"),
             ("/api/v1/names/search", "NameSearchRequest"),
             ("/api/v1/locations/search", "LocationListParameters"),
         })
@@ -287,4 +296,8 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
     private static async Task<Guid> OnlyIdAsync(HttpResponseMessage response) =>
         Assert.Single((await JsonAsync(response)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+
+    /// <summary>A draft arrest of a new person, deleted, so the deleted arrests' answer has a row.</summary>
+    private static async Task DeleteArrestAsync(ApiClient supervisor) =>
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{await CreateArrestAsync(supervisor)}")).StatusCode);
 }

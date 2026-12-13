@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
 using System.Net;
+using Authority.Records.Testing;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
@@ -924,6 +925,189 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(id, restored.GetProperty("id").GetGuid());
     }
 
+    /// <summary>
+    /// 1.25 PR 8: the deleted arrests are listed so that one can be found to restore, as <c>GET /incidents/deleted</c> lists
+    /// incidents: to holders of <c>arrest.delete</c> only (D30), with the list's filters, the arrestee's SSN masked, and
+    /// what a restorer needs (the arrest, who it was of, and when and by whom it was deleted). The current list leaves a
+    /// deleted arrest out; a restored one moves back to it.
+    /// </summary>
+    [Fact]
+    public async Task TheDeletedArrests_AreListed_ForWhoeverMayRestoreThem()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        var last = $"Gone{Guid.NewGuid():N}"[..20];
+        // An SSN no other test here gives a name: the duplicate-name check is the jurisdiction's, not the agency's.
+        var named = await JsonAsync(await officer.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = last, firstName = "Pat", socialSecurityNumber = "468-21-5937",
+        }), HttpStatusCode.Created);
+        var nameId = named.GetProperty("name").GetProperty("id").GetGuid();
+        var id = await CreateArrestAsync(officer, nameId);
+        var kept = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
+
+        // An officer holds no arrest.delete: the list is refused, by GET and by POST.
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/arrests/deleted")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last })).StatusCode);
+
+        var deleted = await JsonAsync(await supervisor.GetAsync("/api/v1/arrests/deleted?pageSize=200"));
+        Assert.Equal([id], deleted.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
+        var row = deleted.GetProperty("items")[0];
+        Assert.Equal($"{last}, Pat", row.GetProperty("suspectName").GetString());
+        Assert.Equal("2026-11-20T14:30:00", row.GetProperty("arrestedAt").GetString());
+        Assert.Equal("Draft", row.GetProperty("status").GetString());
+        Assert.Equal(supervisorAccount.UserId, row.GetProperty("modifiedBy").GetGuid());
+        Assert.Equal("***-**-5937", row.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
+        // Not a bare DoesNotContain: the answer holds random ids and timestamps. The last four are the mask's, so not looked for.
+        IdentifierLeakAssert.NotInJson(deleted.GetRawText(), "468-21-5937", "468215937");
+        var current = await JsonAsync(await supervisor.GetAsync("/api/v1/arrests?pageSize=200"));
+        Assert.Equal([kept], current.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
+
+        // The POST form answers as the GET, with the filters in the body; and a filter that matches nothing narrows both.
+        Assert.Equal(
+            (await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/deleted?suspectContains={last}&sort=suspect&status=dra"))).GetRawText(),
+            (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last, sort = "suspect", status = "dra" }))).GetRawText());
+        Assert.Equal(id, await OnlyIdAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search",
+            new { suspectContains = last, arrestedFrom = "2026-11-20", arrestedTo = "2026-11-20", status = "draft" })));
+        foreach (var body in new object[] { new { suspectContains = last, arrestedFrom = "2026-11-21" }, new { suspectContains = last, status = "open" } })
+            Assert.Equal(0, (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", body))).GetProperty("totalCount").GetInt32());
+
+        // Restored, it leaves the deleted list for the current one.
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/restore"));
+        Assert.Equal(0, (await JsonAsync(await supervisor.GetAsync("/api/v1/arrests/deleted"))).GetProperty("totalCount").GetInt32());
+        Assert.Contains((await JsonAsync(await supervisor.GetAsync("/api/v1/arrests?pageSize=200"))).GetProperty("items").EnumerateArray(),
+            a => a.GetProperty("id").GetGuid() == id);
+    }
+
+    /// <summary>
+    /// 1.25 PR 8: the deleted list sorts and filters the status by its name, as the list's text column does, though the
+    /// arrest stores a number: arrests deleted before only a draft could be (26 November 2026) keep other statuses.
+    /// </summary>
+    [Fact]
+    public async Task TheDeletedList_SortsAndFiltersTheStatusByItsName()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        var (draft, open, closed) = (await CreateArrestAsync(supervisor), await CreateArrestAsync(supervisor), await CreateArrestAsync(supervisor));
+        foreach (var id in new[] { draft, open, closed })
+            Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
+        await host.SetArrestStatusAsync(open, RecordStatus.Open);
+        await host.SetArrestStatusAsync(closed, RecordStatus.Closed);
+
+        async Task<Guid[]> IdsAsync(string query) =>
+            (await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/deleted?{query}"))).GetProperty("items").EnumerateArray()
+                .Select(a => a.GetProperty("id").GetGuid()).ToArray();
+        Assert.Equal([closed, draft, open], await IdsAsync("sort=status&descending=false"));
+        Assert.Equal([open, draft, closed], await IdsAsync("sort=status&descending=true"));
+        Assert.Equal([closed], await IdsAsync("status=CLO"));
+        Assert.Equal([open], await IdsAsync("status=pen"));
+    }
+
+    /// <summary>
+    /// 1.25 PR 8 (PR 15's rule): what a person types into the deleted list's suspect filter is typed text
+    /// (<c>AuditMask.FreeText</c>), as in the list's: the audit row keeps a name readable, so the trail stays searchable,
+    /// but an SSN typed there reaches no row except as its keyed token.
+    /// </summary>
+    [Fact]
+    public async Task TheDeletedListsSuspectFilter_IsTypedText_InTheAuditTrail()
+    {
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid());
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        // Letters only: FreeText replaces a run of nine or more digits wherever it stands, so a name holding one would not
+        // be kept as typed.
+        var last = $"Typed{Letters()}";
+        var id = await CreateArrestAsync(supervisor, await CreatePersonAsync(supervisor, last));
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
+        const string ssn = "471-38-2619";
+        Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
+
+        Assert.Equal(id, await OnlyIdAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last })));
+        Assert.Equal(0, (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = ssn })))
+            .GetProperty("totalCount").GetInt32());
+
+        var criteria = (await host.AuditRowsForAsync(supervisorAccount.UserId))
+            .Where(r => r.RequestName == "GetDeletedArrestsPageQuery")
+            .Select(r => JsonDocument.Parse(r.Payload).RootElement.GetProperty("SuspectContains").GetString())
+            .ToList();
+        Assert.Equal(2, criteria.Count);
+        Assert.Contains(last, criteria);
+        Assert.Contains(criteria, c => c!.StartsWith("[SSN", StringComparison.Ordinal));
+        Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
+        Assert.Equal(0, await host.AuditRowsContainingAsync("471382619"));
+    }
+
+    /// <summary>
+    /// 1.25 PR 8: the deleted list keeps only the deleted arrests the caller's <c>arrest.delete</c> scope reaches (roadmap
+    /// 1.3 PR 5), and only the agency's own. A row withholds what the caller cannot read, as the list's does: without
+    /// <c>incident.read</c> its incident, and without <c>name.read</c> the name index's record (the Progress line's rule).
+    /// </summary>
+    [Fact]
+    public async Task TheDeletedList_ReachesOnlyTheCallersScope_AndTheirAgency_AndWithholdsWhatTheyCannotRead()
+    {
+        // Supervisors whose arrest.delete reaches only their own arrests (set first: an agency's roles are cached on its
+        // first request).
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+        [
+            .. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ArrestDelete),
+            PermissionScopes.Grant(Permissions.ArrestDelete, PermissionScope.Own),
+        ]);
+        using var first = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var mine = await CreateArrestAsync(first);
+        var theirs = await CreateArrestAsync(second);
+        Assert.Equal(HttpStatusCode.NoContent, (await first.DeleteAsync($"/api/v1/arrests/{mine}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await second.DeleteAsync($"/api/v1/arrests/{theirs}")).StatusCode);
+
+        Assert.Equal(mine, await OnlyIdAsync(await first.GetAsync("/api/v1/arrests/deleted")));
+        Assert.Equal(theirs, await OnlyIdAsync(await second.PostAsync("/api/v1/arrests/deleted/search", new { })));
+
+        // Another agency's supervisor, who may delete any of their own agency's arrests, lists none of these.
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        var elsewhere = await otherAgency.GetAsync("/api/v1/arrests/deleted?pageSize=200");
+        var text = await elsewhere.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, elsewhere.StatusCode);
+        Assert.Equal(0, (await JsonAsync(elsewhere)).GetProperty("totalCount").GetInt32());
+        Assert.DoesNotContain(mine.ToString(), text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(theirs.ToString(), text, StringComparison.OrdinalIgnoreCase);
+
+        // A supervisor who may read neither incidents nor names: the row's incident is withheld (its id and number), and
+        // the arrestee is the arrest's own record of the person, with no record number of the index.
+        var limitedAgency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(limitedAgency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p is not (Permissions.IncidentRead or Permissions.NameRead)).ToArray());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, limitedAgency));
+        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, limitedAgency));
+        var last = $"Index{Letters()}";
+        var recorded = $"Recorded{Letters()}";
+        var linkedName = await CreatePersonAsync(writer, last);
+        var linkedIncident = await CreateIncidentAsync(writer);
+        var linked = await CreateArrestAsync(writer, linkedName, linkedIncident);
+
+        // The arrest's own record of the person is named apart from the index's name, so the filter shows which it searches.
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/arrests/{linked}/lock")).StatusCode);
+        await JsonAsync(await writer.PutAsync($"/api/v1/arrests/{linked}", new
+        {
+            nameId = linkedName, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedIncident,
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = recorded, firstName = "Pat" },
+        }));
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.DeleteAsync($"/api/v1/arrests/{linked}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await limited.DeleteAsync($"/api/v1/arrests/{linked}")).StatusCode);
+
+        var row = Assert.Single((await JsonAsync(await limited.GetAsync("/api/v1/arrests/deleted"))).GetProperty("items").EnumerateArray());
+        Assert.Equal(linked, row.GetProperty("id").GetGuid());
+        // Its suspect filter searches the name it is shown, never the index's, which it would give away letter by letter.
+        Assert.Equal(linked, await OnlyIdAsync(await limited.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = recorded })));
+        Assert.Equal(0, (await JsonAsync(await limited.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last })))
+            .GetProperty("totalCount").GetInt32());
+        foreach (var withheld in new[] { "primaryIncidentId", "primaryIncidentRecordNumber", "primaryIncidentNum", "nameRecordNumber" })
+            Assert.Equal(JsonValueKind.Null, row.GetProperty(withheld).ValueKind);
+        Assert.Equal($"{recorded}, Pat", row.GetProperty("suspectName").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+    }
+
     [Fact]
     public async Task AnArrestsNarratives_FreezeWithTheArrest()
     {
@@ -1078,4 +1262,11 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.False(arrestedAt.TryGetProperty("format", out _), arrestedAt.GetRawText());
         Assert.True(arrestedAt.TryGetProperty("pattern", out _), arrestedAt.GetRawText());
     }
+
+    /// <summary>Sixteen letters, unique to the call: each hex digit of a new GUID as one of a to p.</summary>
+    private static string Letters() =>
+        string.Concat(Guid.NewGuid().ToString("N")[..16].Select(c => (char)('a' + Convert.ToInt32(c.ToString(), 16))));
+
+    private static async Task<Guid> OnlyIdAsync(HttpResponseMessage response) =>
+        Assert.Single((await JsonAsync(response)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
 }

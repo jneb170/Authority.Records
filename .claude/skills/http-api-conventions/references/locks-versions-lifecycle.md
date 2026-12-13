@@ -206,7 +206,7 @@ between (1.25 PR 5).
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
   location, property item, vehicle or narrative is a 404 on every route but restore (and an arrest's
   `actions`, for a caller who may restore it) until restored. A deleted list is offered only through a paged
-  query (`GET /incidents/deleted`).
+  query (`GET /incidents/deleted`, `GET /arrests/deleted`).
 - **A record with no lock, and items under it** (cases, 1.25 slice D: `CaseApiEndpoints`).
   A case has no edit lock, so its changes are `POST /cases/{caseId}/{step}` answering the
   case read back (200, or 204 for a role that may change cases but not read them). A route
