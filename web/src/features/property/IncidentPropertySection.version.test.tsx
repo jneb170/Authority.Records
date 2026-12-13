@@ -130,3 +130,26 @@ it('reads the entry again on save and sends its newer incident version while it 
   await waitFor(() => expect(saveReportFacts).toHaveBeenCalledTimes(1));
   expect(saveReportFacts.mock.calls[0]?.[3]).toBe('ver-2');
 });
+
+it('says once that the property actions add or change linked records, and says nothing where none is offered', async () => {
+  state.entries = [entry()];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findAllByText(/add or change linked records. They do not need Modify/i)).toHaveLength(1);
+  unmount();
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentPropertySection
+        incident={{ ...incident, isVoided: true }}
+        settings={settings}
+        headingId="sec-property"
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/voided/);
+  expect(screen.queryByText(/add or change linked records/i)).not.toBeInTheDocument();
+});

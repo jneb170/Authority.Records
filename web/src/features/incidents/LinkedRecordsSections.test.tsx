@@ -134,12 +134,14 @@ describe('the arrests on the report', () => {
       'href',
       '/app/arrests/new?incident=inc-1',
     );
+    expect(screen.getByText(/add or change linked records/i)).toBeInTheDocument();
   });
 
   it('offers no Add arrest without arrest.write', async () => {
     show(<IncidentArrestsSection incident={incident()} user={user('arrest.read')} settings={settings} headingId="h" />);
     await screen.findByText('No arrests are linked to this report.');
     expect(screen.queryByRole('link', { name: 'Add arrest' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/add or change linked records/i)).not.toBeInTheDocument();
   });
 
   it('says why no arrest can be added where the server would refuse the link', async () => {
@@ -215,6 +217,7 @@ describe('the citations on the report', () => {
       'href',
       '/app/citations/new?incident=inc-1',
     );
+    expect(screen.getByText(/add or change linked records/i)).toBeInTheDocument();
   });
 
   it('says a citation waits for the review to be decided', async () => {
