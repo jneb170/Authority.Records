@@ -12,31 +12,51 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
     public async Task<IReadOnlyList<AgencyRoleDto>> Handle(GetAgencyRolesQuery request, CancellationToken cancellationToken)
     {
         var agencyId = tenant.GetAgencyId();
-        var stored = await db.AgencyRoles
+        var rows = await db.AgencyRoles
             .AsNoTracking()
             .Where(r => r.AgencyId == agencyId)
-            .ToDictionaryAsync(r => r.RoleName, StringComparer.Ordinal, cancellationToken);
+            .ToListAsync(cancellationToken);
+        // A row the code does not know holds nothing and is not listed (AgencyRoleNames.Counts).
+        var stored = rows.Where(AgencyRoleNames.Counts).ToDictionary(r => r.RoleName, StringComparer.Ordinal);
 
-        return RoleNames.Agency.Select(role =>
-        {
-            var defaults = InCatalogueOrder(RolePermissions.For(role));
-            stored.TryGetValue(role, out var row);
-            // As the resolver does (RoleGrants.Held): a stored role always holds its locked permissions, and only agency
-            // permissions at a scope they may be held at (InCatalogueOrder keeps the catalogue's order).
-            var grants = RoleGrants.Held(role, row);
-            var held = InCatalogueOrder(grants.Keys.ToHashSet(StringComparer.Ordinal));
-            return new AgencyRoleDto(
-                role,
-                PermissionCatalog.DescribeRole(role),
-                held,
-                defaults,
-                InCatalogueOrder(RolePermissions.LockedFor(role)),
-                row is not null && (row.IsCustomized || row.IsLegacy),
-                row?.Version ?? 0,
-                held.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(grants[p]))).ToList(),
-                RoleNames.DisplayName(role),
-                row?.IsLegacy == true ? AgencyRole.LegacyBasis : null);
-        }).ToList();
+        // The default roles in the code's order, then the agency's custom roles by name (then key, so the order never depends
+        // on the query).
+        var custom = stored.Values
+            .Where(r => !AgencyRoleNames.IsDefaultKey(r.RoleName))
+            .OrderBy(r => AgencyRoleNames.NameShown(r.RoleName, r), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.RoleName, StringComparer.Ordinal)
+            .Select(r => r.RoleName);
+
+        return RoleNames.Agency.Concat(custom)
+            .Select(role => (Role: role, Row: stored.GetValueOrDefault(role)))
+            .Where(r => request.IncludeRetired || r.Row?.IsRetired != true)
+            .Select(r => Describe(r.Role, r.Row))
+            .ToList();
+    }
+
+    private static AgencyRoleDto Describe(string role, AgencyRole? row)
+    {
+        var isCustom = !AgencyRoleNames.IsDefaultKey(role);
+        // A custom role is compared with the default it is based on (1.3R, R8); a default role with its own.
+        var defaults = InCatalogueOrder(RoleGrants.DefaultsOf(role, row).Keys.ToHashSet(StringComparer.Ordinal));
+        // As the resolver does (RoleGrants.Held): a stored role always holds its locked permissions, and only agency
+        // permissions at a scope they may be held at (InCatalogueOrder keeps the catalogue's order).
+        var grants = RoleGrants.Held(role, row);
+        var held = InCatalogueOrder(grants.Keys.ToHashSet(StringComparer.Ordinal));
+        return new AgencyRoleDto(
+            role,
+            row?.Description ?? (isCustom ? string.Empty : PermissionCatalog.DescribeRole(role)),
+            held,
+            defaults,
+            InCatalogueOrder(RolePermissions.LockedFor(role)),
+            row is not null && (row.IsCustomized || row.IsLegacy),
+            row?.Version ?? 0,
+            held.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(grants[p]))).ToList(),
+            AgencyRoleNames.NameShown(role, row),
+            row?.IsLegacy == true ? AgencyRole.LegacyBasis : null,
+            (isCustom ? AgencyRoleKind.Custom : AgencyRoleKind.Default).ToString(),
+            isCustom ? row?.BasedOn : null,
+            row?.IsRetired == true);
     }
 
     private static IReadOnlyList<string> InCatalogueOrder(IReadOnlySet<string> permissions)

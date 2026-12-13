@@ -13,9 +13,19 @@ public interface IAgencyRolePermissions
 {
     /// <summary>
     /// The permissions <paramref name="role"/> holds in <paramref name="agencyId"/>. <see cref="RoleNames.Super"/>,
-    /// and any role when there is no agency (<see cref="Guid.Empty"/>), hold their defaults; an unknown role holds none.
+    /// and any role when there is no agency (<see cref="Guid.Empty"/>), hold their defaults; an unknown role, a key the agency
+    /// does not have and a retired role (roadmap 1.3R, R5) hold none.
     /// </summary>
     IReadOnlySet<string> For(Guid agencyId, string role);
+
+    /// <summary>
+    /// The agency's active roles (roadmap 1.3R, R12): its default roles that are not retired, in <see cref="RoleNames.Agency"/>
+    /// order, then its custom roles that are not retired, by key. Every check that walks roles walks these, not the code's
+    /// list. Every agency role when there is no agency (<see cref="Guid.Empty"/>). This default implementation answers every
+    /// default role, which is what an agency without custom or retired roles has; <c>AgencyRolePermissions</c> reads the
+    /// agency's.
+    /// </summary>
+    IReadOnlyList<string> ActiveRoles(Guid agencyId) => RoleNames.Agency;
 
     /// <summary>
     /// True when a role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> in
@@ -41,7 +51,7 @@ public interface IAgencyRolePermissions
     /// <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> for that.
     /// </summary>
     IReadOnlySet<string> GrantedBy(Guid agencyId, Func<string, bool> isInRole)
-        => WithRequirements(RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal));
+        => WithRequirements(RolesIn(agencyId).Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal));
 
     /// <summary>
     /// The scope at which <paramref name="role"/> holds each of its permissions in <paramref name="agencyId"/> (roadmap 1.3,
@@ -63,7 +73,7 @@ public interface IAgencyRolePermissions
         if (!IsGranted(agencyId, userId, permission, isInRole))
             return null;
         PermissionScope? widest = null;
-        foreach (var role in RoleNames.All.Where(isInRole))
+        foreach (var role in RolesIn(agencyId).Where(isInRole))
             if (GrantsFor(agencyId, role).TryGetValue(permission, out var scope) && (widest is null || scope > widest))
                 widest = scope;
         return widest;
@@ -77,7 +87,7 @@ public interface IAgencyRolePermissions
     IReadOnlyDictionary<string, PermissionScope> ScopesGrantedBy(Guid agencyId, Func<string, bool> isInRole)
     {
         var widest = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
-        foreach (var role in RoleNames.All.Where(isInRole))
+        foreach (var role in RolesIn(agencyId).Where(isInRole))
             foreach (var (permission, scope) in GrantsFor(agencyId, role))
                 if (!widest.TryGetValue(permission, out var held) || scope > held)
                     widest[permission] = scope;
@@ -85,6 +95,12 @@ public interface IAgencyRolePermissions
             widest.Remove(permission);
         return widest;
     }
+
+    /// <summary>
+    /// The roles a walk over the user's roles visits (roadmap 1.3R, R12): <see cref="RoleNames.Super"/>, which holds its
+    /// defaults everywhere, and the agency's active roles.
+    /// </summary>
+    private IEnumerable<string> RolesIn(Guid agencyId) => ActiveRoles(agencyId).Prepend(RoleNames.Super);
 
     /// <summary>
     /// <paramref name="held"/> less each permission held without what it requires (roadmap 1.3, D34): what the user holds, as

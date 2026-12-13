@@ -70,7 +70,8 @@ public sealed class AgencyRoleCacheTests
 
     private static StoredRoles Roles(string permission)
         => new(new Dictionary<string, IReadOnlySet<string>> { ["Officer"] = new HashSet<string> { permission } },
-            new Dictionary<string, IReadOnlyDictionary<string, Modules.Records.Application.Abstractions.PermissionScope>>());
+            new Dictionary<string, IReadOnlyDictionary<string, Modules.Records.Application.Abstractions.PermissionScope>>(),
+            new HashSet<string>(), ["Officer"]);
 
     private sealed class ManualClock : TimeProvider
     {

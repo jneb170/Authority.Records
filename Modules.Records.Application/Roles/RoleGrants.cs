@@ -67,9 +67,35 @@ public static class RoleGrants
         return grants;
     }
 
-    /// <summary>What <paramref name="role"/> holds: <paramref name="row"/>'s grants, or the default when the agency never changed it.</summary>
+    /// <summary>
+    /// What <paramref name="role"/> holds as stored: <paramref name="row"/>'s grants, or the default when the agency never changed
+    /// it (none for a key that is not a default role's). A retired role keeps these, and grants none of them
+    /// (<c>AgencyRolePermissions</c>).
+    /// </summary>
     public static IReadOnlyDictionary<string, PermissionScope> Held(string role, AgencyRole? row)
         => row is null ? Defaults(role) : Held(row);
+
+    /// <summary>
+    /// The default a role is compared with and reset to (roadmap 1.3R, R8): a default role's own; a custom role's
+    /// <see cref="AgencyRole.BasedOn"/> default, which it never follows (R2); none for a custom role made empty.
+    /// </summary>
+    public static IReadOnlyDictionary<string, PermissionScope> DefaultsOf(string role, AgencyRole? row)
+        => row is { IsCustom: true } && !AgencyRoleNames.IsDefaultKey(role)
+            ? row.BasedOn is { } basedOn && AgencyRoleNames.IsDefaultKey(basedOn) ? Defaults(basedOn) : NoGrants
+            : Defaults(role);
+
+    /// <summary>
+    /// The default grants <paramref name="row"/> was last saved against, as stored (roadmap 1.3R, R9): what its
+    /// <c>DefaultsSeen</c> records, or for a row saved before roles were data, the defaults frozen then
+    /// (<see cref="RolePermissions.AsOfRoleEditor"/>). What a default holds now beyond this is what the role has not seen.
+    /// </summary>
+    public static IReadOnlySet<string> DefaultsSeen(AgencyRole row)
+        => row.DefaultsSeenGrants
+           ?? (row.IsCustom && !AgencyRoleNames.IsDefaultKey(row.RoleName)
+               ? row.BasedOn is { } basedOn ? RolePermissions.AsOfRoleEditor(basedOn) : new HashSet<string>(StringComparer.Ordinal)
+               : RolePermissions.AsOfRoleEditor(row.RoleName));
+
+    private static readonly IReadOnlyDictionary<string, PermissionScope> NoGrants = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
 
     /// <summary>
     /// The grants a change from <paramref name="before"/> to <paramref name="after"/> gives: a permission the role did not

@@ -247,8 +247,11 @@ internal static partial class ConfigurationImportPlan
         public IReadOnlySet<string> For(Guid agencyId, string role) =>
             planned.TryGetValue(role, out var permissions) ? permissions : inner.For(agencyId, role);
 
+        // The agency's active roles (1.3R, R12): a retired role grants nothing, whatever the file plans for it.
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) => inner.ActiveRoles(agencyId);
+
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
-            RoleNames.All.Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
+            ActiveRoles(agencyId).Prepend(RoleNames.Super).Any(r => isInRole(r) && For(agencyId, r).Contains(permission));
 
         public void Invalidate(Guid agencyId) { }
     }
