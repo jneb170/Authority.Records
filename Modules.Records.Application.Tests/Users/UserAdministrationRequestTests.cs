@@ -127,8 +127,13 @@ public sealed class UserAdministrationRequestTests
             new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", "a@b.example", true, Agency, [RoleNames.Officer], []), default))).Message);
         Assert.Empty(port.Calls);
 
-        // Saved active with its address (spaces and letter case aside), a demo account is edited as any other.
-        await new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, " A ", "B", $" {id:N}@AGENCY.example ", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
+        // A change of letter case is a change too: the stored address would take it.
+        Assert.Equal(UserAccountRefusals.DemoAccountEmailNotChanged, (await Assert.ThrowsAsync<DemoAccountRefusedException>(() =>
+            new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, "A", "B", $"{id:N}@AGENCY.example", true, Agency, [RoleNames.Officer], []), default))).Message);
+        Assert.Empty(port.Calls);
+
+        // Saved active with its address (surrounding spaces aside), a demo account is edited as any other.
+        await new UpdateUserAccountHandler(port).Handle(new UpdateUserAccountCommand(id, " A ", "B", $" {id:N}@agency.example ", true, Agency, [RoleNames.Officer, RoleNames.Officer], []), default);
         Assert.Equal(["Update"], port.Calls);
         Assert.Equal("A", port.Saved!.FirstName);
         Assert.Equal([RoleNames.Officer], port.Saved.Roles);

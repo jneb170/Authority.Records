@@ -13,8 +13,8 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// to the account-takeover rule; restricted access given is recorded first; a change of access ends the user's sessions.
 /// Roles stay per account (classic retirement rulings, 9 December) until 1.3 PR 7b moves them into <c>SetUserRolesCommand</c>.
 /// A demo account is not deactivated while the demo runs (the owner's ruling of 12 December), nor its e-mail address changed
-/// (the owner's ruling of 13 December, #702): an address that differs other than in letter case, as the account-takeover rule
-/// tells a change.
+/// (the owner's ruling of 13 December, #702): any address other than the one stored, surrounding spaces aside, a change of
+/// letter case included (the stored address and user name would take the new casing).
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
@@ -44,7 +44,7 @@ public sealed class UpdateUserAccountHandler(IUserAccountAdministration users) :
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
         var deactivating = current.IsActive && !request.IsActive;
-        var emailChanged = !string.Equals(current.Email, request.Email.Trim(), StringComparison.OrdinalIgnoreCase);
+        var emailChanged = !string.Equals(current.Email, request.Email.Trim(), StringComparison.Ordinal);
         if ((deactivating || emailChanged) && await users.IsProtectedDemoAccountAsync(request.UserId))
             throw new DemoAccountRefusedException(deactivating
                 ? UserAccountRefusals.DemoAccountNotDeactivated
