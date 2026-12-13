@@ -165,3 +165,15 @@ Source: owner in chat (no PR)
 - **Review diff.** The review instructions leave the generated files out of the saved diff unless the review covers an API contract or a migration. Carried out in: `.claude/skills/ship/references/independent-review.md`.
 - **`v1.json` conflicts** are fixed by rerunning `scripts/regen-snapshots.sh`, never by hand. Carried out in: `scripts/regen-snapshots.sh`, `CLAUDE.md` ("Key conventions").
 - **ARCHITECTURE.md as a map.** It becomes a map of about 25 KB with a pointer under every moved heading and a reviewer check that nothing is lost. Carried out in: the architecture-map PR.
+
+## Owner decisions (12 December, about 15:56 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #694 and #695
+
+- **#694 Q1.** The 13:21 UTC ruling entry stays where it was appended.
+- **#694 Q2.** `CLAUDE.md`'s "Spending context" diff line is unchanged; its new generated-files bullet points at the review reference.
+- **#694 Q3.** The saved-diff pathspec keeps `.` (run at the repository root).
+- **#695 Q1.** The `ARCHITECTURE.md` map is accepted at about 30 KB, with "Record restrictions" moved to `Documents/architecture/record-restrictions.md`.
+- **#695 Q2.** About 88 citations of `ARCHITECTURE.md` sections in older specs and documents are left; they land on the pointers and are fixed when each spec is next built.
+- **#695 Q3.** Packets that list a plain "ARCHITECTURE.md" among docs to update are left; the build-packets README says what that means.
