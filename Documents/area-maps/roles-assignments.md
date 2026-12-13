@@ -28,7 +28,7 @@ Under `Modules.Records.Application/Roles/`:
 |---|---|---|---|
 | `RoleGrants.cs` | 11-106 | `Defaults` (16), `Held` (60), `Widened` (78), `NotHeldBy` (89), `Stored` (104) | Default, legacy and held grants with scopes; what a change widens. |
 | `AgencyRolePermissions.cs` | 16-170 | `IsGranted` (81), `RolesGrant` (89), `Load` (98), `AgencyRoleCache` (138) | The cached resolver: roles, requirements, modules, unit limits. |
-| `Commands/AgencyRoleWriter.cs` | 15-89 | `WriteAsync` (25), `NotHeldBy` (51), `Invalidate` (85) | **The writer** of the three role commands: version, D37, save, cache dropped. |
+| `Commands/AgencyRoleWriter.cs` | 15-115 | `WriteAsync` (25), `NotHeldBy` (76), `Invalidate` (110) | **The writer** of the three role commands: version, D37, save, cache dropped. |
 | `Commands/SetAgencyRoleGrants/SetAgencyRoleGrantsCommand.cs` | 16-95 | `SetAgencyRoleGrantsValidator` (26), `LockedFor` (64) | Agency roles and permissions only; locked ones kept. |
 | `UserRoleAssignmentRule.cs` | 30-180 | `HoldsMore` (53), `Reach` (67), `UnknownRoles` (71), `Refusal` (82), `RestrictedAccessGiven` (104), `RefusesAccountTakeover` (125) | Who may give a role (D27, D37); the reach of `admin.users` (Q1 of 13 December); a user who holds more (Q2). |
 | `UserRoleAssignment.cs` | 22-135 | `CallerAsync` (34), `CheckAsync` (47), `ApplyAsync` (75), `ThrowIfHoldsMoreAsync` (96), `ThrowIfOwnAccount` (104); `UserRoleChange` (120) | **Giving and taking away a user's roles** (1.3 PR 7b): the one copy of the rule for agency administrators, the caller read from the store; the warning row, then the write. `SetUserRolesCommand` and the create and update requests use it. |
@@ -76,8 +76,8 @@ Under `Modules.Records.UI/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Services/UserManagementService.cs` | 108-700 | `GetCallerAgencyIdsAsync` (108), `GetCallerReachAsync` (129), `RoleGrantRefusalAsync` (157), `AccountTakeoverRefusalAsync` (221), `CreateAsync`, `UpdateAsync`, `ResetMfaAsync`, `DeleteAsync` | **The user-admin path for the account** (`IUserManagementService.cs`): the agencies within reach (Q1), an agency added (D37), takeover, Super-only users; roles only for a Super user (an agency administrator's go through the role writer, refused here). |
-| `Services/UserAccountAdministration.cs` | 17-105 | `UpdateAsync` (57), `IsProtectedDemoAccountAsync` (84) | The port `IUserAccountAdministration` over the service, for the requests under `Modules.Records.Application/Users/` (classic B1a). |
+| `Services/UserManagementService.cs` | 108-767 | `GetCallerAgencyIdsAsync` (108), `GetCallerReachAsync` (129), `RoleGrantRefusalAsync` (184), `AccountTakeoverRefusalAsync` (248), `CreateAsync`, `UpdateAsync`, `ResetMfaAsync`, `DeleteAsync` | **The user-admin path for the account** (`IUserManagementService.cs`): the agencies within reach (Q1), an agency added (D37), takeover, Super-only users; roles only for a Super user (an agency administrator's go through the role writer, refused here). |
+| `Services/UserAccountAdministration.cs` | 17-110 | `UpdateAsync` (60), `IsProtectedDemoAccountAsync` (89) | The port `IUserAccountAdministration` over the service, for the requests under `Modules.Records.Application/Users/` (classic B1a). |
 | `Api/AuthApiEndpoints.cs` | 356-435 | `SwitchAgencyAsync` (356), `DescribeAsync` (387), `Describe` (403) | `GET /api/v1/auth/me`: role names (claims) and the active agency's permissions; `PUT /api/v1/auth/active-agency` (classic B0). |
 | `Pages/Admin/Roles.razor`, `Services/BlazorCurrentUserContext.cs`, `Authorization/PermissionRequirement.cs` | `/admin/roles`; the caller on pages; page policies. |
 
