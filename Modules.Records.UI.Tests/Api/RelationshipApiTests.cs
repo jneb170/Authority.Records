@@ -167,6 +167,27 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await AssertHiddenAsync(officer, "arrests", arrestNumber);
     }
 
+    /// <summary>
+    /// The request needs records.read only, as on the page, so a type the agency has switched off is the missing number's
+    /// 404 here, not the 403 module-switched-off of the module's own routes; its records leave the other graphs too.
+    /// </summary>
+    [Fact]
+    public async Task ATypeSwitchedOffForTheAgency_IsA404_AndLeavesTheOtherGraphs()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incidentNumber = await NumberAsync(officer, $"/api/v1/incidents/{await CreateIncidentAsync(officer)}");
+        var citationNumber = await NumberAsync(officer, $"/api/v1/citations/{await CreateCitationAsync(officer, "Speeding", [incidentNumber])}");
+        Assert.Equal([("Citation", citationNumber)], Group(await GraphAsync(officer, "incidents", incidentNumber), "Linked Citations"));
+
+        Assert.Equal(HttpStatusCode.OK,
+            (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+
+        await AssertHiddenAsync(officer, "citations", citationNumber);
+        Assert.DoesNotContain(Items(await GraphAsync(officer, "incidents", incidentNumber)), i => i.GetProperty("recordType").GetString() == "Citation");
+    }
+
     [Fact]
     public async Task ARoleWithoutRecordsRead_IsRefusedEveryGraph()
     {
